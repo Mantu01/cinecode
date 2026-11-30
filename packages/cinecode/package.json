@@ -97,7 +97,7 @@
   "dependencies": {
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "@ffprobe-installer/ffprobe": "^2.1.2",
-    "@napi-rs/canvas": "^1.0.11",
+    "@napi-rs/canvas": "^1.2.1",
     "commander": "^15.0.0",
     "earcut": "^3.2.4",
     "opentype.js": "^2.0.0",
