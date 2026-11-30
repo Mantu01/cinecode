@@ -1,4 +1,3 @@
-import { Command } from "commander";
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { isAbsolute, relative } from "node:path";

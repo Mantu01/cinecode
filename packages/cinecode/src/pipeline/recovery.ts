@@ -123,7 +123,7 @@ export const DEFAULT_RECOVERY = {
 };
 
 /** Creates a black fallback frame buffer for a composition. */
-export function createFallbackFrameBuffer(composition: { width: number; height: number }): Buffer {
+export function createFallbackFrameBuffer(_composition: { width: number; height: number }): Buffer {
   return Buffer.alloc(0);
 }
 
@@ -131,7 +131,7 @@ export async function renderFrameWithRecovery(
   fn: () => Promise<{ canvas: Canvas }>,
   composition: { width: number; height: number },
   policy: RecoveryPolicy | undefined,
-  frame: number,
+  _frame: number,
 ): Promise<FrameRenderOutcome> {
   try {
     const result = await fn();

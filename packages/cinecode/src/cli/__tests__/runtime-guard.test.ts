@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { test } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 const cli = path.resolve(process.cwd(), "packages/cinecode/dist/esm/cli/main.js").replace(/^\\\\/, "").replace(/^\\.\\./, process.cwd());
 const cliUsed = cli;

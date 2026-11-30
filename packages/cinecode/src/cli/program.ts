@@ -349,8 +349,13 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
     return EXIT_CODES.success;
   } catch (error) {
     const verbose = program.opts().verbose === true || preParsed.globalOptions.verbose;
-    /* Help and version are clean exits at the reporting boundary, not failures. */
+    // Help and version are clean exits at the reporting boundary, not failures.
     if (error instanceof CommanderError && error.exitCode === 0) {
+      if (!machine && !quiet) {
+        for (const warning of reporter.finish(EXIT_CODES.success).warnings) {
+          reporter.diagnostic(`\u26A0 [${warning.code}] ${warning.message}`);
+        }
+      }
       return EXIT_CODES.success;
     }
     return reportError(error, verbose, !noColor, machine, reporter);

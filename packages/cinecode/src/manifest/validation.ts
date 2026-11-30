@@ -7,7 +7,6 @@ import { loadModuleFile } from "./loader.js";
 import { parseDurationInput } from "../core/time-input.js";
 import { validateSerializableProps } from "../core/define/props.js";
 import { checkEntryExport } from "./brands.js";
-import { idRule } from "./ids.js";
 import { assertDeterministicAuthoredModules } from "./determinism.js";
 import { resolveMediaFilePath } from "../media/paths.js";
 import { referenceWarnings } from "./references.js";
@@ -267,9 +266,9 @@ export async function validateManifestDocument(
         }
 
         const sourceDir = resolve(root, options.config.project?.sourceDir ?? options.config.sourceDir ?? "./src");
-        let realFile = resolvedFile;
+        let realFile: string;
         try { realFile = realpathSync.native(resolvedFile); } catch { realFile = resolvedFile; }
-        let realSource = sourceDir;
+        let realSource: string;
         try { realSource = realpathSync.native(sourceDir); } catch { realSource = sourceDir; }
 
         const relToSource = relative(realSource, realFile);

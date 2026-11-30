@@ -1,4 +1,3 @@
-import type { CinecodeConfig } from "../types/config.js";
 import type { Timeline } from "../types/tracks.js";
 import type { TrackKind } from "../types/tracks.js";
 import type { Clip } from "../types/clips.js";
@@ -80,7 +79,7 @@ export interface ComponentDef<P> {
  * @param build - Function that builds a timeline from props
  * @returns A ComponentDef for use in timelines
  */
-export function defineComponent<P = any>(name: string, build: (props: P) => Timeline): ComponentDef<P> {
+export function defineComponent<P = Record<string, unknown>>(name: string, build: (props: P) => Timeline): ComponentDef<P> {
   return { kind: "component", name, build };
 }
 

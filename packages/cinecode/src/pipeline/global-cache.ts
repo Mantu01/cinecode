@@ -54,7 +54,7 @@ export class GlobalCacheService {
   private readonly partitionLimits = new Map<string, number>();
   private readonly partitionBytes = new Map<string, number>();
   private readonly partitionEvictions = new Map<string, number>();
-  private readonly entries = new Map<string, GlobalCacheEntry<any>>(); // Note: heterogeneous cache entry map
+  private readonly entries = new Map<string, GlobalCacheEntry<unknown>>();
   private readonly lruOrder = new Map<string, boolean>();
 
   constructor(totalMaxBytes: number, partitionLimits: Record<string, number> = {}) {
@@ -121,14 +121,16 @@ export class GlobalCacheService {
       this.delete(partition, key);
     }
 
-    const entry: GlobalCacheEntry<T> = {
+    const entry: GlobalCacheEntry<unknown> = {
       partition,
       key,
       value,
       byteSize: size,
       formatVersion,
       lastAccessed: Date.now(),
-      onEvict: options.onEvict,
+      onEvict: options.onEvict
+        ? (evictedKey, evictedValue) => options.onEvict!(evictedKey, evictedValue as T)
+        : undefined,
     };
 
     this.entries.set(fullKey, entry);
@@ -198,7 +200,7 @@ export class GlobalCacheService {
 
   clear(partition?: string): void {
     if (partition) {
-      for (const [fullKey, entry] of [...this.entries.entries()]) {
+      for (const entry of [...this.entries.values()]) {
         if (entry.partition === partition) {
           this.delete(partition, entry.key);
         }
@@ -216,7 +218,7 @@ export class GlobalCacheService {
 
   stats(): GlobalCacheStats {
     const partitions: Record<string, { entries: number; bytes: number; evictions: number; maxBytes?: number }> = {};
-    for (const [_, entry] of this.entries) {
+    for (const entry of this.entries.values()) {
       if (!partitions[entry.partition]) {
         partitions[entry.partition] = {
           entries: 0,

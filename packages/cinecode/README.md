@@ -207,7 +207,7 @@ Every command accepts the global options `--root <dir>`, `--config <path>`,
 | `cinecode doctor [--fix]` | Environment and project diagnostics with auto-repair |
 
 Exit codes: `0` success, `1` runtime failure, `2` usage error, `3` validation
-failure, `4` environment failure, `130` cancelled.
+failure, `4` environment failure, `78` unsupported runtime, `130` cancelled.
 
 Command aliases are opt-in: set `CINECODE_ALIASES=1` to expand them from
 `cinecode.json`, `package.json#cinecode.aliases` and `~/.cinecode/config.json`

@@ -65,7 +65,7 @@ function contrastStdDev(metrics: Metrics): number {
 }
 
 function colorVariety(metrics: Metrics): number {
-  const { luminance, width, height } = metrics;
+  const { luminance, width } = metrics;
   const buckets = new Set<number>();
   for (let i = 0; i < luminance.length; i += 4) {
     const x = i % width;

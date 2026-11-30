@@ -10,7 +10,6 @@ import type { ProgressHandler } from "../../pipeline/progress.js";
 import { CinecodeIgnore } from "../../config/ignore.js";
 import { parseDurationInput, parseTimeInput } from "../../core/time-input.js";
 import { UsageError } from "./usage-error.js";
-import type { ProjectLocation } from "../../config/project.js";
 import { DEFAULT_RENDER } from "../../config/defaults.js";
 import type { GifDitherMode } from "../../core/output-plan.js";
 import { runReport } from "../output/run-report.js";

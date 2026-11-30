@@ -27,6 +27,8 @@ mkdirSync(helpersDir, { recursive: true });
 mkdirSync(mediaDir, { recursive: true });
 
 // Setup files
+writeFileSync(path.join(tempDir, "package.json"), JSON.stringify({ type: "module" }) + "\n");
+
 const mathFile = path.join(helpersDir, "math.ts");
 writeFileSync(mathFile, "export function add(a: number, b: number): number { return a + b; }\n");
 
@@ -40,42 +42,41 @@ const scene1File = path.join(srcDir, "scene1.ts");
 writeFileSync(
   scene1File,
   `import { add } from "./helpers/math.ts";
-export default {
-  id: "scene1",
-  duration: 2,
-  calc: add(1, 2)
-};
+export default () => ({
+  tracks: [{ kind: "visual", clips: [{ type: "solid", color: "#000000", start: 0, duration: add(1, 1) }] }],
+});
 `,
 );
 
 const scene2File = path.join(srcDir, "scene2.ts");
 writeFileSync(
   scene2File,
-  `export default {
-  id: "scene2",
-  duration: 3,
-  media: "./media/banner.png"
-};
+  `const _media = "./media/banner.png";
+export default () => ({
+  tracks: [{ kind: "visual", clips: [{ type: "solid", color: "#111111", start: 0, duration: 3, name: _media }] }],
+});
 `,
 );
 
-const mainFile = path.join(srcDir, "main.ts");
+const mainFile = path.join(tempDir, "main.ts");
 writeFileSync(
   mainFile,
-  `import scene1 from "./scene1.ts";
-import scene2 from "./scene2.ts";
-export default {
-  timelines: [{ id: "main", duration: 5, scenes: [scene1, scene2] }]
+  `export default {
+  scenes: [
+    { id: "scene1", file: "./src/scene1.ts" },
+    { id: "scene2", file: "./src/scene2.ts" },
+  ],
+  timelines: [{ id: "main", duration: 5, sceneRefs: ["scene1", "scene2"] }],
 };
 `,
 );
 
 const configFile = path.join(tempDir, "cinecode.config.ts");
-writeFileSync(configFile, 'export default { schemaVersion: 1, project: { entry: "./src/main.ts" }, sourceDir: "./src", mediaDir: "./media" };\n');
+writeFileSync(configFile, 'export default { schemaVersion: 2, project: { entry: "./main.ts", sourceDir: "./src", mediaDir: "./media" } };\n');
 
 const project = {
   manifest: {
-    timelines: [{ id: "main", name: "Main Timeline", file: "./src/main.ts", duration: 5 }],
+    timelines: [{ id: "main", name: "Main Timeline", file: "./main.ts", duration: 5 }],
     scenes: [
       { id: "scene1", name: "Scene 1", file: "./src/scene1.ts", duration: 2 },
       { id: "scene2", name: "Scene 2", file: "./src/scene2.ts", duration: 3 },
@@ -85,7 +86,7 @@ const project = {
   },
   entryPath: mainFile,
   rootDir: tempDir,
-  config: { schemaVersion: 1, project: { entry: "./src/main.ts" }, sourceDir: "./src", mediaDir: "./media" },
+  config: { schemaVersion: 2, project: { entry: "./main.ts", sourceDir: "./src", mediaDir: "./media" } },
   hasManifest: true,
 };
 
@@ -188,6 +189,7 @@ try {
     const welcome = messages.find((m) => m.type === "welcome");
     assert.ok(welcome, "Config change must broadcast project snapshot welcome");
     assert.ok(Array.isArray(welcome.nodes), "Welcome must provide re-resolved node list");
+    await host.stop();
     console.log("  ok: config change re-resolves and notifies clients");
   }
 

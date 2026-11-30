@@ -133,19 +133,20 @@ export function sampleHexString(hex: string): { r: number; g: number; b: number 
 
 export { timeInputToFrames };
 
-export function resolveClipKeyframes<T extends Record<string, any>>(clip: T, frame: number, fps: number): T {
-  if (!clip.keyframes) return clip;
-  const rawKeyframes = clip.keyframes;
+export function resolveClipKeyframes<T extends object>(clip: T, frame: number, fps: number): T {
+  const clipRecord = clip as Record<string, unknown>;
+  if (!clipRecord.keyframes) return clip;
+  const rawKeyframes = clipRecord.keyframes;
   const entries: [string, readonly unknown[]][] = Array.isArray(rawKeyframes)
     ? (rawKeyframes as unknown as [string, readonly unknown[]][])
-    : Object.entries(rawKeyframes);
+    : Object.entries(rawKeyframes as Record<string, readonly unknown[]>);
   if (entries.length === 0) return clip;
 
   const conversion = createConversion(fps);
-  const clipStart = typeof clip.start === "number"
-    ? Math.round(clip.start * fps)
-    : typeof clip.start === "string"
-      ? timeInputToFrames(clip.start, conversion)
+  const clipStart = typeof clipRecord.start === "number"
+    ? Math.round(clipRecord.start * fps)
+    : typeof clipRecord.start === "string"
+      ? timeInputToFrames(clipRecord.start, conversion)
       : 0;
   const localFrame = frame - clipStart;
   const ctx: InterpolationContext = { conversion, fps };
@@ -166,20 +167,20 @@ export function resolveClipKeyframes<T extends Record<string, any>>(clip: T, fra
     overrides[prop] = interpolateProperty(sorted, localFrame, ctx);
   }
 
-  const result: Record<string, any> = { ...clip };
+  const result: Record<string, unknown> = { ...clipRecord };
   for (const [prop, value] of Object.entries(overrides)) {
     if (prop.includes(".")) {
       const parts = prop.split(".");
-      let current: Record<string, any> = result;
+      let current: Record<string, unknown> = result;
       for (let i = 0; i < parts.length - 1; i++) {
-        current[parts[i]!] = { ...current[parts[i]!] };
-        current = current[parts[i]!];
+        current[parts[i]!] = { ...(current[parts[i]!] as Record<string, unknown>) };
+        current = current[parts[i]!] as Record<string, unknown>;
       }
       current[parts[parts.length - 1]!] = value;
     } else if (prop === "x" || prop === "y" || prop === "rotation") {
-      result.transform = { ...result.transform, [prop]: value };
+      result.transform = { ...(result.transform as Record<string, unknown> | undefined), [prop]: value };
     } else if (prop === "scale") {
-      result.transform = { ...result.transform, scaleX: value, scaleY: value };
+      result.transform = { ...(result.transform as Record<string, unknown> | undefined), scaleX: value, scaleY: value };
     } else {
       result[prop] = value;
     }

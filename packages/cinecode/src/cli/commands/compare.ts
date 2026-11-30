@@ -1,4 +1,3 @@
-import { Command } from "commander";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Canvas, ImageData } from "@napi-rs/canvas";

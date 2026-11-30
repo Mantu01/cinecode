@@ -26,7 +26,6 @@ export function generateMarbleTexture(width: number, height: number, params: Mar
 
   return createTextureCanvas(width, height, (x, y) => {
     const rotatedX = x * cosRotation - y * sinRotation;
-    const rotatedY = x * sinRotation + y * cosRotation;
     const veinNoise = turbulence(seed, x * scale, y * scale, octaves);
     const veinValue = Math.sin((rotatedX * scale * 12) + veinNoise * turbulenceAmount * Math.PI);
     const normalized = (veinValue + 1) / 2;

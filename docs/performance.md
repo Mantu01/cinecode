@@ -35,8 +35,9 @@ pixel copies. `render --verbose` prints the counts as `[CC7101]`.
 `resolveTransportBudget` derives one budget shared by the encoder frame queue
 and in-flight worker chunks:
 
-- total: `render.memoryBudgetMb` (`--memory-budget`) or 25% of available memory,
-  with a 512 MB default and a floor of one frame per worker plus two.
+- total: `render.memoryBudgetMb` (`--memory-budget`) or 25% of available memory
+  (clamped between 64 MiB and 2 GiB), with a `1024` MB (`"1GB"`) normalized config
+  default and a floor of one frame per worker plus two.
 - chunks in flight: at most 40% of the budget, split evenly across workers, so
   every worker can hold one chunk while the encoder drains.
 - frame queue: the remainder, converted to a frame count.

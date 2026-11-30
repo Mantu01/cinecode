@@ -408,7 +408,7 @@ test("long pdf assembly keeps memory bounded and reports pages", async () => {
   const inputMb = frames.reduce((total, frame) => total + frame.length, 0) / (1024 * 1024);
   assert.ok(inputMb > 4, `expected a meaningful payload, got ${inputMb.toFixed(1)}MB`);
 
-  await withTemp(async (dir) => {
+  await withTemp(async (_dir) => {
     const before = rssMb();
     const builder = await PdfDocumentBuilder.create({ width: size, height: size, title: "long" });
     for (const frame of frames) await builder.addPngFrame(frame);

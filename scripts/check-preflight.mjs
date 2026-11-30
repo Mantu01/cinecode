@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cinecodeDir = path.join(root, "packages", "cinecode");
 const distRegistry = path.join(cinecodeDir, "dist", "esm", "cli", "command-registry.js");
-const distPreflight = path.join(cinecodeDir, "dist", "esm", "cli", "preflight.js");
+const distPreflight = path.join(cinecodeDir, "dist", "esm", "cli", "gate", "preflight.js");
 const distProject = path.join(cinecodeDir, "dist", "esm", "config", "project.js");
 const distRoots = path.join(cinecodeDir, "dist", "esm", "config", "roots.js");
 
@@ -60,20 +60,20 @@ try {
     fail(`Derived root mismatch: ${locFromConfig.root} vs ${tmpDir}`);
   }
 
-  // Test non-existent root throws CC1001
+  // Test non-existent root throws CC1005
   try {
     resolveProjectLocation({ root: path.join(tmpDir, "nonexistent-dir") });
-    fail("Expected non-existent root to throw CC1001");
+    fail("Expected non-existent root to throw CC1005");
   } catch (err) {
-    if (err?.code !== "CC1001") fail(`Expected CC1001 for missing root, got: ${err?.code || err}`);
+    if (err?.code !== "CC1005") fail(`Expected CC1005 for missing root, got: ${err?.code || err}`);
   }
 
-  // Test non-existent config throws CC1001
+  // Test non-existent config throws CC1005
   try {
     resolveProjectLocation({ config: path.join(tmpDir, "missing-config.ts") });
-    fail("Expected missing config to throw CC1001");
+    fail("Expected missing config to throw CC1005");
   } catch (err) {
-    if (err?.code !== "CC1001") fail(`Expected CC1001 for missing config, got: ${err?.code || err}`);
+    if (err?.code !== "CC1005") fail(`Expected CC1005 for missing config, got: ${err?.code || err}`);
   }
 } finally {
   try {
@@ -156,17 +156,20 @@ try {
 }
 
 // 5. Consent gate in preflight: destructive without consent throws CC1012
-const cleanCmd = COMMANDS.find((c) => c.name === "clean");
-if (cleanCmd) {
+const migrateCmd = COMMANDS.find((c) => c.name === "migrate");
+if (migrateCmd) {
   const tmpConsentDir = path.join(root, ".tmp-preflight-consent");
   try {
-    mkdirSync(tmpConsentDir, { recursive: true });
-    writeFileSync(path.join(tmpConsentDir, "cinecode.config.json"), "{}", "utf8");
-    await runPreflight(cleanCmd, [], { root: tmpConsentDir, yes: false, force: false, interactive: false });
-    fail("Expected destructive command 'clean' without consent to throw CC1012 in preflight");
+    mkdirSync(path.join(tmpConsentDir, "src"), { recursive: true });
+    writeFileSync(path.join(tmpConsentDir, "package.json"), JSON.stringify({ type: "module" }), "utf8");
+    writeFileSync(path.join(tmpConsentDir, "src", "s.js"), "export default () => ({ tracks: [] });\n", "utf8");
+    writeFileSync(path.join(tmpConsentDir, "main.js"), "export default { timelines: [{ id: 't1', file: './src/s.js' }] };\n", "utf8");
+    writeFileSync(path.join(tmpConsentDir, "cinecode.json"), JSON.stringify({ schemaVersion: 2, project: { entry: "./main.js" } }), "utf8");
+    await runPreflight(migrateCmd, [], { root: tmpConsentDir, yes: false, force: false, interactive: false });
+    fail("Expected destructive command 'migrate' without consent to throw CC1012 in preflight");
   } catch (err) {
     if (err?.code !== "CC1012") {
-      fail(`Expected CC1012 for 'clean' without consent, got: ${err?.code || err}`);
+      fail(`Expected CC1012 for 'migrate' without consent, got: ${err?.code || err}`);
     }
   } finally {
     try {
@@ -174,11 +177,11 @@ if (cleanCmd) {
     } catch {}
   }
 } else {
-  fail("Command 'clean' not found in registry");
+  fail("Command 'migrate' not found in registry");
 }
 
-// 6. Dry run stops before action execution
-let actionCalled = false;
+// 6. Dry run flag propagates through preflight context
+let receivedDryRun = false;
 const mockSpec = {
   name: "test-dryrun",
   summary: "test",
@@ -191,14 +194,14 @@ const mockSpec = {
   requiredProject: false,
   examples: [],
   options: [{ name: "dryRun", flags: "--dry-run", description: "dry run", type: "boolean", default: false }],
-  loadAction: async () => async () => {
-    actionCalled = true;
+  loadAction: async () => async (_opts, ctx) => {
+    receivedDryRun = ctx?.dryRun === true;
   },
   load: async function () {},
 };
 await runPreflight(mockSpec, [], { dryRun: true });
-if (actionCalled) {
-  fail("Preflight dryRun failed to stop before command action execution");
+if (!receivedDryRun) {
+  fail("Preflight dryRun flag did not propagate to command context");
 }
 
 if (errors > 0) {

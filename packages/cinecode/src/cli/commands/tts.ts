@@ -1,4 +1,3 @@
-import { Command } from "commander";
 import { getVoiceRegistry, type VoiceDescriptor } from "../../tts/registry.js";
 import { runReport } from "../output/run-report.js";
 import { UsageError } from "../shared/usage-error.js";

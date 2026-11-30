@@ -12,8 +12,8 @@ Findings identified during the development plan are verified through the determi
 | --- | --- | --- | --- |
 | Package & Module Format | Native ESM-only, clean export map | Verified | `scripts/gate/install-gate.mjs` (ESM exports, CJS blocked) |
 | Runtime Requirement | Node.js `>=22.18.0` runtime guard | Verified | `scripts/check-preflight.mjs`, runtime guard tests |
-| Error Model | 94 error codes, messages, fix hints, exit codes | Verified | `scripts/check-errors.mjs` |
-| Command Surface | 30 canonical commands, 8 aliases, option bounds | Verified | `scripts/check-registry.mjs`, `scripts/check-options.mjs`, `scripts/check-surface.mjs` |
+| Error Model | Registered `CCxxxx` codes ([error-codes.md](error-codes.md)), messages, fix hints, exit codes | Verified | `scripts/check-errors.mjs` |
+| Command Surface | 30 canonical commands, 7 forwarding aliases, option bounds | Verified | `scripts/check-registry.mjs`, `scripts/check-options.mjs`, `scripts/check-surface.mjs` |
 | Preflight Pipeline | Upward root discovery, write boundaries, consent | Verified | `scripts/check-preflight.mjs` |
 | Machine Output | Single JSON envelope on stdout, schema version 1 | Verified | `scripts/check-envelope.mjs` |
 | Config & Normalization | Zod schema, defaults, token-based migration | Verified | `scripts/check-config-load.mjs`, `scripts/check-config-consumers.mjs` |
@@ -51,8 +51,8 @@ Findings identified during the development plan are verified through the determi
 - **Execution:** Chains 26 automated check scripts running across contracts, option parsers, builders, and encoders.
 - **Validation:**
   - Zero Windows backslash specifiers, zero unbudgeted process spawns.
-  - All 94 error codes verified with messages and fix hints.
-  - All 30 canonical CLI commands and 8 aliases verified.
+  - Full registered error catalog ([error-codes.md](error-codes.md)) verified with messages and fix hints.
+  - All 30 canonical CLI commands and 7 forwarding aliases verified.
   - Stream purity verified: machine mode writes exactly one JSON envelope to stdout; all logs go to stderr.
   - Documentation drift check asserts generated tables match runtime code constants without differences.
 

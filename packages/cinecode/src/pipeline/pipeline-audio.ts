@@ -302,7 +302,7 @@ export async function processPipelineAudio(params: {
         });
       }
     } catch {
-      // ignore
+      // Note: optional loudness measurement failed; retain mixed audio stats
     }
   }
 

@@ -67,7 +67,7 @@ Instead of reading entire documents, use this routing table to jump directly to 
 | **Config Schema & Field Paths** | [`docs/config-reference.md`](docs/config-reference.md) | Exhaustive field-by-field reference for `cinecode.config.ts`. |
 | **Config Normalized Consumers** | [`docs/config-inventory.md`](docs/config-inventory.md) | Maps authoring keys to internal consumers and observable effects. |
 | **Asset Manifest Format** | [`docs/manifest-reference.md`](docs/manifest-reference.md) | Declaring scenes, timelines, images, and audio in `main.ts`. |
-| **Error Codes & Fix Hints** | [`docs/error-codes.md`](docs/error-codes.md) | Catalog of all 94 `CCxxxx` codes, descriptions, and hints. |
+| **Error Codes & Fix Hints** | [`docs/error-codes.md`](docs/error-codes.md) | Catalog of registered `CCxxxx` codes, descriptions, and hints. |
 | **Machine JSON Output Format** | [`docs/machine-output.md`](docs/machine-output.md) | Envelope structure, exit code mapping, and command shapes. |
 | **Output Containers & Codecs** | [`docs/output-formats.md`](docs/output-formats.md) | Rules for MP4, WebM, ProRes, GIF, APNG, PDF, and alpha modes. |
 | **Runtime & Platform Support** | [`docs/support-matrix.md`](docs/support-matrix.md) | Node runtime, OS, pixel formats, and hardware accelerators. |

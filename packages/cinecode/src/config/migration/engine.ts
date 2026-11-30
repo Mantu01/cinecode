@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { createError, ErrorCode } from "../../errors/index.js";
@@ -148,7 +149,7 @@ export class ConfigMigrationEngine {
       }
 
       // Atomic write using staged temporary file
-      const tmpPath = `${absPath}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
+      const tmpPath = `${absPath}.${Date.now()}.${crypto.randomBytes(6).toString("hex")}.tmp`;
       try {
         fs.writeFileSync(tmpPath, newContent, "utf8");
         fs.renameSync(tmpPath, absPath);

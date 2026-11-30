@@ -35,7 +35,7 @@ function openBrowser(url: string): void {
     const child = spawn(command, args, { detached: true, stdio: "ignore" });
     child.unref();
   } catch {
-    void 0;
+    // Note: headless environments cannot launch a browser
   }
 }
 

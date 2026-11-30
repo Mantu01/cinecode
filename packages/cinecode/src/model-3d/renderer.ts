@@ -13,6 +13,7 @@ import { resolveMaterialOverrides } from "./materials/override.js";
 import { computeVertexColors } from "./materials/pbr.js";
 import { sampleEnvMap } from "./environment/reflection.js";
 import type { CubeTexture } from "./environment/cubeMap.js";
+import type { GlContext } from "./gl-types.js";
 
 export interface Model3dOptions {
   readonly src: string;
@@ -68,7 +69,7 @@ export interface Model3dResult {
   readonly frameNumber: number;
 }
 
-type Gl = any;
+type Gl = GlContext;
 
 function parseHexColor(value: string): RgbColor {
   const hex = value.startsWith("#") ? value.slice(1) : value;
@@ -91,11 +92,11 @@ function parseHexColor(value: string): RgbColor {
 
 export class Model3dRenderer {
   private gl: Gl | null = null;
-  private program: Gl | null = null;
+  private program: object | null = null;
   private api: GLTFAPI | null = null;
-  private vertexBuffer: Gl | null = null;
-  private colorBuffer: Gl | null = null;
-  private indexBuffer: Gl | null = null;
+  private vertexBuffer: object | null = null;
+  private colorBuffer: object | null = null;
+  private indexBuffer: object | null = null;
   private skeleton: SkeletonState | null = null;
   private skinBindings: readonly SkinBinding[] = [];
   private selectedClip: string | null = null;
@@ -133,10 +134,16 @@ export class Model3dRenderer {
 
     let gl: Gl | null = null;
     try {
-      const offscreen = new (globalThis as any).OffscreenCanvas(options.width, options.height); // Note: environment OffscreenCanvas detection
-      gl = offscreen.getContext("webgl2") as Gl;
+      const OffscreenCtor = (globalThis as { OffscreenCanvas?: new (w: number, h: number) => { getContext: (id: string) => unknown } }).OffscreenCanvas;
+      if (OffscreenCtor) {
+        const offscreen = new OffscreenCtor(options.width, options.height);
+        gl = offscreen.getContext("webgl2") as Gl | null;
+      }
     } catch {
-      gl = canvas.getContext("webgl2" as never) as Gl;
+      // Note: fall back to the target canvas context below
+    }
+    if (!gl) {
+      gl = canvas.getContext("webgl2" as never) as unknown as Gl | null;
     }
 
     if (!gl) {
@@ -429,7 +436,7 @@ export class Model3dRenderer {
     }
   }
 
-  private getOrCreateShaderProgram(gl: Gl): Gl {
+  private getOrCreateShaderProgram(gl: Gl): object | null {
     if (this.program) return this.program;
 
     const vsSource = `

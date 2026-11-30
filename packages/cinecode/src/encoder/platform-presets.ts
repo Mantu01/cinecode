@@ -1,6 +1,5 @@
 import type { EncoderPreset, RenderFormat, VideoCodec } from "../core/types/config.js";
 import type { AudioMuxCodec } from "../core/output-plan.js";
-import { outputExtensionFor, outputPlanFor } from "../core/output-plan.js";
 import { validateCodecContainer } from "./index.js";
 
 export type PlatformPresetId =

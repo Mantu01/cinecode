@@ -1,4 +1,4 @@
-import { Command } from "commander";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pc } from "../output/palette.js";
@@ -92,11 +92,17 @@ export async function publishOutput(
   const target = path.join(finalDir, path.basename(resolvedOutput));
   const contentType = detectContentType(target);
 
-  const tempPath = `${target}.tmp.${Date.now()}.${Math.random().toString(36).slice(2)}`;
+  const tempPath = `${target}.tmp.${Date.now()}.${crypto.randomBytes(6).toString("hex")}`;
   try {
     fs.copyFileSync(resolvedOutput, tempPath);
     const handle = fs.openSync(tempPath, "r+");
-    try { fs.fsyncSync(handle); } catch { /* Note: fsync may be unsupported on this filesystem */ } finally { fs.closeSync(handle); }
+    try {
+      fs.fsyncSync(handle);
+    } catch {
+      // Note: fsync may be unsupported on this filesystem
+    } finally {
+      fs.closeSync(handle);
+    }
     try {
       fs.renameSync(tempPath, target);
     } catch (error) {
@@ -104,11 +110,17 @@ export async function publishOutput(
       if (code !== "EXDEV" && code !== "EACCES" && code !== "EPERM") throw error;
       fs.copyFileSync(tempPath, target);
       const copied = fs.statSync(target).size;
-      if (copied !== fs.statSync(tempPath).size) throw new Error(`cross-volume copy size mismatch for ${target}`);
+      if (copied !== fs.statSync(tempPath).size) {
+        throw new Error(`cross-volume copy size mismatch for ${target}`, { cause: error });
+      }
       fs.unlinkSync(tempPath);
     }
   } catch (err) {
-    try { fs.unlinkSync(tempPath); } catch { /* Note: ignore temp file unlink error on failure */ }
+    try {
+      fs.unlinkSync(tempPath);
+    } catch {
+      // Note: ignore temp file unlink error on failure
+    }
     return { success: false, target, message: `Failed atomic write: ${String(err)}` };
   }
 

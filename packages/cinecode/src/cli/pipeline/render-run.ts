@@ -1,17 +1,14 @@
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { join, dirname, resolve, isAbsolute, extname } from "node:path";
-import type { AudioPlacement, Composition, QualitySetting, VideoCodec, RenderFormat, PostProcessingConfig, PostProcessEffectConfig } from "../../core/types/index.js";
-import type { ManifestEntryBase } from "../../core/types/manifest.js";
+import type { AudioPlacement, Composition, QualitySetting, VideoCodec, RenderFormat } from "../../core/types/index.js";
 import { resolveVideoEncoding } from "../../core/quality.js";
 import type { AudioMuxCodec } from "../../audio/muxer.js";
 import { ensureDir, resolveOutputPath, startCompositionRender } from "../shared/shared.js";
-import { formatTime, type ProgressEvent } from "../../pipeline/progress.js";
-import type { RenderJob } from "../../pipeline/index.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { runReport } from "../output/run-report.js";
 import { resolveRenderParameters } from "../resolve/precedence.js";
 import { describeExplainReport, formatExplainReport } from "../resolve/explain.js";
-import { outputPlanFor, STREAM_FORMATS, OUTPUT_PLANS } from "../../core/output-plan.js";
+import { outputPlanFor } from "../../core/output-plan.js";
 import { assertRenderableFormat } from "../gate/format-preflight.js";
 import type { ProjectResolution } from "../resolve/project-resolver.js";
 import { runValidation } from "../gate/validation-engine.js";
@@ -93,7 +90,7 @@ import {
 } from "./render-run-aux.js";
 import { normalizeColorManagement } from "../shared/color-management.js";
 
-export type { RenderTargetItem };
+export { assertFormatFlags, type RenderTargetItem };
 
 export async function orchestrateRender(
   resolution: ProjectResolution,
@@ -159,7 +156,9 @@ export async function orchestrateRender(
   }
 
   for (const target of targets) {
-    console.log(`\n▶ ${target.kind === "scene" ? "Scene" : target.kind === "timeline" ? "Timeline" : "Composition"}: ${target.id} — ${target.name ?? target.id}`);
+    if (!runReport.isMachine()) {
+      runReport.diagnostic(`\n▶ ${target.kind === "scene" ? "Scene" : target.kind === "timeline" ? "Timeline" : "Composition"}: ${target.id} — ${target.name ?? target.id}`);
+    }
     audioPlacements.push(...(target.composition.audioPlacements ?? []));
 
     const { parameters, explain, preset } = resolveRenderParameters({
@@ -216,7 +215,7 @@ export async function orchestrateRender(
     }
 
     if (options.dryRun || options.explain) {
-      console.log(formatExplainReport(explain));
+      if (!runReport.isMachine()) runReport.diagnostic(formatExplainReport(explain));
       continue;
     }
 

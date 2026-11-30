@@ -7,8 +7,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cinecodeDir = path.join(root, "packages", "cinecode");
 const distManifest = path.join(cinecodeDir, "dist", "esm", "manifest", "index.js");
 const distTarget = path.join(cinecodeDir, "dist", "esm", "manifest", "target.js");
-const distResolver = path.join(cinecodeDir, "dist", "esm", "cli", "project-resolver.js");
-const distPrecedence = path.join(cinecodeDir, "dist", "esm", "cli", "precedence.js");
+const distResolver = path.join(cinecodeDir, "dist", "esm", "cli", "resolve", "project-resolver.js");
+const distPrecedence = path.join(cinecodeDir, "dist", "esm", "cli", "resolve", "precedence.js");
 const distBuilders = path.join(cinecodeDir, "dist", "esm", "core", "clips", "builders.js");
 
 if (!existsSync(distManifest) || !existsSync(distTarget)) {
@@ -226,7 +226,31 @@ export default defineMain({
   if (geomFlag.format !== "mkv") fail(`flag should beat entry: format expected mkv, got ${geomFlag.format}`);
 
   // 6. ProjectResolver targets() integration
-  const resolver = new ProjectResolver({ root: projectDir, timeline: "desktop" });
+  const validProjDir = path.join(tmpDir, "valid-project");
+  mkdirSync(path.join(validProjDir, "src"), { recursive: true });
+  writeFileSync(path.join(validProjDir, "package.json"), JSON.stringify({ type: "module" }));
+  writeFileSync(path.join(validProjDir, "cinecode.json"), JSON.stringify({ schemaVersion: 2, project: { entry: "./main.js" } }));
+  writeFileSync(
+    path.join(validProjDir, "src", "shared-comp.js"),
+    `export default {
+  name: "shared",
+  width: 1280,
+  height: 720,
+  fps: 30,
+  duration: 5,
+  rootTimeline: { tracks: [{ kind: "video", clips: [{ type: "solid", color: "#000000", start: 0, duration: 5 }] }] },
+};
+`,
+  );
+  writeFileSync(
+    path.join(validProjDir, "main.js"),
+    `import { defineMain } from ${JSON.stringify(pathToFileURL(distManifest).href)};
+export default defineMain({
+  timelines: [{ id: "desktop", file: "./src/shared-comp.js", width: 1920, height: 1080, fps: 60 }],
+});
+`,
+  );
+  const resolver = new ProjectResolver({ root: validProjDir, timeline: "desktop" });
   const targets = await resolver.targets();
   if (targets.length !== 1) fail(`expected 1 target from resolver, got ${targets.length}`);
   if (targets[0].id !== "desktop") fail(`expected desktop target, got ${targets[0].id}`);

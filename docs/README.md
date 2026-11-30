@@ -27,7 +27,7 @@ Welcome to the Cinecode documentation hub. This directory contains the canonical
 | --- | --- | --- |
 | [CLI Command Reference](command-reference.md) | Complete documentation for all 30 canonical CLI verbs, option flags, defaults, and aliases. | CLI Users & Automation |
 | [Machine Output Envelope](machine-output.md) | Single-document JSON envelope format emitted on `stdout` when `--json` is supplied. | Automation & Agent Tooling |
-| [Error Code Catalog](error-codes.md) | Exhaustive directory of all 94 `CCxxxx` error codes, descriptions, and actionable fix hints. | Developers & Debugging |
+| [Error Code Catalog](error-codes.md) | Exhaustive directory of registered `CCxxxx` error codes, descriptions, and actionable fix hints. | Developers & Debugging |
 
 ### 🎬 Media, Formats & Performance
 | Document | Purpose | Audience |
@@ -55,16 +55,16 @@ Every Cinecode project operates over four strictly isolated, non-overlapping pat
 - **`cacheDir`** (`.cinecode/cache/`): Render checkpoints, decoded audio buffers, chunk cache.
 
 ### Standard Exit Codes
-| Code | Category | Associated Error Codes |
-| --- | --- | --- |
-| `0` | Success | — |
-| `1` | General fatal / unhandled error | `CC9001`, `CC9002` |
-| `2` | Usage / syntax error | `CC1001`, `CC1003`, `CC1012` |
-| `3` | Validation / manifest error | `CC1002`, `CC1009`, `CC1010`, `CC1013` |
-| `4` | Pipeline / render error | `CC4001`–`CC4009` |
-| `5` | Audio / mixing error | `CC5001`, `CC5101` |
-| `6` | Resource / memory budget error | `CC7001` |
-| `130` | User abort (SIGINT) | — |
+
+See [Machine Output Envelope](machine-output.md) and [Error Code Catalog](error-codes.md) for the authoritative contract:
+
+- `0` — Success
+- `1` — Runtime failure (`CC4xxx`, `CC5xxx`, `CC9xxx`)
+- `2` — Usage / syntax error (`CC0001`, `CC1014`)
+- `3` — Validation / config / manifest error (`CC1xxx` except `CC1014`, `CC2xxx`, `CC3xxx`, `CC8xxx`)
+- `4` — Environment failure (`CC6xxx`, `CC7xxx` except `CC7001`)
+- `78` — Unsupported Node.js runtime (`CC7001`)
+- `130` — Cancelled via SIGINT (`CC4003`)
 
 ### Key CLI Commands
 ```bash
@@ -90,4 +90,4 @@ cinecode doctor --fix
 ### Stream Purity & Machine Mode
 - When `--json` is supplied, Cinecode writes **exactly one** valid JSON envelope to `stdout`.
 - Human progress, warnings, and diagnostic messages are written exclusively to `stderr`.
-- Machine envelope schema: `{ schemaVersion: 2, ok: boolean, command: string, result: {...}, warnings?: [...], degradations?: [...] }`.
+- Machine envelope schema (`schemaVersion: 1`): defined in [Machine Output Envelope](machine-output.md).

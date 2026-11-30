@@ -1,4 +1,4 @@
-import type { Composition, RenderFormat } from "../core/types/index.js";
+import type { RenderFormat } from "../core/types/index.js";
 import type { VideoEncoding } from "../core/quality.js";
 import { normalizeQuality, resolveVideoEncoding } from "../core/quality.js";
 import {

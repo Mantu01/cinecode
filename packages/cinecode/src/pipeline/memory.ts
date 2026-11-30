@@ -1,4 +1,3 @@
-import { freemem } from "node:os";
 import { createResourcePlan, type ResourcePlan } from "./resource-planner.js";
 
 export type MemoryStatus = "ok" | "warning" | "over-budget";
@@ -17,8 +16,6 @@ export interface MemoryBudgetOptions {
 
 export const DEFAULT_MEMORY_BUDGET_BYTES = 256 * 1024 * 1024;
 export const DEFAULT_RENDER_BUDGET_BYTES = 512 * 1024 * 1024;
-const MIN_RENDER_BUDGET_BYTES = 32 * 1024 * 1024;
-const AVAILABLE_MEMORY_SHARE = 0.25;
 
 export function createMemoryBudget(options: MemoryBudgetOptions = {}): MemoryBudget {
   const maxBytesPerChunk = Math.max(16 * 1024 * 1024, options.maxBytesPerChunk ?? DEFAULT_MEMORY_BUDGET_BYTES);
@@ -214,18 +211,6 @@ export function resolveTransportBudget(input: TransportBudgetInput): TransportBu
     description: plan.summary,
     plan,
   };
-}
-
-function availableMemoryBytes(): number {
-  const processMemory = (process as { availableMemory?: () => number }).availableMemory;
-  if (typeof processMemory === "function") {
-    try {
-      return processMemory();
-    } catch {
-      // Note: fall through to the OS view
-    }
-  }
-  return freemem();
 }
 
 export class MemoryBudgetError extends Error {

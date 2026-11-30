@@ -15,8 +15,10 @@ export async function renderCommand(options: RenderCliOptions): Promise<void> {
   }
   if (options.listPresets) {
     const presets = listPresets();
-    for (const preset of presets) {
-      console.log(`${preset.id.padEnd(26)} ${preset.width}x${preset.height}@${preset.fps} ${preset.format}/${preset.video.codec} CRF ${preset.video.crf} — ${preset.description}`);
+    if (!runReport.isMachine()) {
+      for (const preset of presets) {
+        runReport.diagnostic(`${preset.id.padEnd(26)} ${preset.width}x${preset.height}@${preset.fps} ${preset.format}/${preset.video.codec} CRF ${preset.video.crf} — ${preset.description}`);
+      }
     }
     runReport.result({ presets });
     runReport.note(`${presets.length} preset(s) listed`);

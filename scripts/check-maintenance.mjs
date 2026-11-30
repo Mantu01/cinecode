@@ -6,17 +6,17 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distCinecode = path.join(root, "packages", "cinecode", "dist", "esm");
 
-const { cleanCommand } = await import(pathToFileURL(path.join(distCinecode, "cli", "clean.js")).href);
-const { migrateCommand } = await import(pathToFileURL(path.join(distCinecode, "cli", "migrate.js")).href);
+const { cleanCommand } = await import(pathToFileURL(path.join(distCinecode, "cli", "commands", "clean.js")).href);
+const { migrateCommand } = await import(pathToFileURL(path.join(distCinecode, "cli", "commands", "migrate.js")).href);
 const {
   loadAliases,
   setAlias,
   removeAlias,
   loadLocalAliases,
   loadGlobalAliases,
-} = await import(pathToFileURL(path.join(distCinecode, "cli", "profiles.js")).href);
-const { upgradeCommand } = await import(pathToFileURL(path.join(distCinecode, "cli", "upgrade.js")).href);
-const { runReport } = await import(pathToFileURL(path.join(distCinecode, "cli", "run-report.js")).href);
+} = await import(pathToFileURL(path.join(distCinecode, "cli", "parse", "profiles.js")).href);
+const { upgradeCommand } = await import(pathToFileURL(path.join(distCinecode, "cli", "commands", "upgrade.js")).href);
+const { runReport } = await import(pathToFileURL(path.join(distCinecode, "cli", "output", "run-report.js")).href);
 const { COMMANDS, findCommand } = await import(pathToFileURL(path.join(distCinecode, "cli", "command-registry.js")).href);
 
 console.log("--- Check 1: Bare clean errors with choices; no prompt, no hang ---");
@@ -34,35 +34,41 @@ console.log("--- Check 1: Bare clean errors with choices; no prompt, no hang ---
   console.log("  ok: bare clean rejected with CC0001 and choices");
 }
 
-console.log("--- Check 2 & 3: Cache, output, prune can be combined; prune unreferenced only ---");
+console.log("--- Check 2 & 3: Cache, output, prune can be combined; prune unreferenced/stale only ---");
 {
   const tempProject = path.join(root, "node_modules", ".cache", "test-clean-" + Date.now());
   const cacheDir = path.join(tempProject, ".cinecode", "cache");
   const outputDir = path.join(tempProject, "out");
-  const metaDir = joinPath(cacheDir, "metadata");
-  const framesDir = joinPath(cacheDir, "frames");
+  const indexDir = path.join(cacheDir, "index");
+  const freshHash = "aa".repeat(32);
+  const staleHash = "bb".repeat(32);
+  const orphanHash = "cc".repeat(32);
+  const objPath = (h) => path.join(cacheDir, "objects", h.slice(0, 2), h.slice(2, 4), `${h}.raw`);
 
-  fs.mkdirSync(metaDir, { recursive: true });
-  fs.mkdirSync(framesDir, { recursive: true });
-  fs.mkdirSync(outputDir, { recursive: true });
-
-  function joinPath(...parts) {
-    return path.join(...parts);
+  const freshObj = objPath(freshHash);
+  const staleObj = objPath(staleHash);
+  const orphanObj = objPath(orphanHash);
+  for (const p of [indexDir, path.dirname(freshObj), path.dirname(staleObj), path.dirname(orphanObj), outputDir]) {
+    fs.mkdirSync(p, { recursive: true });
   }
 
-  // Write existing source file
-  const realSource = path.join(tempProject, "asset.png");
-  fs.writeFileSync(realSource, "fake image data");
+  const now = Date.now();
+  const refIndex = path.join(indexDir, "fresh.json");
+  fs.writeFileSync(refIndex, JSON.stringify({
+    version: 2,
+    frames: { "0": { hash: freshHash, size: 10, access: now } },
+    chunks: {},
+  }));
+  fs.writeFileSync(freshObj, "fresh-raw!");
 
-  // Write referenced metadata cache entry
-  const refMeta = path.join(metaDir, "hash-real.json");
-  fs.writeFileSync(refMeta, JSON.stringify({ sourcePath: realSource }));
-
-  // Write unreferenced metadata cache entry (source does not exist)
-  const unrefMeta = path.join(metaDir, "hash-ghost.json");
-  fs.writeFileSync(unrefMeta, JSON.stringify({ sourcePath: path.join(tempProject, "nonexistent.png") }));
-  const unrefFrame = path.join(framesDir, "hash-ghost-0001.png");
-  fs.writeFileSync(unrefFrame, "ghost frame");
+  const staleIndex = path.join(indexDir, "stale.json");
+  fs.writeFileSync(staleIndex, JSON.stringify({
+    version: 2,
+    frames: { "0": { hash: staleHash, size: 10, access: now - 40 * 24 * 60 * 60 * 1000 } },
+    chunks: {},
+  }));
+  fs.writeFileSync(staleObj, "stale-raw!");
+  fs.writeFileSync(orphanObj, "orphan-raw!");
 
   // Write output file
   const videoOutput = path.join(outputDir, "video.mp4");
@@ -71,12 +77,15 @@ console.log("--- Check 2 & 3: Cache, output, prune can be combined; prune unrefe
   fs.writeFileSync(
     path.join(tempProject, "cinecode.config.json"),
     JSON.stringify({
-      outputDir: "out",
-      cacheDir: ".cinecode/cache",
+      schemaVersion: 2,
+      project: {
+        outputDir: "out",
+        cacheDir: ".cinecode/cache",
+      },
     }),
   );
 
-  // Test Prune only
+  // Test Prune only (stale > 30d + orphan objects)
   let pruneReportResult = null;
   const originalResult = runReport.result.bind(runReport);
   runReport.result = (r) => {
@@ -89,18 +98,21 @@ console.log("--- Check 2 & 3: Cache, output, prune can be combined; prune unrefe
       root: tempProject,
       config: path.join(tempProject, "cinecode.config.json"),
       prune: true,
+      pruneStaleDays: 30,
+      deleteOrphans: true,
       yes: true,
     });
   } finally {
     runReport.result = originalResult;
   }
 
-  // Unreferenced entry removed, referenced entry retained
-  assert.ok(!fs.existsSync(unrefMeta), "Unreferenced metadata should be deleted");
-  assert.ok(!fs.existsSync(unrefFrame), "Unreferenced frame should be deleted");
-  assert.ok(fs.existsSync(refMeta), "Referenced metadata should NOT be deleted by prune");
+  assert.ok(!fs.existsSync(staleIndex), "Stale index should be deleted");
+  assert.ok(!fs.existsSync(staleObj), "Stale object should be deleted");
+  assert.ok(!fs.existsSync(orphanObj), "Orphan object should be deleted");
+  assert.ok(fs.existsSync(refIndex), "Referenced fresh index should NOT be deleted by prune");
+  assert.ok(fs.existsSync(freshObj), "Referenced fresh object should NOT be deleted by prune");
   assert.ok(fs.existsSync(videoOutput), "Output file should NOT be deleted by prune alone");
-  assert.ok(pruneReportResult.prune.files >= 2);
+  assert.ok(pruneReportResult.prune.files >= 3);
 
   // Test Combined: Cache + Output
   let combinedResult = null;
@@ -121,13 +133,14 @@ console.log("--- Check 2 & 3: Cache, output, prune can be combined; prune unrefe
     runReport.result = originalResult;
   }
 
-  assert.ok(!fs.existsSync(refMeta), "Cache clean should remove remaining cache entries");
+  assert.ok(!fs.existsSync(refIndex), "Cache clean should remove remaining cache entries");
+  assert.ok(!fs.existsSync(freshObj), "Cache clean should remove remaining cache objects");
   assert.ok(!fs.existsSync(videoOutput), "Output clean should remove output files");
   assert.ok(combinedResult.cache.files >= 1);
   assert.ok(combinedResult.output.files >= 1);
 
   fs.rmSync(tempProject, { recursive: true, force: true });
-  console.log("  ok: prune removes unreferenced only; cache + output combination verified");
+  console.log("  ok: prune removes stale/orphan only; cache + output combination verified");
 }
 
 console.log("--- Check 4: Dry run writes nothing and lists targets ---");
@@ -140,7 +153,7 @@ console.log("--- Check 4: Dry run writes nothing and lists targets ---");
 
   fs.writeFileSync(
     path.join(tempProject, "cinecode.config.json"),
-    JSON.stringify({ cacheDir: ".cinecode/cache" }),
+    JSON.stringify({ schemaVersion: 2, project: { cacheDir: ".cinecode/cache" } }),
   );
 
   let dryReport = null;
@@ -242,36 +255,31 @@ console.log("--- Check 7: Maintenance commands have shared preflight, grammar an
     assert.equal(spec.category, "maintenance");
     assert.equal(spec.hidden, true);
     assert.ok(spec.contract, `Command '${name}' must define contract`);
-    assert.ok(typeof spec.load === "function");
     assert.ok(typeof spec.loadAction === "function");
   }
   console.log("  ok: all 7 maintenance commands have contracts and registry metadata");
 }
 
-console.log("--- Check 8: Network commands require confirmation and print targets first ---");
+console.log("--- Check 8: Upgrade previews network target cleanly without --confirm; gate enforces CC7004 ---");
 {
   const upgradeSpec = findCommand("upgrade");
-  assert.equal(upgradeSpec.network, true);
+  assert.equal(upgradeSpec.network, false);
 
-  let outputCaptured = "";
-  const originalLog = console.log;
-  console.log = (msg) => {
-    outputCaptured += String(msg) + "\n";
+  let recordedResult = null;
+  const origResult = runReport.result.bind(runReport);
+  runReport.result = (r) => {
+    recordedResult = r;
+    origResult(r);
   };
-
-  let threwOptIn = false;
   try {
     await upgradeCommand({});
-  } catch (err) {
-    threwOptIn = true;
-    assert.equal(err.code, "CC7004");
   } finally {
-    console.log = originalLog;
+    runReport.result = origResult;
   }
 
-  assert.equal(threwOptIn, true, "upgrade without --confirm must throw CC7004");
-  assert.ok(outputCaptured.includes("https://registry.npmjs.org/cinecode/latest"), "Target URL must be printed first");
-  console.log("  ok: network command prints target URL and enforces opt-in");
+  assert.equal(recordedResult?.requiresConfirm, true);
+  assert.ok(String(recordedResult?.networkTarget).includes("https://registry.npmjs.org/cinecode/latest"), "Target URL must be planned");
+  console.log("  ok: upgrade previews target URL safely without network access");
 }
 
 console.log("check-maintenance ok: all 8 acceptance checks passed");

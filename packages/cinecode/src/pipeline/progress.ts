@@ -55,7 +55,7 @@ const DEFAULT_PHASE_WEIGHTS: Readonly<Record<RenderStage, number>> = {
   done: 1,
 };
 
-function createEma(alpha: number): EmaState {
+function createEma(_alpha: number): EmaState {
   return { value: null, samples: 0 };
 }
 

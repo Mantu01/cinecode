@@ -6,8 +6,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cinecodeDir = path.join(root, "packages", "cinecode");
 const distPlan = path.join(cinecodeDir, "dist", "esm", "core", "output-plan.js");
-const distPrecedence = path.join(cinecodeDir, "dist", "esm", "cli", "precedence.js");
-const distReporter = path.join(cinecodeDir, "dist", "esm", "cli", "reporter.js");
+const distPrecedence = path.join(cinecodeDir, "dist", "esm", "cli", "resolve", "precedence.js");
+const distReporter = path.join(cinecodeDir, "dist", "esm", "cli", "output", "reporter-artifact.js");
 const distSchema = path.join(cinecodeDir, "dist", "esm", "config", "json-schema.js");
 const distErrors = path.join(cinecodeDir, "dist", "esm", "errors", "codes.js");
 

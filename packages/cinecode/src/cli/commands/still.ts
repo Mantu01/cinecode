@@ -1,7 +1,5 @@
-import { Command } from "commander";
 import { existsSync, statSync } from "node:fs";
 import { resolve, extname } from "node:path";
-import { assertExclusive } from "../shared/usage-error.js";
 import { renderStill, setMediaCacheForRenderer } from "../../renderer/engine.js";
 import { runReport } from "../output/run-report.js";
 import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
@@ -13,7 +11,6 @@ import { STILL_FORMATS, outputPlanFor, type RenderFormat } from "../../core/outp
 import { assertRenderableFormat } from "../gate/format-preflight.js";
 import { encodeStillImage, type StillImageFormat } from "../../encoder/outputs.js";
 import { withAtomicOutput } from "../../encoder/output.js";
-import { TIME_GRAMMAR } from "../../core/time-input.js";
 import { parseTimeArgument } from "../shared/shared.js";
 
 export interface StillOptions {

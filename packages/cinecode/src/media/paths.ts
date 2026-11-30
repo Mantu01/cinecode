@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { CinecodeConfig } from "../core/types/index.js";
 import { createError, ErrorCode } from "../errors/codes.js";
-import { runReport } from "../cli/output/run-report.js";
+import { emitDiagnosticNote } from "../observability/notes.js";
 
 /** Converts backslashes to forward slashes for POSIX-compliant relative paths. */
 export function toPosixPath(filePath: string): string {
@@ -144,7 +144,7 @@ export function resolveMediaFilePath(
         );
       }
       if (options.reportNote !== false) {
-        runReport.note(`Resolved co-located media "${ref}" from ${canonicalMedia}`);
+        emitDiagnosticNote(`Resolved co-located media "${ref}" from ${canonicalMedia}`);
       }
       return canonicalMedia;
     }
@@ -191,7 +191,7 @@ export function resolveMediaFilePath(
         );
       }
       if (options.reportNote !== false) {
-        runReport.note(`Resolved co-located media "${ref}" from ${canonicalSource}`);
+        emitDiagnosticNote(`Resolved co-located media "${ref}" from ${canonicalSource}`);
       }
       return canonicalSource;
     }

@@ -1,4 +1,3 @@
-import { Command } from "commander";
 import { readdir, rm, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pc } from "../output/palette.js";

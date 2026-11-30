@@ -1,4 +1,3 @@
-import { Command } from "commander";
 import { join, resolve } from "node:path";
 import type { CinecodeConfig, Composition } from "../../core/types/index.js";
 import { compositionTotalFrames } from "../../core/time/index.js";
@@ -15,7 +14,7 @@ import { createProjectResolver, reportResolution } from "../resolve/project-reso
 import { renderImageBuffer } from "../../renderer/image.js";
 import { encodeWavBuffer } from "../../audio/muxer.js";
 import { multiSelect, type SelectItem } from "../shared/prompt-select.js";
-import { OUTPUT_SUBDIRS, ensureDir, resolveOutputPath } from "../shared/shared.js";
+import { OUTPUT_SUBDIRS, resolveOutputPath } from "../shared/shared.js";
 import { formatTime } from "../../pipeline/progress.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { runReport } from "../output/run-report.js";

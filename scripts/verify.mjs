@@ -14,6 +14,16 @@ execFileSync(process.execPath, [path.join(root, "scripts", "check-source.mjs")],
   stdio: "inherit",
 });
 
+execFileSync(process.execPath, [path.join(root, "scripts", "gate", "ignored-sources.mjs")], {
+  cwd: root,
+  stdio: "inherit",
+});
+
+execFileSync(process.execPath, [path.join(root, "scripts", "gate", "boundaries.mjs")], {
+  cwd: root,
+  stdio: "inherit",
+});
+
 execFileSync(process.execPath, [path.join(root, "scripts", "check-errors.mjs")], {
   cwd: root,
   stdio: "inherit",

@@ -57,17 +57,19 @@ if (process.argv.includes("--test-injection")) {
   const tempFile = path.join(tempDir, "temp-test-console-write.ts");
   const testSample = "export function bad() { console.log('bad write'); }";
   fs.writeFileSync(tempFile, testSample);
+  let caught = false;
   try {
     const tempViolations = checkConsoleWrites([tempDir]).filter((v) => v.file.includes("temp-test-console-write"));
-    if (tempViolations.length === 0) {
-      console.error("FAIL: Console write gate failed to catch injected violation");
-      process.exit(1);
-    }
-    console.log("PASS: Console write gate caught injected violation cleanly");
-    process.exit(0);
+    caught = tempViolations.length > 0;
   } finally {
     fs.rmSync(tempFile, { force: true });
   }
+  if (!caught) {
+    console.error("FAIL: Console write gate failed to catch injected violation");
+    process.exit(1);
+  }
+  console.log("PASS: Console write gate caught injected violation cleanly");
+  process.exit(0);
 }
 
 if (process.argv[1] && process.argv[1].endsWith("console-writes.mjs")) {

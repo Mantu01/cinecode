@@ -1,4 +1,3 @@
-import { Command } from "commander";
 import { createError, ErrorCode } from "../../errors/codes.js";
 import { runReport } from "../output/run-report.js";
 import { performance } from "node:perf_hooks";

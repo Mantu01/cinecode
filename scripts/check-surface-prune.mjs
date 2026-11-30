@@ -30,8 +30,8 @@ function fail(name, msg) {
 // 1. Network isolation static scan
 {
   const allowedFiles = new Set([
-    "cli/media-download.ts",
-    "cli/upgrade.ts",
+    "cli/pipeline/media-download.ts",
+    "cli/commands/upgrade.ts",
     "dev/server.ts",
     "media/cloud-source.ts",
   ]);

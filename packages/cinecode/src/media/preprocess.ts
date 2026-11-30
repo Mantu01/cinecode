@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { resolveBinary } from "../binary/resolver.js";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { mkdir, rm, stat } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import type { VideoEditOptions } from "../core/types/clips.js";
 
 export type { VideoEditOptions };

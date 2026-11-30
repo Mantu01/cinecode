@@ -9,7 +9,7 @@ const distDefinitions = path.join(cinecodeDir, "dist", "esm", "core", "define", 
 const distManifest = path.join(cinecodeDir, "dist", "esm", "manifest", "index.js");
 const distValidation = path.join(cinecodeDir, "dist", "esm", "manifest", "validation.js");
 const distTarget = path.join(cinecodeDir, "dist", "esm", "manifest", "target.js");
-const distRender = path.join(cinecodeDir, "dist", "esm", "cli", "render.js");
+const distRender = path.join(cinecodeDir, "dist", "esm", "cli", "pipeline", "render-run.js");
 const distSchema = path.join(cinecodeDir, "dist", "esm", "config", "json-schema.js");
 const distErrors = path.join(cinecodeDir, "dist", "esm", "errors", "codes.js");
 
@@ -121,6 +121,7 @@ export default defineSound("fixed", (ctx) => {}, { duration: 1.0 });
   // 3. Audio placement model: one bed per timeline, starting at 0, spanning duration with gain
   const placementProject = {
     rootDir: tmpDir,
+    entryPath: path.join(tmpDir, "main.js"),
     config: { video: { fps: 30 } },
     manifest: {
       audio: [

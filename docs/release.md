@@ -108,7 +108,7 @@ All four locations must agree on every release. Automated check `pnpm run check:
 
 1. **Commands & CLI Options**:
    - Renamed or aliased commands remain supported for at least 1 minor version cycle.
-   - Deprecated commands emit structured warnings (`CC7001`) with clear replacement instructions in both human and `--json` machine outputs.
+   - Deprecated commands emit structured degradation warnings with clear replacement instructions in both human and `--json` machine outputs.
 2. **Configuration Keys**:
    - Deprecated keys are handled by `cinecode migrate` with automatic AST transformation rules.
 3. **Public API Exports**:

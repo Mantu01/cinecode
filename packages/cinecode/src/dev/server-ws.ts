@@ -270,12 +270,12 @@ export async function renderFrameForSession(
     session.isRendering = false;
     if (context.sessions.get(session.client.id) !== session) {
       session.pendingFrame = null;
-      return;
-    }
-    const next = session.pendingFrame;
-    session.pendingFrame = null;
-    if (next) {
-      void renderFrameForSession(context, session, next.frame, next.scale, next.generation);
+    } else {
+      const next = session.pendingFrame;
+      session.pendingFrame = null;
+      if (next) {
+        void renderFrameForSession(context, session, next.frame, next.scale, next.generation);
+      }
     }
   }
 }

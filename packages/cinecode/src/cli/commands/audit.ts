@@ -1,4 +1,3 @@
-import type { Command } from "commander";
 import { pc } from "../output/palette.js";
 import { runSecurityAudit } from "../security/scanner.js";
 import { createError, ErrorCode } from "../../errors/index.js";

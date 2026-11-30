@@ -129,7 +129,9 @@ try {
     "output/.gitkeep",
     "package.json",
     "README.md",
+    "src/components/title-card.ts",
     "src/scenes/intro.ts",
+    "src/timelines/main.ts",
     "tsconfig.json",
   ].sort();
   assert.deepEqual(actualFiles, expectedFiles, "Scaffolded file set must match exact documented list");
@@ -139,10 +141,8 @@ try {
     "dev",
     "preview",
     "render",
-    "render:all",
     "still",
     "validate",
-    "clean",
     "typecheck",
   ].sort();
   const actualScripts = Object.keys(projectPkg.scripts ?? {}).sort();

@@ -10,7 +10,7 @@ import { collectPreviewHealth } from "./preview.js";
 import { collectResourcesHealth } from "./resources.js";
 import { collectRootsHealth } from "./roots.js";
 import { collectRuntimeHealth } from "./runtime.js";
-import type { CollectHealthOptions, HealthReport, HealthSection } from "./types.js";
+import type { CollectHealthOptions, HealthReport } from "./types.js";
 
 export async function collectHealthReport(
   resolution?: ProjectResolution | null,

@@ -101,28 +101,9 @@ export function perlin3(x: number, y: number, z: number): number {
 
 export function createPerlin3(seed: number): (x: number, y: number, z: number) => number {
   const state = buildPermutation(seed);
-  const grad2Seeded = (hash: number, gx: number, gy: number): number => {
-    const g = GRADIENTS_2D[hash % GRADIENTS_2D.length]!;
-    return g[0]! * gx + g[1]! * gy;
-  };
   const grad3Seeded = (hash: number, gx: number, gy: number, gz: number): number => {
     const g = GRADIENTS_3D[hash % GRADIENTS_3D.length]!;
     return g[0]! * gx + g[1]! * gy + g[2]! * gz;
-  };
-  const noise2 = (x: number, y: number): number => {
-    const xi = Math.floor(x) & 255;
-    const yi = Math.floor(y) & 255;
-    const xf = x - Math.floor(x);
-    const yf = y - Math.floor(y);
-    const u = fade(xf);
-    const v = fade(yf);
-    const aa = state.perm[state.perm[xi]! + yi]!;
-    const ab = state.perm[state.perm[xi]! + yi + 1]!;
-    const ba = state.perm[state.perm[xi + 1]! + yi]!;
-    const bb = state.perm[state.perm[xi + 1]! + yi + 1]!;
-    const x1 = lerp(grad2Seeded(aa, xf, yf), grad2Seeded(ba, xf - 1, yf), u);
-    const x2 = lerp(grad2Seeded(ab, xf, yf - 1), grad2Seeded(bb, xf - 1, yf - 1), u);
-    return lerp(x1, x2, v);
   };
   const noise3 = (x: number, y: number, z: number): number => {
     const xi = Math.floor(x) & 255;

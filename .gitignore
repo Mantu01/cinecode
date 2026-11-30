@@ -40,14 +40,15 @@ yarn-error.log*
 .DS_Store
 *.pem
 .schema-hash
-plan
-.claude
+/plan/
+/packages/cinecode/plan/
+/.claude/
 # Spike scratch
-spikes
+/spikes/
 .cinecode
-example
-yt-videos
-.freebuff
+/example/
+/yt-videos/
+/.freebuff/
 
 # Media and log artifacts
 *.log
@@ -55,7 +56,7 @@ yt-videos
 *.webm
 
 # Generated build, cache and verification output
-output
+/output/
 verify-cache
 artifacts
 test-output
@@ -63,5 +64,6 @@ test-output
 packages/*/templates/*/node_modules
 packages/*/templates/*/dist
 packages/*/templates/*/.cinecode
-packages/*/templates/*/output
+packages/*/templates/*/output/*
+!packages/*/templates/*/output/.gitkeep
 packages/*/templates/*/verify-cache

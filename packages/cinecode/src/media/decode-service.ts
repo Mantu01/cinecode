@@ -421,7 +421,11 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
       const diskEntry = this.diskLru.get(key)!;
       this.currentDiskBytes -= diskEntry.bytes;
       this.diskLru.delete(key);
-      try { unlinkSync(diskEntry.filePath); } catch { /* Note: file might already be removed */ }
+      try {
+        unlinkSync(diskEntry.filePath);
+      } catch {
+        // Note: file might already be removed
+      }
     }
 
     while (this.currentMemoryBytes + bytes > this.memoryBudgetBytes && this.memoryLru.size > 0) {
@@ -443,7 +447,11 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
       const oldestDisk = this.diskLru.get(oldestDiskKey)!;
       this.diskLru.delete(oldestDiskKey);
       this.currentDiskBytes -= oldestDisk.bytes;
-      try { unlinkSync(oldestDisk.filePath); } catch { /* Note: file might already be removed */ }
+      try {
+        unlinkSync(oldestDisk.filePath);
+      } catch {
+        // Note: file might already be removed
+      }
       this.evictionCount++;
     }
 

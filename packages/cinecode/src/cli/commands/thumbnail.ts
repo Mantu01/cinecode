@@ -1,4 +1,3 @@
-import { Command } from "commander";
 import { join, resolve } from "node:path";
 import { mkdir } from "node:fs/promises";
 import type { Composition } from "../../core/types/index.js";

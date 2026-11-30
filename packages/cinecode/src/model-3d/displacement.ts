@@ -373,5 +373,5 @@ export function displaceCanvas(
     }
   }
 
-  targetCtx.putImageData(dstImg as any, 0, 0); // Note: Canvas ImageData type boundary
+  targetCtx.putImageData(dstImg as unknown as ImageData, 0, 0);
 }

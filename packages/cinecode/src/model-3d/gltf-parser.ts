@@ -329,7 +329,7 @@ export function toGLBScene(api: GLTFAPI): GLBScene {
 
 function buildAnimations(
   anims: Array<Record<string, unknown>>,
-  accessors: GLTFAccessor[],
+  _accessors: GLTFAccessor[],
 ): GLTFAnimation[] {
   return anims.map((anim) => ({
     name: anim.name as string | undefined,

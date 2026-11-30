@@ -34,7 +34,7 @@ export class GracefulDrainManager {
     process.once("SIGINT", () => handleSignal("SIGINT"));
   }
 
-  async executeDrain(signal = "SIGTERM"): Promise<void> {
+  async executeDrain(_signal = "SIGTERM"): Promise<void> {
     this.isDraining = true;
     let timedOut = false;
 

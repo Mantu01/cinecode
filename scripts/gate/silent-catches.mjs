@@ -75,17 +75,19 @@ if (process.argv.includes("--test-injection")) {
   const tempFile = path.join(srcDir, "temp-test-silent-catch.ts");
   const testSample = "try { doWork(); } catch { void 0; }";
   fs.writeFileSync(tempFile, testSample);
+  let caught = false;
   try {
     const tempViolations = checkSilentCatches(srcDir).filter((v) => v.file.includes("temp-test-silent-catch"));
-    if (tempViolations.length === 0) {
-      console.error("FAIL: Silent catch gate failed to catch injected violation");
-      process.exit(1);
-    }
-    console.log("PASS: Silent catch gate caught injected violation cleanly");
-    process.exit(0);
+    caught = tempViolations.length > 0;
   } finally {
     fs.rmSync(tempFile, { force: true });
   }
+  if (!caught) {
+    console.error("FAIL: Silent catch gate failed to catch injected violation");
+    process.exit(1);
+  }
+  console.log("PASS: Silent catch gate caught injected violation cleanly");
+  process.exit(0);
 }
 
 if (process.argv[1] && process.argv[1].endsWith("silent-catches.mjs")) {

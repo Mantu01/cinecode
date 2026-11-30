@@ -1,5 +1,4 @@
 import { Canvas } from "@napi-rs/canvas";
-import type { Composition } from "../core/types/index.js";
 import { frameFromPixels } from "./frame-format.js";
 
 export type FrameErrorPolicy = "placeholder" | "repeat-previous" | "abort";

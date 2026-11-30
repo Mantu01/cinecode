@@ -16,6 +16,7 @@ export function asManifestId(id: string, kind = "entry"): ManifestId {
 }
 
 const ILLEGAL = /[<>:"|?*]/;
+// eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const DRIVE = /^[A-Za-z]:/;
 const TRAILING = /[. ]$/;

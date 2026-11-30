@@ -11,6 +11,7 @@ import { outputPlanFor, OUTPUT_PLANS, STREAM_FORMATS } from "../../core/output-p
 import { createError, ErrorCode } from "../../errors/index.js";
 import { formatTime, type ProgressEvent } from "../../pipeline/progress.js";
 import type { RenderJob } from "../../pipeline/index.js";
+import { runReport } from "../output/run-report.js";
 import type { RenderCliOptions } from "./render-run.js";
 
 export interface RenderTargetItem {
@@ -88,13 +89,13 @@ export function attachProgress(job: RenderJob): void {
     const remaining = formatTime(event.remainingMs ?? 0);
     const fps = event.fps !== undefined ? ` | ${event.fps.toFixed(1)} fps` : "";
     const frame = event.totalFrames !== undefined ? ` | frame ${event.frame}/${event.totalFrames}` : "";
-    console.log(`[${event.stage.toUpperCase()}] ${event.percent}%${frame}${fps} | ${elapsed} elapsed | ~${remaining} remaining`);
+    if (!runReport.isMachine()) runReport.diagnostic(`[${event.stage.toUpperCase()}] ${event.percent}%${frame}${fps} | ${elapsed} elapsed | ~${remaining} remaining`);
   };
   job.on("progress", onProgress);
-  job.on("audio-start", () => console.log("[AUDIO] Mixing tracks..."));
-  job.on("audio-done", () => console.log("[AUDIO] Mixing complete"));
-  job.on("encoding", () => console.log("[ENCODING] Starting video encode..."));
-  job.on("done", (event) => console.log(`✓ ${event.message}`));
-  job.on("error", (event) => console.error(`✗ Error: ${event.message}`));
-  job.on("warning", (event) => console.warn(`⚠ Warning: ${event.message}`));
+  job.on("audio-start", () => { if (!runReport.isMachine()) runReport.diagnostic("[AUDIO] Mixing tracks..."); });
+  job.on("audio-done", () => { if (!runReport.isMachine()) runReport.diagnostic("[AUDIO] Mixing complete"); });
+  job.on("encoding", () => { if (!runReport.isMachine()) runReport.diagnostic("[ENCODING] Starting video encode..."); });
+  job.on("done", (event) => { if (!runReport.isMachine()) runReport.diagnostic(`✓ ${event.message}`); });
+  job.on("error", (event) => { if (!runReport.isMachine()) runReport.error(`✗ Error: ${event.message}`); });
+  job.on("warning", (event) => { if (!runReport.isMachine()) runReport.diagnostic(`⚠ Warning: ${event.message}`); });
 }

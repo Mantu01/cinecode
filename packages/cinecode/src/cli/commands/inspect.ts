@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { Command } from "commander";
 import type { VisualClip, AudioClip, SoundClip, Clip, Composition } from "../../core/types/index.js";
 import { parseTimeArgument, parseDurationArgument } from "../shared/shared.js";
 
@@ -13,12 +12,11 @@ export function manifestClipDurationFrames(value: unknown, fps: number): number 
 
 
 import { compositionTotalFrames, createConversion, durationToFrames } from "../../core/time/index.js";
-import { TIME_GRAMMAR } from "../../core/time-input.js";
 import { allClips } from "../../core/types/tracks.js";
 import { runReport } from "../output/run-report.js";
 import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
 import { resolveRenderParameters } from "../resolve/precedence.js";
-import { describeExplainReport, formatExplainReport } from "../resolve/explain.js";
+import { describeExplainReport } from "../resolve/explain.js";
 import { referenceWarnings } from "../../manifest/references.js";
 
 interface InspectOptions {

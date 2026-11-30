@@ -155,9 +155,9 @@ const MODEL3D_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height
 
 const SVG_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "src", "content", "width", "height", "fit", "color"];
 
-const PARTICLE_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "params"];
+const PARTICLE_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "params", "width", "height"];
 
-const NOISE_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "params"];
+const NOISE_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "params", "width", "height"];
 
 const VISUALIZER_KEYS: readonly string[] = [
   ...COMMON_VISUAL_KEYS,

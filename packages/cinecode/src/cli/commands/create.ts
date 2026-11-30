@@ -1,4 +1,3 @@
-import { Command } from "commander";
 import { spawnSync } from "node:child_process";
 import { resolve, dirname, join } from "node:path";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -33,7 +32,7 @@ function resolveScaffoldRunner(): { cmd: string; baseArgs: string[] } {
       }
     }
   } catch {
-    void 0;
+    // Note: create-cinecode is optional in standalone installs; fall back to workspace or npx
   }
 
   const localDistCli = resolve(__dirname, "../../../../create-cinecode/dist/esm/cli.js");
@@ -78,7 +77,7 @@ function getBlockingFiles(targetDir: string): string[] {
       blocking.push(entry.name);
     }
   } catch {
-    void 0;
+    // Note: unreadable target directory is handled by downstream scaffold checks
   }
   return blocking;
 }

@@ -108,7 +108,7 @@ try {
   console.log("--- Check 3: Protocol error on unknown/mutating messages ---");
   {
     const host = new PreviewHost({
-      config: { schemaVersion: 1 },
+      config: { schemaVersion: 2 },
       project: { manifest: { timelines: [{ id: "t1", name: "T1", file: "./main.js", duration: 1 }] }, rootDir: tempDir, config: {}, hasManifest: true, entryPath: "" },
       rootDir: tempDir,
       port: 0,
@@ -131,23 +131,23 @@ try {
     // Unknown message
     await host.dispatchWsMessage(mockClient, { type: "unknown:foo", version: 1 });
     assert.equal(isClosed, false, "Connection must remain open");
-    const err1 = sent.find((m) => m.type === "error" && m.code === "CC6001");
-    assert.ok(err1, "Must return CC6001 for unknown message");
+    const err1 = sent.find((m) => m.type === "error" && m.code === "CC1014");
+    assert.ok(err1, "Must return CC1014 for unknown message");
 
     // Mutation operation
     await host.dispatchWsMessage(mockClient, { type: "clip:update", clipId: "c1" });
     assert.equal(isClosed, false, "Connection must remain open on mutation rejection");
-    const err2 = sent.filter((m) => m.type === "error" && m.code === "CC6001");
-    assert.equal(err2.length, 2, "Must reject mutating operations with CC6001");
+    const err2 = sent.filter((m) => m.type === "error" && m.code === "CC1014");
+    assert.equal(err2.length, 2, "Must reject mutating operations with CC1014");
 
-    console.log("  ok: unknown/mutating messages produce CC6001 error while socket stays open");
+    console.log("  ok: unknown/mutating messages produce CC1014 error while socket stays open");
   }
 
-  // Check 4: Enforce backpressure (at most one in-flight frame; newer seek supersedes pending)
-  console.log("--- Check 4: Backpressure and seek superseding ---");
+  // Check 4: Enforce backpressure (at most one in-flight frame; newer request supersedes pending)
+  console.log("--- Check 4: Backpressure and frame request superseding ---");
   {
     const host = new PreviewHost({
-      config: { schemaVersion: 1 },
+      config: { schemaVersion: 2 },
       project: { manifest: { timelines: [] }, rootDir: tempDir, config: {}, hasManifest: true, entryPath: "" },
       rootDir: tempDir,
       port: 0,
@@ -157,26 +157,35 @@ try {
       mode: "preview",
     });
 
+    const sent = [];
     const session = {
-      client: { id: 1, ip: "127.0.0.1", send: () => {}, sendBinary: () => {}, close: () => {} },
+      client: { id: 1, ip: "127.0.0.1", send: (m) => sent.push(m), sendBinary: () => {}, close: () => {} },
       selectedNodeId: "t1",
       isRendering: true, // currently rendering
-      pendingSeek: null,
-      playing: false,
-      playTimer: null,
+      pendingFrame: null,
       currentFrame: 0,
+      generation: 0,
+      frameCache: new Map(),
+      cacheBytes: 0,
     };
     host.sessions.set(1, session);
 
-    // Send seek 5
+    // Mutating seek is forbidden in read-only mode
     await host.dispatchWsMessage(session.client, { type: "seek", frame: 5 });
-    assert.equal(session.pendingSeek?.frame, 5, "Pending seek must be 5");
+    assert.equal(sent.find((m) => m.type === "error")?.code, "CC1014", "Forbidden seek must return CC1014");
 
-    // Send seek 10 (supersedes seek 5)
-    await host.dispatchWsMessage(session.client, { type: "seek", frame: 10 });
-    assert.equal(session.pendingSeek?.frame, 10, "Pending seek must be 10 (superseded 5)");
+    // Request frame 5 under backpressure
+    host.requestFrame(session, 5, 0.5);
+    assert.equal(session.pendingFrame?.frame, 5, "Pending frame must be 5");
 
-    console.log("  ok: newer seek supersedes pending seek under backpressure");
+    // Request frame 10 and camera orbit (supersedes pending frame)
+    host.requestFrame(session, 10, 0.25);
+    assert.equal(session.pendingFrame?.frame, 10, "Pending frame must be 10 (superseded 5)");
+    await host.dispatchWsMessage(session.client, { type: "camera:orbit", theta: 45, phi: 30 });
+    assert.equal(session.pendingFrame?.frame, 10, "Camera orbit updates pending request generation at current frame");
+    assert.equal(session.generation, 3, "Generation must advance for each coalesced request");
+
+    console.log("  ok: newer frame request supersedes pending frame under backpressure");
   }
 
   // Check 5: Camera orbit changes preview only; project and render output unchanged
@@ -199,7 +208,7 @@ try {
   console.log("--- Check 6: Status reporting ---");
   {
     const host = new PreviewHost({
-      config: { schemaVersion: 1 },
+      config: { schemaVersion: 2 },
       project: { manifest: { timelines: [] }, rootDir: tempDir, config: {}, hasManifest: true, entryPath: "" },
       rootDir: tempDir,
       port: 0,

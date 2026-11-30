@@ -256,7 +256,7 @@ export function parseJsonPointCloud(data: string | unknown): PointCloudData {
 }
 
 export function parsePcdPointCloud(data: string | ArrayBuffer | Uint8Array): PointCloudData {
-  let headerText = "";
+  let headerText: string;
   let binaryOffset = -1;
   let buffer: Uint8Array;
 

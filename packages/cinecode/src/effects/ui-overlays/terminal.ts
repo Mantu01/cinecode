@@ -97,6 +97,7 @@ export function parseAnsi(text: string, palette: readonly string[] = ANSI_BASE):
     }
   };
 
+  // eslint-disable-next-line no-control-regex
   const pattern = /\u001b\[([0-9;]*)m/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;

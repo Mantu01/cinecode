@@ -196,12 +196,11 @@ if (COMMANDS.some((c) => c.name === "template" || c.aliases?.includes("template"
   fail("Command 'template' should not exist in registry");
 }
 
-// 5. Verify 8 forwarding aliases resolve
+// 5. Verify 7 forwarding aliases resolve
 const expectedAliases = [
   ["check", "validate"],
   ["create", "init"],
   ["health", "doctor"],
-  ["sync", "clean"],
   ["render-multi", "render"],
   ["media:list", "media"],
   ["media:download", "media"],
@@ -267,17 +266,20 @@ function checkSerializable(val, pathStr = "root") {
 checkSerializable(serialized);
 
 // 8. Verify gate enforcement
-const cleanCmd = COMMANDS.find((c) => c.name === "clean");
-if (cleanCmd) {
+const migrateCmd = COMMANDS.find((c) => c.name === "migrate");
+if (migrateCmd) {
   const tmpGateDir = path.join(root, ".tmp-registry-gate");
   try {
-    mkdirSync(tmpGateDir, { recursive: true });
-    writeFileSync(path.join(tmpGateDir, "cinecode.config.json"), "{}", "utf8");
-    await executeCommandWithGate(cleanCmd, [], { root: tmpGateDir, yes: false, force: false, interactive: false });
-    fail("Expected destructive command 'clean' without consent to throw CC1012");
+    mkdirSync(path.join(tmpGateDir, "src"), { recursive: true });
+    writeFileSync(path.join(tmpGateDir, "package.json"), JSON.stringify({ type: "module" }), "utf8");
+    writeFileSync(path.join(tmpGateDir, "src", "s.js"), "export default () => ({ tracks: [] });\n", "utf8");
+    writeFileSync(path.join(tmpGateDir, "main.js"), "export default { timelines: [{ id: 't1', file: './src/s.js' }] };\n", "utf8");
+    writeFileSync(path.join(tmpGateDir, "cinecode.config.json"), JSON.stringify({ schemaVersion: 2, project: { entry: "./main.js" } }), "utf8");
+    await executeCommandWithGate(migrateCmd, [], { root: tmpGateDir, config: path.join(tmpGateDir, "cinecode.config.json"), yes: false, force: false, interactive: false });
+    fail("Expected destructive command 'migrate' without consent to throw CC1012");
   } catch (err) {
     if (err?.code !== "CC1012") {
-      fail(`Expected 'clean' without consent to throw CC1012, got: ${err?.code || err}`);
+      fail(`Expected 'migrate' without consent to throw CC1012, got: ${err?.code || err}`);
     }
   } finally {
     try {
@@ -285,17 +287,17 @@ if (cleanCmd) {
     } catch {}
   }
 } else {
-  fail("Command 'clean' not found in registry for gate test");
+  fail("Command 'migrate' not found in registry for gate test");
 }
 
 const upgradeCmd = COMMANDS.find((c) => c.name === "upgrade");
 if (upgradeCmd) {
   try {
-    await executeCommandWithGate(upgradeCmd, [], { confirm: false });
-    fail("Expected network command 'upgrade' without confirm to throw CC7004");
+    await executeCommandWithGate({ ...upgradeCmd, network: true }, [], { confirm: false });
+    fail("Expected network command without confirm to throw CC7004");
   } catch (err) {
     if (err?.code !== "CC7004") {
-      fail(`Expected 'upgrade' without confirm to throw CC7004, got: ${err?.code || err}`);
+      fail(`Expected network command without confirm to throw CC7004, got: ${err?.code || err}`);
     }
   }
 } else {
@@ -325,4 +327,4 @@ if (errors > 0) {
   process.exit(1);
 }
 
-console.log(`check-registry ok: 30 canonical commands verified, 8 aliases, contracts, gate enforced`);
+console.log(`check-registry ok: 30 canonical commands verified, 7 aliases, contracts, gate enforced`);

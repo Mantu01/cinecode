@@ -18,7 +18,7 @@ my-film/
 
 ### Invariants:
 1. **Four distinct roots:** `sourceDir`, `mediaDir`, `outputDir`, and `cacheDir` must resolve to distinct, non-overlapping paths. None can be the project root or parent of another.
-2. **Deterministic discovery:** Root discovery resolves either the explicit `--root`, explicit `--config`, or traverses upward to find `cinecode.config.ts`. If not found, commands fail with coded error `CC1001`.
+2. **Deterministic discovery:** Root discovery resolves either the explicit `--root`, explicit `--config`, or traverses upward to find `cinecode.config.ts`. If not found or unreadable, commands fail with coded error `CC1005` (`CC1001` reports missing required fields inside a loaded config; see [Error Code Catalog](error-codes.md)).
 3. **No monorepo probing:** Scaffolding and commands never search parent monorepo directories for templates or configs.
 4. **Clean source tree:** Output and cache directories are ignored by default. Authored source and shipped media readme files are always tracked.
 
@@ -54,7 +54,7 @@ Rendered pixels follow a strict transfer contract across thread boundaries:
 4. **Direct pipe:** The main thread streams transferred frame views directly into ffmpeg's stdin without intermediate allocation.
 
 ### Memory Budgeting:
-- Total budget: Configured via `--memory-budget` or `render.memoryBudgetMb` (default 512 MB, or 25% of system RAM).
+- Total budget: Configured via `--memory-budget` or `render.memoryBudgetMb` (default `"1GB"` / `1024` MB in normalized config; planner fallback without an explicit budget uses 25% of available system RAM clamped between 64 MiB and 2 GiB).
 - In-flight worker chunk share: Capped at 40% of the budget, divided evenly across worker threads.
 - Encoder frame queue: The remaining 60% of the budget.
 - Chunk size automatically shrinks before concurrency is reduced, preventing out-of-memory crashes on 4K renders.

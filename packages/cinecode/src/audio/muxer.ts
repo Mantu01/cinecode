@@ -6,7 +6,6 @@ import type { PcmBitDepth } from "./encode.js";
 import {
   planMuxAudio,
   type AudioDurationAdjustment,
-  type MuxAudioFormat,
   type MuxAudioPlan,
   type MuxerOptions,
   type MuxResult,

@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cinecodeDir = path.join(root, "packages", "cinecode");
 const distRegistry = path.join(cinecodeDir, "dist", "esm", "cli", "command-registry.js");
-const distOptionParser = path.join(cinecodeDir, "dist", "esm", "cli", "option-parser.js");
+const distOptionParser = path.join(cinecodeDir, "dist", "esm", "cli", "parse", "option-parser.js");
 
 if (!existsSync(distRegistry) || !existsSync(distOptionParser)) {
   execFileSync(process.execPath, [path.join(cinecodeDir, "scripts", "build.mjs")], {

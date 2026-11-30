@@ -15,7 +15,7 @@ import {
 } from "../renderer/engine.js";
 import { tuneConcurrency, analyzeWorkload } from "./concurrency-tuner.js";
 import type { SharedDecodeService } from "../media/decode-service.js";
-import { createProgressReporter, type ProgressHandler } from "./progress.js";
+import { createProgressReporter } from "./progress.js";
 import { cleanupActiveTempFiles } from "../encoder/output.js";
 import { createCancellationController } from "./signals.js";
 import { createStrategySink, type FrameSink } from "./strategy-sinks.js";
@@ -48,7 +48,6 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
     composition,
     outputPath,
     cacheDir,
-    seed,
     chunkSize = DEFAULT_CHUNK_SIZE,
     overwrite,
     fresh,
@@ -56,7 +55,6 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
     toFrame,
     onProgress,
     silent = false,
-    recovery,
     memoryBudgetMb,
   } = options;
 
@@ -76,7 +74,7 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
     compositionHash,
     canonicalCache,
   } = prep;
-  let noCache = prep.noCache;
+  const noCache = prep.noCache;
 
   const warningHook = (message: string, stage: string): void => {
     void registry.runHook("onWarning", { message, stage });

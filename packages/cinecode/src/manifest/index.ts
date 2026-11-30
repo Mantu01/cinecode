@@ -1,31 +1,20 @@
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
 import type {
   AnyTrack,
-  AudioClip,
-  Clip,
   CinecodeConfig,
-  Composition,
   MainManifest,
   Timeline,
-  AudioPlacement,
 } from "../core/types/index.js";
-import type { AudioBuffer } from "../audio/types.js";
-import type { AudioDef, ImageDef, SceneDef, SoundContext } from "../core/define/definitions.js";
 import {
-  audioTrack as makeAudioTrack,
-  composition as makeComposition,
   timeline as makeTimeline,
   track as makeTrack,
 } from "../core/clips/builders.js";
-import { createConversion } from "../core/time/index.js";
-import { computeClipSpan } from "../core/validation/index.js";
-import { loadModuleFile, resolveEntryFile } from "./loader.js";
+import { resolveEntryFile } from "./loader.js";
 import { loadUserModuleNamespace } from "../loader/index.js";
 import { assertMainContract, deepFreezeManifest } from "./contract.js";
 import { assertDeterministicAuthoredModules } from "./determinism.js";
 import { idRule, type ManifestId } from "./ids.js";
-import { checkDeclaredDuration, computeTimelineContentDuration, compareDuration, type DurationComparison, type DurationStatus, type TimelineDurationResult } from "./duration.js";
+import { computeTimelineContentDuration } from "./duration.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import {
   parseAndValidateDuration,
@@ -33,7 +22,6 @@ import {
   type ManifestValidationOptions,
   type ManifestValidationResult,
 } from "./validation.js";
-import { resolveCompositionGeometry, applyCompositionGeometry } from "./target.js";
 
 export { defineMain } from "../core/define/definitions.js";
 export { deepFreezeManifest } from "./contract.js";
@@ -51,7 +39,7 @@ export interface ManifestProject {
   readonly moduleCache?: Map<string, unknown>;
 }
 
-export function normalizeManifest(raw: unknown, manifestPath = "main.ts"): MainManifest {
+export function normalizeManifest(raw: unknown, _manifestPath = "main.ts"): MainManifest {
   const manifest = (raw ?? {}) as MainManifest;
   return deepFreezeManifest({
     images: manifest.images ?? [],

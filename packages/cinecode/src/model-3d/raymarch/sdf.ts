@@ -61,7 +61,7 @@ export function sdMandelbulb(p: Vec3, power = 8, maxIterations = 8): number {
   for (let i = 0; i < maxIterations; i++) {
     dz = power * Math.pow(m, power - 1.0) * dz + 1.0;
 
-    let r = vec3Length(w);
+    const r = vec3Length(w);
     if (r > 2.0) break;
 
     let theta = Math.acos(Math.max(-1, Math.min(1, w[1] / (r || 1e-6))));
@@ -111,9 +111,9 @@ export function sdMengerSponge(p: Vec3, iterations = 4): number {
   let d = sdBox(p, [1, 1, 1]);
   let s = 1.0;
 
-  let x = p[0];
-  let y = p[1];
-  let z = p[2];
+  const x = p[0];
+  const y = p[1];
+  const z = p[2];
 
   for (let m = 0; m < iterations; m++) {
     const a = (x * s) % 2.0 - 1.0;

@@ -4,6 +4,9 @@ import type { Canvas, SKRSContext2D, ImageData } from "@napi-rs/canvas";
 import type { ExtractedFrame } from "../media/frames.js";
 import type { CubeTexture } from "../model-3d/environment/cubeMap.js";
 import type { MediaCache } from "../media/cache.js";
+import type { Model3dRenderer } from "../model-3d/renderer.js";
+import type { CompositionIndex } from "./engine-types.js";
+import type { Rect } from "./layout/engine.js";
 import { getProcessCacheRegistry, releaseSessionCaches } from "./cache-registry.js";
 import { clearMultiCameraCache } from "./multi-camera.js";
 
@@ -18,7 +21,7 @@ export function canvasPairBytes(pair: [Canvas, Canvas]): number {
 export interface FrameSurfaceState {
   readonly composition: object;
   readonly frame: number;
-  readonly rects: readonly any[];
+  readonly rects: readonly Rect[];
   readonly canvas: Canvas;
 }
 
@@ -41,13 +44,13 @@ export interface RenderSession {
   readonly noiseTextureCache: ByteBoundedCache<string, Canvas>;
   readonly skyboxCache: Map<string, Promise<CubeTexture>>;
   readonly videoFrameCanvasPool: ByteBoundedCache<string, Canvas>;
-  readonly model3dRendererCache: Map<string, any>;
+  readonly model3dRendererCache: Map<string, Model3dRenderer>;
   readonly chromaKeyCanvasCache: ByteBoundedCache<string, Canvas>;
   readonly scaledSurfaceCache: ByteBoundedCache<string, Canvas>;
   readonly matteCanvasPool: Map<string, Canvas>;
   readonly tempCanvasPool: Canvas[];
   readonly imageDataPool: Map<string, ImageData>;
-  readonly indexCache: WeakMap<object, any>;
+  readonly indexCache: WeakMap<object, CompositionIndex>;
 
   mediaCache: MediaCache | null;
   disableLocalVideoDecode: boolean;
@@ -108,13 +111,13 @@ export function createRenderSession(id?: string): RenderSession {
   const noiseTextureCache = new ByteBoundedCache<string, Canvas>(`${sessionId}:noise-textures`, canvasLimit, canvasBytes, undefined, globalService);
   const skyboxCache = new Map<string, Promise<CubeTexture>>();
   const videoFrameCanvasPool = new ByteBoundedCache<string, Canvas>(`${sessionId}:video-canvas-pool`, canvasLimit, canvasBytes, undefined, globalService);
-  const model3dRendererCache = new Map<string, any>();
+  const model3dRendererCache = new Map<string, Model3dRenderer>();
   const chromaKeyCanvasCache = new ByteBoundedCache<string, Canvas>(`${sessionId}:chromakey`, canvasLimit, canvasBytes, undefined, globalService);
   const scaledSurfaceCache = new ByteBoundedCache<string, Canvas>(`${sessionId}:scaled-surfaces`, canvasLimit, canvasBytes, undefined, globalService);
   const matteCanvasPool = new Map<string, Canvas>();
   const tempCanvasPool: Canvas[] = [];
   const imageDataPool = new Map<string, ImageData>();
-  const indexCache = new WeakMap<object, any>();
+  const indexCache = new WeakMap<object, CompositionIndex>();
 
   const allCaches = [
     imageCache,

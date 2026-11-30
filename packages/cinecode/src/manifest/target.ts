@@ -6,16 +6,13 @@ import type {
   RenderFormat,
   VideoCodec,
   AudioPlacement,
-  Timeline,
 } from "../core/types/index.js";
-import { composition as makeComposition, timeline as makeTimeline } from "../core/clips/builders.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { outputPlanFor, resolveOutputPlan, type ResolvedOutputPlan, STREAM_FORMATS, OUTPUT_PLANS } from "../core/output-plan.js";
 import { checkDeclaredDuration, computeTimelineContentDuration } from "./duration.js";
 import { createConversion, secondsToFrames } from "../core/time/convert.js";
 import {
   toSeconds,
-  timelineDurationSeconds,
   findEntry,
   assembleTimelineComposition,
   composeSceneComposition,

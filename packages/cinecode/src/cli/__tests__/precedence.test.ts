@@ -6,8 +6,7 @@ import { test } from "node:test";
 import { explicitPathsOf, normalizeConfig } from "../../config/schema.js";
 import { ErrorCode } from "../../errors/index.js";
 import { resolveRenderParameters } from "../resolve/precedence.js";
-import { formatExplainReport, describeExplainReport } from "../resolve/explain.js";
-import { validatePrecedenceConflicts } from "../resolve/precedence-validate.js";
+import { formatExplainReport } from "../resolve/explain.js";
 import { renderCommand } from "../commands/render.js";
 import { runReport } from "../output/run-report.js";
 

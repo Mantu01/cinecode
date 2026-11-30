@@ -19,10 +19,6 @@ interface StoredVoiceCacheEntry {
   ttlMs: number;
 }
 
-function entryPath(dir: string, voiceId: string): string {
-  return join(dir, `${voiceId}.json`);
-}
-
 export class VoiceCache {
   constructor(private readonly dir: string = VOICE_CACHE_DIR) {}
 

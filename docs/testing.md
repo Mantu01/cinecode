@@ -22,7 +22,7 @@ Cinecode enforces deterministic, self-contained verification tooling designed to
 The primary verification engine consists of focused check scripts chained in `scripts/verify.mjs`:
 
 1. **Source Check** (`check-source.mjs`): Asserts no Windows backslash import specifiers and no unsanctioned `shell: true` child process invocations.
-2. **Error Model** (`check-errors.mjs`): Validates 94 error codes (`CC0001`–`CC9002`), messages, fix hints, typed constructors, and exit codes.
+2. **Error Model** (`check-errors.mjs`): Validates every registered error code in [Error Code Catalog](error-codes.md), messages, fix hints, typed constructors, and exit codes.
 3. **Command Registry** (`check-registry.mjs`): Enforces 30 canonical commands, aliases, contracts, and parameter boundaries.
 4. **Option Parsing** (`check-options.mjs`): Validates 160+ options across all commands, pre-parser, and numeric bounds.
 5. **Preflight Pipeline** (`check-preflight.mjs`): Validates resolution order, discovery boundary, roots, write boundary, consent gates, and dry-run.

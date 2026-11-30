@@ -42,12 +42,14 @@
     "check:version-lockstep": "node scripts/check-version-lockstep.mjs",
     "check:acceptance": "node scripts/acceptance-sweep.mjs",
     "check:docs": "node scripts/check-docs.mjs",
+    "check:boundaries": "node scripts/gate/boundaries.mjs",
     "generate:docs": "node scripts/generate-docs.mjs",
     "verify": "node scripts/verify.mjs",
     "verify:artifact": "node scripts/gate/install-gate.mjs",
     "verify:artifact:full": "node scripts/gate/install-gate.mjs --full"
   },
   "devDependencies": {
+    "dependency-cruiser": "^18.9.0",
     "eslint": "^10.9.1",
     "prettier": "3.9.9",
     "turbo": "^2.11.7",

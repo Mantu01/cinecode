@@ -6,26 +6,36 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   verify:
-    name: Verify (${{ matrix.os }})
+    name: Verify (${{ matrix.os }}, Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    continue-on-error: ${{ matrix.node == '26.x' }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        node: [22.x]
+        node: ["22.x", "24.x"]
+        include:
+          - os: ubuntu-latest
+            node: "26.x"
+          - os: windows-latest
+            node: "26.x"
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v3
+        uses: pnpm/action-setup@v4
         with:
           version: 11.1.3
 
@@ -50,6 +60,9 @@ jobs:
       - name: Enforce clean working tree after build
         run: git diff --exit-code
 
+      - name: Check module boundaries
+        run: pnpm check:boundaries
+
       - name: Run verification suite
         run: node scripts/verify.mjs
 
@@ -61,6 +74,18 @@ jobs:
 
       - name: Run packed install gate
         run: node scripts/gate/install-gate.mjs --full
+
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-failure-${{ matrix.os }}-node-${{ matrix.node }}
+          path: |
+            output/
+            .cinecode/
+            **/*.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   test-suite:
     name: Package Test Harness (Deferred)

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Clip, Composition, Timeline, VisualClip } from "../../core/types/index.js";
+import type { Composition, Timeline, VisualClip } from "../../core/types/index.js";
 import { renderFrame } from "../engine.js";
 import { validateComposition } from "../../core/validation/index.js";
 

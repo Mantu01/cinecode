@@ -1,4 +1,3 @@
-import { Command } from "commander";
 import { mediaListCommand, type MediaListOptions } from "../pipeline/media-list.js";
 import { mediaDownloadCommand, type MediaDownloadOptions } from "../pipeline/media-download.js";
 

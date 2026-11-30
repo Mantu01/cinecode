@@ -32,8 +32,6 @@ export interface RenderProfiler {
 
 export function createRenderProfiler(): RenderProfiler {
   const totals = new Map<ProfilableStage, { ms: number; count: number }>();
-  let startedAt = 0;
-  let endedAt = 0;
 
   const add = (stage: ProfilableStage, ms: number): void => {
     const entry = totals.get(stage) ?? { ms: 0, count: 0 };
@@ -43,12 +41,8 @@ export function createRenderProfiler(): RenderProfiler {
   };
 
   return {
-    start() {
-      startedAt = performance.now();
-    },
-    end() {
-      endedAt = performance.now();
-    },
+    start() {},
+    end() {},
     measure(stage, fn) {
       const t0 = performance.now();
       try {

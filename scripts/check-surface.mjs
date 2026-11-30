@@ -43,12 +43,11 @@ for (const spec of COMMANDS) {
   }
 }
 
-// 2. Verify all 8 forwarding aliases resolve and emit deprecation warning on stderr
+// 2. Verify all 7 forwarding aliases resolve and emit deprecation warning on stderr
 const aliases = [
   "check",
   "create",
   "health",
-  "sync",
   "render-multi",
   "media:list",
   "media:download",
@@ -121,4 +120,4 @@ if (errors > 0) {
   process.exit(1);
 }
 
-console.log(`check-surface ok: contracts in help, 8 aliases verified, removed commands rejected, help partitioning ok`);
+console.log(`check-surface ok: contracts in help, 7 aliases verified, removed commands rejected, help partitioning ok`);

@@ -3,11 +3,6 @@ import { describe, it } from "node:test";
 import type { Composition, VisualClip } from "../../core/types/index.js";
 import { createRenderSession, renderFrame } from "../engine.js";
 
-// Documented golden output tolerance:
-// - Exact features (gradients, shapes, alpha masks, split-screen, incremental motion parity): max delta = 0
-// - Rasterized text (due to platform/OS font rendering & antialiasing differences): max delta <= 2 per channel
-const TEXT_MAX_CHANNEL_DIFF = 2;
-
 function getPixels(canvas: { getContext: (id: "2d") => any; width: number; height: number }): Uint8ClampedArray {
   return canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
 }

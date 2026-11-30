@@ -11,7 +11,7 @@ import type {
   VideoConfig,
 } from "../core/types/index.js";
 import { findMissingEnvVarsWithPaths, substituteEnvVarsDeep, type MissingEnvVar } from "./envsubst.js";
-import { resolveConfigInheritance, mergeConfigInheritance } from "./inherit.js";
+import { resolveConfigInheritance } from "./inherit.js";
 import { isUserModuleFile, loadUserModule } from "../loader/index.js";
 import { createError, ErrorCode, isCinecodeError } from "../errors/index.js";
 import { RESOLUTION_DIMENSIONS, SCHEMA_VERSION } from "./zod-schema.js";

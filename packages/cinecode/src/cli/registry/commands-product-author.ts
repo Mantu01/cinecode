@@ -1,7 +1,4 @@
-import { HARDWARE_ACCELERATION, QUALITY_SETTINGS, COLOR_SPACES } from "../../config/zod-schema.js";
 import { DEFAULTS } from "../../config/defaults.js";
-import { ALL_AUDIO_CODECS, ALL_VIDEO_CODECS, GIF_DITHER_MODES, OUTPUT_FORMATS } from "../../core/output-plan.js";
-import { listPresetIds } from "../../encoder/platform-presets.js";
 import type { CommandActionFunction, CommandSpec } from "./types.js";
 
 export const PRODUCT_AUTHOR_COMMANDS: readonly CommandSpec[] = [

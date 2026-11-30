@@ -18,7 +18,6 @@ let selected = null;
 let socket = null;
 let reconnectAttempts = 0;
 let retryTimer = null;
-let latestRequest = 0;
 let latestGeneration = -1;
 let pendingFrame = null;
 let objectUrl = null;
@@ -64,7 +63,6 @@ function resetView() {
 
 function selectNode(node) {
   selected = node;
-  latestRequest += 1;
   latestGeneration = -1;
   pendingFrame = null;
   state.kind = node.kind;

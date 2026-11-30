@@ -5,7 +5,6 @@ import {
   compositionTotalFrames,
   compositionConversion,
   resolveFrameWindow,
-  durationToFrames,
   secondsToFrame,
   frameToSeconds,
 } from "../../core/time/index.js";

@@ -1,6 +1,5 @@
 import earcut from "earcut";
 import opentype from "opentype.js";
-import type { MeshData } from "./mesh.js";
 
 export type ChamferProfile = "linear" | "round" | "convex" | "concave";
 
@@ -64,7 +63,6 @@ function sampleCubicBezier(
 export function pathCommandsToRings(commands: readonly opentype.PathCommand[]): GlyphRing[] {
   const rings: GlyphRing[] = [];
   let currentRing: ContourPoint[] = [];
-  let startPoint: ContourPoint = { x: 0, y: 0 };
   let currentPoint: ContourPoint = { x: 0, y: 0 };
 
   for (const cmd of commands) {
@@ -72,9 +70,8 @@ export function pathCommandsToRings(commands: readonly opentype.PathCommand[]): 
       if (currentRing.length >= 3) {
         rings.push({ points: currentRing, isHole: isClockwise(currentRing) });
       }
-      currentRing = [{ x: cmd.x, y: cmd.y }];
-      startPoint = { x: cmd.x, y: cmd.y };
-      currentPoint = startPoint;
+      currentPoint = { x: cmd.x, y: cmd.y };
+      currentRing = [currentPoint];
     } else if (cmd.type === "L") {
       currentPoint = { x: cmd.x, y: cmd.y };
       currentRing.push(currentPoint);

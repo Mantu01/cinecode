@@ -1,7 +1,7 @@
 import type { Composition, VisualClip } from "../core/types/index.js";
 import type { FrameConversion } from "../core/time/index.js";
 import { computeClipSpan } from "../core/validation/index.js";
-import { createError, ErrorCode, recordDegradation } from "../errors/index.js";
+import { ErrorCode, recordDegradation } from "../errors/index.js";
 import { resolveRegions, resolveLayout, drawRegionShadow, drawSourceIntoRegion, type SplitRegion } from "./pip.js";
 import { createContext, clearCanvas } from "./composite/engine.js";
 import { applyBlendMode } from "./shapes/index.js";

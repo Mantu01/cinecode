@@ -1,6 +1,4 @@
-import { DEFAULTS } from "../../config/defaults.js";
-import { ALL_AUDIO_CODECS, ALL_VIDEO_CODECS, STILL_FORMATS } from "../../core/output-plan.js";
-import { listPresetIds } from "../../encoder/platform-presets.js";
+import { STILL_FORMATS } from "../../core/output-plan.js";
 import type { CommandActionFunction, CommandSpec } from "./types.js";
 
 export const RESOURCE_COMMANDS: readonly CommandSpec[] = [

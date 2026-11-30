@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 import { ByteBudget, resolveTransportBudget, estimateFrameBytes, estimateChunkBytes } from "../memory.js";
-import { createWorkerManager, createChunks, createChunkIdentity, resolveConcurrency } from "../workers.js";
+import { createWorkerManager, createChunkIdentity, resolveConcurrency } from "../workers.js";
 import { analyzeWorkload, tuneConcurrency } from "../concurrency-tuner.js";
 import { renderVideo } from "../index.js";
 import type { Composition } from "../../core/types/index.js";

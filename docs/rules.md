@@ -28,7 +28,7 @@ Cinecode supports two authoring modes:
 
 1. **Project Mode (Standard):**
    - Config file: `cinecode.config.ts` (or `.js` / `.json`) at project root exporting `defineConfig({...})`.
-   - Manifest file: `main.ts` inside `sourceDir` exporting `defineMain({ images, audio, scenes, timelines })`.
+   - Manifest file: `project.entry` (default `./main.ts` at project root) exporting `defineMain({ images, audio, scenes, timelines })`.
    - Compositions and timelines are data-only references in `main.ts`; actual definitions live in referenced modular files under `sourceDir`.
 
 2. **File Mode (Standalone):**
@@ -51,15 +51,14 @@ Cinecode supports two authoring modes:
 
 1. **Stream Separation:** `stdout` is reserved strictly for machine output (e.g. `--json`). Human progress, diagnostics, spinners, and logs write strictly to `stderr`.
 2. **Machine Envelope:** When `--json` is passed, Cinecode emits **exactly one** valid JSON document on `stdout` matching the schema in [machine-output.md](machine-output.md).
-3. **Exit Codes:**
+3. **Exit Codes:** (defined in `src/cli/shared/exit-codes.ts`; see [machine-output.md](machine-output.md) and [error-codes.md](error-codes.md))
    - `0`: Success
-   - `1`: General fatal error (`CC9001`, `CC9002`)
-   - `2`: CLI usage / syntax error (`CC1001`, `CC1003`, `CC1012`)
-   - `3`: Validation error (`CC1002`, `CC1009`, `CC1010`, `CC1013`)
-   - `4`: Pipeline / render error (`CC4001` - `CC4009`)
-   - `5`: Audio / mixing error (`CC5001`, `CC5101`)
-   - `6`: Resource budget error (`CC7001`)
-   - `130`: Cancellation via SIGINT / AbortSignal
+   - `1`: Runtime failure (`CC4xxx`, `CC5xxx`, `CC9xxx`)
+   - `2`: Usage / syntax error (`CC0001`, `CC1014`)
+   - `3`: Validation / config / manifest error (`CC1xxx` except `CC1014`, `CC2xxx`, `CC3xxx`, `CC8xxx`)
+   - `4`: Environment failure (`CC6xxx`, `CC7xxx` except `CC7001`)
+   - `78`: Unsupported Node.js runtime (`CC7001`)
+   - `130`: Cancellation via SIGINT / AbortSignal (`CC4003`)
 
 ---
 

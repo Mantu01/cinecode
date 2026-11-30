@@ -49,7 +49,7 @@ const testMediaFile = path.join(mediaDir, "sample.txt");
 writeFileSync(testMediaFile, "sample-media-content");
 
 const config = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   sourceDir: "./src",
   mediaDir: "./media",
 };
@@ -57,7 +57,7 @@ const config = {
 const project = {
   manifest: {
     timelines: [
-      { id: "main", name: "<script>alert('xss')</script>Main", duration: 2, file: "./src/main.js" },
+      { id: "main", name: "<script>alert('xss')</script>Main", duration: 2, file: "./main.js" },
     ],
     scenes: [],
     images: [],
@@ -69,7 +69,10 @@ const project = {
   hasManifest: true,
 };
 
-writeFileSync(path.join(srcDir, "main.js"), "export default {};");
+writeFileSync(
+  path.join(srcDir, "main.js"),
+  'export default { name: "main", width: 320, height: 180, fps: 30, duration: 2, background: "#000000", audio: {}, rootTimeline: { tracks: [] } };\n',
+);
 
 try {
   // Check 1: Method guard rejects POST, PUT, PATCH, DELETE, OPTIONS with 405 and Allow header
@@ -271,30 +274,54 @@ try {
     console.log("  ok: shutdown cleanly releases all handles and ports");
   }
 
-  // Check 8: Non-loopback bind prints exactly one warning
+  // Check 8: Non-loopback bind requires allowNetwork and warns exactly once
   console.log("--- Check 8: Non-loopback warning exactly once ---");
   {
-    const warnings = [];
-    const origWarn = console.warn;
-    console.warn = (...args) => warnings.push(args.join(" "));
+    const unopted = new PreviewHost({
+      config,
+      project,
+      rootDir: tempDir,
+      port: 0,
+      host: "0.0.0.0",
+      hmr: false,
+      configPath: "",
+      mode: "preview",
+    });
+    await assert.rejects(
+      () => unopted.start(),
+      (err) => err?.code === "CC1012",
+      "Non-loopback host without allowNetwork must reject with CC1012",
+    );
+
+    const diagnostics = [];
+    const origStderrWrite = process.stderr.write.bind(process.stderr);
+    process.stderr.write = (chunk, encoding, cb) => {
+      diagnostics.push(typeof chunk === "string" ? chunk : chunk.toString());
+      if (typeof encoding === "function") encoding();
+      else if (typeof cb === "function") cb();
+      return true;
+    };
+    const host = new PreviewHost({
+      config,
+      project,
+      rootDir: tempDir,
+      port: 0,
+      host: "0.0.0.0",
+      allowNetwork: true,
+      hmr: false,
+      configPath: "",
+      mode: "preview",
+    });
     try {
-      const host = new PreviewHost({
-        config,
-        project,
-        rootDir: tempDir,
-        port: 0,
-        host: "0.0.0.0",
-        hmr: false,
-        configPath: "",
-        mode: "preview",
-      });
+      await host.start();
+      await host.stop();
       await host.start();
       await host.stop();
     } finally {
-      console.warn = origWarn;
+      process.stderr.write = origStderrWrite;
     }
 
-    const nonLoopbackWarnings = warnings.filter((w) => w.includes("non-loopback"));
+    const nonLoopbackWarnings = diagnostics.filter((w) => w.includes("non-loopback"));
     assert.equal(nonLoopbackWarnings.length, 1, `Expected exactly 1 non-loopback warning, got ${nonLoopbackWarnings.length}`);
     console.log("  ok: non-loopback bind prints exactly one warning");
   }

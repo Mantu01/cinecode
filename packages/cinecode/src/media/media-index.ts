@@ -5,7 +5,6 @@ import { readFile } from "node:fs/promises";
 import type { MediaMetadata, MediaCache } from "./cache.js";
 import { inspectMedia, getMediaType, getExtendedMediaType, type MediaFileType } from "./inspector.js";
 import { resolveMediaFilePath } from "./paths.js";
-import { createError, ErrorCode } from "../errors/index.js";
 import { recordDegradation } from "../errors/degradations.js";
 import type { MainManifest, Composition } from "../core/types/index.js";
 import type { ResolvedMedia } from "./resolver.js";

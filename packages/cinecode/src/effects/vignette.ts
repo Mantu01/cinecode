@@ -68,7 +68,7 @@ function buildVignetteMask(config: MaskConfig): Float32Array {
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const index = (y * width + x) * 4;
-      let strength = 0;
+      let strength: number;
       if (mode === "directional" && direction !== "all") {
         const horizontal = direction === "left" || direction === "right";
         const fromStart = direction === "left" || direction === "top";

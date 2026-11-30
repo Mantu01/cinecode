@@ -70,10 +70,10 @@ export const quat = {
     ]);
   },
   slerp(a: ArrayLike<number>, b: ArrayLike<number>, t: number): Float32Array {
-    let ax = a[0] ?? 0;
-    let ay = a[1] ?? 0;
-    let az = a[2] ?? 0;
-    let aw = a[3] ?? 1;
+    const ax = a[0] ?? 0;
+    const ay = a[1] ?? 0;
+    const az = a[2] ?? 0;
+    const aw = a[3] ?? 1;
     let bx = b[0] ?? 0;
     let by = b[1] ?? 0;
     let bz = b[2] ?? 0;

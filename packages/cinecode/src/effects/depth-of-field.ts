@@ -18,7 +18,6 @@ export interface DepthOfFieldParams {
 }
 
 export function depthOfField(input: EffectInput, params: DepthOfFieldParams): void {
-  const { width, height } = input;
   const focusDistance = params.focusDistance ?? 0.5;
   const aperture = params.aperture ?? 10;
 

@@ -1,4 +1,3 @@
-import type { Command } from "commander";
 import { formatCapabilityReport } from "../../media/formats.js";
 import { runReport } from "../output/run-report.js";
 

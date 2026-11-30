@@ -4,16 +4,19 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cinecodeSrc = path.join(root, "packages", "cinecode", "src");
+const enumFile = path.join(cinecodeSrc, "errors", "code-enum.ts");
+const catalogFile = path.join(cinecodeSrc, "errors", "catalog.ts");
 const codesFile = path.join(cinecodeSrc, "errors", "codes.ts");
-const exitCodesFile = path.join(cinecodeSrc, "cli", "exit-codes.ts");
+const exitCodesFile = path.join(cinecodeSrc, "cli", "shared", "exit-codes.ts");
 
 const findings = [];
 
-// 1. Parse ErrorCode enum from codes.ts
-const codesSource = readFileSync(codesFile, "utf8");
-const enumMatch = codesSource.match(/export\s+enum\s+ErrorCode\s*\{([\s\S]*?)\}/);
+// 1. Parse ErrorCode enum from code-enum.ts
+const enumSource = readFileSync(enumFile, "utf8");
+const catalogSource = readFileSync(catalogFile, "utf8");
+const enumMatch = enumSource.match(/export\s+enum\s+ErrorCode\s*\{([\s\S]*?)\}/);
 if (!enumMatch) {
-  console.error("check-errors: failed to parse ErrorCode enum from codes.ts");
+  console.error("check-errors: failed to parse ErrorCode enum from code-enum.ts");
   process.exit(1);
 }
 
@@ -38,15 +41,15 @@ function extractKeysFromObjectLiteral(source, objectName) {
   return keys;
 }
 
-const messageKeys = extractKeysFromObjectLiteral(codesSource, "ErrorMessages");
-const fixHintKeys = extractKeysFromObjectLiteral(codesSource, "FIX_HINTS");
+const messageKeys = extractKeysFromObjectLiteral(catalogSource, "ErrorMessages");
+const fixHintKeys = extractKeysFromObjectLiteral(catalogSource, "FIX_HINTS");
 
 for (const code of enumCodes) {
   if (!messageKeys.has(code)) {
-    findings.push(`ErrorCode.${code} missing from ErrorMessages in codes.ts`);
+    findings.push(`ErrorCode.${code} missing from ErrorMessages in catalog.ts`);
   }
   if (!fixHintKeys.has(code)) {
-    findings.push(`ErrorCode.${code} missing from FIX_HINTS in codes.ts`);
+    findings.push(`ErrorCode.${code} missing from FIX_HINTS in catalog.ts`);
   }
 }
 
@@ -92,7 +95,7 @@ for (const file of srcFiles) {
   }
 
   // Check unknown CC\d{4} literals (skip codes.ts and exit-codes.ts itself)
-  if (file !== codesFile && file !== exitCodesFile) {
+  if (file !== enumFile && file !== catalogFile && file !== codesFile && file !== exitCodesFile) {
     const codeMatches = content.match(codeLiteralRegex);
     if (codeMatches) {
       for (const code of codeMatches) {

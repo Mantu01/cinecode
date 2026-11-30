@@ -9,4 +9,5 @@ export {
   type LoggerOptions,
   type LogLevel as StructuredLogLevel,
 } from "./logger.js";
+export { emitDiagnosticNote, setDiagnosticNoteSink } from "./notes.js";
 

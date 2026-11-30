@@ -1,4 +1,3 @@
-import { Command } from "commander";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { runReport } from "../output/run-report.js";

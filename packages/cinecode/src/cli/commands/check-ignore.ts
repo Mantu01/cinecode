@@ -1,4 +1,3 @@
-import type { Command } from "commander";
 import path from "node:path";
 import { pc } from "../output/palette.js";
 import { loadCinecodeIgnore } from "../../config/ignore.js";

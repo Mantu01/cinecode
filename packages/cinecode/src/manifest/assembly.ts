@@ -7,10 +7,8 @@ import type {
   Composition,
   Timeline,
   AudioPlacement,
-  ManifestEntryBase,
 } from "../core/types/index.js";
-import type { AudioBuffer } from "../audio/types.js";
-import type { AudioDef, ImageDef, SceneDef, SoundContext } from "../core/define/definitions.js";
+import type { ImageDef, SceneDef } from "../core/define/definitions.js";
 import {
   audioTrack as makeAudioTrack,
   composition as makeComposition,
@@ -26,7 +24,6 @@ import { resolveAudioBuffer } from "./audio-resolve.js";
 export { resolveAudioBuffer } from "./audio-resolve.js";
 import {
   toSeconds,
-  timelineDurationSeconds,
   shiftTimeline,
   findEntry,
   type ManifestProject,
@@ -46,7 +43,7 @@ export function isSceneDef(value: unknown): value is SceneDef<unknown> {
   return !!value && typeof value === "object" && (value as SceneDef<unknown>).kind === "scene";
 }
 
-export async function resolveTimelineValue(raw: unknown, file: string, baseDir?: string): Promise<Timeline> {
+export async function resolveTimelineValue(raw: unknown, file: string, _baseDir?: string): Promise<Timeline> {
   if (isComposition(raw)) return raw.rootTimeline;
   if (isTimeline(raw)) return raw;
   if (isSceneDef(raw)) return raw.build(undefined as never);

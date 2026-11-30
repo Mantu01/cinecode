@@ -7,8 +7,7 @@ import { join } from "node:path";
 import { test, mock } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createProgram, runCli } from "../program.js";
-import { EXIT_CODES, EXIT_CODE_RULES, exitCodeForError } from "../shared/exit-codes.js";
-import { ErrorCode } from "../../errors/codes.js";
+import { EXIT_CODES, exitCodeForError } from "../shared/exit-codes.js";
 import { loadAliases, loadLocalAliases, resolveAliases } from "../parse/profiles.js";
 
 const require = createRequire(import.meta.url);

@@ -7,7 +7,7 @@ import { allClips } from "../../core/types/tracks.js";
 import { validateKeyframes } from "../../core/keyframes/index.js";
 import { checkMissingGlyphs } from "../../renderer/text/engine.js";
 import { registerProjectFonts } from "../../renderer/text/fonts.js";
-import { scanAuthoredModule } from "../../manifest/determinism.js";
+import { collectDeterminismTargets, scanAuthoredModule } from "../../manifest/determinism.js";
 import { runRuntimeGate, runCapabilityGate, runResourcesGate } from "./validation-sys-gates.js";
 import type { Composition } from "../../core/types/index.js";
 import type { CompositionValidation } from "../../core/validation/composition.js";
@@ -107,7 +107,7 @@ async function runModulesGate(resolution: ProjectResolution): Promise<GateResult
   const errors: ValidationIssue[] = [];
   const warnings: ValidationIssue[] = [];
 
-  let compositions: readonly Composition[] = [];
+  let compositions: readonly Composition[];
   try {
     compositions = await resolution.all();
   } catch (error) {
@@ -128,7 +128,7 @@ async function runModulesGate(resolution: ProjectResolution): Promise<GateResult
     return { errors, warnings };
   }
 
-  let timelineResults: readonly CompositionValidation[] = [];
+  let timelineResults: readonly CompositionValidation[];
   try {
     timelineResults = await resolution.validateCompositions();
   } catch (error) {
@@ -350,7 +350,7 @@ async function runDeterminismGate(resolution: ProjectResolution): Promise<GateRe
     }
   }
 
-  for (const file of targets) {
+  for (const file of collectDeterminismTargets(targets, resolution.root)) {
     const fileErrors = scanAuthoredModule(file, resolution.root);
     for (const issue of fileErrors) {
       errors.push({

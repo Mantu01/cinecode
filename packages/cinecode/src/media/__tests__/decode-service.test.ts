@@ -6,10 +6,7 @@ import { mkdirSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { resolveBinary } from "../../binary/resolver.js";
 import { createMediaCache } from "../cache.js";
-import {
-  createSharedDecodeService,
-  type SharedDecodeService,
-} from "../decode-service.js";
+import { createSharedDecodeService } from "../decode-service.js";
 import type { Composition } from "../../core/types/index.js";
 
 function createTestVideo(outputPath: string, durationSec: number = 2, fps: number = 30): Promise<void> {
@@ -51,7 +48,9 @@ describe("SharedDecodeService (Phase 27)", () => {
     if (existsSync(testDir)) {
       try {
         rmSync(testDir, { recursive: true, force: true });
-      } catch {}
+      } catch {
+        // Ignore cleanup failure in test teardown
+      }
     }
   });
 

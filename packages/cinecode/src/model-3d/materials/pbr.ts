@@ -16,10 +16,6 @@ function add(a: Vec3, b: Vec3): Vec3 {
   return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 }
 
-function scale(v: Vec3, amount: number): Vec3 {
-  return [v[0] * amount, v[1] * amount, v[2] * amount];
-}
-
 function mix(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }

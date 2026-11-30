@@ -1,4 +1,3 @@
-import { Command } from "commander";
 import { getPreset, listPresetIds, listPresets } from "../../encoder/platform-presets.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { runReport } from "../output/run-report.js";

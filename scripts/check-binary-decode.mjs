@@ -9,8 +9,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cinecodeDir = path.join(root, "packages", "cinecode");
 const distBinary = path.join(cinecodeDir, "dist", "esm", "binary", "resolver.js");
 const distMedia = path.join(cinecodeDir, "dist", "esm", "media", "index.js");
-const distReporter = path.join(cinecodeDir, "dist", "esm", "cli", "reporter.js");
-const distPrecedence = path.join(cinecodeDir, "dist", "esm", "cli", "precedence.js");
+const distReporter = path.join(cinecodeDir, "dist", "esm", "cli", "output", "reporter.js");
+const distPrecedence = path.join(cinecodeDir, "dist", "esm", "cli", "resolve", "explain.js");
 
 const { resolveBinary, resetBinaryCache } = await import(pathToFileURL(distBinary).href);
 const {
@@ -243,6 +243,17 @@ try {
         twoPass: { value: false, origin: "default", originLabel: "default" },
         outputPath: { value: "out.mp4", origin: "default", originLabel: "default" },
         frameWindow: { value: { from: 0, to: 30, totalFrames: 30 }, origin: "default", originLabel: "default" },
+        overwrite: { value: false, origin: "default", originLabel: "default" },
+        audioCodec: { value: null, origin: "default", originLabel: "default" },
+        audioBitrate: { value: null, origin: "default", originLabel: "default" },
+        gifQuality: { value: null, origin: "default", originLabel: "default" },
+        gifDither: { value: null, origin: "default", originLabel: "default" },
+        gifMaxFrames: { value: null, origin: "default", originLabel: "default" },
+        seed: { value: null, origin: "default", originLabel: "default" },
+        effects: { value: null, origin: "default", originLabel: "default" },
+        noEffects: { value: false, origin: "default", originLabel: "default" },
+        strictFonts: { value: false, origin: "default", originLabel: "default" },
+        frameErrorPolicy: { value: "abort", origin: "default", originLabel: "default" },
       },
     };
 

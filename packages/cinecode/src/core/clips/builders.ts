@@ -19,7 +19,6 @@ import type { BlendMode } from "../types/visual.js";
 import { type FrameConversion, createConversion, timeInputToFrames } from "../time/convert.js";
 import { computeClipSpan } from "../validation/timeline.js";
 import { createError, ErrorCode } from "../../errors/index.js";
-import { BUILTIN_TRANSITION_NAMES } from "../../transitions/index.js";
 
 function validateBuilderOptions(
   options: Record<string, unknown>,

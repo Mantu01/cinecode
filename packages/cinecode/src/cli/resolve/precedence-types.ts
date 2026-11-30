@@ -5,7 +5,6 @@ import type {
   RenderFormat,
   VideoCodec,
 } from "../../core/types/index.js";
-import type { FullPlatformPreset } from "../../encoder/platform-presets.js";
 import type { GifDitherMode } from "../../core/output-plan.js";
 import type { AudioMuxCodec } from "../../audio/muxer.js";
 import type { InstrumentationCounters } from "../../media/instrumentation.js";

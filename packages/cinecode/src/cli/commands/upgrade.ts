@@ -1,4 +1,3 @@
-import { Command } from "commander";
 import { get } from "node:https";
 import { CINECODE_VERSION } from "../../version.js";
 import { runReport } from "../output/run-report.js";

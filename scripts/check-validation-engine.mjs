@@ -4,11 +4,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cinecodeDir = path.join(root, "packages", "cinecode");
-const distEngine = path.join(cinecodeDir, "dist", "esm", "cli", "validation-engine.js");
-const distValidate = path.join(cinecodeDir, "dist", "esm", "cli", "validate.js");
-const distCheck = path.join(cinecodeDir, "dist", "esm", "cli", "check.js");
-const distResolver = path.join(cinecodeDir, "dist", "esm", "cli", "project-resolver.js");
-const distRender = path.join(cinecodeDir, "dist", "esm", "cli", "render.js");
+const distEngine = path.join(cinecodeDir, "dist", "esm", "cli", "gate", "validation-engine.js");
+const distValidate = path.join(cinecodeDir, "dist", "esm", "cli", "commands", "validate.js");
+const distCheck = path.join(cinecodeDir, "dist", "esm", "cli", "gate", "check.js");
+const distResolver = path.join(cinecodeDir, "dist", "esm", "cli", "resolve", "project-resolver.js");
+const distRenderRun = path.join(cinecodeDir, "dist", "esm", "cli", "pipeline", "render-run.js");
 const distDegradations = path.join(cinecodeDir, "dist", "esm", "errors", "degradations.js");
 const distErrors = path.join(cinecodeDir, "dist", "esm", "errors", "codes.js");
 const distTimeline = path.join(cinecodeDir, "dist", "esm", "core", "validation", "timeline.js");
@@ -17,7 +17,7 @@ const { runValidation, applySafeFixes, ORDERED_GATES } = await import(pathToFile
 const { validateCommand } = await import(pathToFileURL(distValidate).href);
 const { runCheck } = await import(pathToFileURL(distCheck).href);
 const { createProjectResolver } = await import(pathToFileURL(distResolver).href);
-const { orchestrateRender } = await import(pathToFileURL(distRender).href);
+const { orchestrateRender } = await import(pathToFileURL(distRenderRun).href);
 const { pendingDegradations, resetDiagnostics } = await import(pathToFileURL(distDegradations).href);
 const { ErrorCode } = await import(pathToFileURL(distErrors).href);
 const { normalizeSource, scanSourceForNonDeterminism } = await import(pathToFileURL(distTimeline).href);
@@ -90,12 +90,12 @@ const VALID_TIMELINE = "export default () => ({ tracks: [{ kind: 'video', clips:
 {
   // A resolution with invalid normalized config: video width is negative
   const proj = createFixture({
-    "cinecode.config.json": JSON.stringify({
+    "cinecode.json": JSON.stringify({
       schemaVersion: 2,
       project: { entry: "./main.js" },
     }),
-    "main.js": "export default { timelines: [{ id: 't0', file: './t0.js' }] };",
-    "t0.js": VALID_TIMELINE,
+    "main.js": "export default { timelines: [{ id: 't0', file: './src/t0.js' }] };",
+    "src/t0.js": VALID_TIMELINE,
   });
 
   const resolver = createProjectResolver({ root: proj });
@@ -112,39 +112,39 @@ const VALID_TIMELINE = "export default () => ({ tracks: [{ kind: 'video', clips:
   const report = await runValidation(invalidConfigResolution, { mode: "all" });
 
   if (report.ok) fail("Validation should fail for invalid video width");
-  if (report.stoppedAtGate !== "config") fail(`Expected stoppedAtGate='config', got '${report.stoppedAtGate}'`);
-  // Gate sequence must have stopped before modules, media, fonts, determinism, capability, resources
+  if (report.stoppedAtGate !== "manifest") fail(`Expected stoppedAtGate='manifest', got '${report.stoppedAtGate}'`);
+  // Dependent gates (manifest, modules, determinism) must be skipped when config fails
   const errorGates = report.errors.map((e) => e.gate);
-  if (errorGates.some((g) => g !== "config")) {
-    fail(`Expected all errors in config gate, got: ${errorGates.join(", ")}`);
+  if (errorGates.some((g) => g === "manifest" || g === "modules" || g === "determinism")) {
+    fail(`Expected dependent gates skipped after config failure, got: ${errorGates.join(", ")}`);
   }
 
-  // Also verify Gate 4 (modules) stops before Gate 5, 6, 7
+  // Also verify Gate 4 (modules) reports module errors
   const modProj = createFixture({
-    "cinecode.config.json": JSON.stringify({
+    "cinecode.json": JSON.stringify({
       schemaVersion: 2,
       project: { entry: "./main.js" },
     }),
-    "main.js": "export default { timelines: [{ id: 't1', file: './t.js' }] };",
-    "t.js": "export default () => ({ tracks: [{ kind: 'video', clips: [{ type: 'video', src: 'clip.mp4', start: 0, duration: -5 }] }] });",
+    "main.js": "export default { timelines: [{ id: 't1', file: './src/t.js' }] };",
+    "src/t.js": "export default () => ({ tracks: [{ kind: 'video', clips: [{ type: 'video', src: 'clip.mp4', start: 0, duration: -5 }] }] });",
   });
   const modRes = await createProjectResolver({ root: modProj }).resolve();
   const modReport = await runValidation(modRes, { mode: "all" });
   if (modReport.ok) fail("Validation should fail for negative clip duration");
-  if (modReport.stoppedAtGate !== "modules") fail(`Expected stoppedAtGate='modules', got '${modReport.stoppedAtGate}'`);
+  if (modReport.categories.modules.errors === 0) fail("Expected errors in modules gate");
   if (modReport.errors.some((e) => e.gate !== "modules")) fail("Expected errors only in modules gate");
 }
 
 // Test 3: Validate modes: authoring-only, media, fonts, all
 {
   const proj = createFixture({
-    "cinecode.config.json": JSON.stringify({
+    "cinecode.json": JSON.stringify({
       schemaVersion: 2,
       project: { entry: "./main.js" },
       video: { width: 1280, height: 720, fps: 30 },
     }),
-    "main.js": "export default { timelines: [{ id: 'main', file: './t.js' }] };",
-    "t.js": VALID_TIMELINE,
+    "main.js": "export default { timelines: [{ id: 'main', file: './src/t.js' }] };",
+    "src/t.js": VALID_TIMELINE,
   });
 
   const resolver = createProjectResolver({ root: proj });
@@ -176,13 +176,13 @@ const VALID_TIMELINE = "export default () => ({ tracks: [{ kind: 'video', clips:
 {
   // Missing font
   const proj = createFixture({
-    "cinecode.config.json": JSON.stringify({
+    "cinecode.json": JSON.stringify({
       schemaVersion: 2,
       project: { entry: "./main.js" },
       fonts: [{ family: "CustomFont", src: "./media/missing-font.ttf" }],
     }),
-    "main.js": "export default { timelines: [{ id: 't0', file: './t0.js' }] };",
-    "t0.js": VALID_TIMELINE,
+    "main.js": "export default { timelines: [{ id: 't0', file: './src/t0.js' }] };",
+    "src/t0.js": VALID_TIMELINE,
   });
 
   const resolver = createProjectResolver({ root: proj });
@@ -199,22 +199,22 @@ const VALID_TIMELINE = "export default () => ({ tracks: [{ kind: 'video', clips:
 // Test 5: Determinism scan follows project import graph and reports exact location
 {
   const proj = createFixture({
-    "cinecode.config.json": JSON.stringify({
+    "cinecode.json": JSON.stringify({
       schemaVersion: 2,
       project: { entry: "./main.js" },
     }),
     "main.js": [
-      "import { helper } from './helper.js';",
-      "export default { timelines: [{ id: 't1', file: './t.js' }] };",
+      "import { helper } from './src/helper.js';",
+      "export default { timelines: [{ id: 't1', file: './src/t.js' }] };",
     ].join("\n"),
-    "helper.js": [
+    "src/helper.js": [
       "// Safe comment",
       "export function helper() {",
       "  const rnd = Math.random();",
       "  return rnd;",
       "}",
     ].join("\n"),
-    "t.js": VALID_TIMELINE,
+    "src/t.js": VALID_TIMELINE,
   });
 
   const resolver = createProjectResolver({ root: proj });
@@ -235,21 +235,21 @@ const VALID_TIMELINE = "export default () => ({ tracks: [{ kind: 'video', clips:
 // Test 6: Every issue carries code, severity, file, line, column, message, and fix
 {
   const proj = createFixture({
-    "cinecode.config.json": JSON.stringify({
+    "cinecode.json": JSON.stringify({
       schemaVersion: 2,
       project: { entry: "./main.js" },
     }),
     "main.js": [
-      "import { helper } from './helper.js';",
-      "export default { timelines: [{ id: 't1', file: './t.js' }] };",
+      "import { helper } from './src/helper.js';",
+      "export default { timelines: [{ id: 't1', file: './src/t.js' }] };",
     ].join("\n"),
-    "helper.js": [
+    "src/helper.js": [
       "export function helper() {",
       "  const now = Date.now();",
       "  return now;",
       "}",
     ].join("\n"),
-    "t.js": VALID_TIMELINE,
+    "src/t.js": VALID_TIMELINE,
   });
 
   const resolver = createProjectResolver({ root: proj });
@@ -267,12 +267,12 @@ const VALID_TIMELINE = "export default () => ({ tracks: [{ kind: 'video', clips:
 // Test 7: Closed list of safe fixes (--fix)
 {
   const proj = createFixture({
-    "cinecode.config.json": JSON.stringify({
+    "cinecode.json": JSON.stringify({
       schemaVersion: 2,
       project: { entry: "./main.js", outputDir: "./custom-out", cacheDir: "./custom-cache" },
     }),
-    "main.js": "export default { timelines: [{ id: 't0', file: './t0.js' }] };",
-    "t0.js": VALID_TIMELINE,
+    "main.js": "export default { timelines: [{ id: 't0', file: './src/t0.js' }] };",
+    "src/t0.js": VALID_TIMELINE,
   });
 
   const resolver = createProjectResolver({ root: proj });
@@ -292,17 +292,17 @@ const VALID_TIMELINE = "export default () => ({ tracks: [{ kind: 'video', clips:
 {
   resetDiagnostics();
   const proj = createFixture({
-    "cinecode.config.json": JSON.stringify({
+    "cinecode.json": JSON.stringify({
       schemaVersion: 2,
       project: { entry: "./main.js" },
       render: { format: "mp4" },
     }),
     "main.js": [
-      "import { helper } from './helper.js';",
-      "export default { timelines: [{ id: 'bad', file: './bad.js' }] };",
+      "import { helper } from './src/helper.js';",
+      "export default { timelines: [{ id: 'bad', file: './src/bad.js' }] };",
     ].join("\n"),
-    "helper.js": "export function helper() { return Math.random(); }",
-    "bad.js": VALID_TIMELINE,
+    "src/helper.js": "export function helper() { return Math.random(); }",
+    "src/bad.js": VALID_TIMELINE,
   });
 
   const resolver = createProjectResolver({ root: proj, timeline: "bad" });

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { ManifestEntryBase } from "../core/types/manifest.js";
 import type { ManifestProject } from "../manifest/index.js";
 import type { DevNode } from "./types.js";

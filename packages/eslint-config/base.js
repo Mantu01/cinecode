@@ -7,7 +7,7 @@ import { plugin as noMathRandomPlugin } from "./rules/no-math-random.js";
 
 export const config = [
   {
-    ignores: ["**/dist/**", "**/coverage/**", "**/.turbo/**", "**/node_modules/**"],
+    ignores: ["**/dist/**", "**/coverage/**", "**/.turbo/**", "**/node_modules/**", "**/version.generated.ts"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -24,6 +24,26 @@ export const config = [
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
       "turbo/no-undeclared-env-vars": "warn",
+    },
+  },
+  {
+    files: ["**/dev/static/**/*.js"],
+    languageOptions: {
+      globals: {
+        Blob: "readonly",
+        URL: "readonly",
+        WebSocket: "readonly",
+        clearTimeout: "readonly",
+        document: "readonly",
+        setTimeout: "readonly",
+        window: "readonly",
+      },
+    },
+  },
+  {
+    files: ["**/__tests__/**/*.ts"],
+    rules: {
+      "@typescript-eslint/no-explicit-any": "off",
     },
   },
 ];

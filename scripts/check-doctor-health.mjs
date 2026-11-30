@@ -8,18 +8,20 @@ const distCinecode = path.join(root, "packages", "cinecode", "dist", "esm");
 
 const {
   collectHealthReport,
-  resetEncoderCache,
-  probeAvailableEncoders,
-} = await import(pathToFileURL(path.join(distCinecode, "cli", "health-collector.js")).href);
+} = await import(pathToFileURL(path.join(distCinecode, "cli", "shared", "health", "collect.js")).href);
 
 const {
-  collectHealth,
-  healthCommand,
-} = await import(pathToFileURL(path.join(distCinecode, "cli", "health.js")).href);
+  resetEncoderCache,
+  probeAvailableEncoders,
+} = await import(pathToFileURL(path.join(distCinecode, "cli", "shared", "health", "encoders.js")).href);
 
 const {
   doctorCommand,
-} = await import(pathToFileURL(path.join(distCinecode, "cli", "doctor.js")).href);
+} = await import(pathToFileURL(path.join(distCinecode, "cli", "commands", "doctor.js")).href);
+
+const {
+  runCli,
+} = await import(pathToFileURL(path.join(distCinecode, "cli", "program.js")).href);
 
 const {
   detectHardwareAcceleration,
@@ -34,19 +36,30 @@ const {
 
 const {
   runReport,
-} = await import(pathToFileURL(path.join(distCinecode, "cli", "run-report.js")).href);
+} = await import(pathToFileURL(path.join(distCinecode, "cli", "output", "run-report.js")).href);
 
 console.log("--- Check 1: One collector; doctor and health cannot disagree ---");
 {
-  const healthResult = await collectHealth();
+  const captureJson = async (args) => {
+    let out = "";
+    await runCli(["node", "cinecode", ...args], {
+      stdout: (t) => { out += t; },
+      stderr: () => {},
+    });
+    return JSON.parse(out);
+  };
+  const healthEnv = await captureJson(["health", "--json"]);
+  const doctorEnv = await captureJson(["doctor", "--json"]);
+  const healthResult = healthEnv.result;
+  const doctorResult = doctorEnv.result;
   const collectorResult = await collectHealthReport(null);
 
   assert.equal(healthResult.node.version, collectorResult.node.version);
   assert.equal(healthResult.node.compatible, collectorResult.node.compatible);
   assert.equal(healthResult.ffmpeg.version, collectorResult.ffmpeg.version);
   assert.equal(healthResult.ffmpeg.path, collectorResult.ffmpeg.path);
-  assert.equal(healthResult.workers.available, collectorResult.workers.available);
-  assert.equal(healthResult.gpu.available, collectorResult.gpu.available);
+  assert.equal(doctorResult.workers.available, collectorResult.workers.available);
+  assert.equal(doctorResult.gpu.available, collectorResult.gpu.available);
   console.log("  ok: doctor and health data parity verified");
 }
 
@@ -120,21 +133,26 @@ console.log("--- Check 5: Software fallback is reported, not silent ---");
 
 console.log("--- Check 6: Colour policy: no hardcoded escape sequences ---");
 {
-  const doctorSrc = fs.readFileSync(path.join(root, "packages", "cinecode", "src", "cli", "doctor.ts"), "utf-8");
-  const healthSrc = fs.readFileSync(path.join(root, "packages", "cinecode", "src", "cli", "health.ts"), "utf-8");
-  const collectorSrc = fs.readFileSync(path.join(root, "packages", "cinecode", "src", "cli", "health-collector.ts"), "utf-8");
-
+  const doctorSrc = fs.readFileSync(path.join(root, "packages", "cinecode", "src", "cli", "commands", "doctor.ts"), "utf-8");
   assert.ok(!doctorSrc.includes("\\x1b["), "doctor.ts must not have hardcoded escape codes");
-  assert.ok(!healthSrc.includes("\\x1b["), "health.ts must not have hardcoded escape codes");
-  assert.ok(!collectorSrc.includes("\\x1b["), "health-collector.ts must not have hardcoded escape codes");
+  const healthDir = path.join(root, "packages", "cinecode", "src", "cli", "shared", "health");
+  for (const file of fs.readdirSync(healthDir)) {
+    if (!file.endsWith(".ts")) continue;
+    const src = fs.readFileSync(path.join(healthDir, file), "utf-8");
+    assert.ok(!src.includes("\\x1b["), `${file} must not have hardcoded escape codes`);
+  }
   console.log("  ok: no hardcoded ANSI escape sequences");
 }
 
 console.log("--- Check 7: Fix mode touches only managed ignore block ---");
 {
   const tempDir = path.join(root, "node_modules", ".cache", "test-doctor-fix-" + Date.now());
-  fs.mkdirSync(tempDir, { recursive: true });
-  fs.writeFileSync(path.join(tempDir, "cinecode.config.json"), JSON.stringify({ outputDir: "out", cacheDir: ".cache" }));
+  fs.mkdirSync(path.join(tempDir, "scenes"), { recursive: true });
+  fs.mkdirSync(path.join(tempDir, "media"), { recursive: true });
+  fs.writeFileSync(path.join(tempDir, "package.json"), JSON.stringify({ type: "module" }));
+  fs.writeFileSync(path.join(tempDir, "scenes", "scene.js"), "export default () => ({ tracks: [] });\n");
+  fs.writeFileSync(path.join(tempDir, "main.js"), "export default { scenes: [{ id: 's1', file: './scenes/scene.js' }] };\n");
+  fs.writeFileSync(path.join(tempDir, "cinecode.config.json"), JSON.stringify({ schemaVersion: 2, project: { entry: "./main.js", sourceDir: "./scenes", outputDir: "out", cacheDir: ".cache" } }));
 
   // Run doctorCommand on mock directory
   await doctorCommand({ root: tempDir, config: path.join(tempDir, "cinecode.config.json"), fix: true, json: true });

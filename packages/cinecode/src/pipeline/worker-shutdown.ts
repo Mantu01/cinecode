@@ -15,7 +15,9 @@ export async function shutdownWorkerPool(host: ShutdownHost): Promise<void> {
   for (const detach of host.cacheChannelCleanups) {
     try {
       detach();
-    } catch {}
+    } catch {
+      // Note: cleanup handlers run best-effort during pool termination
+    }
   }
   host.cacheChannelCleanups.length = 0;
 
@@ -34,7 +36,9 @@ export async function shutdownWorkerPool(host: ShutdownHost): Promise<void> {
   for (const worker of workers) {
     try {
       worker.postMessage({ type: "shutdown" });
-    } catch {}
+    } catch {
+      // Note: worker port may already be closed before termination
+    }
   }
   await Promise.all(workers.map((worker) => worker.terminate()));
 }

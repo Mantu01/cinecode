@@ -1,4 +1,3 @@
-import { Command } from "commander";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -6,7 +5,6 @@ import { pc } from "../output/palette.js";
 import { bundleStoryHtml } from "../../encoder/story-bundler.js";
 import type { Composition } from "../../core/types/index.js";
 import type { TransitionRef } from "../../core/types/clips.js";
-import { multiSelect } from "../shared/prompt-select.js";
 import { createError, ErrorCode, isCinecodeError } from "../../errors/index.js";
 import { runReport } from "../output/run-report.js";
 import { createProjectResolver } from "../resolve/project-resolver.js";
@@ -168,49 +166,6 @@ export function loadStoryboard(filePath: string): Storyboard {
     throw new Error(`Storyboard file '${filePath}' must be a JSON object with a 'shots' array`);
   }
   return parsed;
-}
-
-const BOARD_TEMPLATES: readonly { readonly label: string; readonly board: Storyboard }[] = [
-  {
-    label: "Scene + title card + scene (with fade transition)",
-    board: {
-      title: "Story",
-      shots: [
-        { type: "scene", config: { type: "shape", shapeType: "rectangle", fill: "#1e3a8a" } },
-        { type: "transition", name: "fade", duration: 0.5 },
-        { type: "text", content: "Chapter 1" },
-        { type: "scene", config: { type: "shape", shapeType: "rectangle", fill: "#7f1d1d" } },
-      ],
-    },
-  },
-  {
-    label: "Single scene with title overlay",
-    board: {
-      title: "Story",
-      shots: [
-        { type: "scene", config: { type: "shape", shapeType: "rectangle", fill: "#14532d" } },
-        { type: "text", content: "Title" },
-      ],
-    },
-  },
-  {
-    label: "Text-only storyboard",
-    board: {
-      title: "Story",
-      shots: [
-        { type: "text", content: "Intro" },
-        { type: "text", content: "Body" },
-        { type: "text", content: "Outro" },
-      ],
-    },
-  },
-];
-
-async function interactiveStoryboard(): Promise<Storyboard> {
-  const [template] = await multiSelect("Choose a storyboard template", [
-    ...BOARD_TEMPLATES.map((entry) => ({ value: entry, label: entry.label })),
-  ]);
-  return template?.board ?? BOARD_TEMPLATES[0]!.board;
 }
 
 export interface StoryOptions {

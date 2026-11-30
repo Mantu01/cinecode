@@ -134,7 +134,7 @@ export function migrateLegacyAliases(projectDir?: string): { migrated: string[] 
   const root = projectDir ? path.resolve(projectDir) : findProjectRoot();
   const pkgPath = path.join(root, "package.json");
   if (!fs.existsSync(pkgPath)) return { migrated: [] };
-  let legacy: Record<string, string> = {};
+  let legacy: Record<string, string>;
   try {
     const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as { cinecode?: { aliases?: unknown } };
     legacy = aliasTable(pkg.cinecode?.aliases);

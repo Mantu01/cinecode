@@ -1,6 +1,6 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
 import type { Vec3 } from "./sdf.js";
-import { vec3Length, vec3Sub, vec3Add } from "./sdf.js";
+import { vec3Length, vec3Sub } from "./sdf.js";
 
 export type SDFEvaluator = (p: Vec3) => number;
 
@@ -199,7 +199,7 @@ export class RaymarchEngine {
       }
     }
 
-    ctx.putImageData(img as any, 0, 0); // Note: Canvas ImageData type boundary
+    ctx.putImageData(img as unknown as ImageData, 0, 0);
     return { depthBuffer };
   }
 

@@ -37,21 +37,8 @@ The following subpaths and interfaces are guaranteed stable:
   - Composition diff engine (`diffCompositions`)
 - **CLI Commands & Machine Contract**:
   - Command line arguments, flags, and options for all standard verbs (`render`, `generate`, `inspect`, `doctor`, `still`, `dev`, `config`, `init`, `media download`, `upgrade`)
-  - Structured machine output envelope format (`--json`):
-    ```json
-    {
-      "schemaVersion": 2,
-      "runId": "...",
-      "command": "...",
-      "timestamp": "...",
-      "durationMs": 0,
-      "success": true,
-      "result": {},
-      "degradations": [],
-      "errors": []
-    }
-    ```
-  - Exit code mapping (`0` success, `1` user error, `2` validation/config, `3` pipeline/render, `4` system/io).
+  - Structured machine output envelope format (`--json`, `schemaVersion: 1`): see [Machine Output Envelope](machine-output.md) for the authoritative JSON envelope fields (`schemaVersion`, `command`, `ok`, `exitCode`, `degraded`, `timing`, `project`, `result`, ...).
+  - Exit code mapping (`0` success, `1` runtime, `2` usage, `3` validation, `4` environment, `78` unsupported runtime, `130` cancelled); see [Machine Output Envelope](machine-output.md) and [Error Code Catalog](error-codes.md).
 
 ---
 
@@ -92,6 +79,6 @@ Any module not exposed in `package.json#exports` is strictly internal. This incl
 
 ## 3. Deprecation Policy
 
-1. **Marking**: Deprecated APIs are tagged with JSDoc `@deprecated` and log a structured degradation warning (`CC7001`) via `recordDegradation()`.
+1. **Marking**: Deprecated APIs are tagged with JSDoc `@deprecated` and log a structured degradation warning via `recordDegradation()`.
 2. **Grace Period**: A deprecated stable interface will remain functional for at least one minor release before removal in the next major version.
 3. **Migration Path**: Deprecation notices must provide a clear replacement target in the diagnostic message.

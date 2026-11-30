@@ -4,6 +4,7 @@ import { PRODUCT_AUTHOR_COMMANDS } from "./commands-product-author.js";
 import { RESOURCE_COMMANDS } from "./commands-resource.js";
 import { MAINTENANCE_COMMANDS } from "./commands-maintenance.js";
 import { runReport } from "../output/run-report.js";
+import { declareResultKeys } from "../output/result-contract.js";
 import { CINECODE_VERSION } from "../../version.js";
 import type { CommandActionFunction } from "./types.js";
 
@@ -114,6 +115,10 @@ export const COMMANDS: readonly CommandSpec[] = [
   ...INFORMATIONAL_COMMANDS,
 ];
 
+for (const cmd of COMMANDS) {
+  declareResultKeys(cmd.name, cmd.machineResult?.properties);
+}
+
 export function findCommand(name: string): CommandSpec | undefined {
   return COMMANDS.find((command) => command.name === name || command.aliases?.includes(name));
 }
@@ -154,7 +159,8 @@ export function suggestCommand(name: string): string | undefined {
 
 export function serializeRegistry(): SerializableCommandSpec[] {
   return JSON.parse(JSON.stringify(COMMANDS.map((cmd) => {
-    const { loadAction, ...rest } = cmd;
+    const rest = { ...cmd } as Record<string, unknown>;
+    delete rest.loadAction;
     return rest;
   }))) as SerializableCommandSpec[];
 }

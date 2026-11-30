@@ -1,5 +1,5 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
-import type { PointCloudData, PointCloudRenderOptions, ClippingPlane } from "./types.js";
+import type { PointCloudData, PointCloudRenderOptions } from "./types.js";
 import { samplePalette } from "./palettes.js";
 import { PointCloudOctree, type FrustumPlane } from "./octree.js";
 

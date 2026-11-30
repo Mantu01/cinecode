@@ -1,6 +1,6 @@
 import type { EffectInput, EffectProcessor } from "./engine.js";
 import { defineEffect, getData, putData } from "./engine.js";
-import { loadCubeLut, loadCubeLutSync, parseCubeLut, type CubeLut } from "./lut-cube-parser.js";
+import { loadCubeLut, loadCubeLutSync, type CubeLut } from "./lut-cube-parser.js";
 import { createError, ErrorCode } from "../errors/index.js";
 
 export type { CubeLut } from "./lut-cube-parser.js";

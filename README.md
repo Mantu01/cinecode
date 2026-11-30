@@ -4,7 +4,7 @@ Code-first media generation framework for developers and creators. Author animat
 
 ## Runtime & Authoring Contract
 
-- **Node.js Requirement:** Node `>=22.18.0` (tested on Node 22 LTS and Node 24). Older runtimes exit with error code `78` (`CINECODE_RUNTIME_UNSUPPORTED`).
+- **Node.js Requirement:** Node `>=22.18.0` (tested on Node 22 LTS and Node 24). Older runtimes exit with exit code `78` (`CC7001`, `CINECODE_RUNTIME_UNSUPPORTED`).
 - **Module Architecture:** Native ESM only (`"type": "module"`).
 - **TypeScript Contract:** Native type stripping. Erasable TypeScript syntax is accepted (type annotations, interfaces, type aliases). Non-erasable syntax (enums, namespaces) is not supported. Use explicit file extensions (`.ts` / `.js`) in relative imports.
 
@@ -162,6 +162,8 @@ For all 30 canonical commands and detailed flag options, see the [CLI Command Re
 
 - [Documentation Hub](docs/README.md) — Complete documentation directory, quick-reference tables, and agent navigation.
 - [CLI Command Reference](docs/command-reference.md) — Exhaustive reference of all 30 commands, flags, and exit codes.
+- [Machine Output Envelope](docs/machine-output.md) — Single-document JSON envelope (`schemaVersion: 1`) and exit code mapping (`0`, `1`, `2`, `3`, `4`, `78`, `130`).
+- [Error Code Catalog](docs/error-codes.md) — Actionable `CCxxxx` error codes, exit codes, and fix hints.
 - [Architecture Rules & Contracts](docs/rules.md) — Single source of truth for filesystem shape, four roots, determinism, and CLI/preview contracts.
 - [Configuration Reference](docs/config-reference.md) — Field-by-field reference for `cinecode.config.ts` and `main.ts`.
 - [Support Matrix & Limits](docs/support-matrix.md) — Supported Node versions, OS platforms, video/audio formats, and limitations.

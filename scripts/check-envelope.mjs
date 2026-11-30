@@ -5,9 +5,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cinecodeDir = path.join(root, "packages", "cinecode");
-const distReporter = path.join(cinecodeDir, "dist", "esm", "cli", "reporter.js");
+const distReporter = path.join(cinecodeDir, "dist", "esm", "cli", "output", "reporter.js");
+const distEnvelope = path.join(cinecodeDir, "dist", "esm", "cli", "output", "reporter-envelope.js");
+const distArtifact = path.join(cinecodeDir, "dist", "esm", "cli", "output", "reporter-artifact.js");
+const distResultContract = path.join(cinecodeDir, "dist", "esm", "cli", "output", "result-contract.js");
 const distRegistry = path.join(cinecodeDir, "dist", "esm", "cli", "command-registry.js");
-const distSpool = path.join(cinecodeDir, "dist", "esm", "cli", "spool.js");
+const distSpool = path.join(cinecodeDir, "dist", "esm", "cli", "shared", "spool.js");
 
 if (!existsSync(distReporter) || !existsSync(distRegistry)) {
   execFileSync(process.execPath, [path.join(cinecodeDir, "scripts", "build.mjs")], {
@@ -16,12 +19,10 @@ if (!existsSync(distReporter) || !existsSync(distRegistry)) {
   });
 }
 
-const {
-  Reporter,
-  serializeEnvelope,
-  validateCommandResult,
-  verifyArtifact,
-} = await import(pathToFileURL(distReporter).href);
+const { Reporter } = await import(pathToFileURL(distReporter).href);
+const { serializeEnvelope } = await import(pathToFileURL(distEnvelope).href);
+const { verifyArtifact } = await import(pathToFileURL(distArtifact).href);
+const { assertDeclaredResultKeys } = await import(pathToFileURL(distResultContract).href);
 const { COMMANDS } = await import(pathToFileURL(distRegistry).href);
 const { sweepSpools, MAX_SPOOL_FILES, MAX_SPOOL_AGE_MS } = await import(pathToFileURL(distSpool).href);
 
@@ -33,23 +34,32 @@ function fail(msg) {
 
 // 1. Static check: No code path replaces or patches process.stdout.write
 const cliSrcDir = path.join(cinecodeDir, "src", "cli");
-const srcFiles = readdirSync(cliSrcDir).filter((f) => f.endsWith(".ts"));
-for (const file of srcFiles) {
-  const content = readFileSync(path.join(cliSrcDir, file), "utf8");
+function collectTsFiles(dir) {
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === "__tests__") continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...collectTsFiles(full));
+    else if (entry.name.endsWith(".ts")) out.push(full);
+  }
+  return out;
+}
+for (const file of collectTsFiles(cliSrcDir)) {
+  const content = readFileSync(file, "utf8");
   if (content.includes("process.stdout.write =") || content.includes("process.stdout.write=")) {
-    fail(`Forbidden process.stdout monkey-patch detected in ${file}`);
+    fail(`Forbidden process.stdout monkey-patch detected in ${path.relative(root, file)}`);
   }
 }
 
 // 2. Machine output validates against per-command schema; fails on stray key
 try {
-  validateCommandResult("render", { rendered: 1, budget: {}, explain: {} });
+  assertDeclaredResultKeys("render", { rendered: 1, budget: {}, explain: {} });
 } catch (err) {
   fail(`Valid result failed validation: ${err}`);
 }
 
 try {
-  validateCommandResult("render", { rendered: 1, unexpectedStrayKey: "trojan" });
+  assertDeclaredResultKeys("render", { rendered: 1, unexpectedStrayKey: "trojan" });
   fail("Expected stray key in result to throw validation error CC9002");
 } catch (err) {
   if (err?.code !== "CC9002") {

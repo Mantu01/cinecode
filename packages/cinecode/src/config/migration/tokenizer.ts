@@ -132,7 +132,7 @@ export function tokenize(source: string, absPath: string): Token[] {
       continue;
     }
 
-    if (/[0-9\-]/.test(ch)) {
+    if (/[0-9-]/.test(ch)) {
       const startLine = line;
       const startCol = col;
       let raw = "";

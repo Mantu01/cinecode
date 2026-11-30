@@ -19,7 +19,7 @@ function createMockReqRes(options: { method?: string; url?: string; body?: strin
 
   const res = new EventEmitter() as any;
   let statusCode = 200;
-  let headers: Record<string, string> = {};
+  const headers: Record<string, string> = {};
   let body = "";
 
   res.writeHead = (status: number, hdrs?: Record<string, string>) => {

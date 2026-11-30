@@ -1,5 +1,3 @@
-import { DEFAULTS } from "../../config/defaults.js";
-import { listPresetIds } from "../../encoder/platform-presets.js";
 import type { CommandActionFunction, CommandSpec } from "./types.js";
 
 export const MAINTENANCE_COMMANDS: readonly CommandSpec[] = [

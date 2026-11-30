@@ -1,8 +1,61 @@
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { MainManifest } from "../core/types/index.js";
 import { createError, ErrorCode, type CinecodeError } from "../errors/index.js";
 import { scanSourceForNonDeterminism } from "../core/validation/index.js";
 import { resolveUserModule } from "../loader/index.js";
+
+const IMPORT_SPECIFIER_RE =
+  /(?:import|export)\s+(?:(?:[^"'\n]+from\s+)?["'](\.[^"']+)["']|["'](\.[^"']+)["'])|import\s*\(\s*["'](\.[^"']+)["']\s*\)|require\s*\(\s*["'](\.[^"']+)["']\s*\)/g;
+
+function resolveLocalImport(sourceFile: string, specifier: string, rootDir: string): string | undefined {
+  if (!specifier.startsWith(".")) return undefined;
+  const base = resolve(dirname(sourceFile), specifier);
+  const candidates = [
+    base,
+    `${base}.ts`,
+    `${base}.js`,
+    `${base}.mjs`,
+    `${base}.tsx`,
+    `${base}.jsx`,
+    join(base, "index.ts"),
+    join(base, "index.js"),
+    join(base, "index.mjs"),
+  ];
+  for (const cand of candidates) {
+    if (existsSync(cand) && statSync(cand).isFile()) {
+      const rel = relative(rootDir, cand);
+      if (!rel.startsWith("..") && !isAbsolute(rel) && !cand.includes("node_modules")) return cand;
+    }
+  }
+  return undefined;
+}
+
+/** Expands authored seed modules across relative local imports inside the project root. */
+export function collectDeterminismTargets(seeds: Iterable<string>, rootDir: string): string[] {
+  const visited = new Set<string>();
+  const queue = [...seeds];
+  while (queue.length > 0) {
+    const file = queue.shift()!;
+    if (visited.has(file)) continue;
+    visited.add(file);
+    let source: string;
+    try {
+      source = readFileSync(file, "utf-8");
+    } catch {
+      continue;
+    }
+    IMPORT_SPECIFIER_RE.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = IMPORT_SPECIFIER_RE.exec(source)) !== null) {
+      const spec = match[1] || match[2] || match[3] || match[4];
+      if (!spec) continue;
+      const resolved = resolveLocalImport(file, spec, rootDir);
+      if (resolved && !visited.has(resolved)) queue.push(resolved);
+    }
+  }
+  return [...visited];
+}
 
 const scanned = new Map<string, readonly CinecodeError[]>();
 

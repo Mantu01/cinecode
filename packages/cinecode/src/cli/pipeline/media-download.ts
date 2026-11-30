@@ -1,4 +1,3 @@
-import { Command } from "commander";
 import { createWriteStream, existsSync, realpathSync } from "node:fs";
 import { mkdir, stat, unlink, rename } from "node:fs/promises";
 import { resolve, join, dirname, isAbsolute } from "node:path";
@@ -33,7 +32,6 @@ export async function downloadFileAtomic(
   options: { timeoutMs?: number; mediaDir?: string; sourceDir?: string } = {},
   onProgress?: (downloaded: number, total: number) => void,
 ): Promise<void> {
-  const mediaDir = options.mediaDir ? resolve(options.mediaDir) : dirname(resolve(destPath));
   const sourceDir = options.sourceDir ? resolve(options.sourceDir) : undefined;
   const resolvedDest = resolve(destPath);
 

@@ -1,5 +1,4 @@
-import { stat, readdir } from "node:fs/promises";
-import { join, resolve, relative, basename } from "node:path";
+import { resolve, basename } from "node:path";
 import type { MediaMetadata, MediaCache } from "./cache.js";
 import { inspectMedia, getMediaType, isSupportedVideoExtension, isSupportedImageExtension, isSupportedAudioExtension } from "./inspector.js";
 import { resolveMediaSource } from "../extensions/index.js";
@@ -82,7 +81,7 @@ export class MediaCatalog {
     await this.index.initialize();
   }
 
-  async resolve(name: string, position?: { file: string; line: number; column: number }): Promise<ResolvedMedia> {
+  async resolve(name: string, _position?: { file: string; line: number; column: number }): Promise<ResolvedMedia> {
     if (/^(https?|s3|gs):\/\//i.test(name)) {
       const chain = getMediaResolverChain();
       try {

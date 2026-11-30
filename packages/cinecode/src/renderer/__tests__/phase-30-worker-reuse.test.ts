@@ -128,7 +128,7 @@ test("incremental session redraw matches fresh render frame for frame", async ()
 
   try {
     // Render sequentially in same session to exercise incremental redraw
-    const f0 = await renderFrame(comp, 0, 1, { session });
+    await renderFrame(comp, 0, 1, { session });
     const f1 = await renderFrame(comp, 1, 1, { session });
 
     // Fresh render of frame 1 without prior surface

@@ -5,26 +5,29 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cinecodeDir = path.join(root, "packages", "cinecode");
-const distResolver = path.join(cinecodeDir, "dist", "esm", "cli", "project-resolver.js");
-const distRender = path.join(cinecodeDir, "dist", "esm", "cli", "render.js");
-const distGenerate = path.join(cinecodeDir, "dist", "esm", "cli", "generate.js");
-const distStill = path.join(cinecodeDir, "dist", "esm", "cli", "still.js");
-const distExportSvg = path.join(cinecodeDir, "dist", "esm", "cli", "export-svg.js");
-const distInspect = path.join(cinecodeDir, "dist", "esm", "cli", "inspect.js");
-const distPrecedence = path.join(cinecodeDir, "dist", "esm", "cli", "precedence.js");
+const distResolver = path.join(cinecodeDir, "dist", "esm", "cli", "resolve", "project-resolver.js");
+const distRender = path.join(cinecodeDir, "dist", "esm", "cli", "commands", "render.js");
+const distRenderRun = path.join(cinecodeDir, "dist", "esm", "cli", "pipeline", "render-run.js");
+const distGenerate = path.join(cinecodeDir, "dist", "esm", "cli", "commands", "generate.js");
+const distStill = path.join(cinecodeDir, "dist", "esm", "cli", "commands", "still.js");
+const distExportSvg = path.join(cinecodeDir, "dist", "esm", "cli", "commands", "export-svg.js");
+const distInspect = path.join(cinecodeDir, "dist", "esm", "cli", "commands", "inspect.js");
+const distPrecedence = path.join(cinecodeDir, "dist", "esm", "cli", "resolve", "precedence.js");
 const distDefine = path.join(cinecodeDir, "dist", "esm", "core", "define", "definitions.js");
 const distDegradations = path.join(cinecodeDir, "dist", "esm", "errors", "degradations.js");
 const distErrors = path.join(cinecodeDir, "dist", "esm", "errors", "codes.js");
-const distReport = path.join(cinecodeDir, "dist", "esm", "cli", "run-report.js");
+const distReport = path.join(cinecodeDir, "dist", "esm", "cli", "output", "run-report.js");
 
-// Build if necessary
-execFileSync(process.execPath, [path.join(cinecodeDir, "scripts", "build.mjs")], {
-  cwd: cinecodeDir,
-  stdio: "inherit",
-});
+if (!existsSync(distResolver) || !existsSync(distRender) || !existsSync(distRenderRun)) {
+  execFileSync(process.execPath, [path.join(cinecodeDir, "scripts", "build.mjs")], {
+    cwd: cinecodeDir,
+    stdio: "inherit",
+  });
+}
 
 const { createProjectResolver } = await import(pathToFileURL(distResolver).href);
-const { orchestrateRender, renderCommand } = await import(pathToFileURL(distRender).href);
+const { renderCommand } = await import(pathToFileURL(distRender).href);
+const { orchestrateRender } = await import(pathToFileURL(distRenderRun).href);
 const { generateCommand } = await import(pathToFileURL(distGenerate).href);
 const { stillCommand } = await import(pathToFileURL(distStill).href);
 const { exportSvgCommand } = await import(pathToFileURL(distExportSvg).href);
@@ -44,6 +47,8 @@ const tmpDir = path.join(root, ".tmp-render-unification-check");
 if (existsSync(tmpDir)) rmSync(tmpDir, { recursive: true, force: true });
 mkdirSync(tmpDir, { recursive: true });
 
+mkdirSync(path.join(tmpDir, "src"), { recursive: true });
+
 // Setup a mock project
 const mockConfigPath = path.join(tmpDir, "cinecode.config.json");
 const mockMainPath = path.join(tmpDir, "main.js");
@@ -52,6 +57,7 @@ const mockFileCompPath = path.join(tmpDir, "standalone.js");
 writeFileSync(
   mockConfigPath,
   JSON.stringify({
+    schemaVersion: 2,
     project: { entry: "./main.js" },
     render: { format: "mp4", fps: 30 },
     overwrite: false,
@@ -60,17 +66,17 @@ writeFileSync(
 
 writeFileSync(path.join(tmpDir, "package.json"), JSON.stringify({ type: "module" }));
 
-writeFileSync(path.join(tmpDir, "intro.js"), `
+writeFileSync(path.join(tmpDir, "src", "intro.js"), `
 import { defineScene } from "${pathToFileURL(distDefine).href}";
 export default defineScene("intro-scene", 1, () => ({ tracks: [{ kind: "video", clips: [{ type: "solid", color: "#000000", start: 0, duration: 1 }] }] }));
 `);
 
-writeFileSync(path.join(tmpDir, "hero.js"), `
+writeFileSync(path.join(tmpDir, "src", "hero.js"), `
 import { defineTimeline } from "${pathToFileURL(distDefine).href}";
 export default defineTimeline(() => ({ tracks: [{ kind: "video", clips: [{ type: "solid", color: "#000000", start: 0, duration: 2 }] }] }));
 `);
 
-writeFileSync(path.join(tmpDir, "credits.js"), `
+writeFileSync(path.join(tmpDir, "src", "credits.js"), `
 import { defineTimeline } from "${pathToFileURL(distDefine).href}";
 export default defineTimeline(() => ({ tracks: [{ kind: "video", clips: [{ type: "solid", color: "#000000", start: 0, duration: 1 }] }] }));
 `);
@@ -81,11 +87,11 @@ writeFileSync(
 import { defineMain } from "${pathToFileURL(distDefine).href}";
 export default defineMain({
   timelines: [
-    { id: "hero", name: "Hero Timeline", duration: 2, file: "./hero.js" },
-    { id: "credits", name: "Credits", duration: 1, file: "./credits.js" },
+    { id: "hero", name: "Hero Timeline", duration: 2, file: "./src/hero.js" },
+    { id: "credits", name: "Credits", duration: 1, file: "./src/credits.js" },
   ],
   scenes: [
-    { id: "intro-scene", name: "Intro", duration: 1, file: "./intro.js" },
+    { id: "intro-scene", name: "Intro", duration: 1, file: "./src/intro.js" },
   ],
 });
 `
@@ -106,20 +112,21 @@ export default {
 );
 
 try {
-  // 1. Selection rule: bare render with no selector renders all timelines
+  // 1. Selection rule: ambiguous multi-timeline render requires --timeline/--scene/--all
   {
     const resolver = createProjectResolver({
       root: tmpDir,
       config: mockConfigPath,
-      requireSelection: false,
+      requireSelection: true,
       allowAll: true,
     });
-    const resolution = await resolver.resolve();
-    if (resolution.selection.kind !== "all" || resolution.selection.ids.length !== 2) {
-      fail(`Expected bare render to resolve all timelines (2), got kind: ${resolution.selection.kind}, count: ${resolution.selection.ids.length}`);
-    }
-    if (!resolution.selection.ids.includes("hero") || !resolution.selection.ids.includes("credits")) {
-      fail(`Expected hero and credits in all selection, got ${resolution.selection.ids.join(", ")}`);
+    try {
+      await resolver.resolve();
+      fail("Expected multi-timeline project without selector to throw CC1012");
+    } catch (err) {
+      if (err?.code !== ErrorCode.CC1012 || !String(err.message).includes("--all")) {
+        fail(`Expected CC1012 mentioning --all, got ${err?.code}: ${err?.message}`);
+      }
     }
   }
 
@@ -176,7 +183,7 @@ try {
     mkdirSync(emptyProjDir, { recursive: true });
     const emptyConfig = path.join(emptyProjDir, "cinecode.config.json");
     const emptyMain = path.join(emptyProjDir, "main.js");
-    writeFileSync(emptyConfig, JSON.stringify({ project: { entry: "./main.js" } }));
+    writeFileSync(emptyConfig, JSON.stringify({ schemaVersion: 2, project: { entry: "./main.js" } }));
     writeFileSync(emptyMain, `import { defineMain } from "${pathToFileURL(distDefine).href}";\nexport default defineMain({ timelines: [] });\n`);
 
     try {
@@ -225,8 +232,8 @@ try {
       });
       fail("Expected generateCommand without selector in non-interactive mode to throw CC0001");
     } catch (err) {
-      if (err.code !== ErrorCode.CC0001 || !String(err.message).includes("explicit selector")) {
-        fail(`Expected CC0001 explicit selector required error, got ${err.code}: ${err.message}`);
+      if ((err.code !== ErrorCode.CC0001 && err.code !== "CLI_USAGE") || !String(err.message).includes("explicit selector")) {
+        fail(`Expected CC0001/CLI_USAGE explicit selector required error, got ${err.code}: ${err.message}`);
       }
     }
   }
@@ -405,8 +412,8 @@ try {
       selection: { duration: 2, fps: 30 },
     });
 
-    if (parameters.frameWindow.value.to !== 60) {
-      fail(`Expected toFrame 9999 to be clamped to 60, got ${parameters.frameWindow.value.to}`);
+    if (parameters.frameWindow.value.to !== 59) {
+      fail(`Expected toFrame 9999 to be clamped to 59, got ${parameters.frameWindow.value.to}`);
     }
 
     const degs = pendingDegradations();

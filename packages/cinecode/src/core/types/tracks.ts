@@ -1,4 +1,4 @@
-import type { AudioClip, SoundClip, TtsClip, VisualClip, Clip, SubtitleClip } from "./clips.js";
+import type { AudioClip, SoundClip, TtsClip, VisualClip, SubtitleClip } from "./clips.js";
 import type { BlendMode } from "./visual.js";
 
 export type TrackKind = "visual" | "audio" | "subtitle";

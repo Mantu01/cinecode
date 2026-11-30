@@ -1,6 +1,6 @@
 import { Canvas, loadImage } from "@napi-rs/canvas";
 import type { Composition } from "../core/types/index.js";
-import type { VideoClip, MediaProps } from "../core/types/clips.js";
+import type { VideoClip } from "../core/types/clips.js";
 import { extractFramesInMemory, type ExtractedFrame } from "../media/frames.js";
 import { calculateSourceFrame, type ConformParams } from "../media/conform.js";
 import { setVisualizerMediaCache } from "../audio/visualizerSample.js";

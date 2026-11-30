@@ -149,7 +149,7 @@ async function run() {
     ], { cwd: tsDir, stdio: "ignore" });
 
     let previewStarted = false;
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 100 && previewProc.exitCode === null; i++) {
       await new Promise((r) => setTimeout(r, 200));
       try {
         const res = await httpRequest(`http://127.0.0.1:${previewPort}/`, "GET");
@@ -180,7 +180,16 @@ async function run() {
       fail("Preview Host Startup", "Preview host failed to respond to GET within timeout");
     }
 
-    previewProc.kill("SIGTERM");
+    if (previewProc.exitCode === null) {
+      previewProc.kill("SIGTERM");
+      await new Promise((r) => {
+        const timer = setTimeout(r, 1000);
+        previewProc.once("exit", () => {
+          clearTimeout(timer);
+          r();
+        });
+      });
+    }
 
     // 6. Clean with explicit confirmation
     try {

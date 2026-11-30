@@ -34,7 +34,8 @@ export async function preprocessCompositionMedia(
               if (clip.type !== "video" || !clip.preprocess) return clip;
               const processedSrc = preprocessedVideos.get(clip.src);
               if (!processedSrc) return clip;
-              const { preprocess, ...rest } = clip;
+              const rest = { ...clip };
+              delete (rest as { preprocess?: unknown }).preprocess;
               return { ...rest, src: processedSrc };
             }),
           };

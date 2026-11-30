@@ -47,7 +47,7 @@ function stripTrailing(path: string): string {
 /** Real path where the platform allows it, then trailing separators, then case. */
 export function normalizeRoot(path: string): string {
   const absolute = resolve(path);
-  let existing = absolute;
+  let existing: string;
   try {
     existing = realpathSync.native(absolute);
   } catch {

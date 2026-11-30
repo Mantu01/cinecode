@@ -101,10 +101,10 @@ try {
   // Duplicate id across collections fails at definition time
   try {
     defineMain({
-      scenes: [{ id: "Hero", file: "./s.ts" }],
-      timelines: [{ id: "hero", sceneRefs: ["Hero"] }],
+      scenes: [{ id: "hero", file: "./s.ts" }],
+      timelines: [{ id: "hero", sceneRefs: ["hero"] }],
     });
-    fail("Case-insensitive duplicate id should fail at definition time");
+    fail("Duplicate id across collections should fail at definition time");
   } catch (err) {
     if (err?.code !== "CC1010" || !err.message.includes("duplicate id")) {
       fail(`Expected CC1010 for duplicate id in defineMain, got: ${err}`);
@@ -155,6 +155,7 @@ try {
   mkdirSync(projectDir, { recursive: true });
   writeFileSync(path.join(projectDir, "package.json"), '{"type": "module"}\n');
   writeFileSync(path.join(projectDir, "main.ts"), "export default { scenes: [] };\n");
+  writeFileSync(path.join(tmpDir, "outside.ts"), "export default { kind: 'scene' };\n");
   writeFileSync(path.join(projectDir, "bad-export.ts"), "export default { kind: 'image' };\n");
 
   const valResult = await validateManifestDocument(
@@ -203,8 +204,8 @@ try {
   }
 
   // 8. Branded id types at manifest boundary
-  const validId = asManifestId("valid-id_1");
-  if (typeof validId !== "string" || validId !== "valid-id_1") {
+  const validId = asManifestId("valid-id-1");
+  if (typeof validId !== "string" || validId !== "valid-id-1") {
     fail(`asManifestId returned invalid value: ${validId}`);
   }
   try {

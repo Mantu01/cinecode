@@ -38,7 +38,7 @@ export function unsupportedSvgClips(comp: Composition): readonly UnsupportedSvgC
   const unsupported: UnsupportedSvgClip[] = [];
   for (const track of comp.rootTimeline?.tracks ?? []) {
     if (track.kind !== "visual") continue;
-    for (const clip of track.clips as readonly any[]) {
+    for (const clip of track.clips as unknown as readonly Record<string, unknown>[]) {
       if (clip.type === "text" || clip.type === "shape" || clip.type === "solid") continue;
       unsupported.push({
         id: String(clip.name ?? clip.id ?? "unnamed"),

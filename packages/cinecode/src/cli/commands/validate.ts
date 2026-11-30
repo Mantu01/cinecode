@@ -1,5 +1,4 @@
-import { Command } from "commander";
-import { createError, ErrorCode, formatError } from "../../errors/index.js";
+import { createError, ErrorCode } from "../../errors/index.js";
 import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
 import { runReport } from "../output/run-report.js";
 import {

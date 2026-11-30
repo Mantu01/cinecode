@@ -1,4 +1,3 @@
-import { Command } from "commander";
 import { pathToFileURL } from "node:url";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { runReport } from "../output/run-report.js";

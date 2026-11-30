@@ -5,12 +5,11 @@ import type {
   RenderFormat,
   VideoCodec,
 } from "../../core/types/index.js";
-import { normalizeQuality } from "../../core/quality.js";
 import { getPreset, listPresetIds, validatePreset, type FullPlatformPreset } from "../../encoder/platform-presets.js";
 import { outputPlanFor } from "../../core/output-plan.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { recordDegradation } from "../../errors/degradations.js";
-import { parseTimeArgument, parseFrameOrTimeArgument, OUTPUT_SUBDIRS } from "../shared/shared.js";
+import { parseFrameOrTimeArgument, OUTPUT_SUBDIRS } from "../shared/shared.js";
 import { durationToFrames, createConversion } from "../../core/time/index.js";
 import { parseMemoryBudgetMb } from "../parse/option-parser.js";
 import { createResourcePlan } from "../../pipeline/resource-planner.js";
