@@ -1,7 +1,7 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
 import type { AudioVisualizerClip, AudioTrack, AudioClip } from "../core/types/index.js";
 import type { FrameConversion } from "../core/time/index.js";
-import { computeClipSpan } from "../core/validation/index.js";
+import { computeClipSpan } from "../core/validation/timeline.js";
 import {
   layoutBars,
   layoutWaveform,

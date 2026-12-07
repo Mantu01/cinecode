@@ -8,7 +8,6 @@ import { normalizeConfig } from "../../config/schema.js";
 import { validateManifestDocument } from "../validation.js";
 import { validateManifestShape } from "../../config/zod-schema.js";
 import { assembleTimelineComposition, loadManifestProject } from "../index.js";
-import { generateCommand } from "../../cli/commands/generate.js";
 import { renderCommand } from "../../cli/commands/render.js";
 import { runReport } from "../../cli/output/run-report.js";
 
@@ -19,9 +18,13 @@ const BUFFER = "export default { sampleRate: 48000, channels: 2, length: 0, data
 
 function project(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "cinecode-audio-"));
-  writeFileSync(join(root, "cinecode.config.json"), JSON.stringify(CONFIG));
+  writeFileSync(join(root, "cinecode.json"), JSON.stringify(CONFIG));
   mkdirSync(join(root, "src"), { recursive: true });
-  for (const [name, content] of Object.entries(files)) writeFileSync(join(root, name), content);
+  for (const [name, content] of Object.entries(files)) {
+    const filePath = join(root, name);
+    mkdirSync(join(filePath, ".."), { recursive: true });
+    writeFileSync(filePath, content);
+  }
   return root;
 }
 
@@ -47,30 +50,18 @@ test("a missing audio source fails validation even when no timeline references i
   assert.match(error.message, /entry "bed"/);
 });
 
-test("audio format is removed; generation reports a WAV artefact", async () => {
+test("audio format is removed", () => {
   const shape = validateManifestShape({ audio: [{ id: "bed", file: "./a.ts", format: "mp3" }] });
   assert.equal(shape.valid, false);
   assert.ok(shape.errors.some((issue) => issue.keys?.includes("format") || issue.path.includes("format") || issue.message.includes("format")));
-
-  const root = project({
-    "main.ts": 'export default { timelines: [{ id: "main", file: "./t.ts", audioRef: ["a"] }], audio: [{ id: "a", file: "./a.ts" }] };\n',
-    "t.ts": TRACKS,
-    "a.ts": BUFFER,
-  });
-  runReport.start("generate", true);
-  await generateCommand("audio", { root, all: true, dryRun: true, yes: true });
-  const report = runReport.finish();
-  const generated = (report.result as { generated?: Array<{ path: string }> }).generated ?? [];
-  assert.equal(generated.length, 1);
-  assert.match(generated[0]!.path, /\.wav$/);
 });
 
 test("two beds are placed at the start, span the timeline and report their gains", async () => {
   const root = project({
-    "main.ts": 'export default { timelines: [{ id: "main", file: "./t.ts", audioRef: ["a", "b"] }], audio: [{ id: "a", file: "./a.ts", gain: 0.5 }, { id: "b", file: "./b.ts", gain: 2 }] };\n',
-    "t.ts": TRACKS,
-    "a.ts": BUFFER,
-    "b.ts": BUFFER,
+    "main.ts": 'export default { timelines: [{ id: "main", file: "./src/t.ts", audioRef: ["a", "b"] }], audio: [{ id: "a", file: "./src/a.ts", gain: 0.5 }, { id: "b", file: "./src/b.ts", gain: 2 }] };\n',
+    "src/t.ts": TRACKS,
+    "src/a.ts": BUFFER,
+    "src/b.ts": BUFFER,
   });
   const loaded = await loadManifestProject(config, root);
   const composition = await assembleTimelineComposition(loaded, "main");
@@ -84,10 +75,10 @@ test("two beds are placed at the start, span the timeline and report their gains
 
 test("render dry-run lists every placed audio track in the machine document", async () => {
   const root = project({
-    "main.ts": 'export default { timelines: [{ id: "main", file: "./t.ts", audioRef: ["a", "b"] }], audio: [{ id: "a", file: "./a.ts", gain: 0.5 }, { id: "b", file: "./b.ts", gain: 2 }] };\n',
-    "t.ts": TRACKS,
-    "a.ts": BUFFER,
-    "b.ts": BUFFER,
+    "main.ts": 'export default { timelines: [{ id: "main", file: "./src/t.ts", audioRef: ["a", "b"] }], audio: [{ id: "a", file: "./src/a.ts", gain: 0.5 }, { id: "b", file: "./src/b.ts", gain: 2 }] };\n',
+    "src/t.ts": TRACKS,
+    "src/a.ts": BUFFER,
+    "src/b.ts": BUFFER,
   });
   runReport.start("render", true);
   await renderCommand({ root, timeline: "main", dryRun: true, all: false, preview: false, noCache: true, fresh: true, resume: false, overwrite: false });

@@ -1,54 +1,29 @@
-import type { Canvas } from "@napi-rs/canvas";
+import "./canvas-init.js";
+import { ImageData, type Canvas } from "@napi-rs/canvas";
 import type { Composition, VisualClip } from "../core/types/index.js";
 import type { Rgba, Gradient } from "./color/types.js";
-import {
-  compositionConversion,
-  compositionTotalFrames,
-  frameToSeconds,
-} from "../core/time/index.js";
-import { resolveClipKeyframes } from "../core/keyframes/engine.js";
+import { compositionConversion, compositionTotalFrames, frameToSeconds } from "../core/time/index.js";
 import { computeClipSpan, validateComposition, compositionValidationError } from "../core/validation/index.js";
+import { emitExplainPlan, planFrameClips, renderLayerClip, shouldExplainPlan } from "./render-plan.js";
+import { computeFrameSignature, renderStaticDirectClip, tryReuseFrameSurface } from "./static-cache.js";
 import { preflightText } from "./text/preflight.js";
-import { createContext, clearCanvas, compositeLayers } from "./composite/engine.js";
+import { createCanvas, createContext, paintBackground } from "./composite/engine.js";
+import { kernelDitherToUint8, readNormalizedPixels, resolveDitherMode } from "../effects/kernels/dither.js";
 import { getDefaultRenderRuntime, type RenderRuntime } from "./runtime.js";
-import {
-  computeDirtyRect,
-  isFullFrameRect,
-  rectArea,
-  rectsOverlap,
-} from "./layout/engine.js";
+import { computeDirtyRect, isFullFrameRect, rectArea, rectsOverlap, type Rect } from "./layout/engine.js";
 import { clampResolutionScale } from "./scale.js";
-import {
-  type RenderSession,
-  createRenderSession,
-  getFallbackSession,
-  getLiveSessionCount,
-  resetLiveSessionCount,
-} from "./session.js";
+import { type RenderSession, createRenderSession, getFallbackSession, getLiveSessionCount, resetLiveSessionCount } from "./session.js";
 import { getRendererCacheStats } from "./pool.js";
-import {
-  type RenderContext,
-  type RenderResult,
-  type RenderFrameOptions,
-  type VideoFrameRef,
-  type CompositionIndex,
-  EMPTY_CLIPS,
-  REJECTED_CLIP_TYPES,
-  SUPPORTED_VISUAL_CLIP_TYPES,
-} from "./engine-types.js";
+import { type RenderContext, type RenderResult, type RenderFrameOptions, type VideoFrameRef, type CompositionIndex, EMPTY_CLIPS, REJECTED_CLIP_TYPES, SUPPORTED_VISUAL_CLIP_TYPES } from "./engine-types.js";
 import {
   corePaintToRenderer,
   isIncrementallySafe,
   clipScreenRect,
   hasSubtitleTracks,
-  resolveBlendMode,
-  getMask,
-  getMatte,
 } from "./shapes-render.js";
-import { createDefaultTransform } from "./shapes/index.js";
 import { applySkybox } from "./clip-3d.js";
 import { drawClip, clipCoverageIssues } from "./clip-dispatch.js";
-import { applyEffects, evaluateClipVisual, applyPostProcessing } from "./clip-effects.js";
+import { applyPostProcessing } from "./clip-effects.js";
 import { renderSubtitleTracks } from "./clip-text.js";
 import { renderSplitScreen as renderSplitScreenImpl } from "./split-screen.js";
 import {
@@ -151,23 +126,11 @@ export async function renderFrame(
   const session = options.session ?? getFallbackSession();
   const scale =
     options.resolutionScale === undefined ? 1 : clampResolutionScale(options.resolutionScale);
-  const result = await renderCompositionFrame(
-    composition,
-    frame,
-    seed,
-    options.runtime ?? getDefaultRenderRuntime(),
-    session,
+  return renderCompositionFrame(
+    composition, frame, seed, options.runtime ?? getDefaultRenderRuntime(),
+    session, options.alpha === true, options.planner, options.explainPlan, options.cache, scale,
+    options.motionBlur, options.previewMode, options.precision, options.dither, options.bitDepth,
   );
-  if (scale === 1) return result;
-  const width = Math.max(1, Math.round(composition.width * scale));
-  const height = Math.max(1, Math.round(composition.height * scale));
-  const scaled = session.getScaledSurface(width, height);
-  const ctx = createContext(scaled);
-  ctx.clearRect(0, 0, width, height);
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(result.canvas, 0, 0, result.canvas.width, result.canvas.height, 0, 0, width, height);
-  return { ...result, canvas: scaled };
 }
 
 export async function renderCompositionFrame(
@@ -176,6 +139,16 @@ export async function renderCompositionFrame(
   seed: number,
   runtime: RenderRuntime,
   session?: RenderSession,
+  alpha = false,
+  planner?: "direct" | "legacy",
+  explainPlan?: boolean,
+  cache?: RenderFrameOptions["cache"],
+  resolutionScale = 1,
+  motionBlur?: RenderFrameOptions["motionBlur"],
+  previewMode?: boolean,
+  precision?: RenderFrameOptions["precision"],
+  dither?: RenderFrameOptions["dither"],
+  bitDepth?: RenderFrameOptions["bitDepth"],
 ): Promise<RenderResult> {
   const s = session ?? getFallbackSession();
   s.clearTempCanvases();
@@ -196,6 +169,9 @@ export async function renderCompositionFrame(
   } else if (backgroundPaint && typeof backgroundPaint === "object" && "stops" in backgroundPaint) {
     backgroundForContext = backgroundPaint as Gradient;
   }
+  // Note: a non-alpha output cannot carry an explicit transparent background, so flatten to black
+  const flatten = !alpha;
+  const background = flatten && backgroundForContext === "transparent" ? "#000000" : backgroundForContext;
   const context: RenderContext = {
     composition,
     conversion,
@@ -204,9 +180,19 @@ export async function renderCompositionFrame(
     seed,
     width: composition.width,
     height: composition.height,
-    background: backgroundForContext,
+    background,
+    flatten,
     runtime,
     session: s,
+    planner,
+    explainPlan,
+    resolutionScale,
+    cache,
+    motionBlur,
+    previewMode,
+    precision,
+    dither,
+    bitDepth,
   };
   if (composition.splitScreen) {
     return renderSplitScreen(composition, context, seed);
@@ -229,16 +215,53 @@ export async function renderStandardFrame(
   session?: RenderSession,
 ): Promise<RenderResult> {
   const frame = context.frame;
+  const scale = context.resolutionScale ?? 1;
+  const physW = Math.max(1, Math.round(composition.width * scale));
+  const physH = Math.max(1, Math.round(composition.height * scale));
   const index = getCompositionIndex(composition, context.session);
   const s = session ?? context.session;
 
-  const targetCanvas = s.getRenderTarget(composition.width, composition.height);
-  const targetCtx = createContext(targetCanvas);
+  const highPrecision = context.precision === "high" || context.bitDepth === 10;
+  const targetCanvas = highPrecision ? createCanvas(physW, physH) : s.getRenderTarget(physW, physH);
+  const targetCtx = createContext(targetCanvas, highPrecision ? "float16" : "unorm8");
 
   const activeClips = index.activeByFrame.get(frame) ?? EMPTY_CLIPS;
-  const currentRects = activeClips.map(clipScreenRect);
+  const boundsContext = {
+    width: composition.width,
+    height: composition.height,
+    frame,
+    time: context.time,
+    session: s,
+    composition,
+  };
+  const screenRects = activeClips.map((clip) => clipScreenRect(clip, boundsContext));
+  const boundsKnown = screenRects.every((rect) => rect !== null);
+  const currentRects = boundsKnown ? (screenRects as Rect[]) : [];
+
+  const planned = planFrameClips(
+    activeClips,
+    index.trackByClip,
+    composition.rootTimeline.tracks,
+    context,
+    context.planner ?? "direct",
+  );
+  if (shouldExplainPlan(context)) emitExplainPlan(frame, planned);
+
+  const canReuseFrame = context.planner !== "legacy" && context.cache?.frameReuse !== false && !composition.splitScreen;
+  const frameSignature = canReuseFrame ? computeFrameSignature(composition, planned, context, seed) : null;
+  const reusedResult = tryReuseFrameSurface(s, composition, frame, targetCanvas, frameSignature, currentRects, context.time);
+  if (reusedResult) return reusedResult;
+
   const previousSurface = s.lastFrameSurface ?? null;
+  const motionBlurPossible =
+    !context.previewMode &&
+    ((context.motionBlur !== undefined && context.motionBlur !== "off") ||
+      activeClips.some((c) => c.motionBlur === true));
   const incrementalAllowed =
+    scale === 1 &&
+    !highPrecision &&
+    !motionBlurPossible &&
+    boundsKnown &&
     previousSurface !== null &&
     previousSurface.composition === (composition as unknown as object) &&
     previousSurface.canvas === targetCanvas &&
@@ -269,81 +292,109 @@ export async function renderStandardFrame(
     targetCtx.save();
     targetCtx.setTransform(1, 0, 0, 1, 0, 0);
     targetCtx.clearRect(dirtyRect.x, dirtyRect.y, dirtyRect.width, dirtyRect.height);
+    if (context.flatten) {
+      targetCtx.beginPath();
+      targetCtx.rect(dirtyRect.x, dirtyRect.y, dirtyRect.width, dirtyRect.height);
+      targetCtx.clip();
+      paintBackground(targetCtx, composition.width, composition.height, context.background);
+    }
     targetCtx.restore();
   } else {
-    clearCanvas(targetCtx, composition.width, composition.height);
+    targetCtx.save();
+    targetCtx.setTransform(1, 0, 0, 1, 0, 0);
+    targetCtx.clearRect(0, 0, physW, physH);
+    targetCtx.restore();
+    targetCtx.setTransform(scale, 0, 0, scale, 0, 0);
+    if (context.flatten) paintBackground(targetCtx, composition.width, composition.height, context.background);
     await applySkybox(targetCtx, composition);
   }
   const compositeClip = useIncremental ? dirtyRect : null;
 
-  const [bufA, bufB] = s.getDrawBuffers(composition.width, composition.height);
-  let drawBuffer: Canvas = bufA;
+  let buffers: [Canvas, Canvas] | null = null;
+  let drawBuffer: Canvas | null = null;
   let underlying: Canvas | null = null;
   let currentTrack = -1;
 
-  for (const clip of activeClips) {
-    const trackIndex = index.trackByClip.get(clip) ?? 0;
-    if (trackIndex !== currentTrack) {
-      currentTrack = trackIndex;
+  for (const item of planned) {
+    if (item.trackIndex !== currentTrack) {
+      currentTrack = item.trackIndex;
       underlying = null;
     }
-    if (compositeClip && !rectsOverlap(clipScreenRect(clip), compositeClip)) {
+    const clipRect = clipScreenRect(item.rawClip, boundsContext);
+    if (compositeClip && clipRect && !rectsOverlap(clipRect, compositeClip)) {
       underlying = null;
       continue;
     }
-    const clipCanvas = drawBuffer;
-    const clipCtx = createContext(clipCanvas);
-    clearCanvas(clipCtx, composition.width, composition.height);
-    const activeClip = resolveClipKeyframes(clip, frame, composition.fps);
-    await drawClip(clipCtx, activeClip, context, seed);
-    const withEffects = applyEffects(clipCanvas, activeClip, context);
-    const parentTrack = composition.rootTimeline.tracks[trackIndex];
-    const trackOpacity = typeof parentTrack?.opacity === "number" ? parentTrack.opacity : 1;
-    const opacity = (activeClip.opacity ?? 1) * trackOpacity;
-    const blendMode = resolveBlendMode(activeClip.blend ?? parentTrack?.blend);
-    const finalCanvas = evaluateClipVisual({ clipCanvas: withEffects, clip: activeClip, context, underlying });
+    if (item.mode === "direct") {
+      if (scale === 1 && await renderStaticDirectClip(targetCtx, item.activeClip, item.opacity, context, seed, compositeClip)) {
+        underlying = null;
+        continue;
+      }
+      targetCtx.save();
+      if (compositeClip) {
+        targetCtx.beginPath();
+        targetCtx.rect(compositeClip.x, compositeClip.y, compositeClip.width, compositeClip.height);
+        targetCtx.clip();
+      }
+      if (item.opacity < 1) targetCtx.globalAlpha = item.opacity;
+      await drawClip(targetCtx, item.activeClip, context, seed);
+      targetCtx.restore();
+      underlying = null;
+      continue;
+    }
 
-    const mask = getMask(activeClip, composition.width, composition.height);
-    const matte = getMatte(activeClip, composition.width, composition.height);
-
-    compositeLayers(
-      targetCtx,
-      [
-        {
-          canvas: finalCanvas,
-          opacity,
-          blendMode,
-          transform: createDefaultTransform(),
-          mask,
-          matte,
-        },
-      ],
-      composition.width,
-      composition.height,
-      compositeClip ?? undefined,
-    );
-
-    underlying = finalCanvas;
-    drawBuffer = drawBuffer === bufA ? bufB : bufA;
+    const getFullFrameCanvas = (): Canvas => {
+      if (!buffers) {
+        buffers = s.getDrawBuffers(physW, physH);
+        drawBuffer = buffers[0];
+      }
+      const chosen = drawBuffer!;
+      drawBuffer = drawBuffer === buffers[0] ? buffers[1] : buffers[0];
+      return chosen;
+    };
+    underlying = await renderLayerClip(targetCtx, getFullFrameCanvas, item, context, seed, underlying, compositeClip);
   }
 
   await renderSubtitleTracks(targetCtx, composition, context, seed);
+  targetCtx.setTransform(1, 0, 0, 1, 0, 0);
   applyPostProcessing(targetCtx, composition, context, seed);
-  s.lastFrameSurface = {
-    composition: composition as unknown as object,
-    frame,
-    rects: currentRects,
-    canvas: targetCanvas,
-  };
-  return { canvas: targetCanvas, frame, time: context.time };
+  const effectCount =
+    activeClips.reduce((n, c) => n + (c.effects?.length ?? 0), 0) +
+    (composition.postProcessing?.effects?.length ?? 0);
+  const ditherMode = resolveDitherMode(context.dither, context.precision ?? "standard", effectCount);
+  let outputCanvas = targetCanvas;
+  if (context.bitDepth !== 10 && (highPrecision || ditherMode !== "off")) {
+    const pixels = readNormalizedPixels(targetCanvas);
+    const u8 = kernelDitherToUint8(pixels, physW, physH, { mode: ditherMode, seed, frame });
+    outputCanvas = createCanvas(physW, physH);
+    createContext(outputCanvas).putImageData(new ImageData(u8, physW, physH), 0, 0);
+  }
+  s.lastFrameSignature = frameSignature;
+  s.lastFrameSurface = highPrecision ? null : { composition: composition as unknown as object, frame, rects: currentRects, canvas: targetCanvas };
+  return { canvas: outputCanvas, frame, time: context.time };
 }
 
 export async function renderStill(
   composition: Composition,
   frame: number,
   seed: number = 0,
+  options: { readonly alpha?: boolean; readonly session?: RenderSession } = {},
 ): Promise<Canvas> {
   const validation = validateComposition(composition);
   if (!validation.valid) throw compositionValidationError(validation);
-  return (await renderFrame(composition, frame, seed)).canvas;
+  return (await renderFrame(composition, frame, seed, options)).canvas;
+}
+
+/** Debug assertion: a flattened frame must have no transparent pixels. */
+export function assertFrameOpaque(canvas: Canvas, step = 1): void {
+  const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+  const stride = Math.max(1, Math.floor(step));
+  for (let y = 0; y < canvas.height; y += stride) {
+    for (let x = 0; x < canvas.width; x += stride) {
+      const alpha = data[(y * canvas.width + x) * 4 + 3];
+      if (alpha !== 255) {
+        throw new Error(`Flattened frame has alpha ${alpha} at (${x}, ${y})`);
+      }
+    }
+  }
 }

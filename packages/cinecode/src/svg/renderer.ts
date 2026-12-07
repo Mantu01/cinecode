@@ -157,6 +157,7 @@ function toCssColor(value: string, opacityValue: string | undefined): string {
   let color: Rgba;
   try {
     color = parseColor(value.trim());
+  // Note: handled: documented fallback value
   } catch {
     return "#000000";
   }
@@ -213,6 +214,7 @@ function resolveStroke(
   } else {
     try {
       color = parseColor(value.trim());
+    // Note: handled: default value used when optional input is unreadable
     } catch {
       color = { r: 0, g: 0, b: 0, a: 1 };
     }

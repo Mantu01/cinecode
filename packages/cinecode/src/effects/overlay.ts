@@ -1,12 +1,13 @@
-import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
+import { createCanvas, loadImage, type Canvas, type SKRSContext2D } from "@napi-rs/canvas";
 import { readdir, stat } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import type { EffectInput, EffectProcessor } from "./engine.js";
-import { defineEffect, getData, putData } from "./engine.js";
+import { defineEffect } from "./engine.js";
+import { uniformMargin } from "../renderer/bounds/margins.js";
 import { noise2d } from "../core/random/index.js";
 import { recordDegradation } from "../errors/degradations.js";
 
-export type OverlayBlendMode = "screen" | "add" | "multiply" | "overlay" | "soft-light" | "color-dodge";
+export type OverlayBlendMode = "screen" | "add" | "multiply" | "overlay" | "soft-light" | "color-dodge" | "lighten" | "darken";
 
 export interface OverlayParams {
   readonly source?: string;
@@ -55,27 +56,6 @@ export async function preloadOverlay(source: string): Promise<readonly Canvas[]>
 
 export function registerOverlayFrames(source: string, frames: readonly Canvas[]): void {
   overlayCache.set(source, [...frames]);
-}
-
-function blendChannel(base: number, overlay: number, mode: OverlayBlendMode): number {
-  switch (mode) {
-    case "screen":
-      return 1 - (1 - base) * (1 - overlay);
-    case "add":
-      return Math.min(1, base + overlay);
-    case "multiply":
-      return base * overlay;
-    case "color-dodge":
-      return overlay >= 1 ? 1 : Math.min(1, base / (1 - overlay));
-    case "soft-light":
-      return overlay <= 0.5
-        ? base - (1 - 2 * overlay) * base * (1 - base)
-        : base + (2 * overlay - 1) * ((base <= 0.25 ? ((16 * base - 12) * base + 4) * base : Math.sqrt(base)) - base);
-    default:
-      return base <= 0.5
-        ? 2 * base * overlay
-        : 1 - 2 * (1 - base) * (1 - overlay);
-  }
 }
 
 function createProceduralOverlay(kind: string, width: number, height: number, time: number, seed: number): Canvas {
@@ -137,6 +117,21 @@ function resolveSourceCanvas(
   return frames[frameIndex] ?? frames[0] ?? null;
 }
 
+function mapBlendMode(mode: OverlayBlendMode): SKRSContext2D["globalCompositeOperation"] {
+  switch (mode) {
+    case "add":
+      return "lighter";
+    case "multiply":
+    case "overlay":
+    case "soft-light":
+    case "color-dodge":
+    case "lighten":
+    case "darken":
+    case "screen":
+      return mode;
+  }
+}
+
 export function blendOverlayCanvas(
   input: EffectInput,
   source: Canvas,
@@ -146,33 +141,18 @@ export function blendOverlayCanvas(
   scale = 1,
   rotationDegrees = 0,
 ): void {
-  const stage = createCanvas(input.width, input.height);
-  const stageContext = stage.getContext("2d");
+  const clampedOpacity = Math.max(0, Math.min(1, opacity));
+  if (clampedOpacity <= 0 || input.width <= 0 || input.height <= 0) return;
   const rotation = (rotationDegrees * Math.PI) / 180;
   const offsetX = (position?.x ?? 0) * input.width;
   const offsetY = (position?.y ?? 0) * input.height;
-  stageContext.save();
-  stageContext.translate(input.width / 2 + offsetX, input.height / 2 + offsetY);
-  stageContext.rotate(rotation);
-  stageContext.drawImage(source, (-input.width * scale) / 2, (-input.height * scale) / 2, input.width * scale, input.height * scale);
-  stageContext.restore();
-
-  const base = getData(input);
-  const layer = stageContext.getImageData(0, 0, input.width, input.height).data;
-  const clampedOpacity = Math.max(0, Math.min(1, opacity));
-
-  for (let index = 0; index < base.length; index += 4) {
-    const alpha = (layer[index + 3] ?? 0) / 255;
-    if (alpha <= 0) continue;
-    const strength = clampedOpacity * alpha;
-    for (let channel = 0; channel < 3; channel += 1) {
-      const baseValue = (base[index + channel] ?? 0) / 255;
-      const overlayValue = (layer[index + channel] ?? 0) / 255;
-      const blended = blendChannel(baseValue, overlayValue, mode);
-      base[index + channel] = Math.max(0, Math.min(255, Math.round((baseValue + (blended - baseValue) * strength) * 255)));
-    }
-  }
-  putData(input, base);
+  input.ctx.save();
+  input.ctx.globalCompositeOperation = mapBlendMode(mode);
+  input.ctx.globalAlpha = clampedOpacity;
+  input.ctx.translate(input.width / 2 + offsetX, input.height / 2 + offsetY);
+  input.ctx.rotate(rotation);
+  input.ctx.drawImage(source, (-input.width * scale) / 2, (-input.height * scale) / 2, input.width * scale, input.height * scale);
+  input.ctx.restore();
 }
 
 export function applyOverlay(input: EffectInput, params: OverlayParams, frames?: readonly Canvas[]): void {
@@ -193,6 +173,9 @@ export function applyOverlay(input: EffectInput, params: OverlayParams, frames?:
 
 export const overlayEffect: EffectProcessor = defineEffect({
   name: "overlay",
+  cost: "light",
+  native: true,
+  margin: () => uniformMargin(0),
   params: {
     source: { default: "", type: "string" },
     blendMode: { default: "screen", type: "string" },

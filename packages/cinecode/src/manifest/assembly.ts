@@ -8,7 +8,8 @@ import type {
   Timeline,
   AudioPlacement,
 } from "../core/types/index.js";
-import type { ImageDef, SceneDef } from "../core/define/definitions.js";
+interface ImageDef { readonly kind: "image"; readonly build: (ctx: unknown) => Clip | readonly Clip[]; }
+interface SceneDef<P> { readonly kind: "scene"; readonly name: string; readonly duration: number | string; readonly build: (props: P) => Timeline; }
 import {
   audioTrack as makeAudioTrack,
   composition as makeComposition,
@@ -185,6 +186,7 @@ export async function assembleTimelineComposition(
     height: geometry.height,
     fps: geometry.fps,
     background: geometry.background,
+    lang: config.video?.lang ?? "en",
     duration: geometry.duration > 0 ? geometry.duration : undefined,
     contentDuration: geometry.contentDuration,
     audioPlacements: allPlacements,
@@ -193,7 +195,7 @@ export async function assembleTimelineComposition(
       channels: config.audio?.channels ?? 2,
       masterVolume: config.audio?.masterVolume ?? 1,
     },
-    rootTimeline: makeTimeline(allTracks, { name: entry.id, duration: geometry.duration }),
+    rootTimeline: makeTimeline(allTracks, { name: entry.id, ...(geometry.duration > 0 ? { duration: geometry.duration } : {}) }),
   });
 }
 
@@ -219,6 +221,7 @@ export async function composeSceneComposition(
     height: geometry.height,
     fps: geometry.fps,
     background: geometry.background,
+    lang: config.video?.lang ?? "en",
     duration: geometry.duration,
     contentDuration: geometry.contentDuration,
     audio: {
@@ -312,6 +315,7 @@ export async function composeImageComposition(
     height: geometry.height,
     fps: geometry.fps,
     background: geometry.background,
+    lang: config.video?.lang ?? "en",
     duration,
     contentDuration: duration,
     rootTimeline: makeTimeline([track], { name: entry.id, duration }),

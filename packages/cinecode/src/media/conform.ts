@@ -77,7 +77,7 @@ export function calculateSourceFrame(
     frame = roundToNearestFrame(frame * sourceFps / compFps);
   }
 
-  return Math.max(0, frame);
+  return Math.max(0, roundToNearestFrame(frame));
 }
 
 export function getEffectiveSourceFrames(

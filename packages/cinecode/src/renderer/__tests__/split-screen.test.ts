@@ -70,7 +70,8 @@ test("an inactive source track renders the documented empty region", async () =>
     regions: [{ x: 0, y: 0, width: 1, height: 1, track: "later", clipIndex: 0 }],
   };
   const result = await renderFrame(composition([empty], regions), 0, 0);
-  assert.equal(pixel(result.canvas, 32, 16)[3], 0);
+  const [r, g, b, a] = pixel(result.canvas, 32, 16);
+  assert.deepEqual([r, g, b, a], [0, 0, 0, 255], "empty region shows the flattened background");
   assert.ok(takeDegradations().some((entry) => /no active clip/.test(entry.what)));
 });
 

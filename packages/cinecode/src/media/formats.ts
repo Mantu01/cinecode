@@ -39,7 +39,7 @@ const INPUT_SUPPORT: readonly FormatSupport[] = [
   { format: "jpg", kind: "image", status: "implemented", direction: "both" },
   { format: "webp", kind: "image", status: "implemented", direction: "both" },
   { format: "gif", kind: "image", status: "implemented", direction: "both", note: "single-frame decode; animated GIF is a render output" },
-  { format: "svg", kind: "image", status: "implemented", direction: "input", note: "SVG clip input; `export-svg` writes vector frames" },
+  { format: "svg", kind: "image", status: "implemented", direction: "input", note: "SVG vector clip input" },
   { format: "bmp", kind: "image", status: "planned", direction: "input" },
   { format: "tiff", kind: "image", status: "planned", direction: "input" },
   { format: "wav", kind: "audio", status: "implemented", direction: "both", producer: "src/cli/generate.ts", command: "generate audio", note: "generated beds are always WAV" },
@@ -151,7 +151,7 @@ export function formatSupportIssues(): string[] {
   return issues;
 }
 
-/** Machine report for `cinecode formats`, derived from this table only. */
+/** Machine capability report derived from the output plan and input tables. */
 export function formatCapabilityReport(): FormatCapabilityReport {
   return {
     output: OUTPUT_FORMATS.map((format) => findFormatSupport(format, kindForOutput(format))!),

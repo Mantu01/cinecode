@@ -6,10 +6,27 @@ import {
   hasVideoFrameCached,
   storeRemoteVideoFrame,
 } from "../renderer/engine.js";
-import { createCacheClient } from "./cache-channel.js";
+import { createCacheClient, type CacheClient } from "./cache-channel.js";
 import { createError, ErrorCode } from "../errors/index.js";
 
+const clients = new WeakMap<MessagePort, CacheClient>();
 let ready: Promise<void> | null = null;
+
+/** One cache client per port; a client that is never requested is never created. */
+export function getRemoteCacheClient(port: MessagePort): CacheClient {
+  const existing = clients.get(port);
+  if (existing) return existing;
+  const client = createCacheClient(port);
+  clients.set(port, client);
+  return client;
+}
+
+export function disposeRemoteCacheClient(port: MessagePort): void {
+  const client = clients.get(port);
+  if (!client) return;
+  client.dispose();
+  clients.delete(port);
+}
 
 export function disableWorkerLocalDecode(): Promise<void> {
   if (!ready) {
@@ -29,13 +46,13 @@ export async function fetchRemoteFrames(
   composition: Composition,
   frames: readonly number[],
 ): Promise<number> {
-  const cacheClient = port ? createCacheClient(port) : null;
-  if (!cacheClient) return 0;
+  if (!port) return 0;
   const refs = await videoFrameRefsFor(composition, frames);
   const misses = refs.filter((ref) => !hasVideoFrameCached(ref.src, ref.sourceFrame));
   const hits = refs.length - misses.length;
   if (misses.length === 0) return hits;
 
+  const cacheClient = getRemoteCacheClient(port);
   const keys = misses.map((ref) => `video:${ref.src}@${ref.sourceFrame}`);
   const responses = await cacheClient.requestBatch(keys);
   for (let i = 0; i < misses.length; i++) {
@@ -76,6 +93,7 @@ export async function fetchRemoteFrames(
           },
           ref.sourceFrame,
         );
+      // Note: handled: best-effort operation; failure is non-fatal
       } catch {
         // Note: source frame decode error handled during render stage
       }

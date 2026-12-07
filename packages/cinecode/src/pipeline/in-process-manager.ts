@@ -3,7 +3,8 @@ import { getDefaultRenderRuntime } from "../renderer/runtime.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { estimateFrameBytes } from "./memory.js";
 import { renderFrameBatch } from "./frame-batch.js";
-import { DEFAULT_MAX_CONSECUTIVE_FAILURES } from "./frame-policy.js";
+import { SharedSlotPool } from "./slot-pool.js";
+import { DEFAULT_MAX_CONSECUTIVE_FAILURES, resolveFrameErrorPolicy } from "./frame-policy.js";
 import type { FrameChunk } from "./chunk-identity.js";
 import type {
   FrameManager,
@@ -18,12 +19,24 @@ export class InProcessFrameManager implements FrameManager {
   private readonly session = createRenderSession();
   private readonly runtime = getDefaultRenderRuntime();
   private readonly reservations = new Map<string, number>();
+  private readonly chunkSlots = new Map<string, readonly number[]>();
+  private readonly slotPool: SharedSlotPool;
   private terminated = false;
   private renderedFrames = 0;
   private failures = 0;
   private renderDurationMs = 0;
 
-  constructor(private readonly options: WorkerManagerOptions) {}
+  constructor(private readonly options: WorkerManagerOptions) {
+    const frameBytes = Math.max(1, estimateFrameBytes(options.composition.width, options.composition.height, options.bitDepth));
+    const slotCount = Math.max(4, Math.min(32, Math.floor((options.maxChunkBytes ?? 128 * 1024 * 1024) / frameBytes)));
+    this.slotPool = new SharedSlotPool({
+      width: options.composition.width,
+      height: options.composition.height,
+      slotCount,
+      shared: false,
+      bytesPerPixel: options.bitDepth === 10 ? 8 : 4,
+    });
+  }
 
   isTerminated(): boolean {
     return this.terminated;
@@ -44,6 +57,11 @@ export class InProcessFrameManager implements FrameManager {
 
   releaseChunk(target: { readonly id: string } | string | number): void {
     const id = typeof target === "object" ? target.id : String(target);
+    const slots = this.chunkSlots.get(id);
+    if (slots) {
+      this.chunkSlots.delete(id);
+      for (const slot of slots) this.slotPool.release(slot);
+    }
     const bytes = this.reservations.get(id);
     if (bytes === undefined) return;
     this.reservations.delete(id);
@@ -58,7 +76,7 @@ export class InProcessFrameManager implements FrameManager {
     if (this.terminated) throw createError(ErrorCode.CC4003, { details: "in-process render terminated" });
     const started = Date.now();
     const results: WorkerResult[] = [];
-    const frameBytes = Math.max(1, estimateFrameBytes(this.options.composition.width, this.options.composition.height));
+    const frameBytes = Math.max(1, estimateFrameBytes(this.options.composition.width, this.options.composition.height, this.options.bitDepth));
 
     for (const chunk of chunks) {
       if (this.terminated) break;
@@ -80,19 +98,32 @@ export class InProcessFrameManager implements FrameManager {
           composition: this.options.composition,
           seed: this.options.seed,
           frames: chunk.frames,
-          policy: this.options.errorPolicy ?? "placeholder",
+          policy: resolveFrameErrorPolicy(this.options.errorPolicy),
           maxConsecutiveFailures: DEFAULT_MAX_CONSECUTIVE_FAILURES,
           frameWidth: this.options.composition.width,
           frameHeight: this.options.composition.height,
           runtime: this.runtime,
           session: this.session,
+          alpha: this.options.alpha === true,
+          motionBlur: this.options.motionBlur,
+          precision: this.options.precision,
+          dither: this.options.dither,
+          bitDepth: this.options.bitDepth,
+          slotPool: this.slotPool,
           isCancelled: () => this.terminated,
         });
+        const slots = output.frames.map((f) => f.slotIndex).filter((s): s is number => s !== undefined);
+        if (slots.length > 0) this.chunkSlots.set(chunk.identity.id, slots);
         const result: WorkerResult = { identity: chunk.identity, chunkIndex: chunk.identity.chunkIndex, ...output };
         this.renderedFrames += output.frames.length;
         this.failures += output.failures?.length ?? 0;
-        if (onChunk) await onChunk(result);
-        results.push(result);
+        if (onChunk) {
+          await onChunk(result);
+          // Note: frames are already encoded by onChunk; keep them only for recovery callers
+          results.push({ ...result, frames: [] });
+        } else {
+          results.push(result);
+        }
       } finally {
         this.releaseChunk(chunk.identity);
       }
@@ -126,6 +157,8 @@ export class InProcessFrameManager implements FrameManager {
     this.terminated = true;
     for (const bytes of this.reservations.values()) this.options.budget?.release(bytes);
     this.reservations.clear();
+    this.chunkSlots.clear();
+    this.slotPool.dispose();
     this.session.dispose();
   }
 }

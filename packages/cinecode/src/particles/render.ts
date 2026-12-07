@@ -15,6 +15,7 @@ let lastDebugTimestamp = -1;
 let smoothedDebugFps = 0;
 
 function monotonicMs(): number {
+  // Note: nondeterminism-allowed: debug HUD FPS timing telemetry only
   return typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
 }
 

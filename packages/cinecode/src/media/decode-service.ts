@@ -11,7 +11,6 @@ import type { MediaCache, MediaMetadata } from "./cache.js";
 import { inspectMedia } from "./inspector.js";
 import type { Composition } from "../core/types/index.js";
 import { createError, ErrorCode } from "../errors/codes.js";
-
 export interface DecodedFrame {
   readonly width: number;
   readonly height: number;
@@ -182,10 +181,12 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
     return list;
   }
 
+  private assertNotAborted(): void {
+    if (this.aborted) throw createError(ErrorCode.CC4003, { details: "decode service is cancelled" });
+  }
+
   async requestFrames(src: string, frameIndices: readonly number[]): Promise<Map<number, DecodedFrame>> {
-    if (this.aborted) {
-      throw createError(ErrorCode.CC4003, { details: "decode service is cancelled" });
-    }
+    this.assertNotAborted();
     if (frameIndices.length === 0) return new Map();
 
     const uniqueSorted = Array.from(new Set(frameIndices)).sort((a, b) => a - b);
@@ -224,9 +225,11 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
     if (missing.length === 0) return results;
 
     await this.runWithSourceLock(src, async () => {
+      this.assertNotAborted();
       const metadata = await this.getMetadata(src);
 
       for (const targetFrame of missing) {
+        this.assertNotAborted();
         const key = `${src}@${targetFrame}`;
         if (this.memoryLru.has(key)) {
           results.set(targetFrame, this.memoryLru.get(key)!.frame);
@@ -255,7 +258,6 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
           };
           this.storeFrame(src, targetFrame, decoded);
           results.set(targetFrame, decoded);
-          this.onDecode?.({ src, startFrame: targetFrame, count: 1 });
           continue;
         }
 
@@ -287,7 +289,6 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
         };
         this.storeFrame(src, targetFrame, decoded);
         results.set(targetFrame, decoded);
-        this.onDecode?.({ src, startFrame: kf, count: targetFrame - kf + 1 });
       }
     });
 
@@ -299,7 +300,7 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
 
     const seekTime = startFrame / metadata.fps;
     const args = [
-      "-v", "error",
+      "-v", "error", "-protocol_whitelist", "file,pipe",
       ...(startFrame > 0 ? ["-ss", String(seekTime)] : []),
       "-i", src,
       "-an",
@@ -366,6 +367,7 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
 
     this.activePipes.set(src, pipe);
     this.decodeCount++;
+    this.onDecode?.({ src, startFrame, count: 1 });
     return pipe;
   }
 
@@ -404,7 +406,7 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
     this.activeProcesses.delete(pipe.process);
     try {
       pipe.process.kill("SIGKILL");
-    } catch {
+    } catch { // Note: handled: best-effort operation; failure is non-fatal
       // Note: process might already be exited
     }
   }
@@ -423,7 +425,7 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
       this.diskLru.delete(key);
       try {
         unlinkSync(diskEntry.filePath);
-      } catch {
+      } catch { // Note: handled: best-effort operation; failure is non-fatal
         // Note: file might already be removed
       }
     }
@@ -449,7 +451,7 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
       this.currentDiskBytes -= oldestDisk.bytes;
       try {
         unlinkSync(oldestDisk.filePath);
-      } catch {
+      } catch { // Note: handled: best-effort operation; failure is non-fatal
         // Note: file might already be removed
       }
       this.evictionCount++;
@@ -468,7 +470,7 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
       });
       this.currentDiskBytes += bytes;
       this.spillCount++;
-    } catch {
+    } catch { // Note: handled: best-effort operation; failure is non-fatal
       // Note: Ignore transient disk write errors
     }
   }
@@ -499,7 +501,7 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
         const stat = statSync(resolvedPath);
         identity = `${resolvedPath}:${stat.mtimeMs}:${stat.size}`;
       }
-    } catch {
+    } catch { // Note: handled: best-effort operation; failure is non-fatal
       // Note: stat error falls back to unsuffixed identity
     }
 
@@ -536,24 +538,20 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
 
   async cancel(): Promise<void> {
     this.aborted = true;
+    const err = createError(ErrorCode.CC4003, { details: "decode service is cancelled" });
     for (const [, pipe] of this.activePipes.entries()) {
-      try {
-        pipe.process.kill("SIGKILL");
-      } catch {
-        // Note: process might already be killed
-      }
+      pipe.error = err;
+      if (pipe.waiting) { const cb = pipe.waiting; pipe.waiting = null; cb(err); }
     }
+    const procs = [...Array.from(this.activePipes.values(), (p) => p.process), ...this.activeProcesses];
     this.activePipes.clear();
-    for (const child of this.activeProcesses) {
-      try {
-        child.kill("SIGKILL");
-      } catch {
-        // Note: child might already be killed
+    this.activeProcesses.clear();
+    for (const proc of procs) {
+      // Note: handled: best-effort operation; failure is non-fatal
+      try { proc.kill("SIGKILL"); } catch { // Note: already exited
       }
     }
-    this.activeProcesses.clear();
   }
-
   async dispose(): Promise<void> {
     await this.cancel();
     this.memoryLru.clear();
@@ -564,7 +562,7 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
     if (existsSync(this.tempDir)) {
       try {
         rmSync(this.tempDir, { recursive: true, force: true });
-      } catch {
+      } catch { // Note: handled: best-effort operation; failure is non-fatal
         // Note: temp dir might already be removed
       }
     }

@@ -17,6 +17,7 @@ export interface DevCliOptions {
   hmr?: boolean;
   noHmr?: boolean;
   allowNetwork?: boolean;
+  preview?: boolean;
 }
 
 export interface DevPreflightContext {
@@ -34,6 +35,7 @@ function openBrowser(url: string): void {
   try {
     const child = spawn(command, args, { detached: true, stdio: "ignore" });
     child.unref();
+  // Note: handled: best-effort operation; failure is non-fatal
   } catch {
     // Note: headless environments cannot launch a browser
   }
@@ -48,12 +50,24 @@ export async function startPreviewHost(
   setHotReload(isDev);
 
   const resolution = preflightCtx?.resolution;
-  if (!resolution || !resolution.manifest) {
+  if (!resolution || (!resolution.manifest && resolution.compositions.length === 0)) {
     throw createError(ErrorCode.CC1009, {
       path: resolution?.manifestPath ?? options.root ?? ".",
     }, { fixHint: "Run dev/preview through the CLI so the project manifest resolves first." });
   }
-  const { config, root, configPath, manifest: project } = resolution;
+  const { config, root, configPath } = resolution;
+  const overrideComposition = resolution.manifest ? undefined : resolution.compositions[0];
+  const project = resolution.manifest ?? {
+    rootDir: root,
+    entryPath: resolution.manifestPath,
+    config,
+    manifest: {
+      timelines: overrideComposition
+        ? [{ id: overrideComposition.name, name: overrideComposition.name, file: resolution.manifestPath }]
+        : [],
+    },
+    hasManifest: false,
+  };
 
   const port = options.port ?? config.dev?.port ?? DEFAULT_DEV.port;
   const host = options.host ?? config.dev?.host ?? DEFAULT_DEV.host;
@@ -71,6 +85,7 @@ export async function startPreviewHost(
     allowNetwork: options.allowNetwork === true,
     configPath,
     mode,
+    overrideComposition,
   });
 
   await server.start();
@@ -111,8 +126,10 @@ export async function runPreviewHost(
     };
     process.once("SIGINT", () => void shutdown(true));
     process.once("SIGTERM", () => void shutdown(true));
-    process.stdin.once("end", () => void shutdown(false));
-    process.stdin.resume();
+    if (process.stdin.isTTY) {
+      process.stdin.once("end", () => void shutdown(false));
+      process.stdin.resume();
+    }
   });
   if (interrupted) throw new CancellationSignal(`${mode} server interrupted`);
 }

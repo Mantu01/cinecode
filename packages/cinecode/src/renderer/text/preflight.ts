@@ -1,4 +1,6 @@
+import { GlobalFonts } from "@napi-rs/canvas";
 import type { Composition, TextClip, Timeline, VisualClip } from "../../core/types/index.js";
+import { BUNDLED_FONT_FAMILIES } from "./bundled-fonts.js";
 import { checkMissingGlyphs, getDefaultFontFallbackResolver, type TextStyle } from "./engine.js";
 import { recordDegradation } from "../../errors/degradations.js";
 import { createError, ErrorCode } from "../../errors/index.js";
@@ -57,6 +59,21 @@ function collectTextClips(
 const preflightCache = new WeakMap<object, TextPreflightReport>();
 
 function strictFontError(finding: TextPreflightFinding) {
+  const resolver = getDefaultFontFallbackResolver();
+  if (!resolver.isAvailable(finding.family)) {
+    const available = [...new Set(GlobalFonts.families.map((f) => f.family))].sort();
+    const preview = available.slice(0, 12).join(", ");
+    const availableList = available.length > 12 ? `${preview}, ... (+${available.length - 12})` : preview || "none";
+    const bundledList = BUNDLED_FONT_FAMILIES.join(", ");
+    return createError(
+      ErrorCode.CC3011,
+      { family: finding.family, available: availableList, bundled: bundledList },
+      {
+        location: { clip: finding.clipNames[0] },
+        fixHint: `Register "${finding.family}" in cinecode.config.ts under fonts, or use a bundled family (${bundledList}).`,
+      },
+    );
+  }
   return createError(
     ErrorCode.CC3006,
     {

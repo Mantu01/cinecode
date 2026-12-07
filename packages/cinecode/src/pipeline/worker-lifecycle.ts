@@ -25,7 +25,8 @@ export function normalizeWorkerResult(
     identity,
     chunkIndex: identity.chunkIndex,
     frames: output.frames.map((frame) => {
-      if (!("pixels" in frame)) return { index: frame.index, buffer: frame.buffer };
+      if ("buffer" in frame) return { index: frame.index, buffer: frame.buffer };
+      if ("slotIndex" in frame) return { index: frame.index, buffer: Buffer.alloc(0), slotIndex: frame.slotIndex };
       onTransferred?.();
       return { index: frame.index, buffer: frameFromTransfer(frame.pixels, true) };
     }),

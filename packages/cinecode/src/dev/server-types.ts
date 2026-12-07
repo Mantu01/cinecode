@@ -29,6 +29,7 @@ export interface ClientSession {
 
 export interface PreviewServerContext {
   readonly options: DevServerOptions;
+  readonly writeToken: string;
   setOptions: (opts: DevServerOptions) => void;
   graph: ModuleGraph;
   projectSnapshot: ManifestProject;
@@ -37,6 +38,8 @@ export interface PreviewServerContext {
   readonly previewLru: Map<string, PreviewFrame>;
   readonly sessions: Map<number, ClientSession>;
   readonly validationCache: Map<string, CheckReport>;
+  airDocument?: import("../ir/schema.js").AirDocument;
+  overrideComposition?: import("../core/types/index.js").Composition;
   scale: ResolutionScale;
   setScale: (scale: ResolutionScale) => void;
   cachePreview: (key: string, preview: PreviewFrame) => PreviewFrame;

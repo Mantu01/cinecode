@@ -24,6 +24,7 @@ export function probeAvailableEncoders(ffmpegPath: string): Set<string> {
       const match = /^\s*[VAFS.]{6}\s+(\S+)/.exec(line);
       if (match?.[1]) set.add(match[1]);
     }
+  // Note: handled: documented fallback value
   } catch {
     return set;
   }
@@ -42,8 +43,8 @@ export function hasCodecEncoder(codec: string, encoders: Set<string>): boolean {
       return encoders.has("libx265") || encoders.has("hevc_nvenc") || encoders.has("hevc_amf") ||
         encoders.has("hevc_qsv") || encoders.has("hevc_videotoolbox") || encoders.has("nvenc_hevc");
     case "av1":
-      return encoders.has("libsvtav1") || encoders.has("libaom-av1") || encoders.has("librav1e") ||
-        encoders.has("av1_nvenc") || encoders.has("av1_amf") || encoders.has("av1_qsv");
+      return encoders.has("libsvtav1") ||
+        encoders.has("av1_nvenc") || encoders.has("av1_amf") || encoders.has("av1_qsv") || encoders.has("av1_vaapi");
     case "vp9":
       return encoders.has("libvpx-vp9") || encoders.has("vp9_vaapi") || encoders.has("vp9_qsv");
     case "prores":
@@ -108,7 +109,7 @@ export function collectEncodersHealth(
       };
     }
 
-    const summaryList = ["libx264", "libx265", "libaom-av1", "libvpx-vp9", "prores_ks", "ffv1"].filter((e) =>
+    const summaryList = ["libx264", "libx265", "libsvtav1", "libvpx-vp9", "prores_ks", "ffv1"].filter((e) =>
       availableEncoders.has(e),
     );
     return {

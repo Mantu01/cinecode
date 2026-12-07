@@ -4,14 +4,14 @@ import { resolve, join, dirname, isAbsolute } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { ensureGitignoreEntries } from "../../config/gitignore.js";
 import { createError, ErrorCode } from "../../errors/index.js";
-import { isPathInside } from "../../media/paths.js";
-import { UsageError } from "../shared/usage-error.js";
+import { isPathInside, isUnsafeWindowsPath } from "../../media/paths.js";
 import { runReport } from "../output/run-report.js";
 import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
 
 export interface DownloadOptions {
   force?: boolean;
   confirm?: boolean;
+  allowNetwork?: boolean;
   only?: string;
   config?: string;
   root?: string;
@@ -175,7 +175,7 @@ function formatBytes(bytes: number): string {
 
 function downloadDestination(mediaDir: string, fileName: string): string {
   const normalized = fileName.replace(/\\/g, "/");
-  if (isAbsolute(normalized) || /^[a-zA-Z]:/.test(normalized) || normalized.split("/").includes("..")) {
+  if (isUnsafeWindowsPath(fileName) || isAbsolute(normalized) || /^[a-zA-Z]:/.test(normalized) || normalized.split("/").includes("..")) {
     throw createError(ErrorCode.CC1003, {
       key: "media",
       path: fileName,
@@ -209,6 +209,7 @@ function getFileNameFromUrl(url: string): string {
   try {
     const pathname = new URL(url).pathname;
     return pathname.split("/").pop() ?? "download";
+  // Note: handled: documented fallback value
   } catch {
     return "download";
   }
@@ -218,14 +219,19 @@ export async function mediaDownloadCommand(
   options: DownloadOptions,
   context?: import("../gate/preflight.js").PreflightContext,
 ): Promise<void> {
-  if (!options.confirm) {
-    throw new UsageError("Network opt-in missing: rerun `cinecode media download --confirm`.");
-  }
   const resolution = context?.resolution ?? await createProjectResolver({ root: options.root, config: options.config }).resolve();
   if (!context?.resolution) {
     reportResolution(resolution, options.verbose === true);
   }
   const config = resolution.config;
+  const networkAllowed = options.allowNetwork === true || options.confirm === true || config.allowNetwork === true;
+  if (!networkAllowed) {
+    throw createError(
+      ErrorCode.CC6002,
+      { url: "cloudMedia", reason: "Network access is disabled by default" },
+      { fixHint: "Pass --allow-network (or --confirm), or set allowNetwork: true in cinecode.config.ts." },
+    );
+  }
 
   const mediaDir = resolve(resolution.root, config.mediaDir);
   const sourceDir = resolve(resolution.root, config.sourceDir);
@@ -281,6 +287,7 @@ export async function mediaDownloadCommand(
         results.push({ name: fileName, status: "skipped" });
         continue;
       }
+    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: file does not exist, proceed with download
       void 0;

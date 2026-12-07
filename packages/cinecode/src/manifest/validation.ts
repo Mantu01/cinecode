@@ -228,9 +228,11 @@ export async function validateManifestDocument(
           resolveMediaFilePath(entry.src, root, options.config, { reportNote: false });
         } catch (error) {
           if (isCinecodeError(error)) {
+            error.message = `${error.message} (entry "${entry.id}")`;
+            error.location = { ...error.location, clip: entry.id };
             errors.push(error);
           } else {
-            errors.push(createError(ErrorCode.CC2001, { path: entry.src }, { cause: error }));
+            errors.push(createError(ErrorCode.CC2001, { path: entry.src }, { cause: error, location: { file: manifestPath, clip: entry.id } }));
           }
         }
       }
@@ -253,22 +255,12 @@ export async function validateManifestDocument(
         const manifestDir = resolve(manifestPath, "..");
         const resolvedFile = resolve(manifestDir, entry.file);
 
-        if (!existsSync(resolvedFile)) {
-          errors.push(createError(
-            ErrorCode.CC1009,
-            { path: `${resolvedFile} (entry "${entry.id}", declared: "${entry.file}")` },
-            {
-              location: { file: resolvedFile, clip: entry.id },
-              fixHint: `Create file "${resolvedFile}" for entry "${entry.id}" or update declared path "${entry.file}" in ${manifestPath}`,
-            },
-          ));
-          continue;
-        }
-
         const sourceDir = resolve(root, options.config.project?.sourceDir ?? options.config.sourceDir ?? "./src");
         let realFile: string;
+        // Note: handled: default value used when optional input is unreadable
         try { realFile = realpathSync.native(resolvedFile); } catch { realFile = resolvedFile; }
         let realSource: string;
+        // Note: handled: default value used when optional input is unreadable
         try { realSource = realpathSync.native(sourceDir); } catch { realSource = sourceDir; }
 
         const relToSource = relative(realSource, realFile);
@@ -285,6 +277,18 @@ export async function validateManifestDocument(
               reason: `entry "${entry.id}" declared path "${entry.file}" resolves outside source directory "${realSource}" (resolved: "${realFile}")`,
             },
             { location: { file: manifestPath, clip: entry.id } },
+          ));
+          continue;
+        }
+
+        if (!existsSync(resolvedFile)) {
+          errors.push(createError(
+            ErrorCode.CC1009,
+            { path: `${resolvedFile} (entry "${entry.id}", declared: "${entry.file}")` },
+            {
+              location: { file: resolvedFile, clip: entry.id },
+              fixHint: `Create file "${resolvedFile}" for entry "${entry.id}" or update declared path "${entry.file}" in ${manifestPath}`,
+            },
           ));
           continue;
         }

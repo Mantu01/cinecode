@@ -1,207 +1,126 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { mkdtemp, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import test from "node:test";
 import { Canvas } from "@napi-rs/canvas";
-import type { Composition } from "../../core/types/index.js";
-import { renderVideo, FrameQueue } from "../index.js";
-import type { FrameSink } from "../../encoder/two-pass.js";
-import type { EncoderResult } from "../../encoder/index.js";
+import { composition, solid, timeline, track } from "../../core/index.js";
 import {
-  ByteBudget,
-  estimateFrameBytes,
-  resolveTransportBudget,
-} from "../memory.js";
-import { getFrameTransportStats, resetFrameTransportStats } from "../frame-format.js";
-import { ByteBoundedCache, getRendererCacheStats } from "../../renderer/pool.js";
-import { clearRendererCaches } from "../../renderer/engine.js";
+  getFrameTransportStats,
+  readCanvasIntoSlot,
+  resetFrameTransportStats,
+} from "../frame-format.js";
+import { SharedSlotPool } from "../slot-pool.js";
+import { createInProcessFrameManager } from "../in-process-manager.js";
+import { createChunkIdentity } from "../chunk-identity.js";
+import { createWorkerManager } from "../workers.js";
 
-const WIDTH = 64;
-const HEIGHT = 48;
+test("readCanvasIntoSlot: zero allocations, 1 copy, opaque & alpha byte parity", () => {
+  const w = 128;
+  const h = 72;
+  const canvasOpaque = new Canvas(w, h);
+  const ctxO = canvasOpaque.getContext("2d");
+  ctxO.fillStyle = "#182436";
+  ctxO.fillRect(0, 0, w, h);
+  ctxO.fillStyle = "#ff8040";
+  ctxO.fillRect(16, 16, 48, 32);
 
-function composition(frames = 4): Composition {
-  return {
-    name: "transport",
-    width: WIDTH,
-    height: HEIGHT,
-    fps: 10,
-    duration: frames / 10,
-    background: "#000000",
-    audio: { sampleRate: 48000, channels: 2, masterVolume: 1 },
-    rootTimeline: {
-      tracks: [
-        {
-          name: "visual",
-          kind: "visual",
-          clips: [
-            {
-              type: "solid",
-              color: "#3366ff",
-              width: WIDTH,
-              height: HEIGHT,
-              start: 0,
-              duration: frames / 10,
-            },
-          ],
-        },
-      ],
-    },
-  };
-}
+  const slot = Buffer.allocUnsafe(w * h * 4);
+  resetFrameTransportStats();
+  readCanvasIntoSlot(canvasOpaque, slot, false);
+  const stats = getFrameTransportStats();
+  assert.equal(stats.allocations, 0);
+  assert.equal(stats.pixelCopies, 1);
+  assert.equal(stats.framesProduced, 1);
 
-function frame(index: number): { index: number; buffer: Buffer } {
-  return { index, buffer: Buffer.alloc(WIDTH * HEIGHT * 4) };
-}
+  const expectedOpaque = ctxO.getImageData(0, 0, w, h).data;
+  assert.equal(Buffer.compare(slot, Buffer.from(expectedOpaque.buffer, expectedOpaque.byteOffset, expectedOpaque.byteLength)), 0);
 
-class RecordingSink implements FrameSink {
-  readonly written: number[] = [];
-  async addFrame(buffer: Buffer): Promise<void> {
-    this.written.push(buffer.readUInt32LE(0));
-  }
-  async finish(): Promise<EncoderResult> {
-    return { success: true, outputPath: "memory", duration: 0, fileSize: 0 };
-  }
-}
+  const canvasAlpha = new Canvas(w, h);
+  const ctxA = canvasAlpha.getContext("2d");
+  ctxA.clearRect(0, 0, w, h);
+  ctxA.fillStyle = "rgba(80, 160, 240, 0.45)";
+  ctxA.fillRect(10, 10, 60, 40);
 
-function tagged(index: number): Buffer {
-  const buffer = Buffer.alloc(WIDTH * HEIGHT * 4);
-  buffer.writeUInt32LE(index, 0);
-  return buffer;
-}
-
-test("the byte budget never exceeds its limit under a fast producer", async () => {
-  const budget = new ByteBudget(4 * 1024);
-  let peak = 0;
-  const reservations: Promise<void>[] = [];
-  for (let index = 0; index < 10; index += 1) {
-    reservations.push(
-      budget.reserve(1024).then(async () => {
-        peak = Math.max(peak, budget.usedBytes);
-        await new Promise((resolve) => setTimeout(resolve, 2));
-        budget.release(1024);
-      }),
-    );
-  }
-  await Promise.all(reservations);
-  assert.ok(peak <= budget.limitBytes, `peak ${peak} over ${budget.limitBytes}`);
-  assert.equal(budget.usedBytes, 0);
+  readCanvasIntoSlot(canvasAlpha, slot, true);
+  const expectedAlpha = ctxA.getImageData(0, 0, w, h).data;
+  assert.equal(Buffer.compare(slot, Buffer.from(expectedAlpha.buffer, expectedAlpha.byteOffset, expectedAlpha.byteLength)), 0);
 });
 
-test("the frame queue preserves order and blocks on bytes, not frame count", async () => {
-  const sink = new RecordingSink();
-  const frameBytes = WIDTH * HEIGHT * 4;
-  const budget = new ByteBudget(frameBytes * 2);
-  const queue = new FrameQueue(sink, budget, frameBytes);
-  let peakQueued = 0;
-  const writes = Array.from({ length: 6 }, (_, index) => queue.enqueue(frame(index)));
-  const watcher = setInterval(() => {
-    peakQueued = Math.max(peakQueued, queue.queuedBytes);
-  }, 0);
-  await Promise.all(writes);
-  clearInterval(watcher);
-  await queue.close();
-  assert.deepEqual(sink.written, [0, 0, 0, 0, 0, 0]);
-  assert.ok(peakQueued <= budget.limitBytes, `queued ${peakQueued} over ${budget.limitBytes}`);
-});
+test("SharedSlotPool: backpressure waits on slow consumer and releaseAll recovers", async () => {
+  const pool = new SharedSlotPool({ width: 64, height: 64, slotCount: 2, shared: true });
+  const s0 = await pool.acquireFree();
+  const s1 = await pool.acquireFree();
+  assert.equal(s0, 0);
+  assert.equal(s1, 1);
+  assert.equal(pool.tryAcquireFree(), -1);
+  assert.equal(pool.inUseCount(), 2);
 
-test("frame order survives bytes pressure with tagged buffers", async () => {
-  const sink = new RecordingSink();
-  const frameBytes = WIDTH * HEIGHT * 4;
-  const budget = new ByteBudget(frameBytes * 2);
-  const queue = new FrameQueue(sink, budget, frameBytes);
-  await Promise.all(Array.from({ length: 8 }, (_, index) => queue.enqueue({ index, buffer: tagged(index) })));
-  await queue.close();
-  assert.deepEqual(sink.written, [0, 1, 2, 3, 4, 5, 6, 7]);
-});
-
-test("the transport budget bounds the 4K frame queue and chunk size", () => {
-  const width = 3840;
-  const height = 2160;
-  const budget = resolveTransportBudget({
-    width,
-    height,
-    concurrency: 4,
-    chunkSize: 8,
-    maxBytes: 512 * 1024 * 1024,
-    availableBytes: 8 * 1024 * 1024 * 1024,
+  let acquiredAfterRelease = -1;
+  const waiter = pool.acquireFree().then((idx) => {
+    acquiredAfterRelease = idx;
   });
-  assert.equal(budget.source, "config");
-  assert.ok(budget.maxQueuedFrames >= 2);
-  assert.ok(budget.frameBytes === estimateFrameBytes(width, height));
-  assert.ok(budget.maxQueuedFrames * budget.frameBytes <= budget.totalBytes);
-  assert.ok(budget.chunkBytes <= budget.totalBytes);
-  assert.match(budget.description, /frames max queued/);
+  setTimeout(() => pool.release(s0), 15);
+  await waiter;
+  assert.equal(acquiredAfterRelease, 0);
+
+  pool.releaseAll();
+  assert.equal(pool.inUseCount(), 0);
+  pool.dispose();
 });
 
-test("worker frames arrive by transfer with no main-thread pixel copy", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "cinecode-transport-"));
-  try {
-    resetFrameTransportStats();
-    const outputPath = join(dir, "out.mp4");
-    await renderVideo({
-      composition: composition(4),
-      outputPath,
-      cacheDir: join(dir, "cache"),
-      seed: 1,
-      concurrency: 2,
-      chunkSize: 2,
-      quality: "preview",
-      format: "mp4",
-      overwrite: true,
-      fresh: true,
-      noCache: true,
-      silent: true,
-    });
-    const stats = getFrameTransportStats();
-    assert.equal(stats.copiedFrames, 0, "received frames were cloned instead of transferred");
-    assert.equal(stats.pixelCopies, 0, "main thread copied received pixels");
-    assert.ok((await stat(outputPath)).size > 0);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+test("SharedSlotPool: 4K and 8K pool sizing stays bounded", () => {
+  const pool4k = new SharedSlotPool({ width: 3840, height: 2160, slotCount: 4, shared: true });
+  assert.equal(pool4k.frameBytes, 3840 * 2160 * 4);
+  assert.equal(pool4k.totalBytes, 4 * 3840 * 2160 * 4);
+  pool4k.dispose();
+
+  const pool8k = new SharedSlotPool({ width: 7680, height: 4320, slotCount: 2, shared: true });
+  assert.equal(pool8k.frameBytes, 7680 * 4320 * 4);
+  assert.equal(pool8k.totalBytes, 2 * 7680 * 4320 * 4);
+  pool8k.dispose();
 });
 
-test("renderer caches are byte-bounded, count evictions and shrink after a job", () => {
-  const cache = new ByteBoundedCache<string, Canvas>(
-    "test-canvases",
-    1024,
-    (canvas) => canvas.width * canvas.height * 4,
-  );
-  cache.set("a", new Canvas(32, 32));
-  cache.set("b", new Canvas(32, 32));
-  cache.set("c", new Canvas(32, 32));
-  const limited = cache.stats();
-  assert.ok(limited.evictions > 0);
-  assert.ok(limited.bytes <= limited.maxBytes);
-  cache.clear();
-
-  const renderer = getRendererCacheStats();
-  assert.ok(renderer.length > 0);
-  assert.ok(renderer.every((entry) => entry.maxBytes > 0));
-  clearRendererCaches();
-  assert.ok(getRendererCacheStats().every((entry) => entry.bytes === 0));
+test("InProcessFrameManager uses slot pool with zero transport allocations", async () => {
+  const comp = composition({
+    name: "inproc-slot-test",
+    width: 64,
+    height: 64,
+    fps: 10,
+    rootTimeline: timeline([track("bg", [solid("#224466", { duration: 0.4, width: 64, height: 64 })])]),
+  });
+  const mgr = createInProcessFrameManager({
+    concurrency: 1,
+    composition: comp,
+    seed: 1,
+    cacheDir: ".cinecode-test-cache",
+  });
+  resetFrameTransportStats();
+  const chunks = [{ identity: createChunkIdentity(0, 0, 0, 3), startFrame: 0, endFrame: 3, frames: [0, 1, 2, 3] }];
+  const results = await mgr.processChunks(chunks, (res) => {
+    assert.equal(res.frames.length, 4);
+    mgr.releaseChunk(res.identity);
+  });
+  const stats = getFrameTransportStats();
+  assert.equal(stats.allocations, 0);
+  assert.equal(stats.pixelCopies, 4);
+  assert.equal(results.length, 1);
+  await mgr.terminate();
 });
 
-test("a full render leaves every renderer cache empty", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "cinecode-cache-shrink-"));
-  try {
-    await renderVideo({
-      composition: composition(2),
-      outputPath: join(dir, "out.mp4"),
-      cacheDir: join(dir, "cache"),
-      seed: 1,
-      concurrency: 1,
-      chunkSize: 1,
-      quality: "preview",
-      format: "mp4",
-      overwrite: true,
-      fresh: true,
-      noCache: true,
-      silent: true,
-    });
-    assert.ok(getRendererCacheStats().every((entry) => entry.bytes === 0));
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+test("WorkerManager uses SharedArrayBuffer slots and frees slots on worker crash", async () => {
+  const comp = composition({
+    name: "worker-slot-crash-test",
+    width: 64,
+    height: 64,
+    fps: 10,
+    rootTimeline: timeline([track("bg", [solid("#335577", { duration: 0.4, width: 64, height: 64 })])]),
+  });
+  const mgr = createWorkerManager({
+    concurrency: 1,
+    composition: comp,
+    seed: 1,
+    cacheDir: ".cinecode-test-cache",
+    crashOnFrame: 2,
+  });
+  const chunks = [{ identity: createChunkIdentity(0, 0, 0, 3), startFrame: 0, endFrame: 3, frames: [0, 1, 2, 3] }];
+  await assert.rejects(() => mgr.processChunks(chunks), /CC4001|exited unexpectedly/i);
+  await mgr.terminate();
 });

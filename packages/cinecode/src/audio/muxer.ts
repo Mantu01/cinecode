@@ -37,12 +37,22 @@ function writeWavHeader(
   return header;
 }
 
+function pcmHash01(sampleIndex: number, seed: number): number {
+  let h = (Math.imul(sampleIndex | 0, 374761393) + Math.imul(seed | 0, 2246822519)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = h ^ (h >>> 16);
+  return (h >>> 0) / 4294967296;
+}
+
 function encodePcm(
   source: Float32Array,
   offset: number,
   count: number,
   bitDepth: PcmBitDepth,
   target: Buffer,
+  dither = true,
+  ditherSeed = 0,
+  sampleCursor = offset,
 ): void {
   if (bitDepth === 32) {
     for (let i = 0; i < count; i += 1) target.writeFloatLE(source[offset + i] ?? 0, i * 4);
@@ -60,7 +70,10 @@ function encodePcm(
   }
   for (let i = 0; i < count; i += 1) {
     const value = Math.max(-1, Math.min(1, source[offset + i] ?? 0));
-    target.writeInt16LE(Math.round(value * 32767), i * 2);
+    const idx = sampleCursor + i;
+    const noise = dither ? pcmHash01(idx, ditherSeed) - pcmHash01(idx, ditherSeed ^ 0x9e3779b9) : 0;
+    const q = Math.max(-32768, Math.min(32767, Math.round(value * 32767 + noise)));
+    target.writeInt16LE(q, i * 2);
   }
 }
 
@@ -78,6 +91,8 @@ async function streamWav(
   stream: NodeJS.WritableStream,
   audioBuffer: AudioBuffer,
   bitDepth: PcmBitDepth,
+  dither = true,
+  ditherSeed = 0,
 ): Promise<void> {
   const bytesPerSample = bitDepth / 8;
   const blockFrames = 8192;
@@ -96,7 +111,8 @@ async function streamWav(
     const frames = Math.min(blockFrames, audioBuffer.length - start);
     const samples = frames * audioBuffer.channels;
     const bytes = samples * bytesPerSample;
-    encodePcm(audioBuffer.data, start * audioBuffer.channels, samples, bitDepth, block);
+    const sampleOffset = start * audioBuffer.channels;
+    encodePcm(audioBuffer.data, sampleOffset, samples, bitDepth, block, dither, ditherSeed, sampleOffset);
     await writeChunk(stream, bytes === blockBytes ? block : block.subarray(0, bytes));
   }
 }
@@ -106,6 +122,8 @@ async function streamWavFromSource(
   source: AudioStreamSource,
   bitDepth: PcmBitDepth,
   signal?: AbortSignal,
+  dither = true,
+  ditherSeed = 0,
 ): Promise<void> {
   const bytesPerSample = bitDepth / 8;
   const totalBytes = source.totalFrames * source.channels * bytesPerSample;
@@ -116,21 +134,27 @@ async function streamWavFromSource(
   const blockFrames = 8192;
   const blockBytes = blockFrames * source.channels * bytesPerSample;
   const pcmBlock = Buffer.allocUnsafe(blockBytes);
+  let sampleCursor = 0;
 
   await source.streamBlocks(async (samples, frames) => {
     if (signal?.aborted) return;
     const numSamples = frames * source.channels;
     const bytes = numSamples * bytesPerSample;
-    encodePcm(samples, 0, numSamples, bitDepth, pcmBlock);
+    encodePcm(samples, 0, numSamples, bitDepth, pcmBlock, dither, ditherSeed, sampleCursor);
+    sampleCursor += numSamples;
     await writeChunk(stream, bytes === blockBytes ? pcmBlock : pcmBlock.subarray(0, bytes));
   }, signal);
 }
 
-export function encodeWavBuffer(audioBuffer: AudioBuffer, bitDepth: PcmBitDepth = 32): Buffer {
+export function encodeWavBuffer(
+  audioBuffer: AudioBuffer,
+  bitDepth: PcmBitDepth = 32,
+  options: { readonly dither?: boolean; readonly ditherSeed?: number } = {},
+): Buffer {
   const bytesPerSample = bitDepth / 8;
   const dataBytes = audioBuffer.length * audioBuffer.channels * bytesPerSample;
   const data = Buffer.allocUnsafe(dataBytes);
-  encodePcm(audioBuffer.data, 0, audioBuffer.data.length, bitDepth, data);
+  encodePcm(audioBuffer.data, 0, audioBuffer.data.length, bitDepth, data, options.dither !== false, options.ditherSeed ?? 0, 0);
   return Buffer.concat([
     writeWavHeader(audioBuffer.sampleRate, audioBuffer.channels, bitDepth, dataBytes),
     data,
@@ -162,6 +186,8 @@ function muxArgs(
   return [
     "-v",
     "error",
+    "-protocol_whitelist",
+    "file,pipe",
     ...(options.overwrite ? ["-y"] : ["-n"]),
     "-i",
     options.videoPath,

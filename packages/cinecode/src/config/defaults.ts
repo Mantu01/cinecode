@@ -17,6 +17,7 @@ export const DEFAULT_VIDEO = {
   height: 1080,
   fps: 30,
   background: "#000000",
+  lang: "en",
 } as const;
 
 export const DEFAULT_IMAGES = {
@@ -36,6 +37,8 @@ export const DEFAULT_AUDIO = {
   sampleRate: 48000,
   channels: 2 as const,
   masterVolume: 1,
+  dither: true,
+  loudness: "off" as const,
 } as const;
 
 export const DEFAULT_COLOR_MANAGEMENT = {
@@ -110,6 +113,12 @@ export function calculateAdaptiveChunkSize(totalFrames: number, workerCount: num
   return Math.min(100, Math.max(10, rawSize));
 }
 
+export const DEFAULT_RENDER_CACHE = {
+  boundedLayers: true,
+  staticLayers: true,
+  frameReuse: true,
+} as const;
+
 export const DEFAULT_RENDER = {
   fps: 30,
   resolution: "1920x1080",
@@ -118,6 +127,7 @@ export const DEFAULT_RENDER = {
   codec: "h264" as const,
   preset: "slow" as const,
   hardwareAcceleration: "off" as const,
+  content: "auto" as const,
   concurrency: "auto" as const,
   chunkSize: DEFAULT_CHUNK_SIZE,
   memoryBudgetMb: 1024,
@@ -126,7 +136,22 @@ export const DEFAULT_RENDER = {
   alpha: false,
   twoPass: false,
   noEffects: false,
+  fonts: "auto" as const,
   strictFonts: false,
+  frameErrorPolicy: "auto" as const,
+  planner: "direct" as "direct" | "legacy",
+  motionBlur: "off" as const,
+  precision: "standard" as const,
+  dither: "auto" as const,
+  bitDepth: 8 as const,
+  cache: DEFAULT_RENDER_CACHE,
+} as const;
+
+export const DEFAULT_MEDIA_LIMITS = {
+  maxImagePixels: 100_000_000,
+  maxSvgBytes: 2 * 1024 * 1024,
+  maxSvgNodes: 10_000,
+  decodeTimeoutMs: 30_000,
 } as const;
 
 export const DEFAULT_BINARIES = {
@@ -142,10 +167,12 @@ export const DEFAULTS = {
   audio: DEFAULT_AUDIO,
   render: DEFAULT_RENDER,
   binaries: DEFAULT_BINARIES,
+  mediaLimits: DEFAULT_MEDIA_LIMITS,
   memoryBudget: DEFAULT_MEMORY_BUDGET,
   concurrency: "auto" as const,
   overwrite: false,
   gitignore: true,
+  allowNetwork: false,
   autoDiscoverPlugins: true,
   ignorePatterns: [] as readonly string[],
 } as const;

@@ -33,6 +33,7 @@ export function getViewerDocument(): ViewerDocument {
   let rawHtml = "<!doctype html><html><head><title>Cinecode</title></head><body>Viewer asset not found</body></html>";
   try {
     rawHtml = readFileSync(indexPath, "utf-8");
+  // Note: handled: best-effort operation; failure is non-fatal
   } catch {
     // Note: Fallback if missing
   }
@@ -64,6 +65,7 @@ export function getViewerAsset(filename: string): { readonly content: Buffer; re
     else if (clean.endsWith(".png")) contentType = "image/png";
     else if (clean.endsWith(".svg")) contentType = "image/svg+xml";
     return { content, contentType };
+  // Note: handled: optional value absent; caller handles the fallback
   } catch {
     return null;
   }

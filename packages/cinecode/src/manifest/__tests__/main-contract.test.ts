@@ -20,7 +20,7 @@ const CONFIG = {
 
 function project(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "cinecode-main-contract-"));
-  writeFileSync(join(root, "cinecode.config.json"), JSON.stringify(CONFIG));
+  writeFileSync(join(root, "cinecode.json"), JSON.stringify(CONFIG));
   mkdirSync(join(root, "src"), { recursive: true });
   for (const [name, content] of Object.entries(files)) {
     const path = join(root, name);
@@ -31,17 +31,17 @@ function project(files: Record<string, string>): string {
 }
 
 const config = normalizeConfig(CONFIG);
-const defineUrl = new URL("../../core/define/index.js", import.meta.url).href;
+const contractUrl = new URL("../contract.js", import.meta.url).href;
 
 function mainWith(manifest: string, extra: readonly string[] = []): string {
-  return [`import { defineMain } from "${defineUrl}";`, ...extra, `export default defineMain(${manifest});`, ""].join("\n");
+  return [`import { validateMainDefinition } from "${contractUrl}";`, ...extra, `export default validateMainDefinition(${manifest});`, ""].join("\n");
 }
 
 async function load(root: string) {
   return loadManifestProject(config, root);
 }
 
-test("defineMain rejects a malformed definition at import with collection, entry and key", async () => {
+test("validateMainDefinition rejects a malformed definition at import with collection, entry and key", async () => {
   const root = project({
     "main.ts": mainWith('{ scenes: [{ name: "no id" }] }'),
   });
@@ -127,10 +127,10 @@ test("non-serialisable entry props are reported with their path", async () => {
 test("a non-deterministic authored module fails the load before any render", async () => {
   const root = project({
     "main.ts": mainWith(
-      '{ scenes: [{ id: "intro", file: "./scene.ts", duration: 1 }] }',
+      '{ scenes: [{ id: "intro", file: "./src/scene.ts", duration: 1 }] }',
       ["const seed = Date.now();", "void seed;"],
     ),
-    "scene.ts": 'export default { tracks: [] };\n',
+    "src/scene.ts": 'export default { tracks: [] };\n',
   });
   await assert.rejects(load(root), (error: any) => {
     assert.equal(error.code, ErrorCode.CC3005);
@@ -143,8 +143,8 @@ test("a non-deterministic authored module fails the load before any render", asy
 
 test("a non-deterministic entry module is caught by name", async () => {
   const root = project({
-    "main.ts": mainWith('{ scenes: [{ id: "intro", file: "./scene.ts", duration: 1 }] }'),
-    "scene.ts": "const jitter = Math.random();\nvoid jitter;\nexport default { tracks: [] };\n",
+    "main.ts": mainWith('{ scenes: [{ id: "intro", file: "./src/scene.ts", duration: 1 }] }'),
+    "src/scene.ts": "const jitter = Math.random();\nvoid jitter;\nexport default { tracks: [] };\n",
   });
   await assert.rejects(load(root), (error: any) => {
     assert.equal(error.code, ErrorCode.CC3005);
@@ -157,9 +157,9 @@ test("a non-deterministic entry module is caught by name", async () => {
 test("the manifest module is cached between validation and assembly", async () => {
   const root = project({
     "main.ts": mainWith(
-      '{ timelines: [{ id: "main", sceneRefs: ["intro"] }], scenes: [{ id: "intro", file: "./scene.ts", duration: 1 }] }',
+      '{ timelines: [{ id: "main", sceneRefs: ["intro"] }], scenes: [{ id: "intro", file: "./src/scene.ts", duration: 1 }] }',
     ),
-    "scene.ts": 'export default { tracks: [] };\n',
+    "src/scene.ts": 'export default { tracks: [{ name: "v", clips: [{ type: "solid", color: "#000000", start: 0, duration: 1 }] }] };\n',
   });
   const moduleCache = new Map<string, unknown>();
   const loaded = await load(root);

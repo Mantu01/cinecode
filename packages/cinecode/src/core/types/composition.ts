@@ -24,6 +24,7 @@ export interface CompositionProps {
   readonly height: number;
   readonly fps: number;
   readonly background?: ColorSpec;
+  readonly lang?: string;
   readonly duration?: number | string;
   /** Resolved end of the content, independent of the declared duration. */
   readonly contentDuration?: number;
@@ -90,6 +91,7 @@ export interface Composition {
   readonly height: number;
   readonly fps: number;
   readonly background: ColorSpec;
+  readonly lang?: string;
   readonly duration?: number | string;
   /** Resolved end of the content, independent of the declared duration. */
   readonly contentDuration?: number;

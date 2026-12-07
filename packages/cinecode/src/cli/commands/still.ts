@@ -178,6 +178,7 @@ export async function stillCommand(options: StillOptions, context?: import("../g
     },
     frame,
     options.seed,
+    { alpha: plan.alpha },
   );
 
   const png = (canvas as { toBuffer(mime: "image/png"): Buffer }).toBuffer("image/png");

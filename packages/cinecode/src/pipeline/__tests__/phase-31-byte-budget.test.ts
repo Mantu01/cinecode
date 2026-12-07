@@ -8,6 +8,7 @@ import { createWorkerManager, createChunkIdentity, resolveConcurrency } from "..
 import { analyzeWorkload, tuneConcurrency } from "../concurrency-tuner.js";
 import { renderVideo } from "../index.js";
 import type { Composition } from "../../core/types/index.js";
+import { requireFfmpeg } from "../../testing/helpers.js";
 
 function makeComposition(totalFrames = 10, width = 64, height = 64): Composition {
   return {
@@ -210,7 +211,8 @@ test("concurrency resolved once before budget and chunk sizing equals pool concu
   assert.ok(transport.chunkBytes <= chunkShare || transport.chunkBytes === estimateChunkBytes(1, 1920, 1080));
 });
 
-test("observation: render reported peak budget usage is at or below limit", async () => {
+test("observation: render reported peak budget usage is at or below limit", async (t) => {
+  if (!requireFfmpeg(t)) return;
   const dir = await mkdtemp(join(tmpdir(), "cinecode-p31-peak-"));
   const comp = makeComposition(6, 64, 64);
   const outPath = join(dir, "out.mp4");

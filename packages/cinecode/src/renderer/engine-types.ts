@@ -1,9 +1,15 @@
 import type { Canvas } from "@napi-rs/canvas";
-import type { Composition, VisualClip } from "../core/types/index.js";
+import type { Composition, DitherMode, MotionBlurSetting, RenderBitDepth, RenderPrecision, VisualClip } from "../core/types/index.js";
 import type { Rgba, Gradient } from "./color/types.js";
 import type { FrameConversion } from "../core/time/index.js";
 import type { RenderRuntime } from "./runtime.js";
 import type { RenderSession } from "./session.js";
+
+export interface RenderCacheFlags {
+  readonly boundedLayers: boolean;
+  readonly staticLayers: boolean;
+  readonly frameReuse: boolean;
+}
 
 export interface RenderContext {
   readonly composition: Composition;
@@ -14,20 +20,42 @@ export interface RenderContext {
   readonly width: number;
   readonly height: number;
   readonly background: string | Rgba | Gradient;
+  /** Paint the composition background so non-alpha outputs are fully opaque. */
+  readonly flatten: boolean;
   readonly runtime?: RenderRuntime;
   readonly session: RenderSession;
+  readonly planner?: "direct" | "legacy";
+  readonly explainPlan?: boolean;
+  readonly resolutionScale?: number;
+  readonly cache?: Partial<RenderCacheFlags>;
+  readonly motionBlur?: MotionBlurSetting;
+  readonly previewMode?: boolean;
+  readonly precision?: RenderPrecision;
+  readonly dither?: DitherMode;
+  readonly bitDepth?: RenderBitDepth;
 }
 
 export interface RenderResult {
   readonly canvas: Canvas;
   readonly frame: number;
   readonly time: number;
+  readonly reused?: boolean;
 }
 
 export interface RenderFrameOptions {
   readonly resolutionScale?: number;
   readonly runtime?: RenderRuntime;
   readonly session?: RenderSession;
+  /** Preserve transparency instead of flattening onto the composition background. */
+  readonly alpha?: boolean;
+  readonly planner?: "direct" | "legacy";
+  readonly explainPlan?: boolean;
+  readonly cache?: Partial<RenderCacheFlags>;
+  readonly motionBlur?: MotionBlurSetting;
+  readonly previewMode?: boolean;
+  readonly precision?: RenderPrecision;
+  readonly dither?: DitherMode;
+  readonly bitDepth?: RenderBitDepth;
 }
 
 export interface VideoFrameRef {
@@ -89,4 +117,5 @@ export const SUPPORTED_VISUAL_CLIP_TYPES = [
   "gradient-mesh",
   "meshwarp",
   "text3d",
+  "adjustment",
 ] as const;

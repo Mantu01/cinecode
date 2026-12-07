@@ -8,8 +8,10 @@ import { normalizeConfig } from "../../config/schema.js";
 import { resolveRenderParameters } from "../../cli/resolve/precedence.js";
 import { buildCommanderCommand } from "../../cli/registry/build.js";
 import { findCommand } from "../../cli/registry/assemble.js";
+import { runCli } from "../../cli/program.js";
 
 const commandReference = fileURLToPath(new URL("../../../../../docs/command-reference.md", import.meta.url));
+const configReference = fileURLToPath(new URL("../../../../../docs/config-reference.md", import.meta.url));
 
 test("the preset table is the only id list", () => {
   const ids = listPresetIds();
@@ -60,13 +62,27 @@ test("selecting a preset through config or the CLI resolves identical parameters
   }
 });
 
-test("help, listing and the generated reference agree with the table", () => {
+test("help, listing and the generated reference agree with the table", async () => {
   const spec = findCommand("render");
   assert.ok(spec);
-  const help = buildCommanderCommand(spec).options.find((option) => option.long === "--preset");
-  assert.ok(help);
-  for (const id of listPresetIds()) assert.match(help.description, new RegExp(id));
-  const reference = readFileSync(commandReference, "utf8");
-  for (const id of listPresetIds()) assert.match(reference, new RegExp(`\\b${id}\\b`), id);
-  assert.doesNotMatch(reference, /--preset[^\n]*\bcustom\b/);
+  const listOpt = buildCommanderCommand(spec).options.find((option) => option.long === "--list");
+  assert.ok(listOpt);
+  const chunks: string[] = [];
+  const code = await runCli(["node", "cinecode", "render", "--list", "--json"], {
+    stdout: (text) => void chunks.push(text),
+    stderr: () => undefined,
+  });
+  assert.equal(code, 0, chunks.join(""));
+  const parsed = JSON.parse(chunks.join("")) as { result?: { presets?: Array<{ id: string }> } };
+  assert.deepEqual(
+    (parsed.result?.presets ?? []).map((preset) => preset.id),
+    [...listPresetIds()],
+  );
+  const configRef = readFileSync(configReference, "utf8");
+  const presetRow = configRef.split(/\r?\n/).find((line) => line.startsWith("| `render.platformPreset` |"));
+  assert.ok(presetRow);
+  for (const id of listPresetIds()) assert.match(presetRow, new RegExp(`\\b${id}\\b`), id);
+  assert.doesNotMatch(presetRow, /\bcustom\b/);
+  const commandRef = readFileSync(commandReference, "utf8");
+  assert.match(commandRef, /--list/);
 });

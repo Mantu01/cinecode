@@ -1,23 +1,8 @@
 import type { EncoderPreset, RenderFormat, VideoCodec } from "../core/types/config.js";
-import type { AudioMuxCodec } from "../core/output-plan.js";
-import { validateCodecContainer } from "./index.js";
+import { outputPlanFor, type AudioMuxCodec } from "../core/output-plan.js";
+import type { PlatformPresetId } from "../core/presets.js";
 
-export type PlatformPresetId =
-  | "youtube-1080p"
-  | "youtube-4k"
-  | "youtube-shorts"
-  | "tiktok"
-  | "instagram-reels"
-  | "instagram-feed-square"
-  | "instagram-feed-portrait"
-  | "instagram-post"
-  | "linkedin"
-  | "twitter"
-  | "vimeo-pro"
-  | "broadcast-sdi"
-  | "archival-master"
-  | "web-gif"
-  | "web-webp";
+export { PLATFORM_PRESET_IDS, type PlatformPresetId } from "../core/presets.js";
 
 /** Audio codec a preset writes; "none" means the preset produces no audio. */
 export type PlatformAudioCodec = AudioMuxCodec | "none";
@@ -207,9 +192,6 @@ export const PLATFORM_PRESET_MAP: Readonly<Record<PlatformPresetId, FullPlatform
   },
 };
 
-/** The only preset id list: config schema, CLI and docs read this. */
-export const PLATFORM_PRESET_IDS: readonly PlatformPresetId[] = Object.keys(PLATFORM_PRESET_MAP) as PlatformPresetId[];
-
 /** Exact table id only: config, CLI, listing and docs accept the same names. */
 export function getPreset(id: string): FullPlatformPreset | null {
   const preset = PLATFORM_PRESET_MAP[id as PlatformPresetId] as FullPlatformPreset | undefined;
@@ -228,6 +210,9 @@ export function validatePreset(id: string): string | null {
   const preset = getPreset(id);
   if (!preset) return `Unknown platform preset "${id}". Available: ${listPresetIds().join(", ")}`;
   if (preset.format === "gif" || preset.format === "webp") return null;
-  return validateCodecContainer(preset.format, preset.video.codec);
+  const plan = outputPlanFor(preset.format);
+  if (plan.codecs.length === 0) return `${plan.format} carries no video codec.`;
+  if (!plan.codecs.includes(preset.video.codec)) return `codec "${preset.video.codec}" is not supported in ${plan.format}.`;
+  return null;
 }
 

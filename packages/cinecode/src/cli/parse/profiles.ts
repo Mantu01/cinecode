@@ -1,22 +1,33 @@
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { CONFIG_FILENAMES } from "../../config/project.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { asManifestId } from "../../manifest/ids.js";
 
+const require = createRequire(import.meta.url);
+const cjsOs = require("node:os") as { homedir: () => string };
+
 export const ALIASES_ENV = "CINECODE_ALIASES";
 export const ALIAS_STORE = "cinecode.json";
 export const MAX_ALIAS_DEPTH = 3;
 
-export function loadLocalAliases(projectDir = process.cwd()): Record<string, string> {
-  const file = path.join(projectDir, ALIAS_STORE);
+function readJsonAliases(file: string, nested = false): Record<string, string> {
   if (!fs.existsSync(file)) return {};
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as { aliases?: unknown };
-    return aliasTable(parsed.aliases);
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as { aliases?: unknown; cinecode?: { aliases?: unknown } };
+    return aliasTable(nested ? parsed.cinecode?.aliases : parsed.aliases);
+  // Note: handled: documented empty result fallback
   } catch {
     return {};
   }
+}
+
+export function loadLocalAliases(projectDir = process.cwd()): Record<string, string> {
+  return {
+    ...readJsonAliases(path.join(projectDir, "package.json"), true),
+    ...readJsonAliases(path.join(projectDir, ALIAS_STORE), false),
+  };
 }
 
 export function findProjectRoot(startDir = process.cwd()): string {
@@ -32,7 +43,11 @@ export function findProjectRoot(startDir = process.cwd()): string {
 }
 
 export function loadAliases(projectDir = process.cwd()): Record<string, string> {
-  return loadLocalAliases(projectDir);
+  const home = cjsOs.homedir();
+  return {
+    ...readJsonAliases(path.join(home, ".cinecode", "config.json"), false),
+    ...loadLocalAliases(projectDir),
+  };
 }
 
 export function aliasesEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -58,6 +73,7 @@ function readStore(root: string): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
     return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+  // Note: handled: documented empty result fallback
   } catch {
     return {};
   }
@@ -138,6 +154,7 @@ export function migrateLegacyAliases(projectDir?: string): { migrated: string[] 
   try {
     const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as { cinecode?: { aliases?: unknown } };
     legacy = aliasTable(pkg.cinecode?.aliases);
+  // Note: handled: documented fallback value
   } catch {
     return { migrated: [] };
   }

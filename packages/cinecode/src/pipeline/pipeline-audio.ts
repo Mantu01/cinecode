@@ -3,6 +3,7 @@ import type { AudioTrackState } from "../audio/types.js";
 import { assertSidechainSources, prepareAudioTracks } from "../audio/prepare.js";
 import { mixAudioTracks, type MixerOptions } from "../audio/mixer.js";
 import { measureIntegratedLoudness } from "../audio/loudness.js";
+import { applyLoudnessSetting } from "../audio/loudness-normalize.js";
 import { measureTruePeakDb } from "../audio/limiter.js";
 import { createError, ErrorCode } from "../errors/codes.js";
 import { recordDegradation } from "../errors/degradations.js";
@@ -255,7 +256,12 @@ export async function processPipelineAudio(params: {
       instead: "the render continues without an audio bed (allowSilentAudio)",
     });
   }
-  const mixResult = audioOutcome.value ?? mixAudioTracks([], mixerOptions);
+  let mixResult = audioOutcome.value ?? mixAudioTracks([], mixerOptions);
+  const loudnessSetting = (audioConfig as { readonly loudness?: import("../audio/loudness-normalize.js").AudioLoudnessSetting }).loudness;
+  if (loudnessSetting && loudnessSetting !== "off" && mixResult.buffer && mixResult.buffer.length > 0 && !mixResult.report.silent) {
+    const normalized = applyLoudnessSetting(mixResult.buffer, loudnessSetting);
+    if (normalized) mixResult = { ...mixResult, buffer: normalized.buffer };
+  }
   const muxAudio = muxPlan !== null && (!mixResult.report.silent || forceAudio);
   if (muxAudio && mixResult.report.silent) {
     recordDegradation({
@@ -301,6 +307,7 @@ export async function processPipelineAudio(params: {
           instead: "audio rendered with clipping warning",
         });
       }
+    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: optional loudness measurement failed; retain mixed audio stats
     }

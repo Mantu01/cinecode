@@ -1,3 +1,5 @@
+import type { FfmpegBuildInfo } from "../../../binary/resolver.js";
+
 export type HealthSectionStatus = "PASS" | "WARN" | "FAIL" | "INFO" | "SKIPPED";
 
 export interface HealthSection<T = unknown> {
@@ -13,6 +15,10 @@ export interface FfmpegHealth {
   readonly version: string;
   readonly path: string;
   readonly provenance?: string;
+  readonly licence?: string;
+  readonly buildInfo?: FfmpegBuildInfo;
+  readonly hardwareEncoders?: readonly string[];
+  readonly svtAv1?: boolean;
   readonly h264: boolean;
   readonly hevc: boolean;
   readonly av1: boolean;
@@ -66,6 +72,7 @@ export interface HealthReport extends SystemHealthReport {
     readonly fonts: HealthSection;
     readonly roots: HealthSection;
     readonly config: HealthSection;
+    readonly color: HealthSection;
     readonly manifest: HealthSection;
     readonly resources: HealthSection;
     readonly preview: HealthSection;

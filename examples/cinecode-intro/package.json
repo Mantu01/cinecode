@@ -1,0 +1,24 @@
+{
+  "name": "cinecode-intro",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "audio": "node src/audio/build-soundtrack.ts",
+    "validate": "node ../../packages/cinecode/dist/esm/cli/main.js validate",
+    "still": "node ../../packages/cinecode/dist/esm/cli/main.js still",
+    "render": "node ../../packages/cinecode/dist/esm/cli/main.js render",
+    "doctor": "node ../../packages/cinecode/dist/esm/cli/main.js doctor",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "cinecode": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.1",
+    "typescript": "5.9.3"
+  }
+}

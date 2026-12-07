@@ -1,12 +1,21 @@
 import { spawn } from "node:child_process";
 import { extname } from "node:path";
 import { resolveBinary } from "../binary/resolver.js";
+import { createError, ErrorCode } from "../errors/index.js";
 import { recordProcessSpawn } from "./instrumentation.js";
+import { assertNonEmptyMediaFile, assertSafeMediaDimensions } from "./limits.js";
 import type { MediaMetadata, MediaCache } from "./cache.js";
 
 export interface InspectorOptions {
   cache: MediaCache;
   sourceDir: string;
+}
+
+export interface ProbeColorTags {
+  readonly matrix?: string;
+  readonly primaries?: string;
+  readonly transfer?: string;
+  readonly range?: string;
 }
 
 export interface ProbeResult {
@@ -25,6 +34,7 @@ export interface ProbeResult {
   readonly audioChannels?: number;
   readonly audioBitDepth?: number;
   readonly audioSampleFormat?: string;
+  readonly colorTags?: ProbeColorTags;
 }
 
 export function normalizeMediaCodec(codec: string | undefined): string | undefined {
@@ -90,10 +100,12 @@ export async function inspectMedia(
   return metadata;
 }
 
-export function probeMediaFile(filePath: string): Promise<ProbeResult> {
+export function probeMediaFile(filePath: string, timeoutMs = 30_000): Promise<ProbeResult> {
+  assertNonEmptyMediaFile(filePath);
   return new Promise((resolve, reject) => {
     const args = [
       "-v", "quiet",
+      "-protocol_whitelist", "file,pipe",
       "-print_format", "json",
       "-show_format",
       "-show_streams",
@@ -104,26 +116,43 @@ export function probeMediaFile(filePath: string): Promise<ProbeResult> {
     const child = spawn(resolveBinary("ffprobe").path, args, { windowsHide: true });
     let stdout = "";
     let stderr = "";
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+      reject(createError(ErrorCode.CC2003, { path: filePath, reason: `ffprobe timed out after ${timeoutMs}ms` }, { location: { file: filePath } }));
+    }, timeoutMs);
 
     child.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
     child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
 
     child.on("close", (code) => {
+      clearTimeout(timer);
+      if (timedOut) return;
       if (code !== 0) {
-        reject(new Error(`ffprobe failed with code ${code}: ${stderr}`));
+        reject(createError(ErrorCode.CC2003, { path: filePath, reason: `ffprobe failed with code ${code}: ${stderr}` }, { location: { file: filePath } }));
         return;
       }
       try {
         const data = JSON.parse(stdout);
         const result = parseProbeData(data);
+        if (result.width > 0 || result.height > 0) {
+          assertSafeMediaDimensions(result.width, result.height, filePath);
+        }
         resolve(result);
       } catch (e) {
-        reject(new Error(`Failed to parse ffprobe output: ${e}`));
+        if (e && typeof e === "object" && "code" in e) {
+          reject(e);
+          return;
+        }
+        reject(createError(ErrorCode.CC2003, { path: filePath, reason: `Failed to parse ffprobe output: ${e}` }, { location: { file: filePath } }));
       }
     });
 
     child.on("error", (err) => {
-      reject(new Error(`Failed to spawn ffprobe: ${err.message}`));
+      clearTimeout(timer);
+      if (timedOut) return;
+      reject(createError(ErrorCode.CC2003, { path: filePath, reason: `Failed to spawn ffprobe: ${err.message}` }, { location: { file: filePath } }));
     });
   });
 }
@@ -150,6 +179,7 @@ function parseProbeData(data: Record<string, unknown>): ProbeResult {
   let audioChannels: number | undefined;
   let audioBitDepth: number | undefined;
   let audioSampleFormat: string | undefined;
+  let colorTags: ProbeColorTags | undefined;
 
   if (videoStream) {
     width = Number(videoStream.width ?? 0);
@@ -158,6 +188,14 @@ function parseProbeData(data: Record<string, unknown>): ProbeResult {
     videoCodec = String(videoStream.codec_name ?? "");
     videoDuration = Number(videoStream.duration ?? "") || undefined;
     pixelFormat = videoStream.pix_fmt ? String(videoStream.pix_fmt) : undefined;
+    if (videoStream.color_space || videoStream.color_primaries || videoStream.color_transfer || videoStream.color_range) {
+      colorTags = {
+        matrix: videoStream.color_space ? String(videoStream.color_space) : undefined,
+        primaries: videoStream.color_primaries ? String(videoStream.color_primaries) : undefined,
+        transfer: videoStream.color_transfer ? String(videoStream.color_transfer) : undefined,
+        range: videoStream.color_range ? String(videoStream.color_range) : undefined,
+      };
+    }
   }
 
   if (audioStream) {
@@ -186,6 +224,7 @@ function parseProbeData(data: Record<string, unknown>): ProbeResult {
     audioChannels,
     audioBitDepth,
     audioSampleFormat,
+    colorTags,
   };
 }
 

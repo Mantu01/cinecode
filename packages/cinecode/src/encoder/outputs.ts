@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Canvas, loadImage } from "@napi-rs/canvas";
 import { buildHdrColorArgs, type HdrMetadata } from "./index.js";
+import { createSafeConcatManifest } from "./concat-safe.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import type { GifDitherMode } from "../core/output-plan.js";
 
@@ -226,6 +227,7 @@ export async function convertMediaFormat(inputPath: string, outputPath: string, 
   const { overwrite = false, extraArgs = [] } = options;
   return runFfmpeg([
     "-v", "error",
+    "-protocol_whitelist", "file,pipe",
     ...(overwrite ? ["-y"] : ["-n"]),
     "-i", inputPath,
     ...extraArgs,
@@ -239,17 +241,18 @@ export interface StitchOptions {
 
 /** Concatenate media files with identical codecs into one output. */
 export async function stitchVideos(inputPaths: readonly string[], outputPath: string, options: StitchOptions = {}): Promise<FfmpegResult> {
+  if (inputPaths.length === 0) return { success: false, outputPath, error: "No input paths supplied" };
   const { overwrite = false } = options;
-  const listArg = inputPaths.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n");
-  return runFfmpeg([
-    "-v", "error",
-    ...(overwrite ? ["-y"] : ["-n"]),
-    "-f", "concat",
-    "-safe", "0",
-    "-i", "-",
-    "-c", "copy",
-    outputPath,
-  ], Buffer.from(listArg, "utf-8"));
+  const manifestPath = await createSafeConcatManifest(inputPaths);
+  try {
+    return await runFfmpeg([
+      "-v", "error", ...(overwrite ? ["-y"] : ["-n"]),
+      "-protocol_whitelist", "file,pipe", "-f", "concat", "-safe", "1", "-i", manifestPath,
+      "-c", "copy", outputPath,
+    ]);
+  } finally {
+    await rm(manifestPath, { force: true }).catch(() => undefined);
+  }
 }
 
 export interface SplitSegment {
@@ -265,19 +268,10 @@ export interface SplitOptions {
 /** Split a video into segments at given second ranges. */
 export async function splitVideo(inputPath: string, segments: readonly SplitSegment[], options: SplitOptions = {}): Promise<FfmpegResult[]> {
   const { overwrite = false } = options;
-  return Promise.all(
-    segments.map((segment) =>
-      runFfmpeg([
-        "-v", "error",
-        ...(overwrite ? ["-y"] : ["-n"]),
-        "-i", inputPath,
-        "-ss", String(segment.start),
-        "-to", String(segment.end),
-        "-c", "copy",
-        segment.outputPath,
-      ]),
-    ),
-  );
+  return Promise.all(segments.map((segment) => runFfmpeg([
+    "-v", "error", "-protocol_whitelist", "file,pipe", ...(overwrite ? ["-y"] : ["-n"]),
+    "-i", inputPath, "-ss", String(segment.start), "-to", String(segment.end), "-c", "copy", segment.outputPath,
+  ])));
 }
 
 export interface FrameSequenceOptions {
@@ -495,7 +489,7 @@ export async function writeSpriteSheet(
     try {
       await stat(outputPngPath);
       return empty("File exists (use overwrite)");
-    } catch {
+    } catch { // Note: handled: best-effort operation; failure is non-fatal
       // Note: no existing sheet
     }
   }

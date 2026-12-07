@@ -1,6 +1,7 @@
 import os from "node:os";
 import { createError, ErrorCode } from "../errors/index.js";
 import { formatBytes } from "./memory.js";
+import { resolveEncoderThreads, scheduleResources, type EncoderBackendKind } from "./scheduler.js";
 
 export interface CachePartitionSizes {
   readonly frames: number;
@@ -14,6 +15,7 @@ export interface ResourcePlan {
   readonly rawFrameBytes: number;
   readonly frameBytes: number;
   readonly workerCount: number;
+  readonly encoderThreads: number;
   readonly chunkSize: number;
   readonly inProcess: boolean;
   readonly queueDepth: number;
@@ -32,6 +34,7 @@ export interface ResourcePlanInput {
   readonly memoryBudgetMb?: number;
   readonly availableMemoryBytes?: number;
   readonly cpuCount?: number;
+  readonly backend?: EncoderBackendKind;
 }
 
 const DEFAULT_MEMORY_BUDGET_CAP = 2 * 1024 * 1024 * 1024;
@@ -39,7 +42,8 @@ const MIN_MEMORY_BUDGET = 64 * 1024 * 1024;
 export const MIN_FRAMES_PER_CHUNK = 8;
 export const IN_PROCESS_FRAME_LIMIT = 8;
 export const MIN_CHUNK_SIZE = 1;
-export const MAX_CHUNK_SIZE = 100;
+/** Hard ceiling on one chunk's raw frame bytes: ~4 frames at 1080p, 1 at 4K. */
+export const CHUNK_BYTES_CAP = 32 * 1024 * 1024;
 
 export function availableCores(fallback = 4): number {
   if (typeof os.availableParallelism === "function") {
@@ -53,6 +57,7 @@ function getAvailableMemory(): number {
   if (typeof pMem === "function") {
     try {
       return pMem();
+    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: Fall through to OS freemem
     }
@@ -105,8 +110,14 @@ export function createResourcePlan(input: ResourcePlanInput): ResourcePlan {
   }
 
   const inProcess = frameCount !== undefined && frameCount > 0 && frameCount <= IN_PROCESS_FRAME_LIMIT;
-  const maxWorkersByMemory = Math.max(1, Math.floor((totalBudget * 0.5) / (frameBytes * 2)));
-  const requestedWorkers = explicitConcurrency ?? cpus;
+  const encoderThreads = resolveEncoderThreads(cpus, input.backend ?? "software");
+  const schedule = scheduleResources({
+    cores: cpus,
+    memoryBudgetBytes: Math.floor(totalBudget * 0.5),
+    perWorkerPeakBytes: frameBytes * 2,
+    backend: input.backend ?? "software",
+    concurrency: explicitConcurrency ?? "auto",
+  });
   const workersByFrames =
     frameCount !== undefined && frameCount > 0
       ? Math.ceil(frameCount / MIN_FRAMES_PER_CHUNK)
@@ -114,20 +125,21 @@ export function createResourcePlan(input: ResourcePlanInput): ResourcePlan {
 
   const workerCount = inProcess
     ? 0
-    : Math.max(1, Math.min(requestedWorkers, cpus, workersByFrames, maxWorkersByMemory));
+    : Math.max(1, Math.min(schedule.workers, cpus, workersByFrames));
 
-  // Chunk size: workerCount * chunkSize * frameBytes should fit within ~25% of budget
+  // Chunk size: byte cap first, then the rule that workerCount * chunkSize * frameBytes fits ~25% of budget
+  const maxFramesByBytes = Math.max(1, Math.floor(CHUNK_BYTES_CAP / rawFrameBytes));
   const maxChunkFrames = Math.max(1, Math.floor((totalBudget * 0.25) / (frameBytes * Math.max(1, workerCount))));
-  const configuredChunkSize = typeof input.chunkSize === "number" && input.chunkSize > 0 ? input.chunkSize : MAX_CHUNK_SIZE;
+  const configuredChunkSize = typeof input.chunkSize === "number" && input.chunkSize > 0 ? input.chunkSize : maxFramesByBytes;
   let chunkSize: number;
   if (inProcess) {
-    chunkSize = Math.max(1, Math.min(configuredChunkSize, frameCount ?? 1));
+    chunkSize = Math.max(1, Math.min(configuredChunkSize, frameCount ?? 1, maxFramesByBytes));
   } else if (frameCount !== undefined && frameCount > 0) {
     const perWorker = Math.ceil(frameCount / workerCount);
-    const upper = Math.max(1, Math.min(MAX_CHUNK_SIZE, frameCount, maxChunkFrames));
+    const upper = Math.max(1, Math.min(maxFramesByBytes, frameCount, maxChunkFrames));
     chunkSize = Math.min(upper, Math.max(MIN_CHUNK_SIZE, Math.min(configuredChunkSize, perWorker)));
   } else {
-    chunkSize = Math.max(1, Math.min(configuredChunkSize, maxChunkFrames));
+    chunkSize = Math.max(1, Math.min(configuredChunkSize, maxChunkFrames, maxFramesByBytes));
   }
 
   // Encoder queue depth
@@ -148,13 +160,14 @@ export function createResourcePlan(input: ResourcePlanInput): ResourcePlan {
   };
 
   const pool = inProcess ? "in-process" : `${workerCount} workers`;
-  const summary = `${formatBytes(totalBudget)} total (${formatBytes(frameBytes)}/frame, ${pool}, chunk ${chunkSize}, queue ${queueDepth}, ${source})`;
+  const summary = `${formatBytes(totalBudget)} total (${formatBytes(frameBytes)}/frame, ${pool}, chunk ${chunkSize}, ${queueDepth} frames max queued, ${source})`;
 
   return {
     totalBudget,
     rawFrameBytes,
     frameBytes,
     workerCount,
+    encoderThreads,
     chunkSize,
     inProcess,
     queueDepth,

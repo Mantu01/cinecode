@@ -3,6 +3,7 @@ import type { Composition, VisualClip, SubtitleClip } from "../core/types/index.
 import type { Rect, Transform } from "./shapes/index.js";
 import { applyTransform } from "./shapes/index.js";
 import { prepareText, type TextStyle } from "./text/engine.js";
+import { resolveTextLang } from "./text/lang.js";
 import { renderSubtitles } from "../subtitles/render.js";
 import { corePaintToTextRenderer, toSolidRgba } from "./shapes-render.js";
 import type { RenderContext } from "./engine-types.js";
@@ -13,6 +14,7 @@ export function drawTextClip(
   bounds: Rect,
   transform: Transform,
   opacity: number,
+  compositionLang?: string,
 ): void {
   const textClip = clip as VisualClip & {
     width?: number;
@@ -23,6 +25,7 @@ export function drawTextClip(
     lineHeight?: number;
     letterSpacing?: number;
     align?: "left" | "center" | "right";
+    lang?: string;
     maxWidth?: number;
     autoFit?: boolean;
     content: string;
@@ -45,6 +48,7 @@ export function drawTextClip(
     lineHeight: textClip.lineHeight ?? 1.2,
     letterSpacing: textClip.letterSpacing ?? 0,
     align: textClip.align ?? "left",
+    lang: resolveTextLang(textClip.content, textClip.lang, compositionLang),
     maxWidth,
     autoFit: textClip.autoFit,
     fill: textClip.fill ? corePaintToTextRenderer(textClip.fill as never) : undefined,

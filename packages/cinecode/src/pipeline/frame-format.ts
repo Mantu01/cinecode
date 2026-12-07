@@ -1,5 +1,7 @@
 import { Buffer } from "node:buffer";
+import type { Canvas } from "@napi-rs/canvas";
 import { createError, ErrorCode } from "../errors/index.js";
+import { kernelDitherToRgba64Le, readNormalizedPixels } from "../effects/kernels/dither.js";
 
 /**
  * Canonical frame buffer, used by every producer and consumer of rendered
@@ -17,8 +19,25 @@ import { createError, ErrorCode } from "../errors/index.js";
 export const FRAME_CHANNELS = 4;
 export const FRAME_PIX_FMT = "rgba";
 
-export function frameBytes(width: number, height: number): number {
-  return Math.max(1, width) * Math.max(1, height) * FRAME_CHANNELS;
+export function frameBytes(width: number, height: number, bitDepth: 8 | 10 = 8): number {
+  return Math.max(1, width) * Math.max(1, height) * (bitDepth === 10 ? 8 : FRAME_CHANNELS);
+}
+
+export function frameToRgba64Le(
+  canvas: Canvas,
+  options: { readonly dither?: "off" | "tpdf" | "blue-noise"; readonly seed?: number; readonly frame?: number } = {},
+): Buffer {
+  const pixels = readNormalizedPixels(canvas);
+  const buf = kernelDitherToRgba64Le(pixels, canvas.width, canvas.height, {
+    mode: options.dither ?? "tpdf",
+    targetBits: 10,
+    seed: options.seed ?? 0,
+    frame: options.frame,
+  });
+  stats.framesProduced += 1;
+  stats.pixelCopies += 1;
+  stats.allocations += 1;
+  return buf;
 }
 
 export interface FrameTransportStats {
@@ -30,6 +49,8 @@ export interface FrameTransportStats {
   readonly pixelCopies: number;
   /** Frames that arrived as a copy instead of a transfer. */
   readonly copiedFrames: number;
+  /** Buffer allocations performed by the transport path. */
+  readonly allocations: number;
 }
 
 const stats: {
@@ -37,7 +58,8 @@ const stats: {
   framesTransferred: number;
   pixelCopies: number;
   copiedFrames: number;
-} = { framesProduced: 0, framesTransferred: 0, pixelCopies: 0, copiedFrames: 0 };
+  allocations: number;
+} = { framesProduced: 0, framesTransferred: 0, pixelCopies: 0, copiedFrames: 0, allocations: 0 };
 
 export function getFrameTransportStats(): FrameTransportStats {
   return { ...stats };
@@ -48,21 +70,34 @@ export function resetFrameTransportStats(): void {
   stats.framesTransferred = 0;
   stats.pixelCopies = 0;
   stats.copiedFrames = 0;
+  stats.allocations = 0;
+}
+
+/**
+ * Copies canvas pixels straight into a pre-allocated slot with zero JS buffer
+ * allocation and at most one pixel copy.
+ */
+export function readCanvasIntoSlot(canvas: Canvas, dest: Uint8Array, alpha = false): void {
+  if (!alpha) {
+    const raw = canvas.data();
+    dest.set(raw);
+  } else {
+    const imageData = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+    dest.set(imageData.data);
+  }
+  stats.framesProduced += 1;
+  stats.pixelCopies += 1;
 }
 
 /**
  * Copies canvas pixels into a canonical frame buffer.
- *
- * Canvas pixels come from a native buffer that cannot be transferred across
- * the worker boundary (`postMessage` rejects it with `DataCloneError`), so the
- * read is copied once into an owned, transferable ArrayBuffer. That copy is the
- * only one on the worker side; the buffer is then moved, not cloned.
  */
 export function frameFromPixels(pixels: Uint8ClampedArray | Uint8Array): Buffer {
   const buffer = Buffer.from(new ArrayBuffer(pixels.byteLength));
   Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength).copy(buffer);
   stats.framesProduced += 1;
   stats.pixelCopies += 1;
+  stats.allocations += 1;
   return buffer;
 }
 
@@ -70,6 +105,7 @@ export function frameFromPixels(pixels: Uint8ClampedArray | Uint8Array): Buffer 
 export function allocateFrame(width: number, height: number): Buffer {
   const buffer = Buffer.from(new ArrayBuffer(frameBytes(width, height)));
   stats.framesProduced += 1;
+  stats.allocations += 1;
   return buffer;
 }
 

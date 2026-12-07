@@ -53,6 +53,11 @@ export interface CacheIdentityInputs {
   readonly plugins?: readonly CachePluginIdentity[];
   readonly fonts?: unknown;
   readonly frameworkVersion?: string;
+  readonly ffmpegChecksum?: string;
+  readonly canvasVersion?: string;
+  readonly textRendererMode?: string;
+  readonly plannerFlags?: unknown;
+  readonly assetsHash?: string;
   readonly entryPath?: string;
   readonly entryContent?: string | Buffer;
 }
@@ -128,6 +133,11 @@ export function computeCanonicalCacheIdentity(inputs: CacheIdentityInputs): Cach
     plugins: inputs.plugins ?? inputs.registry ?? null,
     fonts: inputs.fonts ?? null,
     frameworkVersion,
+    ffmpegChecksum: inputs.ffmpegChecksum ?? null,
+    canvasVersion: inputs.canvasVersion ?? null,
+    textRendererMode: inputs.textRendererMode ?? null,
+    plannerFlags: inputs.plannerFlags ?? null,
+    assetsHash: inputs.assetsHash ?? null,
     entryDigest,
   };
 
@@ -199,6 +209,7 @@ function functionIdentity(
     });
   }
   if (source !== "" && !source.includes("[native code]")) {
+    if (!state.opaque.includes(path || "anonymous")) state.opaque.push(path || "anonymous");
     return { $function: hashText(source) };
   }
   try {

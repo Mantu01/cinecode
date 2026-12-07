@@ -101,6 +101,7 @@ export async function runResourcesGate(resolution: ProjectResolution): Promise<S
       }
       accessSync(current, constants.W_OK);
       return true;
+    // Note: handled: probe treats unreadable input as unsupported
     } catch {
       return false;
     }
@@ -133,6 +134,7 @@ export async function runResourcesGate(resolution: ProjectResolution): Promise<S
         fixHint: "Free up disk space on the project volume",
       });
     }
+  // Note: handled: best-effort operation; failure is non-fatal
   } catch {
     // Note: statfs not available on some environments
   }

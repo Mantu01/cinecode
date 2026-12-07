@@ -99,6 +99,7 @@ export async function getVideoMetadata(
   try {
     const { inspectMedia } = await import("../media/inspector.js");
     return await inspectMedia(src, { cache, sourceDir: process.cwd() });
+  // Note: handled: optional value absent; caller handles the fallback
   } catch {
     return null;
   }
@@ -243,6 +244,7 @@ export async function primeVideoFramesForRange(
         for (let i = 0; i < extracted.length; i++) {
           rememberVideoFrame(src, first + i, extracted[i]!, s);
         }
+      // Note: handled: best-effort operation; failure is non-fatal
       } catch {
         // Note: Priming is an optimization — per-frame extraction still works.
       }
@@ -322,6 +324,7 @@ export async function extractVideoFrameCanvas(
         { width: metadata.width, height: metadata.height },
         metadata.fps,
       );
+    // Note: handled: default value used when optional input is unreadable
     } catch {
       decoded = null;
     }

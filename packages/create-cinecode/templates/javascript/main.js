@@ -1,14 +1,9 @@
-import { defineMain } from "cinecode";
+import { compose, solid, text } from "cinecode";
 
-// Ids are lowercase kebab-case and unique per collection; durations are seconds and must match content.
-export default defineMain({
-  timelines: [
-    {
-      id: "main",
-      name: "Main Video",
-      // A timeline compiles either its file or its sceneRefs, never both.
-      file: "./src/timelines/main.js",
-      duration: 5,
-    },
+export default compose(
+  { name: "{{PROJECT_NAME}}", size: "{{WIDTH}}x{{HEIGHT}}", fps: {{FPS}}, duration: "5s" },
+  [
+    solid("#0f172a"),
+    text("Hello Cinecode", { fontSize: 64, color: "#f8fafc", anchor: "center" }),
   ],
-});
+);

@@ -3,9 +3,10 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Composition } from "../core/types/index.js";
 import type { compositionConversion } from "../core/time/index.js";
-import type { VideoEncoding } from "../core/quality.js";
+import { resolveRenderContent, resolveVideoEncoding, type VideoEncoding } from "../core/quality.js";
 import type { MuxAudioPlan } from "../audio/muxer.js";
 import { createVideoEncoderWithEncoding, type EncoderResult, type VideoEncoder } from "../encoder/index.js";
+import { sdrTransferFor } from "../encoder/color-args.js";
 import { createError, ErrorCode } from "../errors/codes.js";
 import type { FrameSink } from "./strategy-sinks.js";
 import type { ProgressReporter } from "./progress.js";
@@ -40,6 +41,9 @@ export function createVideoSinkFactory(params: {
       encoding: resolvedEncoding,
       format: options.format,
       alpha,
+      content: resolveRenderContent(options.content, processedComposition),
+      colorTransfer: sdrTransferFor(options.colorManagement),
+      bitDepth: options.bitDepth,
       fragmented: options.streaming === true,
       bitrateKbps: options.bitrateKbps,
       pass,
@@ -84,8 +88,9 @@ export async function executeStreamPipeline(params: {
   readonly runProducer: (sink: FrameSink, isPass2?: boolean) => Promise<EncoderResult>;
   readonly startTime: number;
   readonly cacheReuseFrames: number;
-  readonly finalBudgetStats?: RenderResult["budgetStats"];
+  readonly getFinalBudgetStats?: () => RenderResult["budgetStats"];
   readonly noCache: boolean;
+  readonly resolvedEncoding?: VideoEncoding;
 }): Promise<RenderResult> {
   const {
     options,
@@ -110,22 +115,71 @@ export async function executeStreamPipeline(params: {
     runProducer,
     startTime,
     cacheReuseFrames,
-    finalBudgetStats,
+    getFinalBudgetStats,
     noCache,
+    resolvedEncoding,
   } = params;
 
   const passLogFile = twoPass ? join(cacheDir, `cinecode-pass-${randomUUID().slice(0, 8)}`) : undefined;
-  await executeTwoPassEncoding({
-    twoPass,
-    passLogFile,
-    cacheDir,
-    planExtension,
-    tempVideoPath,
-    outputPath,
-    createVideoSink,
-    runFrameProducer: runProducer,
-    reporter,
-  });
+  try {
+    await executeTwoPassEncoding({
+      twoPass,
+      passLogFile,
+      cacheDir,
+      planExtension,
+      tempVideoPath,
+      outputPath,
+      createVideoSink,
+      runFrameProducer: runProducer,
+      reporter,
+    });
+  } catch (err) {
+    if (!resolvedEncoding || resolvedEncoding.backend === "software") {
+      throw err;
+    }
+    const reason = err instanceof Error ? err.message : String(err);
+    if (options.strict === true || resolvedEncoding.profile === "final") {
+      throw createError(
+        ErrorCode.CC4002,
+        { details: reason },
+        { fixHint: "Hardware encoding failed. Rerun with `--hardware-acceleration off` to use software encoding.", cause: err },
+      );
+    }
+    reporter.reportDegradation(`Hardware encoder "${resolvedEncoding.backend}" failed (${reason}); retrying with software encoder`, {
+      code: ErrorCode.CC4002,
+      what: "hardware encoder fallback",
+      input: processedComposition.name,
+      instead: "retrying render from the start with software encoder",
+    });
+    const softwareEncoding: VideoEncoding = {
+      ...resolveVideoEncoding({
+        render: { codec: resolvedEncoding.codec, hardwareAcceleration: "off" } as never,
+        quality: resolvedEncoding.profile,
+      }),
+      pixFmt: resolvedEncoding.pixFmt,
+    };
+    const softwareSink = createVideoSinkFactory({
+      composition,
+      resolvedEncoding: softwareEncoding,
+      options,
+      alpha: options.alpha === true,
+      cacheDir,
+      overwrite: options.overwrite,
+      reporter,
+      processedComposition,
+    });
+    await executeTwoPassEncoding({
+      twoPass,
+      passLogFile,
+      cacheDir,
+      planExtension,
+      tempVideoPath,
+      outputPath,
+      createVideoSink: softwareSink,
+      runFrameProducer: runProducer,
+      reporter,
+    });
+  }
 
   try {
     await registry.runHook("afterEncode", {
@@ -243,7 +297,7 @@ export async function executeStreamPipeline(params: {
     cacheReuse,
     totalFrames,
     frames: totalFrames,
-    budgetStats: finalBudgetStats,
+    budgetStats: getFinalBudgetStats?.(),
     audioStats,
     containerVerification,
   };

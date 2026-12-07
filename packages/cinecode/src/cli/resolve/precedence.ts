@@ -6,6 +6,7 @@ import type {
   VideoCodec,
 } from "../../core/types/index.js";
 import { getPreset, listPresetIds, validatePreset, type FullPlatformPreset } from "../../encoder/platform-presets.js";
+import { DEFAULT_RENDER } from "../../config/defaults.js";
 import { outputPlanFor } from "../../core/output-plan.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { recordDegradation } from "../../errors/degradations.js";
@@ -58,6 +59,8 @@ export function resolveRenderParameters(options: PrecedenceOptions): {
     }
   } else if (sel && "preset" in sel && sel.preset && typeof sel.preset === "string") {
     preset = getPreset(sel.preset) ?? undefined;
+  } else if (config?.render?.platformPreset && (explicit.size === 0 || explicit.has("render.platformPreset"))) {
+    preset = getPreset(config.render.platformPreset) ?? undefined;
   }
   if (preset) validatePreset(preset.id);
   const presetSource = preset ? `preset '${preset.id}'` : "preset";
@@ -71,7 +74,7 @@ export function resolveRenderParameters(options: PrecedenceOptions): {
     ? { value: config.render.format, key: "render.format" }
     : undefined;
   const defaultFormat: RenderFormat = isStill ? "png" : "mp4";
-  const format = field(flagFormat, selFormat, presetFormat, cfgFormat, defaultFormat);
+  const format = field(flagFormat, presetFormat ? undefined : selFormat, presetFormat, cfgFormat, defaultFormat);
 
   const formatPlan = outputPlanFor(format.value);
 
@@ -87,7 +90,7 @@ export function resolveRenderParameters(options: PrecedenceOptions): {
       ? { value: config.render.codec, key: "render.codec" }
       : undefined;
   const defaultCodec: VideoCodec = (formatPlan.codecs[0] as VideoCodec) ?? "h264";
-  const codec = field(flagCodec, selCodec, presetCodec, cfgCodec, defaultCodec);
+  const codec = field(flagCodec, presetCodec ? undefined : selCodec, presetCodec, cfgCodec, defaultCodec);
 
   // 3. Resolution
   let flagW: { value: number; source: string } | undefined;
@@ -110,8 +113,8 @@ export function resolveRenderParameters(options: PrecedenceOptions): {
   const cfgH = explicit.has("video.height") && config?.video?.height !== undefined
     ? { value: config.video.height, key: "video.height" }
     : undefined;
-  const width = field(flagW, selW, presetW, cfgW, 1920);
-  const height = field(flagH, selH, presetH, cfgH, 1080);
+  const width = field(flagW, presetW ? undefined : selW, presetW, cfgW, 1920);
+  const height = field(flagH, presetH ? undefined : selH, presetH, cfgH, 1080);
 
   // 4. Framerate
   const flagFps = flags.fps !== undefined ? { value: flags.fps, source: "--fps" } : undefined;
@@ -120,7 +123,7 @@ export function resolveRenderParameters(options: PrecedenceOptions): {
   const cfgFps = explicit.has("video.fps") && config?.video?.fps !== undefined
     ? { value: config.video.fps, key: "video.fps" }
     : undefined;
-  const fps = field(flagFps, selFps, presetFps, cfgFps, 30);
+  const fps = field(flagFps, presetFps ? undefined : selFps, presetFps, cfgFps, 30);
 
   // 5. Quality
   const flagQuality = flags.quality !== undefined ? { value: flags.quality, source: "--quality" } : undefined;
@@ -161,14 +164,14 @@ export function resolveRenderParameters(options: PrecedenceOptions): {
   const cfgChunk = explicit.has("render.chunkSize") && config?.render?.chunkSize !== undefined
     ? { value: config.render.chunkSize, key: "render.chunkSize" }
     : undefined;
-  const chunkSize = field(flagChunk, undefined, cfgChunk, 30);
+  const chunkSize = field(flagChunk, undefined, cfgChunk, DEFAULT_RENDER.chunkSize);
 
   // 10. Hardware Acceleration
   const flagHw = flags.hardwareAcceleration !== undefined ? { value: flags.hardwareAcceleration, source: "--hardware-acceleration" } : undefined;
   const cfgHw = explicit.has("render.hardwareAcceleration") && config?.render?.hardwareAcceleration !== undefined
     ? { value: config.render.hardwareAcceleration, key: "render.hardwareAcceleration" }
     : undefined;
-  const hardwareAcceleration = field(flagHw, undefined, cfgHw, "auto" as HardwareAcceleration);
+  const hardwareAcceleration = field(flagHw, undefined, cfgHw, DEFAULT_RENDER.hardwareAcceleration as HardwareAcceleration);
 
   // 11. Memory Budget
   let parsedFlagBudget: number | undefined;
@@ -331,6 +334,21 @@ export function resolveRenderParameters(options: PrecedenceOptions): {
   const overwrite = field(flagOverwrite, undefined, cfgOverwrite, false);
 
   const aux = resolveAuxiliaryParameters(flags, config, explicit, preset, presetSource);
+  const renderFontsMode = config?.render?.fonts ?? "auto";
+  const resolvedStrictFonts = aux.strictFonts.origin !== "default"
+    ? aux.strictFonts
+    : renderFontsMode === "strict"
+      ? { ...aux.strictFonts, value: true, origin: "config" as const, source: "render.fonts", originLabel: "config (render.fonts)" }
+      : renderFontsMode === "permissive"
+        ? { ...aux.strictFonts, value: false, origin: "config" as const, source: "render.fonts", originLabel: "config (render.fonts)" }
+        : {
+            ...aux.strictFonts,
+            value: quality.value === "final" || quality.value === "lossless",
+          };
+  const effectivePolicy = aux.frameErrorPolicy.value === "auto"
+    ? (resolvedStrictFonts.value || quality.value === "final" || quality.value === "lossless" ? "abort" : "placeholder")
+    : aux.frameErrorPolicy.value;
+  const frameErrorPolicy = { ...aux.frameErrorPolicy, value: effectivePolicy };
 
   const parameters: ResolvedRenderParameters = {
     width,
@@ -352,6 +370,8 @@ export function resolveRenderParameters(options: PrecedenceOptions): {
     frameWindow,
     overwrite,
     ...aux,
+    strictFonts: resolvedStrictFonts,
+    frameErrorPolicy,
   };
 
   validatePrecedenceConflicts(parameters, preset);

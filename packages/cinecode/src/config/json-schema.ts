@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CinecodeConfigInputSchema } from "./zod-schema.js";
+import { DEFAULTS } from "./defaults.js";
 
 export type JsonSchemaNode = Readonly<Record<string, unknown>>;
 export type JsonSchemaDocument = JsonSchemaNode & {
@@ -101,17 +102,17 @@ export function generateManifestReferenceMarkdown(): string {
   const manifestRows = [
     "# Manifest reference (`main.ts`)",
     "",
-    "Every root manifest exports `defineMain({ ... })`. Each asset references an isolated source file under `src/`.",
+    "Single-file projects export `compose(...)` from `main.ts`; multi-file manifest projects export `defineMain({ ... })` referencing isolated files under `src/`.",
     "",
     "| Key | Type | Values | Description | Required |",
     "| --- | --- | --- | --- | --- |",
     "| `images[]` | array<ImageEntry> | — | Standalone still images | no |",
-    "| `images[].id` | string | — | Unique identifier referenced by CLI generate | yes |",
+    "| `images[].id` | string | — | Unique identifier for the image entry | yes |",
     "| `images[].name` | string | — | Human-readable label | no |",
     "| `images[].file` | string | — | Isolated image definition file under `src/` | yes |",
     "| `images[].width` | number | — | Width in pixels | no |",
     "| `images[].height` | number | — | Height in pixels | no |",
-    "| `images[].format` | \"png\" \\| \"jpg\" \\| \"webp\" | `\"png\"`, `\"jpg\"`, `\"webp\"` | Raster output format; vectors use `export-svg` | no |",
+    "| `images[].format` | \"png\" \\| \"jpg\" \\| \"webp\" | `\"png\"`, `\"jpg\"`, `\"webp\"` | Raster still output format | no |",
     "| `images[].quality` | number | 0–100 | Quality for lossy formats | no |",
     "| `images[].scaleFactor` | number | — | Multiplier for HiDPI/Retina exports | no |",
     "| `images[].background` | string | — | Background colour for the still | no |",
@@ -134,7 +135,7 @@ export function generateManifestReferenceMarkdown(): string {
     "| `scenes[].width` | number | — | Scene width override | no |",
     "| `scenes[].height` | number | — | Scene height override | no |",
     "| `scenes[].fps` | number | — | Scene frame rate override | no |",
-    "| `scenes[].background` | string | — | Scene background colour | no |",
+    "| `scenes[].background` | string | — | Painted behind all clips for formats without alpha | no |",
     "| `timelines[]` | array<TimelineEntry> | — | Top-level renderable compositions | no |",
     "| `timelines[].id` | string | — | Unique timeline identifier (e.g. \"main\") | yes |",
     "| `timelines[].name` | string | — | Human-readable title | no |",
@@ -146,7 +147,7 @@ export function generateManifestReferenceMarkdown(): string {
     "| `timelines[].width` | number | — | Timeline width override | no |",
     "| `timelines[].height` | number | — | Timeline height override | no |",
     "| `timelines[].fps` | number | — | Timeline frame rate override | no |",
-    "| `timelines[].background` | string | — | Timeline background colour | no |",
+    "| `timelines[].background` | string | — | Painted behind all clips for formats without alpha | no |",
     "| `timelines[].format` | string | see [output formats](./output-formats.md) | Render output format override | no |",
     "| `timelines[].codec` | string | see [output formats](./output-formats.md) | Video codec override | no |",
     "| `timelines[].quality` | string | `draft`, `preview`, `medium`, `final`, `lossless`, `low`, `high` | Quality preset override | no |",
@@ -184,7 +185,10 @@ export function generateManifestReferenceMarkdown(): string {
     "Sequences start at `start` seconds (defaults to 0). The first clip's `transitionIn` overlaps the",
     "sequence head without producing a negative start time. Subsequent clips chain from the previous",
     "clip end minus the incoming transition overlap. Tracks support `name`, `muted`, `opacity` (0–1),",
-    "and `blend`. Unsupported builder options fail at construction with `CC1014`.",
+    "and `blend`. Opacity is applied once: clips draw at full opacity into their layer and the",
+    "compositor applies `clip.opacity x track.opacity` once. Backgrounds paint behind all clips for",
+    "formats without alpha; they are ignored when the output keeps transparency. Unsupported builder",
+    "options fail at construction with `CC1014`.",
     "",
     "## Timing and keyframe rules",
     "",
@@ -203,29 +207,44 @@ export function generateManifestReferenceMarkdown(): string {
   return manifestRows.join("\n");
 }
 
+function defaultValueFor(path: string, defaults: unknown): unknown {
+  let curr: unknown = defaults;
+  for (const part of path.replace(/\[\]/g, "").split(".")) {
+    if (curr === undefined || curr === null || typeof curr !== "object") return undefined;
+    curr = (curr as Record<string, unknown>)[part];
+  }
+  return curr;
+}
+
 export function generateReferenceMarkdown(): string {
-  const rows = collectSchemaFields().map(
-    (field) =>
-      `| \`${field.path}\` | ${cell(field.type)} | ${field.values.length > 0 ? cell(field.values.map((value) => `\`${value}\``).join(", ")) : "—"} | ${field.required ? "yes" : "no"} |`,
-  );
+  const rows = collectSchemaFields().map((field) => {
+    const def = defaultValueFor(field.path, DEFAULTS);
+    const defStr = def !== undefined ? `\`${JSON.stringify(def)}\`` : "—";
+    const valStr = field.values.length > 0 ? field.values.map((v) => `\`${v}\``).join(", ") : "—";
+    return `| \`${field.path}\` | ${cell(field.type)} | ${cell(valStr)} | ${defStr} | ${field.required ? "yes" : "no"} |`;
+  });
 
   return [
     "# Configuration reference",
     "",
-    "Generated from the runtime schema in `packages/cinecode/src/config/zod-schema.ts`.",
+    "<!-- Generated automatically from config schema and defaults table. Do not edit manually. -->",
+    "",
+    "Generated from the runtime schema in `packages/cinecode/src/config/zod-schema.ts` and `defaults.ts`.",
     "Unknown keys are rejected at every level. Array item fields use `[]`.",
+    "`video.background` is painted behind all clips for formats without alpha; it is ignored when the output keeps alpha.",
     "For manifest documentation, see [manifest-reference.md](./manifest-reference.md).",
     "",
     "## Project roots and media policy",
     "",
     "The four project roots (`sourceDir`, `mediaDir`, `outputDir`, and `cacheDir`) must resolve to",
     "distinct, non-overlapping paths. None can be the project root or parent of another. Media",
-    "(`mediaDir`) is strictly read-only except for the opt-in `cinecode media:download` command.",
+    "(`mediaDir`) is strictly read-only during validation and rendering.",
     "Media references are resolved against `mediaDir` and cannot escape via `..` or symlinks.",
     "Co-located media under `sourceDir` is supported only when `allowCoLocatedMedia: true` is configured.",
     "",
-    "| Key | Type | Values | Required |",
-    "| --- | --- | --- | --- |",
+    "| Key | Type | Values | Default | Required |",
+    "| --- | --- | --- | --- | --- |",
     ...rows,
+    "",
   ].join("\n");
 }

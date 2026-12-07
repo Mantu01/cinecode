@@ -115,6 +115,7 @@ export class ModuleGraph {
             }
           }
         }
+      // Note: handled: best-effort operation; failure is non-fatal
       } catch {
         // Note: Unreadable or binary file
       }

@@ -102,6 +102,8 @@ export function filmScratch(input: EffectInput, params: FilmScratchParams = {}):
 
 export const filmScratchEffect: EffectProcessor = defineEffect({
   name: "film-scratch",
+  cost: "light",
+  native: true,
   params: {
     scratchDensity: { default: 0.3, type: "number" },
     dustDensity: { default: 0.3, type: "number" },

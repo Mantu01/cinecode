@@ -1,3 +1,6 @@
+import { timingSafeEqual } from "node:crypto";
+import { resolve } from "node:path";
+import { writeFileSync } from "node:fs";
 import type { WsClient } from "./transport.js";
 import {
   encodeFrameBinary,
@@ -11,8 +14,10 @@ import {
   type ServerFrameMessage,
 } from "./protocol.js";
 import { runReport } from "../cli/output/run-report.js";
-import type { ResolutionScale } from "../renderer/scale.js";
+import { compileAir, irHash, parseAir } from "../ir/index.js";
+import { clampResolutionScale, type ResolutionScale } from "../renderer/scale.js";
 import type { PreviewCameraState } from "../renderer/preview-engine.js";
+import { applyJsonPatch, computeAffectedFrameRanges, invalidateFrameRanges, resolveSafeSourcePath, type JsonPatchOp } from "./ir-session.js";
 import type { ClientSession, PreviewServerContext, SessionCachedFrame } from "./server-types.js";
 
 export function formatFrameCacheKey(
@@ -155,6 +160,80 @@ export async function processWsMessage(
       context.send(client, { type: "view:ack", version: PROTOCOL_VERSION, state: { reset: true } });
       context.requestFrame(session, session.currentFrame);
       return;
+    case "frame/request": {
+      const reqFrame = Math.max(0, Math.round(message.frame as number));
+      const reqScale = typeof message.scale === "number" ? clampResolutionScale(message.scale) : undefined;
+      context.requestFrame(session, reqFrame, reqScale);
+      return;
+    }
+    case "ir/get": {
+      const air = context.airDocument ?? null;
+      const hash = air ? irHash(air) : "";
+      context.send(client, { type: "ir:state", version: PROTOCOL_VERSION, air, hash });
+      return;
+    }
+    case "ir/patch": {
+      if (!context.airDocument) {
+        context.reject(client, "CC1014", "ir/patch", "No AIR document loaded in this session.");
+        return;
+      }
+      try {
+        const patched = applyJsonPatch(context.airDocument, message.patch as readonly JsonPatchOp[]);
+        const parsedPatch = parseAir(patched);
+        if (!parsedPatch.ok) {
+          const first = parsedPatch.errors[0]!;
+          context.send(client, {
+            type: "error",
+            code: first.code,
+            message: first.reason,
+            fixHint: first.fixHint,
+            location: { pointer: first.pointer },
+          });
+          return;
+        }
+        const prevComp = context.overrideComposition;
+        const nextComp = compileAir(parsedPatch.air);
+        context.airDocument = parsedPatch.air;
+        context.overrideComposition = nextComp;
+        const ranges = prevComp ? computeAffectedFrameRanges(prevComp, nextComp) : "all";
+        for (const s of context.sessions.values()) {
+          invalidateFrameRanges(s, s.selectedNodeId, ranges);
+          context.requestFrame(s, s.currentFrame);
+        }
+        context.send(client, { type: "ir:patched", version: PROTOCOL_VERSION, hash: irHash(parsedPatch.air) });
+      } catch (err: unknown) {
+        const e = err as { code?: string; message?: string; fixHint?: string } | null;
+        context.send(client, {
+          type: "error",
+          code: e?.code ?? "CC1301",
+          message: e?.message ?? String(err),
+          fixHint: e?.fixHint,
+        });
+      }
+      return;
+    }
+    case "ir/save": {
+      const providedToken = typeof message.token === "string" ? Buffer.from(message.token) : null;
+      const expectedToken = Buffer.from(context.writeToken);
+      if (!providedToken || providedToken.length !== expectedToken.length || !timingSafeEqual(providedToken, expectedToken)) {
+        context.reject(client, "CC6001", "ir/save", "Write operation requires a valid dev server token.");
+        return;
+      }
+      if (!context.airDocument) {
+        context.reject(client, "CC1014", "ir/save", "No AIR document loaded in this session.");
+        return;
+      }
+      try {
+        const sourceDir = resolve(context.options.rootDir, context.options.config.sourceDir ?? "./src");
+        const targetPath = resolveSafeSourcePath(context.options.rootDir, sourceDir, message.path as string | undefined);
+        writeFileSync(targetPath, JSON.stringify(context.airDocument, null, 2) + "\n", "utf8");
+        context.send(client, { type: "ir:saved", version: PROTOCOL_VERSION, path: targetPath });
+      } catch (err: unknown) {
+        const e = err as { code?: string; message?: string; fixHint?: string } | null;
+        context.reject(client, e?.code ?? "CC1012", "ir/save", e?.message ?? String(err));
+      }
+      return;
+    }
   }
 }
 

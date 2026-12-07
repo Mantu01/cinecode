@@ -6,6 +6,7 @@ Code-first media generation framework for developers and creators. Author animat
 
 - **Node.js Requirement:** Node `>=22.18.0` (tested on Node 22 LTS and Node 24). Older runtimes exit with exit code `78` (`CC7001`, `CINECODE_RUNTIME_UNSUPPORTED`).
 - **Module Architecture:** Native ESM only (`"type": "module"`).
+- **Privacy:** No telemetry; no data leaves your machine except the two explicit network actions (`upgrade --confirm` and `media download --confirm` / `--allow-network`).
 - **TypeScript Contract:** Native type stripping. Erasable TypeScript syntax is accepted (type annotations, interfaces, type aliases). Non-erasable syntax (enums, namespaces) is not supported. Use explicit file extensions (`.ts` / `.js`) in relative imports.
 
 ## Quickstart
@@ -82,25 +83,18 @@ export default defineConfig({
 
 ### `main.ts`
 
-The central asset manifest. Every entry references an isolated file under `src/` so it can be generated, previewed, and cached independently:
+Single-file AIR entry using `compose(...)` (zero config required), or a multi-file manifest project when paired with `cinecode.config.ts`:
 
 ```typescript
-import { defineMain } from "cinecode";
+import { compose, solid, text } from "cinecode";
 
-export default defineMain({
-  images: [
-    { id: "thumbnail", file: "./src/images/thumbnail.ts", format: "png" },
+export default compose(
+  { name: "intro", size: "1080p", fps: 30, duration: "6s" },
+  [
+    solid("#0a0a0a").for("6s"),
+    text("CINECODE", { fontSize: 96, color: "#f5f0e8", anchor: "center" }).for("6s"),
   ],
-  audio: [
-    { id: "ambient", file: "./src/audio/ambient.ts", duration: 6 },
-  ],
-  scenes: [
-    { id: "intro", file: "./src/scenes/intro.ts", duration: 6 },
-  ],
-  timelines: [
-    { id: "main", duration: 6, sceneRefs: ["intro"], audioRef: ["ambient"] },
-  ],
-});
+);
 ```
 
 ## Fast Authoring Model
@@ -110,36 +104,31 @@ export default defineMain({
 Instead of creating hundreds of clips in loops, define persistent visual clips with `keyframes`. A single text or shape clip can span the entire scene while animating opacity, position, scale, or letter spacing smoothly on the fly. This reduces composition JSON data by over 99% and significantly accelerates rendering.
 
 ```typescript
-import { defineScene, timeline, track, text, shape } from "cinecode";
+import { compose, track, text, shape } from "cinecode";
 
-export default defineScene("intro", 6, () =>
-  timeline([
-    track("background", [
-      shape("rectangle", {
-        width: 1920,
-        height: 1080,
-        fill: "#0a0a0a",
-        opacity: 0,
-        keyframes: { opacity: [[0, 0], [0.8, 1, "easeOutCubic"]] },
-        start: 0,
-        duration: 6,
-      }),
-    ]),
-    track("title", [
-      text("CINECODE", 96, {
-        fill: "#f5f0e8",
-        opacity: 0,
-        transform: { x: 480, y: 440 },
-        keyframes: {
-          opacity: [[0, 0], [0.5, 1, "easeOutCubic"]],
-          "transform.y": [[0, 480], [0.8, 440, "easeOutExpo"]],
-        },
-        start: 0.5,
-        duration: 5.5,
-      }),
-    ]),
+export default compose({ name: "intro", size: "1080p", fps: 30, duration: "6s" }, [
+  track("background", [
+    shape("rectangle", {
+      width: 1920,
+      height: 1080,
+      fill: "#0a0a0a",
+      opacity: 0,
+      keyframes: { opacity: [[0, 0], [0.8, 1, "easeOutCubic"]] },
+    }).for("6s"),
   ]),
-);
+  track("title", [
+    text("CINECODE", {
+      fontSize: 96,
+      color: "#f5f0e8",
+      opacity: 0,
+      transform: { x: 480, y: 440 },
+      keyframes: {
+        opacity: [[0, 0], [0.5, 1, "easeOutCubic"]],
+        "transform.y": [[0, 480], [0.8, 440, "easeOutExpo"]],
+      },
+    }).at("0.5s").for("5.5s"),
+  ]),
+]);
 ```
 
 ## Commands
@@ -147,21 +136,20 @@ export default defineScene("intro", 6, () =>
 | Command | Purpose | Example |
 | --- | --- | --- |
 | `cinecode render` | Render timelines or compositions to video | `cinecode render --config ./cinecode.config.ts` |
-| `cinecode still` | Render a single frame to PNG or JPEG | `cinecode still --config ./cinecode.config.ts --frame 0` |
-| `cinecode dev` | Start development server with Granular HMR | `cinecode dev --config ./cinecode.config.ts` |
-| `cinecode preview` | Start read-only preview viewer with camera controls | `cinecode preview --config ./cinecode.config.ts` |
-| `cinecode generate` | Interactively generate images, audio, scenes | `cinecode generate image --all` |
+| `cinecode still` | Render a single frame to PNG, JPEG, or WebP | `cinecode still --config ./cinecode.config.ts --frame 0` |
+| `cinecode dev` | Start development server with Granular HMR (or `--preview`) | `cinecode dev --preview` |
+| `cinecode init` | Scaffold a new Cinecode project (`--ts` / `--js`) | `cinecode init my-film --ts` |
 | `cinecode validate` | Validate config, compositions, media, and fonts | `cinecode validate --config ./cinecode.config.ts` |
 | `cinecode doctor` | Inspect environment and project health | `cinecode doctor --fix` |
 | `cinecode clean` | Delete render cache and intermediate chunks | `cinecode clean --cache` |
 | `cinecode inspect` | Print resolved timeline tracks and clips | `cinecode inspect --config ./cinecode.config.ts` |
 
-For all 30 canonical commands and detailed flag options, see the [CLI Command Reference](docs/command-reference.md).
+For all 14 canonical commands and detailed flag options, see the [CLI Command Reference](docs/command-reference.md).
 
 ## Documentation
 
 - [Documentation Hub](docs/README.md) — Complete documentation directory, quick-reference tables, and agent navigation.
-- [CLI Command Reference](docs/command-reference.md) — Exhaustive reference of all 30 commands, flags, and exit codes.
+- [CLI Command Reference](docs/command-reference.md) — Exhaustive reference of all 14 commands, flags, and exit codes.
 - [Machine Output Envelope](docs/machine-output.md) — Single-document JSON envelope (`schemaVersion: 1`) and exit code mapping (`0`, `1`, `2`, `3`, `4`, `78`, `130`).
 - [Error Code Catalog](docs/error-codes.md) — Actionable `CCxxxx` error codes, exit codes, and fix hints.
 - [Architecture Rules & Contracts](docs/rules.md) — Single source of truth for filesystem shape, four roots, determinism, and CLI/preview contracts.
@@ -170,6 +158,11 @@ For all 30 canonical commands and detailed flag options, see the [CLI Command Re
 - [Architecture & Invariants](docs/architecture.md) — Design contracts, precedence order, zero-copy pipeline, and determinism.
 - [Output Formats](docs/output-formats.md) — Specifications for MP4, WebM, ProRes, APNG, GIF, and PDF output.
 - [Performance Benchmarks](docs/performance.md) — Shipped size baselines, frame transport timings, and decode benchmarks.
+- [Performance Dashboard](docs/performance-dashboard.md) — Inline SVG wall-time and RSS budget charts.
+- [Example Gallery](docs/gallery.md) — Reference TypeScript, AIR, audio, and plugin examples.
+- [Cross-Platform Certification](docs/certification.md) — OS/arch/Node matrix and golden SSIM contract.
+- [Support Policy](docs/support-policy.md) — Supported Node versions, SemVer, and bug/security reporting.
+- [Contributing](CONTRIBUTING.md) — Local setup, verification gates, and PR checklist.
 - [Migration Guide](docs/migration.md) — Upgrading from Schema v1 to Schema v2.
 
 ## License

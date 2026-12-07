@@ -1,4 +1,4 @@
-import type { Composition, RenderFormat, QualitySetting } from "../core/types/index.js";
+import type { Composition, DitherMode, MotionBlurSetting, RenderBitDepth, RenderContent, RenderFormat, RenderPrecision, QualitySetting } from "../core/types/index.js";
 import type { VideoEncoding } from "../core/quality.js";
 import type { ProgressHandler } from "./progress.js";
 import type { RecoveryPolicy } from "./recovery.js";
@@ -21,13 +21,20 @@ export interface RenderOptions {
   readonly quality?: QualitySetting | "preview";
   /** Container format; defaults to mp4. */
   readonly format?: RenderFormat;
+  readonly content?: RenderContent;
   /** Preserve the alpha channel in alpha-capable containers. */
   readonly alpha?: boolean;
+  /** Motion blur mode for final renders. */
+  readonly motionBlur?: MotionBlurSetting;
+  readonly precision?: RenderPrecision;
+  readonly dither?: DitherMode;
+  readonly bitDepth?: RenderBitDepth;
   /** Burn subtitle tracks into every encoded frame. */
   readonly burnSubtitles?: boolean;
   readonly overwrite: boolean;
   readonly fresh: boolean;
   readonly noCache: boolean;
+  readonly cacheFrames?: boolean;
   /** Skip frames already recorded in a durable render checkpoint. */
   readonly resume?: boolean;
   /** Frames between checkpoint flushes (default 100). */
@@ -38,8 +45,8 @@ export interface RenderOptions {
   readonly silent?: boolean;
   /** Per-phase fault-isolation policy (retry/skip/abort + fallback frames). */
   readonly recovery?: RecoveryPolicy;
-  /** Per-frame worker fault policy: placeholder, repeat-previous, or abort. */
-  readonly frameErrorPolicy?: "placeholder" | "repeat-previous" | "abort";
+  /** Per-frame worker fault policy: auto, placeholder, repeat-previous, or abort. */
+  readonly frameErrorPolicy?: "auto" | "placeholder" | "repeat-previous" | "abort";
   /** Render byte budget in MiB; defaults to a share of available memory. */
   readonly memoryBudgetMb?: number;
   /** Print the effective memory budget and frame transport statistics. */
@@ -113,6 +120,8 @@ export interface RenderResult {
   readonly frames?: number;
   /** Pages written by a PDF output. */
   readonly pages?: number;
+  /** Frames substituted or abandoned under the effective frame error policy. */
+  readonly failedFrames?: number;
   readonly budgetStats?: {
     readonly limitBytes: number;
     readonly peakBytes: number;

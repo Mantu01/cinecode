@@ -24,9 +24,7 @@ create-cinecode <directory> [options]
 -v, --verbose        Verbose output
 ```
 
-The generated project pins the framework on a registry range and ships a config,
-a composition entry, a scene, a timeline and a `tsconfig.json`. Requires Node.js
-22.18.0 or newer.
+The generated project pins the framework on a registry range and ships a starter `main.ts` (or `main.js`) entry, `media/`, `output/`, and `tsconfig.json` / `jsconfig.json`. Requires Node.js 22.18.0 or newer.
 
 ## Documentation
 

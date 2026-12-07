@@ -8,5 +8,5 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["cinecode.config.ts", "main.ts", "src/**/*"]
+  "include": ["main.ts", ".cinecode/types/*.d.ts"]
 }

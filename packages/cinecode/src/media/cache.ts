@@ -82,6 +82,7 @@ export class MediaCache {
         .filter(f => f.endsWith(".bin"))
         .map(f => f.slice(0, -4))
         .sort();
+    // Note: handled: default value used when optional input is unreadable
     } catch {
       this.frameAccessOrder = [];
     }
@@ -110,6 +111,7 @@ export class MediaCache {
         this.hits += 1;
         return entry.value;
       }
+    // Note: handled: optional value absent; caller handles the fallback
     } catch {
       this.misses += 1;
       return null;
@@ -148,6 +150,7 @@ export class MediaCache {
       this.updateFrameAccess(key);
       this.hits += 1;
       return buffer;
+    // Note: handled: optional value absent; caller handles the fallback
     } catch {
       this.misses += 1;
       return null;
@@ -169,6 +172,7 @@ export class MediaCache {
         const buffer = await readFile(cachePath);
         this.updateFrameAccess(key);
         buffers.push(buffer);
+      // Note: handled: optional value absent; caller handles the fallback
       } catch {
         // Missing frame - return null to trigger extraction
         return null;
@@ -259,6 +263,7 @@ export class MediaCache {
       const buffer = await readFile(path);
       this.hits += 1;
       return buffer;
+    // Note: handled: optional value absent; caller handles the fallback
     } catch {
       this.misses += 1;
       return null;

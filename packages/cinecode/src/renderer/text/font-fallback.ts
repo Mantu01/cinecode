@@ -1,5 +1,7 @@
 import { Canvas, GlobalFonts } from "@napi-rs/canvas";
+import { registerBundledFonts } from "./bundled-fonts.js";
 import type { TextStyle } from "./engine.js";
+import { graphemes } from "./segment.js";
 
 export interface FontRun {
   readonly text: string;
@@ -12,6 +14,22 @@ export interface FontFallbackEvent {
   readonly primaryFamily: string;
   readonly resolvedFamily: string;
 }
+
+export const SYSTEM_DEVANAGARI_FONTS: readonly string[] = [
+  "Noto Sans Devanagari",
+  "Kohinoor Devanagari",
+  "Nirmala UI",
+  "Mangal",
+  "Lohit Devanagari",
+];
+
+export const SYSTEM_ARABIC_FONTS: readonly string[] = [
+  "Noto Sans Arabic",
+  "Geeza Pro",
+  "Tahoma",
+  "Segoe UI",
+  "Amiri",
+];
 
 export const SYSTEM_CJK_FONTS: readonly string[] = [
   "Noto Sans CJK SC",
@@ -38,6 +56,33 @@ export const SYSTEM_GENERIC_FONTS: readonly string[] = ["DejaVu Sans", "Liberati
 
 export const REPLACEMENT_GLYPH = "\uFFFD";
 
+type DetectedScript = "Devanagari" | "Arabic" | "CJK" | "Emoji" | "Latin" | "Other";
+
+const DEVANAGARI_SCRIPT_RE = /\p{Script=Devanagari}/u;
+const ARABIC_SCRIPT_RE = /\p{Script=Arabic}/u;
+const CJK_SCRIPT_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const EMOJI_CLUSTER_RE = /[\p{Extended_Pictographic}\u200D]/u;
+const LATIN_GREEK_CYRILLIC_RE = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]/u;
+
+const BUNDLED_SCRIPT_MAP: Readonly<Record<string, ReadonlySet<DetectedScript>>> = {
+  "cinecode sans": new Set<DetectedScript>(["Latin", "Other"]),
+  "cinecode sans devanagari": new Set<DetectedScript>(["Devanagari"]),
+  "cinecode sans arabic": new Set<DetectedScript>(["Arabic"]),
+  "cinecode emoji": new Set<DetectedScript>(["Emoji"]),
+  "cinecode sans cjk": new Set<DetectedScript>(["CJK"]),
+};
+
+const PUA_RE = /\p{Private_Use}/u;
+
+function detectClusterScript(cluster: string): DetectedScript {
+  if (EMOJI_CLUSTER_RE.test(cluster)) return "Emoji";
+  if (DEVANAGARI_SCRIPT_RE.test(cluster)) return "Devanagari";
+  if (ARABIC_SCRIPT_RE.test(cluster)) return "Arabic";
+  if (CJK_SCRIPT_RE.test(cluster)) return "CJK";
+  if (LATIN_GREEK_CYRILLIC_RE.test(cluster)) return "Latin";
+  return "Other";
+}
+
 let measureCanvas: Canvas | null = null;
 let measureCtx: ReturnType<Canvas["getContext"]> | null = null;
 
@@ -59,16 +104,8 @@ function fontSpec(style: Pick<TextStyle, "fontStyle" | "fontWeight" | "fontSize"
   return `${style.fontStyle} ${style.fontWeight} ${style.fontSize}px "${family}"`;
 }
 
-function isPlainSpace(char: string): boolean {
-  return char.trim().length === 0;
-}
-
-function isEmojiCandidate(codePoint: number): boolean {
-  return (
-    (codePoint >= 0x1f000 && codePoint <= 0x1faff) ||
-    (codePoint >= 0x2600 && codePoint <= 0x27bf) ||
-    codePoint === 0x200d
-  );
+function isPlainSpace(cluster: string): boolean {
+  return cluster.trim().length === 0;
 }
 
 export class FontFallbackResolver {
@@ -82,8 +119,11 @@ export class FontFallbackResolver {
   private warnedFamilies = new Set<string>();
 
   constructor(options: { fallbackFamilies?: readonly string[]; emojiFamilies?: readonly string[]; warnOnFallback?: boolean } = {}) {
-    this.fallbackFamilies = [...(options.fallbackFamilies ?? [...SYSTEM_CJK_FONTS, ...SYSTEM_GENERIC_FONTS])];
-    this.emojiFamilies = [...(options.emojiFamilies ?? SYSTEM_EMOJI_FONTS)];
+    registerBundledFonts();
+    this.fallbackFamilies = [
+      ...(options.fallbackFamilies ?? ["Cinecode Sans", ...SYSTEM_CJK_FONTS, ...SYSTEM_GENERIC_FONTS]),
+    ];
+    this.emojiFamilies = [...(options.emojiFamilies ?? ["Cinecode Emoji", ...SYSTEM_EMOJI_FONTS])];
     this.availability = availableFamilySet();
     this.warnOnFallback = options.warnOnFallback !== false;
   }
@@ -94,65 +134,84 @@ export class FontFallbackResolver {
     return this.availability.has(normalized);
   }
 
-  private hasGlyph(family: string, char: string, style: Pick<TextStyle, "fontStyle" | "fontWeight" | "fontSize">): boolean {
-    const key = `${family.toLowerCase()}|${style.fontWeight}|${style.fontStyle}|${char}`;
+  private hasGlyph(family: string, cluster: string, style: Pick<TextStyle, "fontStyle" | "fontWeight" | "fontSize">): boolean {
+    if (PUA_RE.test(cluster)) return false;
+    const normalized = family.toLowerCase().trim();
+    const script = detectClusterScript(cluster);
+    const bundledScripts = BUNDLED_SCRIPT_MAP[normalized];
+    if (bundledScripts && !bundledScripts.has(script)) return false;
+    if ((normalized === "sans-serif" || normalized === "serif" || normalized === "monospace") && script !== "Latin" && script !== "Other") {
+      return false;
+    }
+
+    const key = `${normalized}|${style.fontWeight}|${style.fontStyle}|${cluster}`;
     const cached = this.glyphCache.get(key);
     if (cached !== undefined) return cached;
     const ctx = getMeasureContext();
     ctx.font = fontSpec(style, family);
-    const width = ctx.measureText(char).width;
+    const width = ctx.measureText(cluster).width;
     const result = Number.isFinite(width) && width > 0;
     this.glyphCache.set(key, result);
     return result;
   }
 
-  private chainFor(char: string, primary: string): readonly string[] {
-    const codePoint = char.codePointAt(0) ?? 0;
+  private chainFor(cluster: string, primary: string): readonly string[] {
+    const script = detectClusterScript(cluster);
     const chain: string[] = [primary];
-    if (isEmojiCandidate(codePoint)) chain.push(...this.emojiFamilies);
+    if (script === "Emoji") {
+      chain.push(...this.emojiFamilies);
+    } else if (script === "Devanagari") {
+      chain.push("Cinecode Sans Devanagari", ...SYSTEM_DEVANAGARI_FONTS);
+    } else if (script === "Arabic") {
+      chain.push("Cinecode Sans Arabic", ...SYSTEM_ARABIC_FONTS);
+    } else if (script === "CJK") {
+      chain.push("Cinecode Sans CJK", ...SYSTEM_CJK_FONTS);
+    } else {
+      chain.push("Cinecode Sans");
+    }
     chain.push(...this.fallbackFamilies);
     return chain;
   }
 
-  resolveFamily(style: Pick<TextStyle, "fontFamily" | "fontStyle" | "fontWeight" | "fontSize">, char: string): string {
+  resolveFamily(style: Pick<TextStyle, "fontFamily" | "fontStyle" | "fontWeight" | "fontSize">, cluster: string): string {
     const primary = style.fontFamily;
-    if (isPlainSpace(char) || char === "\n") return primary;
-    const cached = this.familyCache.get(`${primary}|${char}`);
+    if (isPlainSpace(cluster) || cluster === "\n") return primary;
+    const cached = this.familyCache.get(`${primary}|${cluster}`);
     if (cached !== undefined) return cached;
 
     let resolved = primary;
-    if (!this.isAvailable(primary) || !this.hasGlyph(primary, char, style)) {
+    if (!this.isAvailable(primary) || !this.hasGlyph(primary, cluster, style)) {
       resolved = REPLACEMENT_GLYPH;
-      for (const candidate of this.chainFor(char, primary)) {
+      for (const candidate of this.chainFor(cluster, primary)) {
         if (candidate === primary) continue;
         if (!this.isAvailable(candidate)) continue;
-        if (!this.hasGlyph(candidate, char, style)) continue;
+        if (!this.hasGlyph(candidate, cluster, style)) continue;
         resolved = candidate;
         break;
       }
-      const codePoint = char.codePointAt(0) ?? 0;
-      this.events.push({ char, codePoint, primaryFamily: primary, resolvedFamily: resolved });
+      const codePoint = cluster.codePointAt(0) ?? 0;
+      this.events.push({ char: cluster, codePoint, primaryFamily: primary, resolvedFamily: resolved });
       if (this.warnOnFallback) this.warnedFamilies.add(primary);
     }
-    this.familyCache.set(`${primary}|${char}`, resolved);
+    this.familyCache.set(`${primary}|${cluster}`, resolved);
     return resolved;
   }
 
-  segment(text: string, style: Pick<TextStyle, "fontFamily" | "fontStyle" | "fontWeight" | "fontSize">): FontRun[] {
+  segment(text: string, style: Pick<TextStyle, "fontFamily" | "fontStyle" | "fontWeight" | "fontSize" | "lang">): FontRun[] {
     const runs: { text: string; fontFamily: string }[] = [];
-    for (const char of text) {
-      const family = this.resolveFamily(style, char);
+    for (const cluster of graphemes(text, style.lang)) {
+      const family = this.resolveFamily(style, cluster);
       const last = runs[runs.length - 1];
       if (last && last.fontFamily === family) {
-        runs[runs.length - 1] = { text: last.text + char, fontFamily: family };
+        runs[runs.length - 1] = { text: last.text + cluster, fontFamily: family };
       } else {
-        runs.push({ text: char, fontFamily: family });
+        runs.push({ text: cluster, fontFamily: family });
       }
     }
     return runs;
   }
 
-  measure(style: Pick<TextStyle, "fontFamily" | "fontStyle" | "fontWeight" | "fontSize">, text: string): number {
+  measure(style: Pick<TextStyle, "fontFamily" | "fontStyle" | "fontWeight" | "fontSize" | "lang">, text: string): number {
     const ctx = getMeasureContext();
     let width = 0;
     for (const run of this.segment(text, style)) {
@@ -162,12 +221,12 @@ export class FontFallbackResolver {
     return width;
   }
 
-  missingGlyphs(style: Pick<TextStyle, "fontFamily" | "fontStyle" | "fontWeight" | "fontSize">, text: string): string[] {
+  missingGlyphs(style: Pick<TextStyle, "fontFamily" | "fontStyle" | "fontWeight" | "fontSize" | "lang">, text: string): string[] {
     const missing: string[] = [];
-    for (const char of text) {
-      if (isPlainSpace(char)) continue;
-      if (!this.isAvailable(style.fontFamily) || this.resolveFamily(style, char) === REPLACEMENT_GLYPH) {
-        if (!missing.includes(char)) missing.push(char);
+    for (const cluster of graphemes(text, style.lang)) {
+      if (isPlainSpace(cluster)) continue;
+      if (!this.isAvailable(style.fontFamily) || this.resolveFamily(style, cluster) === REPLACEMENT_GLYPH) {
+        if (!missing.includes(cluster)) missing.push(cluster);
       }
     }
     return missing;

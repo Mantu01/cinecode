@@ -33,6 +33,11 @@ export interface WorkerManagerOptions {
   readonly maxChunkBytes?: number;
   readonly onMemoryWarning?: (usageBytes: number, budgetBytes: number) => void;
   readonly errorPolicy?: FrameErrorPolicy;
+  readonly alpha?: boolean;
+  readonly motionBlur?: import("../core/types/index.js").MotionBlurSetting;
+  readonly precision?: import("../core/types/index.js").RenderPrecision;
+  readonly dither?: import("../core/types/index.js").DitherMode;
+  readonly bitDepth?: import("../core/types/index.js").RenderBitDepth;
   readonly cacheProvider?: CacheProvider;
   readonly batchCacheProvider?: BatchCacheProvider;
   readonly fonts?: readonly FontEntry[];
@@ -48,7 +53,7 @@ export interface WorkerManagerOptions {
 export interface WorkerResult {
   readonly identity: ChunkIdentity;
   readonly chunkIndex: number;
-  readonly frames: readonly { readonly index: number; readonly buffer: Buffer }[];
+  readonly frames: readonly { readonly index: number; readonly buffer: Buffer; readonly slotIndex?: number }[];
   readonly error?: string;
   readonly failures?: readonly FrameFailure[];
   readonly aborted?: boolean;
@@ -64,6 +69,7 @@ export interface ActiveWorker {
   readonly identity: ChunkIdentity;
   readonly chunkIndex: number;
   readonly estimatedBytes: number;
+  readonly collectedSlots: { index: number; slotIndex: number; buffer: Buffer }[];
   readonly internalResolve: (result: WorkerResult) => void;
   readonly internalReject: (error: Error) => void;
 }
@@ -77,10 +83,14 @@ export interface QueuedChunk {
 }
 
 export interface TransportOutput extends Omit<WorkerResult, "frames" | "identity"> {
+  readonly type?: string;
   readonly chunkId?: string;
+  readonly index?: number;
+  readonly slotIndex?: number;
   readonly frames: readonly (
     | { readonly index: number; readonly buffer: Buffer }
     | { readonly index: number; readonly pixels: ArrayBufferView }
+    | { readonly index: number; readonly slotIndex: number }
   )[];
 }
 

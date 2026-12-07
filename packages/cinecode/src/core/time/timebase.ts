@@ -1,6 +1,6 @@
 import type { Composition } from "../types/composition.js";
 import type { Clip } from "../types/clips.js";
-import { createConversion, secondsToFrames, type FrameConversion } from "./convert.js";
+import { createConversion, type FrameConversion } from "./convert.js";
 import { createVfrConversion, timeToFrames, framesToTime } from "./tempoMap.js";
 import { computeClipSpan } from "../validation/timeline.js";
 import { parseDurationInput } from "../time-input.js";
@@ -77,7 +77,7 @@ export function compositionTotalFrames(composition: Composition): number {
   if (composition.duration !== undefined) {
     const durSeconds = parseCompositionDurationSeconds(composition.duration, conversion.fpsFloat);
     if (durSeconds !== undefined) {
-      const durFrames = secondsToFrames(durSeconds, conversion);
+      const durFrames = durationToFrames(durSeconds, conversion);
       return composition.boundaryBehavior === "extend"
         ? Math.max(clipMax, durFrames)
         : durFrames;

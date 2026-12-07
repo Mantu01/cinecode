@@ -3,7 +3,7 @@
     "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "checkJs": true
+    "checkJs": false
   },
-  "include": ["cinecode.config.js", "main.js", "src/**/*"]
+  "include": ["main.js", ".cinecode/types/*.d.ts"]
 }

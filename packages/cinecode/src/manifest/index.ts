@@ -23,7 +23,6 @@ import {
   type ManifestValidationResult,
 } from "./validation.js";
 
-export { defineMain } from "../core/define/definitions.js";
 export { deepFreezeManifest } from "./contract.js";
 export type { ManifestId } from "./ids.js";
 export * from "./target.js";

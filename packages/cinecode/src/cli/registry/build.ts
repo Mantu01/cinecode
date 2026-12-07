@@ -1,6 +1,5 @@
 import { Command, Option } from "commander";
 import { validateNumericBounds } from "../parse/option-parser.js";
-import { runPreflight } from "../gate/preflight.js";
 import type { CommandSpec } from "./types.js";
 
 function defaultLabel(option: Option): string {
@@ -37,10 +36,15 @@ export async function executeCommandWithGate(
     Array.isArray(optionsOrArgs) ? optionsOrArgs : (positionalOrOptions ?? [])
   ) as unknown[];
 
+  const { runPreflight } = await import("../gate/preflight.js");
   await runPreflight(spec, positionalArgs, options, knownCommandNames);
 }
 
-export function buildCommanderCommand(spec: CommandSpec, knownCommandNames: readonly string[] = []): Command {
+export function buildCommanderCommand(
+  spec: CommandSpec,
+  knownCommandNames: readonly string[] = [],
+  includeHelp = true,
+): Command {
   const cmd = new Command(spec.name).description(spec.summary);
 
   if (spec.aliases && spec.aliases.length > 0) {
@@ -55,11 +59,11 @@ export function buildCommanderCommand(spec: CommandSpec, knownCommandNames: read
 
   for (const opt of spec.options) {
     const option = new Option(opt.flags, opt.description);
+    option.attributeName = () => opt.name;
     if (opt.flags.startsWith("--no-")) {
-      option.attributeName = () => opt.name;
       option.negate = false;
     }
-    if (opt.choices && opt.choices.length > 0) {
+    if (opt.choices && opt.choices.length > 0 && opt.name !== "format") {
       option.choices(opt.choices);
     }
     if (opt.default !== undefined) {
@@ -79,7 +83,7 @@ export function buildCommanderCommand(spec: CommandSpec, knownCommandNames: read
     cmd.addOption(option);
   }
 
-  attachCommandHelp(cmd, spec);
+  if (includeHelp) attachCommandHelp(cmd, spec);
 
   cmd.action(async (...actionArgs: unknown[]) => {
     const commandInstance = actionArgs[actionArgs.length - 1] as Command;
@@ -91,6 +95,9 @@ export function buildCommanderCommand(spec: CommandSpec, knownCommandNames: read
       ...rawOptions,
     };
     const positionalArgs = actionArgs.slice(0, Math.max(0, actionArgs.length - (variadic ? 1 : 2)));
+    while (!variadic && positionalArgs.length > 0 && positionalArgs[positionalArgs.length - 1] === undefined) {
+      positionalArgs.pop();
+    }
 
     await executeCommandWithGate(spec, combinedOptions, positionalArgs, knownCommandNames);
   });

@@ -51,6 +51,31 @@ export class WebSocketHub {
 
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): WsClient {
     const ip = request.socket.remoteAddress || "127.0.0.1";
+    const hostHeader = request.headers.host;
+    if (typeof hostHeader === "string" && hostHeader.length > 0) {
+      const h = hostHeader.trim().toLowerCase();
+      const hostName = h.startsWith("[::1]") ? "[::1]" : (h.split(":")[0] ?? "");
+      if (hostName !== "127.0.0.1" && hostName !== "localhost" && hostName !== "[::1]" && hostName !== "::1") {
+        socket.write("HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nForbidden host");
+        socket.destroy();
+        throw new Error(`Connection rejected: forbidden host ${hostHeader}`);
+      }
+    }
+    const origin = request.headers.origin;
+    if (typeof origin === "string" && origin.length > 0) {
+      let okOrigin: boolean;
+      try {
+        const parsed = new URL(origin);
+        okOrigin = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "::1" || parsed.hostname === "[::1]";
+      } catch { // Note: handled: malformed Origin header fails closed
+        okOrigin = false;
+      }
+      if (!okOrigin) {
+        socket.write("HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nForbidden origin");
+        socket.destroy();
+        throw new Error(`Connection rejected: forbidden origin ${origin}`);
+      }
+    }
     const currentIpCount = this.ipCounts.get(ip) ?? 0;
 
     if (this.clients.size >= this.maxTotalConnections || currentIpCount >= this.maxConnectionsPerIp) {
@@ -145,6 +170,7 @@ export class WebSocketHub {
     try {
       client.socket.write(Buffer.from([0x88, 0x00]));
       client.socket.end();
+    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: socket might already be closed or destroyed
       void 0;

@@ -27,6 +27,8 @@ export async function getAudioInfo(filePath: string): Promise<{
     const args = [
       "-v",
       "error",
+      "-protocol_whitelist",
+      "file,pipe",
       "-select_streams",
       "a:0",
       "-show_entries",
@@ -107,6 +109,8 @@ export async function decodeAudioFile(
     const args = [
       "-v",
       "error",
+      "-protocol_whitelist",
+      "file,pipe",
       "-i",
       filePath,
       "-f",

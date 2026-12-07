@@ -88,6 +88,7 @@ export interface StreamingEncoderOptions {
   readonly encoding: VideoEncoding;
   readonly format?: RenderFormat;
   readonly alpha?: boolean;
+  readonly bitDepth?: 8 | 10;
   readonly overwrite?: boolean;
   readonly highWaterMark?: number;
   readonly fragmented?: boolean;
@@ -158,7 +159,7 @@ export class StreamingEncoder {
       "-v", "error",
       "-y",
       "-f", "rawvideo",
-      "-pix_fmt", frameInputPixFmt(alpha),
+      "-pix_fmt", this.options.bitDepth === 10 ? "rgba64le" : frameInputPixFmt(alpha),
       "-s", `${this.options.width}x${this.options.height}`,
       "-r", String(this.options.fps),
       "-i", "-",

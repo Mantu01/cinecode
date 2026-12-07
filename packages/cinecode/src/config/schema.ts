@@ -201,7 +201,10 @@ export async function loadConfigDocument(
       throw createError(ErrorCode.CC1007, { path: resolvedPath }, { location: { file: resolvedPath } });
     }
   } catch (e) {
-    if (isCinecodeError(e)) throw e;
+    if (isCinecodeError(e)) {
+      if (!e.location?.file) e.location = { ...e.location, file: resolvedPath };
+      throw e;
+    }
     const reason = e instanceof Error ? e.message : String(e);
     throw createError(
       ErrorCode.CC1005,
@@ -235,9 +238,12 @@ export async function loadConfigDocument(
     const withEnv = substituteEnvVarsDeep(rawConfig);
     const { merged, chain } = await resolveConfigInheritance(resolvedPath, withEnv, options.root);
 
+    const alreadyValidated =
+      Boolean((rawConfig as Record<symbol, unknown>)[Symbol.for("cinecode.definedConfig")]) &&
+      rawConfig.extends === undefined;
     if (!options.allowErrors) {
       assertNoConflictingAliases(merged, resolvedPath);
-      assertAuthoringSchema(merged, resolvedPath);
+      if (!alreadyValidated) assertAuthoringSchema(merged, resolvedPath);
     }
 
     const config = normalizeConfig(merged);
@@ -269,7 +275,10 @@ export async function loadConfigDocument(
 
     return { config, explicit, trace };
   } catch (e) {
-    if (isCinecodeError(e)) throw e;
+    if (isCinecodeError(e)) {
+      if (!e.location?.file) e.location = { ...e.location, file: resolvedPath };
+      throw e;
+    }
     const reason = e instanceof Error ? e.message : String(e);
     throw createError(
       ErrorCode.CC1005,
@@ -369,17 +378,9 @@ export function normalizeConfig(raw: Record<string, unknown>): CinecodeConfig {
   const duration =
     rawVideo.defaultDuration ??
     (raw.duration as number | string | undefined);
-
+  const lang = rawVideo.lang ?? DEFAULT_VIDEO.lang;
   const project: ProjectConfig = { entry, sourceDir, mediaDir, outputDir, cacheDir };
-
-  const video: VideoConfig = {
-    width,
-    height,
-    fps,
-    defaultDuration: duration,
-    background,
-  };
-
+  const video: VideoConfig = { width, height, fps, defaultDuration: duration, background, lang };
   const rawMemoryBudget = (rawRender as { memoryBudget?: unknown }).memoryBudget;
   const memoryBudgetMb =
     rawRender.memoryBudgetMb ??
@@ -392,29 +393,23 @@ export function normalizeConfig(raw: Record<string, unknown>): CinecodeConfig {
     format: rawRender.format ?? DEFAULT_RENDER.format!,
     quality: rawRender.quality ?? DEFAULT_RENDER.quality!,
     codec: rawRender.codec ?? DEFAULT_RENDER.codec!,
-    crf: rawRender.crf,
     preset: rawRender.preset ?? DEFAULT_RENDER.preset!,
     hardwareAcceleration: rawRender.hardwareAcceleration ?? DEFAULT_RENDER.hardwareAcceleration!,
+    content: rawRender.content ?? DEFAULT_RENDER.content,
     concurrency: rawRender.concurrency ?? (raw.concurrency as number | "auto" | undefined) ?? DEFAULT_RENDER.concurrency,
     chunkSize: rawRender.chunkSize ?? DEFAULT_RENDER.chunkSize,
     memoryBudgetMb,
-    memoryBudget: (rawRender as { memoryBudget?: unknown }).memoryBudget as string | number | undefined,
     overwrite: rawRender.overwrite ?? (raw.overwrite as boolean | undefined) ?? false,
     alpha: rawRender.alpha ?? false,
     twoPass: rawRender.twoPass ?? false,
-    platformPreset: rawRender.platformPreset,
-    bitrate: rawRender.bitrate,
-    colorManagement: rawRender.colorManagement,
-    audioCodec: rawRender.audioCodec,
-    audioBitrate: rawRender.audioBitrate,
-    gifQuality: rawRender.gifQuality,
-    gifDither: rawRender.gifDither,
-    gifMaxFrames: rawRender.gifMaxFrames,
-    seed: rawRender.seed,
-    effects: rawRender.effects,
     noEffects: rawRender.noEffects ?? false,
-    strictFonts: rawRender.strictFonts ?? false,
+    fonts: rawRender.fonts ?? DEFAULT_RENDER.fonts, strictFonts: rawRender.strictFonts ?? false, planner: rawRender.planner ?? DEFAULT_RENDER.planner, motionBlur: rawRender.motionBlur ?? DEFAULT_RENDER.motionBlur, precision: rawRender.precision ?? DEFAULT_RENDER.precision, dither: rawRender.dither ?? DEFAULT_RENDER.dither, bitDepth: rawRender.bitDepth ?? DEFAULT_RENDER.bitDepth,
   };
+  if (rawMemoryBudget !== undefined) Object.assign(render, { memoryBudget: rawMemoryBudget as string | number });
+  if (rawRender.cache) Object.assign(render, { cache: { ...DEFAULT_RENDER.cache, ...rawRender.cache } });
+  for (const key of ["crf", "platformPreset", "bitrate", "colorManagement", "audioCodec", "audioBitrate", "gifQuality", "gifDither", "gifMaxFrames", "seed", "effects", "frameErrorPolicy"] as const) {
+    if (rawRender[key] !== undefined) Object.assign(render, { [key]: rawRender[key] });
+  }
 
   const config: CinecodeConfig = {
     schemaVersion: (raw.schemaVersion as CinecodeConfig["schemaVersion"] | undefined) ?? SCHEMA_VERSION,
@@ -435,20 +430,19 @@ export function normalizeConfig(raw: Record<string, unknown>): CinecodeConfig {
     mediaDir,
     outputDir,
     cacheDir,
-    binaries: rawBinaries ? { ffmpegPath: rawBinaries.ffmpegPath, ffprobePath: rawBinaries.ffprobePath } : undefined,
-    allowCoLocatedMedia,
+    binaries: rawBinaries ? { ffmpegPath: rawBinaries.ffmpegPath, ffprobePath: rawBinaries.ffprobePath } : undefined, mediaLimits: raw.mediaLimits as CinecodeConfig["mediaLimits"],
+    allowCoLocatedMedia, allowNetwork: (raw.allowNetwork as boolean | undefined) ?? false,
     cloudMedia: (raw.cloudMedia as CinecodeConfig["cloudMedia"]) ?? DEFAULT_CONFIG.cloudMedia,
     render,
     audio: {
-      sampleRate: rawAudio?.sampleRate ?? DEFAULT_CONFIG.audio?.sampleRate,
-      channels: rawAudio?.channels ?? DEFAULT_CONFIG.audio?.channels,
-      masterVolume: rawAudio?.masterVolume ?? DEFAULT_CONFIG.audio?.masterVolume,
+      sampleRate: rawAudio?.sampleRate ?? DEFAULT_CONFIG.audio?.sampleRate, channels: rawAudio?.channels ?? DEFAULT_CONFIG.audio?.channels, masterVolume: rawAudio?.masterVolume ?? DEFAULT_CONFIG.audio?.masterVolume,
+      dither: rawAudio?.dither ?? DEFAULT_AUDIO.dither, loudness: rawAudio?.loudness ?? DEFAULT_AUDIO.loudness,
     },
     fonts: (raw.fonts as CinecodeConfig["fonts"]) ?? DEFAULT_CONFIG.fonts,
     concurrency: (raw.concurrency as CinecodeConfig["concurrency"]) ?? DEFAULT_CONFIG.concurrency,
     overwrite: (raw.overwrite as boolean | undefined) ?? DEFAULT_CONFIG.overwrite,
     gitignore: (raw.gitignore as boolean | undefined) ?? DEFAULT_CONFIG.gitignore,
-    plugins: normalizePluginEntries(raw.plugins),
+    plugins: normalizePluginEntries(raw.plugins), pluginAllowlist: raw.pluginAllowlist as string[] | undefined,
     pluginPrecedence: (raw.pluginPrecedence as string[] | undefined) ?? DEFAULT_CONFIG.pluginPrecedence,
     autoDiscoverPlugins:
       (raw.autoDiscoverPlugins as boolean | undefined) ?? DEFAULT_CONFIG.autoDiscoverPlugins,

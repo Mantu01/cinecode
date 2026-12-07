@@ -1,5 +1,6 @@
+import { Canvas } from "@napi-rs/canvas";
 import type { EffectProcessor } from "./engine.js";
-import { getData, putData, type EffectInput } from "./engine.js";
+import { defineEffect, getData, getEffectsEngine, putData, recordEffectAllocation, type EffectInput } from "./engine.js";
 import { parseColor } from "../renderer/color/parse.js";
 
 export type VignetteMode = "radial" | "directional" | "asymmetric";
@@ -23,7 +24,13 @@ export interface VignetteParams {
 }
 
 const vignetteMaskCache = new Map<string, Float32Array>();
+const vignetteCanvasCache = new Map<string, Canvas>();
 const MASK_CACHE_MAX = 32;
+
+export function clearVignetteCache(): void {
+  vignetteMaskCache.clear();
+  vignetteCanvasCache.clear();
+}
 
 interface MaskConfig {
   readonly width: number;
@@ -104,12 +111,16 @@ function buildVignetteMask(config: MaskConfig): Float32Array {
   return mask;
 }
 
-function getVignetteMask(config: MaskConfig): Float32Array {
-  const key = [
+function maskCacheKey(config: MaskConfig): string {
+  return [
     config.width, config.height, config.amount, config.softness, config.offset,
     config.color.join(","), config.mode, config.direction, config.spread,
     config.ellipseWidth, config.ellipseHeight, config.centerX, config.centerY, config.falloff,
   ].join(":");
+}
+
+function getVignetteMask(config: MaskConfig): Float32Array {
+  const key = maskCacheKey(config);
   const cached = vignetteMaskCache.get(key);
   if (cached) return cached;
   const mask = buildVignetteMask(config);
@@ -121,8 +132,38 @@ function getVignetteMask(config: MaskConfig): Float32Array {
   return mask;
 }
 
+function getVignetteMaskCanvas(config: MaskConfig): Canvas {
+  const key = maskCacheKey(config);
+  const cached = vignetteCanvasCache.get(key);
+  if (cached) {
+    vignetteCanvasCache.delete(key);
+    vignetteCanvasCache.set(key, cached);
+    return cached;
+  }
+  const mask = buildVignetteMask(config);
+  const canvas = new Canvas(config.width, config.height);
+  recordEffectAllocation("canvas");
+  const ctx = canvas.getContext("2d");
+  const imageData = ctx.createImageData(config.width, config.height);
+  const dst = imageData.data;
+  for (let i = 0; i < dst.length; i += 4) {
+    dst[i] = mask[i]!;
+    dst[i + 1] = mask[i + 1]!;
+    dst[i + 2] = mask[i + 2]!;
+    dst[i + 3] = Math.round(mask[i + 3]! * 255);
+  }
+  ctx.putImageData(imageData, 0, 0);
+  if (vignetteCanvasCache.size >= MASK_CACHE_MAX) {
+    const oldest = vignetteCanvasCache.keys().next().value;
+    if (oldest !== undefined) vignetteCanvasCache.delete(oldest);
+  }
+  vignetteCanvasCache.set(key, canvas);
+  return canvas;
+}
+
 export function vignette(input: EffectInput, params: VignetteParams = {}): void {
   const amount = clamp01(params.intensity ?? params.amount ?? 0.4);
+  if (amount <= 0 || input.width <= 0 || input.height <= 0) return;
   const softness = clamp01(params.softness ?? 0.5);
   const offset = clamp01(params.offset ?? 0.5);
   const mode = params.mode ?? "radial";
@@ -133,11 +174,11 @@ export function vignette(input: EffectInput, params: VignetteParams = {}): void 
   try {
     const parsed = parseColor(params.color ?? "#000000");
     colorRgb = [parsed.r, parsed.g, parsed.b];
+  // Note: handled: default value used when optional input is unreadable
   } catch {
     colorRgb = [0, 0, 0];
   }
-  const data = getData(input);
-  const mask = getVignetteMask({
+  const config: MaskConfig = {
     width: input.width,
     height: input.height,
     amount,
@@ -152,25 +193,53 @@ export function vignette(input: EffectInput, params: VignetteParams = {}): void 
     centerX: params.centerX ?? 0,
     centerY: params.centerY ?? 0,
     falloff,
-  });
-  for (let i = 0; i < data.length; i += 4) {
-    const alpha = mask[i + 3]!;
-    if (alpha <= 0) continue;
-    const inverse = 1 - alpha;
-    data[i] = data[i]! * inverse + mask[i]! * alpha;
-    data[i + 1] = data[i + 1]! * inverse + mask[i + 1]! * alpha;
-    data[i + 2] = data[i + 2]! * inverse + mask[i + 2]! * alpha;
+  };
+  if (getEffectsEngine() === "legacy") {
+    const data = getData(input);
+    const mask = getVignetteMask(config);
+    for (let i = 0; i < data.length; i += 4) {
+      const alpha = mask[i + 3]!;
+      if (alpha <= 0) continue;
+      const inverse = 1 - alpha;
+      data[i] = data[i]! * inverse + mask[i]! * alpha;
+      data[i + 1] = data[i + 1]! * inverse + mask[i + 1]! * alpha;
+      data[i + 2] = data[i + 2]! * inverse + mask[i + 2]! * alpha;
+    }
+    putData(input, data);
+    return;
   }
-  putData(input, data);
+  const maskCanvas = getVignetteMaskCanvas(config);
+  input.ctx.save();
+  input.ctx.globalCompositeOperation = "source-over";
+  input.ctx.globalAlpha = 1;
+  input.ctx.drawImage(maskCanvas, 0, 0);
+  input.ctx.restore();
 }
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
-export const vignetteEffect: EffectProcessor = {
+export const vignetteEffect: EffectProcessor = defineEffect({
   name: "vignette",
-  apply: (input, params) => {
+  cost: "light",
+  native: true,
+  params: {
+    amount: { default: 0.4, type: "number" },
+    intensity: { default: 0.4, type: "number" },
+    softness: { default: 0.5, type: "number" },
+    offset: { default: 0.5, type: "number" },
+    color: { default: "#000000", type: "color" },
+    mode: { default: "radial", type: "string" },
+    direction: { default: "all", type: "string" },
+    spread: { default: 0.5, type: "number" },
+    ellipseWidth: { default: 1, type: "number" },
+    ellipseHeight: { default: 1, type: "number" },
+    centerX: { default: 0, type: "number" },
+    centerY: { default: 0, type: "number" },
+    falloff: { default: "smooth", type: "string" },
+  },
+  process: (input, params) => {
     vignette(input, {
       amount: params.amount as number | undefined,
       intensity: params.intensity as number | undefined,
@@ -187,5 +256,5 @@ export const vignetteEffect: EffectProcessor = {
       falloff: params.falloff as VignetteFalloff | undefined,
     });
   },
-};
+});
 

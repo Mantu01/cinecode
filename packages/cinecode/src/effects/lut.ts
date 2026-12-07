@@ -1,5 +1,7 @@
 import type { EffectInput, EffectProcessor } from "./engine.js";
-import { defineEffect, getData, putData } from "./engine.js";
+import { defineEffect } from "./engine.js";
+import { withFramePixels } from "./kernels/index.js";
+import { uniformMargin } from "../renderer/bounds/margins.js";
 import { loadCubeLut, loadCubeLutSync, type CubeLut } from "./lut-cube-parser.js";
 import { createError, ErrorCode } from "../errors/index.js";
 
@@ -150,34 +152,35 @@ function sample3DTrilinear(
 }
 
 export function applyCubeLut(input: EffectInput, lut: CubeLut, options: LutApplyOptions = {}): void {
-  const data = getData(input);
   const intensity = Math.max(0, Math.min(1, options.intensity ?? 1));
+  if (intensity <= 0) return;
   const interpolation = options.interpolation ?? "trilinear";
   const nearest = interpolation === "nearest";
   const domainMin = options.domainMin ?? lut.domainMin;
   const domainMax = options.domainMax ?? lut.domainMax;
   const oneDimensional = lut.type === "1d";
 
-  for (let index = 0; index < data.length; index += 4) {
-    const r = domainNormalise((data[index] ?? 0) / 255, domainMin[0], domainMax[0]);
-    const g = domainNormalise((data[index + 1] ?? 0) / 255, domainMin[1], domainMax[1]);
-    const b = domainNormalise((data[index + 2] ?? 0) / 255, domainMin[2], domainMax[2]);
-    const mapped = oneDimensional
-      ? sample1D(lut, r, g, b, nearest)
-      : nearest
-        ? sample3DNearest(lut.data, lut.size, r, g, b)
-        : sample3DTrilinear(lut.data, lut.size, r, g, b);
-    if (intensity >= 1) {
-      data[index] = clampByte(mapped[0] * 255);
-      data[index + 1] = clampByte(mapped[1] * 255);
-      data[index + 2] = clampByte(mapped[2] * 255);
-    } else if (intensity > 0) {
-      data[index] = clampByte((data[index] ?? 0) + (mapped[0] * 255 - (data[index] ?? 0)) * intensity);
-      data[index + 1] = clampByte((data[index + 1] ?? 0) + (mapped[1] * 255 - (data[index + 1] ?? 0)) * intensity);
-      data[index + 2] = clampByte((data[index + 2] ?? 0) + (mapped[2] * 255 - (data[index + 2] ?? 0)) * intensity);
+  withFramePixels(input, (data) => {
+    for (let index = 0; index < data.length; index += 4) {
+      const r = domainNormalise(data[index]! / 255, domainMin[0], domainMax[0]);
+      const g = domainNormalise(data[index + 1]! / 255, domainMin[1], domainMax[1]);
+      const b = domainNormalise(data[index + 2]! / 255, domainMin[2], domainMax[2]);
+      const mapped = oneDimensional
+        ? sample1D(lut, r, g, b, nearest)
+        : nearest
+          ? sample3DNearest(lut.data, lut.size, r, g, b)
+          : sample3DTrilinear(lut.data, lut.size, r, g, b);
+      if (intensity >= 1) {
+        data[index] = clampByte(mapped[0] * 255);
+        data[index + 1] = clampByte(mapped[1] * 255);
+        data[index + 2] = clampByte(mapped[2] * 255);
+      } else {
+        data[index] = clampByte(data[index]! + (mapped[0] * 255 - data[index]!) * intensity);
+        data[index + 1] = clampByte(data[index + 1]! + (mapped[1] * 255 - data[index + 1]!) * intensity);
+        data[index + 2] = clampByte(data[index + 2]! + (mapped[2] * 255 - data[index + 2]!) * intensity);
+      }
     }
-  }
-  putData(input, data);
+  });
 }
 
 export function applyLut3D(
@@ -210,6 +213,7 @@ function resolveLutFromParams(params: LutParams): CubeLut | null {
       const loaded = loadCubeLutSync(filePath);
       cubeCache.set(filePath, loaded);
       return loaded;
+    // Note: handled: optional value absent; caller handles the fallback
     } catch {
       return null;
     }
@@ -229,6 +233,9 @@ function resolveLutFromParams(params: LutParams): CubeLut | null {
 
 export const lutEffect: EffectProcessor = defineEffect({
   name: "lut",
+  cost: "medium",
+  native: false,
+  margin: () => uniformMargin(0),
   params: {
     strength: { default: 1, type: "number" },
     intensity: { default: 1, type: "number" },

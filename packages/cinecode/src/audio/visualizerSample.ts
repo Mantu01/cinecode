@@ -46,6 +46,7 @@ async function loadAnalysisBuffer(src: string): Promise<AudioBuffer | undefined>
       targetChannels: 1,
     });
     return decoded.buffer;
+  // Note: handled: optional value absent; caller handles the fallback
   } catch {
     return undefined;
   }

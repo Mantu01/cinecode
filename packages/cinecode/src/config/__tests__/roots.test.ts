@@ -105,7 +105,7 @@ test("filename rules still reject hostile segments", () => {
 
 function projectWith(roots: Record<string, string>): { root: string; configPath: string } {
   const root = mkdtempSync(join(tmpdir(), "cinecode-roots-"));
-  const configPath = join(root, "cinecode.config.json");
+  const configPath = join(root, "cinecode.json");
   writeFileSync(configPath, JSON.stringify({ schemaVersion: 2, project: roots }));
   mkdirSync(join(root, "src"), { recursive: true });
   return { root, configPath };
@@ -147,7 +147,7 @@ test("the machine document carries root errors with locations and fix hints", ()
   assert.equal(report.error.code, ErrorCode.CC1003);
   assert.ok(report.error.issues.length >= 1);
   for (const issue of report.error.issues) {
-    assert.equal(issue.location.file, join(root, "cinecode.config.json"));
+    assert.equal(issue.location.file, join(root, "cinecode.json"));
     assert.ok(issue.fixHint);
   }
 });

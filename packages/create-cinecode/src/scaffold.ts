@@ -153,19 +153,28 @@ const CONFIG_NAMES = [
   "cinecode.json",
 ];
 
+const ENTRY_NAMES = ["main.ts", "main.js", "main.mts", "main.mjs"];
+
 export function findAncestorConfig(startDir: string): string | null {
   let current = resolve(startDir);
   while (true) {
     for (const name of CONFIG_NAMES) {
       const candidate = resolve(current, name);
-      if (existsSync(candidate)) {
-        return candidate;
+      if (existsSync(candidate)) return candidate;
+    }
+    const entry = ENTRY_NAMES.map((name) => resolve(current, name)).find((p) => existsSync(p));
+    if (entry && existsSync(resolve(current, ".cinecode"))) return entry;
+    if (entry && existsSync(resolve(current, "package.json"))) {
+      try {
+        const pkg = JSON.parse(readFileSync(resolve(current, "package.json"), "utf-8")) as { dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown> };
+        if (pkg.dependencies?.cinecode || pkg.devDependencies?.cinecode) return entry;
+      // Note: handled: unreadable ancestor package.json does not block scaffold
+      } catch {
+        void 0;
       }
     }
     const parent = dirname(current);
-    if (parent === current) {
-      break;
-    }
+    if (parent === current) break;
     current = parent;
   }
   return null;
@@ -304,17 +313,8 @@ function printNextSteps(targetDir: string, pm: PackageManager): void {
 
 async function verifyScaffold(targetDir: string, language: Language, verbose: boolean): Promise<void> {
   const ext = language === "typescript" ? "ts" : "js";
-  const configPath = resolve(targetDir, `cinecode.config.${ext}`);
   const manifestPath = resolve(targetDir, `main.${ext}`);
   const pkgPath = resolve(targetDir, "package.json");
-
-  if (!existsSync(configPath)) {
-    throw new Error(`Scaffold verification failed: config file missing at ${configPath}`);
-  }
-  const configContent = readFileSync(configPath, "utf-8");
-  if (!configContent.includes("defineConfig")) {
-    throw new Error(`Scaffold verification failed: config file at ${configPath} does not define a valid Cinecode config`);
-  }
 
   if (!existsSync(pkgPath)) {
     throw new Error(`Scaffold verification failed: package.json missing at ${pkgPath}`);
@@ -330,41 +330,32 @@ async function verifyScaffold(targetDir: string, language: Language, verbose: bo
     throw new Error(`Scaffold verification failed: package.json does not declare cinecode dependency`);
   }
   if (!existsSync(manifestPath)) {
-    throw new Error(`Scaffold verification failed: manifest file missing at ${manifestPath}`);
+    throw new Error(`Scaffold verification failed: entry file missing at ${manifestPath}`);
   }
   const manifestContent = readFileSync(manifestPath, "utf-8");
-  if (!manifestContent.includes("defineMain")) {
-    throw new Error(`Scaffold verification failed: manifest at ${manifestPath} does not export defineMain`);
+  if (!manifestContent.includes("compose")) {
+    throw new Error(`Scaffold verification failed: entry at ${manifestPath} does not use compose()`);
   }
 
-  const entryMatch = /entry:\s*"([^"]+)"/.exec(configContent);
-  if (entryMatch) {
-    const entryPath = resolve(targetDir, entryMatch[1]!);
-    if (relative(targetDir, entryPath).startsWith("..")) {
-      throw new Error(`Scaffold verification failed: manifest entry escapes the project: ${entryPath}`);
-    }
-  }
-
-  const expectedSourceFiles = [
-    `src/scenes/intro.${ext}`,
-    `src/timelines/main.${ext}`,
-    `src/components/title-card.${ext}`,
-    "media/README.md",
+  const expectedFiles = [
+    "media/.gitkeep",
     "output/.gitkeep",
+    "AGENTS.md",
+    "README.md",
     ".gitignore",
   ];
-  for (const rel of expectedSourceFiles) {
+  for (const rel of expectedFiles) {
     const full = resolve(targetDir, rel);
     if (!existsSync(full)) {
-      throw new Error(`Scaffold verification failed: expected source file missing at ${full}`);
+      throw new Error(`Scaffold verification failed: expected file missing at ${full}`);
     }
   }
 
   if (verbose) {
-    for (const rel of ["config", "manifest", "package.json", "entry", ...expectedSourceFiles]) {
+    for (const rel of [`main.${ext}`, "package.json", ...expectedFiles]) {
       console.log(`  verified ${rel}`);
     }
-    console.log("Scaffold post-verification passed: config, manifest, and project contract verified.");
+    console.log("Scaffold post-verification passed.");
   }
 }
 

@@ -125,10 +125,10 @@ export function resolveAuxiliaryParameters(
   const flagFrameErrorPolicy = flags.frameErrorPolicy !== undefined
     ? { value: flags.frameErrorPolicy, source: "--frame-error-policy" }
     : undefined;
-  const cfgFrameErrorPolicy = explicit.has("render.frameErrorPolicy") && (config?.render as { frameErrorPolicy?: "placeholder" | "repeat-previous" | "abort" } | undefined)?.frameErrorPolicy !== undefined
-    ? { value: (config!.render as { frameErrorPolicy: "placeholder" | "repeat-previous" | "abort" }).frameErrorPolicy, key: "render.frameErrorPolicy" }
+  const cfgFrameErrorPolicy = explicit.has("render.frameErrorPolicy") && (config?.render as { frameErrorPolicy?: "auto" | "placeholder" | "repeat-previous" | "abort" } | undefined)?.frameErrorPolicy !== undefined
+    ? { value: (config!.render as { frameErrorPolicy: "auto" | "placeholder" | "repeat-previous" | "abort" }).frameErrorPolicy, key: "render.frameErrorPolicy" }
     : undefined;
-  const frameErrorPolicy = field(flagFrameErrorPolicy, undefined, cfgFrameErrorPolicy, "placeholder" as "placeholder" | "repeat-previous" | "abort");
+  const frameErrorPolicy = field(flagFrameErrorPolicy, undefined, cfgFrameErrorPolicy, "auto" as "auto" | "placeholder" | "repeat-previous" | "abort");
 
   return { audioCodec, audioBitrate, gifQuality, gifDither, gifMaxFrames, seed, effects, noEffects, strictFonts, frameErrorPolicy };
 }

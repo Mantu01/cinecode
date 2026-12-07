@@ -104,7 +104,7 @@ export class PointCloudRenderer {
   }
 
   public render(
-    ctx: SKRSContext2D | CanvasRenderingContext2D,
+    ctx: SKRSContext2D,
     width: number,
     height: number,
     options: PointCloudRenderOptions = {},

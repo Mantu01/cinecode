@@ -42,7 +42,7 @@ export async function renderCommand(options: RenderCliOptions): Promise<void> {
 
   try {
     const targets: RenderTargetItem[] = [];
-    if (resolved.mode === "file") {
+    if (resolved.mode === "file" || !resolved.manifest) {
       const comps = await resolver.selected();
       for (const comp of comps) {
         targets.push({

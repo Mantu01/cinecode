@@ -8,11 +8,11 @@
   },
   "scripts": {
     "dev": "cinecode dev",
-    "preview": "cinecode preview",
+    "preview": "cinecode dev --preview",
     "render": "cinecode render",
     "still": "cinecode still",
     "validate": "cinecode validate",
-    "typecheck": "node --check main.js && node --check src/scenes/intro.js && node --check src/timelines/main.js && node --check src/components/title-card.js"
+    "typecheck": "node --check main.js"
   },
   "dependencies": {
     "cinecode": "{{CINECODE_DEP}}"

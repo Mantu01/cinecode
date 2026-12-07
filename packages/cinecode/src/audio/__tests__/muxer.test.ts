@@ -9,8 +9,11 @@ import { resolveBinary } from "../../binary/resolver.js";
 import { muxAudioVideo, planMuxAudio } from "../muxer.js";
 import type { AudioBuffer } from "../types.js";
 import { probeMediaFile } from "../../media/inspector.js";
+import { requireFfmpeg } from "../../testing/helpers.js";
 
-const ffmpegPath = resolveBinary("ffmpeg").path;
+function getFfmpegPath(): string {
+  return resolveBinary("ffmpeg").path;
+}
 
 function tone(seconds: number, amplitude = 0.5): AudioBuffer {
   const sampleRate = 48000;
@@ -30,7 +33,7 @@ async function workDir(): Promise<string> {
 
 function makeVideo(path: string, seconds: number, fps = 2): void {
   execFileSync(
-    ffmpegPath,
+    getFfmpegPath(),
     [
       "-v",
       "error",
@@ -51,7 +54,8 @@ function makeVideo(path: string, seconds: number, fps = 2): void {
   );
 }
 
-test("60 seconds of audio does not shorten a 30 second video", async () => {
+test("60 seconds of audio does not shorten a 30 second video", async (t) => {
+  if (!requireFfmpeg(t)) return;
   const dir = await workDir();
   try {
     const videoPath = join(dir, "video.mp4");
@@ -77,7 +81,8 @@ test("60 seconds of audio does not shorten a 30 second video", async () => {
   }
 });
 
-test("shorter audio is padded instead of shortening the video", async () => {
+test("shorter audio is padded instead of shortening the video", async (t) => {
+  if (!requireFfmpeg(t)) return;
   const dir = await workDir();
   try {
     const videoPath = join(dir, "video.mp4");
@@ -100,7 +105,8 @@ test("shorter audio is padded instead of shortening the video", async () => {
   }
 });
 
-test("a 24-bit request produces a 24-bit stream", async () => {
+test("a 24-bit request produces a 24-bit stream", async (t) => {
+  if (!requireFfmpeg(t)) return;
   const dir = await workDir();
   try {
     const videoPath = join(dir, "video.mov");
@@ -139,7 +145,8 @@ test("an unencodable codec and container pair fails with both values", () => {
   );
 });
 
-test("a failed mux returns an error and leaves no artifact", async () => {
+test("a failed mux returns an error and leaves no artifact", async (t) => {
+  if (!requireFfmpeg(t)) return;
   const dir = await workDir();
   try {
     const outputPath = join(dir, "broken.mp4");

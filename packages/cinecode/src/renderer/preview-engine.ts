@@ -4,15 +4,11 @@ import { createRenderSession, renderFrame, type RenderSessionState } from "./eng
 import { createRenderRuntime, type RenderRuntime } from "./runtime.js";
 import { clampResolutionScale, qualityFromScale, type QualityLevel, type ResolutionScale } from "./scale.js";
 
-// Expensive effect filters bypassed in fast preview
+// Effects with no cheaper preview variant are bypassed in fast preview
 export const EXPENSIVE_EFFECTS: readonly string[] = [
-  "bloom",
-  "depth-of-field",
-  "dof",
   "optical-flow",
   "volumetric-lighting",
   "volumetric",
-  "denoise",
   "raymarch",
   "raytrace",
 ];
@@ -107,6 +103,7 @@ export class PreviewEngine {
   private readonly seed: number;
   private readonly bypassEffects: boolean;
   private camera?: PreviewCameraState;
+  private cachedFast?: { readonly key: string; readonly comp: Composition };
   private readonly runtime: RenderRuntime = createRenderRuntime(undefined, "preview");
   private readonly session: RenderSessionState = createRenderSession();
 
@@ -147,12 +144,20 @@ export class PreviewEngine {
   }
 
   async render(frame: number): Promise<PreviewRenderResult> {
+    // Note: nondeterminism-allowed: preview frame timing telemetry only
     const started = Date.now();
-    const fast = buildFastPreviewComposition(this.composition, this.scale, this.bypassEffects, this.camera);
-    const result = await renderFrame(fast, frame, this.seed, {
+    const key = `${this.scale}:${this.bypassEffects}:${JSON.stringify(this.camera ?? null)}`;
+    if (!this.cachedFast || this.cachedFast.key !== key) {
+      this.cachedFast = {
+        key,
+        comp: buildFastPreviewComposition(this.composition, this.scale, this.bypassEffects, this.camera),
+      };
+    }
+    const result = await renderFrame(this.cachedFast.comp, frame, this.seed, {
       runtime: this.runtime,
       resolutionScale: this.scale,
       session: this.session,
+      previewMode: true,
     });
     return {
       canvas: result.canvas,
@@ -160,6 +165,7 @@ export class PreviewEngine {
       time: result.time,
       scale: this.scale,
       quality: qualityFromScale(this.scale),
+      // Note: nondeterminism-allowed: preview frame timing telemetry only
       renderTimeMs: Date.now() - started,
     };
   }

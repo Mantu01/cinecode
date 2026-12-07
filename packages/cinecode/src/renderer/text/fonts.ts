@@ -1,7 +1,8 @@
 import { GlobalFonts } from "@napi-rs/canvas";
 import { existsSync, statSync } from "node:fs";
-import { extname, isAbsolute, relative, resolve } from "node:path";
+import { extname, isAbsolute, resolve } from "node:path";
 import type { FontEntry } from "../../core/types/index.js";
+import { isPathInside, isUnsafeWindowsPath, resolveRealPathOrAncestor } from "../../media/paths.js";
 
 export const SUPPORTED_FONT_EXTENSIONS: readonly string[] = [".ttf", ".otf", ".ttc"];
 export const WEB_FONT_EXTENSIONS: readonly string[] = [".woff", ".woff2"];
@@ -29,6 +30,15 @@ export interface FontRegistrationResult {
 }
 
 const registered = new Map<string, RegisteredFont>();
+let fontRegistryVersion = 0;
+
+export function getFontRegistryVersion(): number {
+  return fontRegistryVersion;
+}
+
+export function bumpFontRegistryVersion(): void {
+  fontRegistryVersion += 1;
+}
 
 export function getRegisteredProjectFonts(): readonly RegisteredFont[] {
   return [...registered.values()].sort((a, b) => a.family.localeCompare(b.family) || a.src.localeCompare(b.src));
@@ -40,11 +50,6 @@ function platformFamilies(): Set<string> {
 
 function isPathLike(src: string): boolean {
   return isAbsolute(src) || src.startsWith(".") || /[\\/]/.test(src) || extname(src) !== "";
-}
-
-function inside(root: string, path: string): boolean {
-  const rel = relative(root, path);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
 /**
@@ -110,6 +115,15 @@ export function registerProjectFonts(
       continue;
     }
 
+    if (isUnsafeWindowsPath(font.src)) {
+      errors.push({
+        family,
+        path: font.src,
+        code: "CC1003",
+        message: `Font "${family}" uses an unsafe path "${font.src}"`,
+      });
+      continue;
+    }
     const resolvedPath = resolve(options.projectRoot, font.src);
     if (!existsSync(resolvedPath) || !statSync(resolvedPath).isFile()) {
       errors.push({
@@ -120,7 +134,9 @@ export function registerProjectFonts(
       });
       continue;
     }
-    if (!inside(mediaRoot, resolvedPath)) {
+    const realMediaRoot = resolveRealPathOrAncestor(mediaRoot);
+    const realFontPath = resolveRealPathOrAncestor(resolvedPath);
+    if (!isPathInside(realMediaRoot, realFontPath)) {
       errors.push({
         family,
         path: resolvedPath,
@@ -153,11 +169,20 @@ export function registerProjectFonts(
       style: font.style,
     };
     registered.set(resolvedPath, record);
+    fontRegistryVersion += 1;
     accepted.push(record);
   }
 
   return { fonts: accepted, errors, warnings };
 }
+
+export {
+  BUNDLED_FONT_FAMILIES,
+  getBundledFontPath,
+  getRegisteredBundledFonts,
+  registerBundledFonts,
+  type BundledFontRecord,
+} from "./bundled-fonts.js";
 
 export function describeRegisteredFonts(): { count: number; families: readonly string[] } {
   const fonts = getRegisteredProjectFonts();

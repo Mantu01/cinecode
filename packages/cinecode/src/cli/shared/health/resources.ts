@@ -7,6 +7,7 @@ async function freeGigabytes(target: string): Promise<number> {
   try {
     const stats = await statfs(target);
     return (stats.bavail * stats.bsize) / (1024 ** 3);
+  // Note: handled: documented fallback value
   } catch {
     return 0;
   }

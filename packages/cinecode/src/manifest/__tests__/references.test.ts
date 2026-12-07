@@ -15,26 +15,26 @@ const AUDIO = "export default { kind: 'audio', build: () => ({ sampleRate: 48000
 const MANIFEST = `export default {
   timelines: [{ id: "main", sceneRefs: ["used"], audioRef: ["bed"] }],
   scenes: [
-    { id: "used", file: "./used.ts" },
-    { id: "standalone", file: "./standalone.ts" },
+    { id: "used", file: "./src/used.ts" },
+    { id: "standalone", file: "./src/standalone.ts" },
   ],
-  audio: [{ id: "bed", file: "./audio.ts" }],
-  images: [{ id: "poster", file: "./image.ts" }],
+  audio: [{ id: "bed", file: "./src/audio.ts" }],
+  images: [{ id: "poster", file: "./src/image.ts" }],
 };
 `;
 
 function project(manifest = MANIFEST): string {
   const root = mkdtempSync(join(tmpdir(), "cinecode-refs-"));
   writeFileSync(
-    join(root, "cinecode.config.json"),
+    join(root, "cinecode.json"),
     JSON.stringify({ schemaVersion: 2, project: { entry: "./main.ts" }, video: { width: 32, height: 32, fps: 30 } }),
   );
   mkdirSync(join(root, "src"), { recursive: true });
   writeFileSync(join(root, "main.ts"), manifest);
-  writeFileSync(join(root, "used.ts"), TRACKS);
-  writeFileSync(join(root, "standalone.ts"), TRACKS);
-  writeFileSync(join(root, "image.ts"), IMAGE);
-  writeFileSync(join(root, "audio.ts"), AUDIO);
+  writeFileSync(join(root, "src", "used.ts"), TRACKS);
+  writeFileSync(join(root, "src", "standalone.ts"), TRACKS);
+  writeFileSync(join(root, "src", "image.ts"), IMAGE);
+  writeFileSync(join(root, "src", "audio.ts"), AUDIO);
   return root;
 }
 

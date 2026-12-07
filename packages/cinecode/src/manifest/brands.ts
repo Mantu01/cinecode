@@ -11,7 +11,9 @@ export function brandDefinition<T extends object>(value: T, kind: DefinitionKind
 }
 
 export function definitionKindOf(value: unknown): DefinitionKind | undefined {
-  return typeof value === "object" && value !== null ? KINDS.get(value) : undefined;
+  return (typeof value === "object" && value !== null) || typeof value === "function"
+    ? KINDS.get(value)
+    : undefined;
 }
 
 /** Brands (and kinds) a module export may legitimately carry for an entry kind. */
@@ -38,12 +40,12 @@ function matchesRawShape(kind: EntryKind, raw: unknown): boolean {
 }
 
 export function describeExport(raw: unknown): string {
-  if (typeof raw === "function") return "a function";
-  if (Array.isArray(raw)) return "an array";
   if (raw === null) return "null";
-  if (typeof raw !== "object") return `a primitive (${typeof raw})`;
   const brand = definitionKindOf(raw);
   if (brand) return withArticle(brand);
+  if (typeof raw === "function") return "a function";
+  if (Array.isArray(raw)) return "an array";
+  if (typeof raw !== "object") return `a primitive (${typeof raw})`;
   const record = raw as Record<string, unknown>;
   if (Array.isArray(record.tracks)) return "a timeline (tracks array)";
   if ("rootTimeline" in record) return "a composition (rootTimeline)";

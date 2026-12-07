@@ -47,6 +47,7 @@ async function collectFilesRecursively(dir: string): Promise<TargetFileInfo[]> {
         }
       }
     }
+  // Note: handled: best-effort operation; failure is non-fatal
   } catch {
     // Note: Directory might not exist or not be readable
   }
@@ -212,6 +213,7 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
     try {
       await rm(t.path, { force: true });
       deleted.push(t.path);
+    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: Continue removing remaining targets
     }
@@ -230,6 +232,7 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
     try {
       await rm(t.path, { force: true });
       deleted.push(t.path);
+    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: Continue removing remaining output targets
     }

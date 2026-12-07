@@ -57,7 +57,7 @@ export interface ResolvedRenderParameters {
   readonly effects: ResolvedField<readonly string[] | undefined>;
   readonly noEffects: ResolvedField<boolean>;
   readonly strictFonts: ResolvedField<boolean>;
-  readonly frameErrorPolicy: ResolvedField<"placeholder" | "repeat-previous" | "abort">;
+  readonly frameErrorPolicy: ResolvedField<"auto" | "placeholder" | "repeat-previous" | "abort">;
 }
 
 export interface ExplainReport {
@@ -106,7 +106,7 @@ export interface PrecedenceFlags {
   readonly noEffects?: boolean;
   readonly strictFonts?: boolean;
   readonly strict?: boolean;
-  readonly frameErrorPolicy?: "placeholder" | "repeat-previous" | "abort";
+  readonly frameErrorPolicy?: "auto" | "placeholder" | "repeat-previous" | "abort";
 }
 
 export interface PrecedenceSelection {

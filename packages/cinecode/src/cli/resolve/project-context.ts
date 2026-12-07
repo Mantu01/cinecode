@@ -59,7 +59,7 @@ export async function loadProjectContext(options: ProjectContextOptions = {}): P
     location = resolveProjectLocation(options);
   }
   const hasConfig = location.configPath !== "" && existsSync(location.configPath);
-  if (!hasConfig && options.allowStandalone === true) {
+  if (!hasConfig) {
     return createProjectContext(location, getDefaultConfig());
   }
   const loaded = await loadConfigDocument(location.configPath, { fresh: options.fresh, root: location.root, allowErrors: options.allowErrors });

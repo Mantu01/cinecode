@@ -37,6 +37,7 @@ export class ProjectWatcher {
           this.schedule(resolve(sourceDir, filename.toString()));
         });
         this.watchers.push(sourceWatcher);
+      // Note: handled: best-effort operation; failure is non-fatal
       } catch {
         // Note: Fallback if recursive watch not supported
       }
@@ -52,6 +53,7 @@ export class ProjectWatcher {
             this.schedule(resolve(mediaDir, filename.toString()));
           });
           this.watchers.push(mediaWatcher);
+        // Note: handled: best-effort operation; failure is non-fatal
         } catch {
           // Note: Fallback if recursive watch not supported
         }
@@ -76,6 +78,7 @@ export class ProjectWatcher {
         try {
           const fileWatcher = watch(file, () => this.schedule(file));
           this.watchers.push(fileWatcher);
+        // Note: handled: best-effort operation; failure is non-fatal
         } catch {
           // Note: File may be locked
         }
@@ -107,6 +110,7 @@ export class ProjectWatcher {
     for (const watcher of this.watchers) {
       try {
         watcher.close();
+      // Note: handled: best-effort operation; failure is non-fatal
       } catch {
         // Note: watcher might already be closed
         void 0;

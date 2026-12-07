@@ -2,6 +2,8 @@ import { stat, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { FrameCacheIndex } from "./cache-types.js";
 
+export const DEFAULT_CACHE_DIR_LIMIT_BYTES = 2 * 1024 * 1024 * 1024;
+
 export interface CacheGcOptions {
   readonly maxSizeBytes?: number;
   readonly maxAgeMs?: number;

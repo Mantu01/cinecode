@@ -1,6 +1,6 @@
 import type { Composition, VisualClip } from "../core/types/index.js";
 import type { FrameConversion } from "../core/time/index.js";
-import { computeClipSpan } from "../core/validation/index.js";
+import { computeClipSpan } from "../core/validation/timeline.js";
 import { ErrorCode, recordDegradation } from "../errors/index.js";
 import { resolveRegions, resolveLayout, drawRegionShadow, drawSourceIntoRegion, type SplitRegion } from "./pip.js";
 import { createContext, clearCanvas } from "./composite/engine.js";
@@ -86,7 +86,7 @@ export async function renderSplitScreen(
   const frame = context.frame;
   const targetCanvas = (context.session ?? getFallbackSession()).getRenderTarget(composition.width, composition.height);
   const targetCtx = createContext(targetCanvas);
-  clearCanvas(targetCtx, composition.width, composition.height);
+  clearCanvas(targetCtx, composition.width, composition.height, context.flatten ? context.background : undefined);
   await applySkybox(targetCtx, composition);
   const [bufA] = (context.session ?? getFallbackSession()).getDrawBuffers(composition.width, composition.height);
 

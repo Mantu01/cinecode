@@ -13,6 +13,7 @@ import {
 import { collectSchemaFields, generateReferenceMarkdown, generateSchema, generateSchemaJson } from "../json-schema.js";
 import { validateAuthoringConfig, validateConfig, validateNormalizedConfig } from "../validator.js";
 import { normalizeConfig } from "../schema.js";
+import { parseAir } from "../../ir/index.js";
 import { ErrorCode } from "../../errors/index.js";
 
 type JsonNode = Record<string, any>;
@@ -305,25 +306,34 @@ test("the JSON schema carries the runtime version enum and field set", () => {
   assert.ok(stringVersion.length > 0 && stringVersion.every((issue) => issue.path === "schemaVersion"));
 });
 
-test("the shipped template config passes the same validator", async () => {
+test("the shipped template and authoring config pass the same validators", async () => {
+  const indexUrl = new URL("../../index.js", import.meta.url).href;
   const source = readFileSync(
-    fileURLToPath(new URL("../../../../../packages/create-cinecode/templates/typescript/cinecode.config.ts", import.meta.url)),
+    fileURLToPath(new URL("../../../../../packages/create-cinecode/templates/typescript/main.ts", import.meta.url)),
     "utf8",
   )
     .replace("{{WIDTH}}", "1920")
     .replace("{{HEIGHT}}", "1080")
     .replace("{{FPS}}", "30")
     .replace("{{PROJECT_NAME}}", "parity")
-    .replace(/^import .*$/m, "")
-    .replace("defineConfig(", "(");
+    .replace(/from ["']cinecode["']/, `from "${indexUrl}"`);
   const dir = mkdtempSync(join(tmpdir(), "cinecode-template-"));
-  const file = join(dir, "cinecode.config.mjs");
-  writeFileSync(file, source);
-  const template = (await import(pathToFileURL(file).href)).default as Record<string, unknown>;
+  const mainFile = join(dir, "main.mjs");
+  writeFileSync(mainFile, source);
+  const templateEntry = (await import(pathToFileURL(mainFile).href)).default as unknown;
+  assert.equal(parseAir(templateEntry).ok, true);
 
-  assert.deepEqual(validateAuthoringConfig(template).errors, []);
-  const normalized = normalizeConfig(template);
+  const authoringConfig: Record<string, unknown> = {
+    schemaVersion: 2,
+    project: { entry: "./main.ts" },
+    video: { width: 1920, height: 1080, fps: 30 },
+  };
+  const configFile = join(dir, "cinecode.config.json");
+  writeFileSync(configFile, JSON.stringify(authoringConfig));
+
+  assert.deepEqual(validateAuthoringConfig(authoringConfig).errors, []);
+  const normalized = normalizeConfig(authoringConfig);
   assert.deepEqual(validateNormalizedConfig(normalized).errors, []);
   assert.equal(normalized.render.concurrency, "auto");
-  assert.deepEqual(validateConfig(normalized, file).errors, []);
+  assert.deepEqual(validateConfig(normalized, configFile).errors, []);
 });

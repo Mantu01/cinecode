@@ -28,6 +28,7 @@ export class VoiceCache {
     let entry: VoiceCacheEntry;
     try {
       entry = JSON.parse(raw) as VoiceCacheEntry;
+    // Note: handled: optional value absent; caller handles the fallback
     } catch {
       return null;
     }

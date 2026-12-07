@@ -36,9 +36,11 @@ if (existsSync(staticSrc)) {
   cpSync(staticSrc, path.join(distDir, "viewer"), { recursive: true });
 }
 
-// Generate JSON Schema from authoring Zod schema at build time
+// Generate JSON Schemas from Zod schemas at build time
 const { generateSchemaJson } = await import(pathToFileURL(path.join(emitDir, "config", "json-schema.js")).href);
 writeFileSync(path.join(pkgDir, "cinecode.schema.json"), generateSchemaJson());
+const { generateAirSchemaJson } = await import(pathToFileURL(path.join(emitDir, "ir", "schema.js")).href);
+writeFileSync(path.join(pkgDir, "cinecode.air.schema.json"), generateAirSchemaJson());
 
 try {
   const result = assertBuildOutput({ packageDir: pkgDir, emitDir, binEntries });

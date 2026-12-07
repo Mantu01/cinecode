@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import type { Composition } from "../../core/types/index.js";
+import { tryLoadAirEntry } from "./air-project.js";
 import { loadProjectContext, type ProjectContext } from "./project-context.js";
 import { createMediaCache } from "../../media/cache.js";
 import { createMediaResolver } from "../../media/index.js";
@@ -97,7 +98,7 @@ export class ProjectResolver {
 
   private async buildTargets(): Promise<readonly ResolvedTarget[]> {
     const resolution = await this.resolve();
-    if (resolution.mode === "file") {
+    if (resolution.mode === "file" || (resolution.manifest === null && resolution.compositions.length > 0)) {
       const selected = await this.selected();
       return selected.map((comp) => {
         const dur = (typeof comp.duration === "number" ? comp.duration : comp.contentDuration) ?? 0;
@@ -188,6 +189,9 @@ export class ProjectResolver {
     if (resolution.mode === "file") {
       return resolution.compositions.filter((composition) => composition.name === resolution.selection.id);
     }
+    if (resolution.manifest === null && resolution.compositions.length > 0) {
+      return resolution.compositions;
+    }
     const selection = resolution.selection;
     if (selection.kind === "all") {
       return Promise.all(selection.ids.map((id) => assembleTimelineComposition(resolution.manifest!, id)));
@@ -200,7 +204,9 @@ export class ProjectResolver {
 
   private async buildAll(): Promise<readonly Composition[]> {
     const resolution = await this.resolve();
-    if (resolution.mode === "file") return resolution.compositions;
+    if (resolution.mode === "file" || (resolution.manifest === null && resolution.compositions.length > 0)) {
+      return resolution.compositions;
+    }
     const project = resolution.manifest!;
     const timelines = await Promise.all(
       (project.manifest.timelines ?? []).map((entry) => assembleTimelineComposition(project, entry.id)),
@@ -257,6 +263,41 @@ export class ProjectResolver {
 
     const context = await loadProjectConfig(options, false);
     const { config } = context;
+
+    let airEntry: Awaited<ReturnType<typeof tryLoadAirEntry>> = null;
+    try {
+      airEntry = await tryLoadAirEntry(context, options.fresh);
+    } catch (error) {
+      if (!options.forValidation) {
+        manifestFailure(error, resolveEntryFile(config.project?.entry ?? "./main.ts", context.root));
+      }
+    }
+    if (airEntry) {
+      const pluginRegistry = new PluginRegistry();
+      setPluginRegistry(pluginRegistry);
+      await loadProjectPlugins(config, pluginRegistry, context.root);
+      const resolution: ProjectResolution = {
+        mode: "project",
+        root: context.root,
+        configPath: context.configPath,
+        config,
+        source: context.source,
+        context,
+        manifestPath: airEntry.entryPath,
+        manifest: null,
+        selection: { kind: "timeline", id: airEntry.composition.name, ids: [airEntry.composition.name] },
+        compositions: [airEntry.composition],
+        media: () => this.media(),
+        selected: () => this.selected(),
+        all: () => this.all(),
+        targets: () => this.targets(),
+        validateCompositions: () => this.validateCompositions(),
+        plugins: pluginRegistry.getAll(),
+        pluginRegistry,
+      };
+      this.resolved = resolution;
+      return resolution;
+    }
 
     let project: ManifestProject;
     try {

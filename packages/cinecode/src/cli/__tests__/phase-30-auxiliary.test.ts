@@ -2,8 +2,6 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { collectHealthReport } from "../shared/health/collect.js";
 import { parseVariantLabel, PREDEFINED_VARIANTS } from "../../pipeline/multiResolution.js";
-import { getBenchmarkHistoryPath } from "../commands/benchmark.js";
-import { buildStoryboardClips, storyboardToComposition, type Storyboard } from "../commands/story.js";
 import { drawPath, type PathSegment } from "../../renderer/shapes/draw.js";
 import { createDefaultTransform, type DrawContext } from "../../renderer/shapes/primitives.js";
 import { Canvas } from "@napi-rs/canvas";
@@ -31,37 +29,6 @@ describe("Phase 30: Auxiliary commands tell the truth", () => {
 
     assert.throws(() => parseVariantLabel("invalid-preset-xyz"), /Unknown variant/);
     assert.ok(PREDEFINED_VARIANTS["1080p"]);
-  });
-
-  it("benchmark isolates history outside cleanable cache", () => {
-    const histPath = getBenchmarkHistoryPath("/test-project");
-    assert.ok(!histPath.includes("/cache/"));
-    assert.ok(histPath.endsWith("history.json"));
-  });
-
-  it("storyboard rejects unregistered transitions and validates composition", () => {
-    const invalidBoard: Storyboard = {
-      title: "Bad Transition",
-      shots: [
-        { type: "scene", config: { type: "shape", shapeType: "rectangle" } },
-        { type: "transition", name: "fabricated-warp-transition" },
-      ],
-    };
-    assert.throws(() => buildStoryboardClips(invalidBoard), (err: unknown) => {
-      return (err as { code?: string }).code === "CC1002" || (err instanceof Error && err.message.includes("transition.name"));
-    });
-
-    const validBoard: Storyboard = {
-      title: "Good Transition",
-      shots: [
-        { type: "scene", config: { type: "shape", shapeType: "rectangle" } },
-        { type: "transition", name: "fade", duration: 1 },
-        { type: "text", content: "Valid" },
-      ],
-    };
-    const comp = storyboardToComposition(validBoard);
-    assert.equal(comp.name, "Good Transition");
-    assert.ok(Number(comp.duration) > 0);
   });
 
   it("shape drawPath handles 100,000 points without call stack overflow", () => {

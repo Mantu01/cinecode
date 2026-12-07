@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import type {
   CinecodeConfig,
   EncoderPreset,
@@ -6,67 +5,84 @@ import type {
   QualityPreset,
   QualitySetting,
   RenderConfig,
+  RenderContent,
   VideoCodec,
 } from "./types/config.js";
 import { codecPixFmt, STILL_FORMATS } from "./output-plan.js";
 import { createError, ErrorCode } from "../errors/codes.js";
 import { DEFAULT_IMAGES } from "../config/defaults.js";
 import { recordNote } from "../errors/degradations.js";
+import {
+  HARDWARE_ENCODER_SPECS,
+  HARDWARE_QUALITY_PROFILES,
+  isEncoderProbedAvailable,
+  isHardwareEncoderName,
+  pickHardwareBackend,
+  type EncoderBackend,
+  type HardwareVendor,
+  type HwProfile,
+  type ProbeVideoCodec,
+  type ResolvedContentType,
+} from "./hardware-specs.js";
 
-/** Which physical encoder family a codec runs on. */
-export type EncoderBackend = "software" | "nvenc" | "videotoolbox" | "qsv";
+export type { EncoderBackend };
 
+export type HardwareProberFn = (options?: { readonly cacheDir?: string }) => HwProfile;
+
+let registeredHardwareProber: HardwareProberFn | null = null;
+let registeredHwReset: (() => void) | null = null;
 let cachedHardwareAcceleration: EncoderBackend | null = null;
+
+export function registerHardwareProber(prober: HardwareProberFn, resetFn?: () => void): void {
+  registeredHardwareProber = prober;
+  registeredHwReset = resetFn ?? null;
+}
 
 export function resetHardwareAccelerationCache(): void {
   cachedHardwareAcceleration = null;
+  registeredHwReset?.();
 }
 
-function probeNvidia(): boolean {
-  try {
-    const out = execFileSync("nvidia-smi", ["--query-gpu=name", "--format=csv,noheader"], {
-      encoding: "utf-8",
-      stdio: ["ignore", "pipe", "ignore"],
-      windowsHide: true,
-      timeout: 2000,
-    });
-    return typeof out === "string" && out.trim().length > 0;
-  } catch {
-    return false;
+function toProbeCodec(codec: VideoCodec): ProbeVideoCodec | null {
+  if (codec === "h264" || codec === "h265" || codec === "av1") return codec;
+  return null;
+}
+
+export function detectHardwareAcceleration(options: { readonly cacheDir?: string; readonly codec?: VideoCodec } = {}): EncoderBackend {
+  if (!options.cacheDir && !options.codec && cachedHardwareAcceleration !== null) {
+    return cachedHardwareAcceleration;
   }
-}
-
-function probeVideotoolbox(): boolean {
-  if (process.platform !== "darwin") return false;
-  try {
-    const out = execFileSync("ffmpeg", ["-hide_banner", "-encoders"], {
-      encoding: "utf-8",
-      stdio: ["ignore", "pipe", "ignore"],
-      windowsHide: true,
-      timeout: 2000,
-    });
-    return typeof out === "string" && (out.includes("h264_videotoolbox") || out.includes("hevc_videotoolbox"));
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Detects available hardware encoders by probing the system once and caching the result.
- * Never guesses platform availability.
- */
-export function detectHardwareAcceleration(): EncoderBackend {
-  if (cachedHardwareAcceleration !== null) return cachedHardwareAcceleration;
 
   let backend: EncoderBackend = "software";
-  if (process.platform === "win32" || process.platform === "linux") {
-    if (probeNvidia()) backend = "nvenc";
-  } else if (process.platform === "darwin") {
-    if (probeVideotoolbox()) backend = "videotoolbox";
+  try {
+    if (!registeredHardwareProber) return "software";
+    const hwProfile = registeredHardwareProber({ cacheDir: options.cacheDir });
+    const probeCodec = options.codec ? toProbeCodec(options.codec) : "h264";
+    if (probeCodec) {
+      backend = pickHardwareBackend(hwProfile, probeCodec) ?? "software";
+    }
+  } catch { // Note: handled: hardware probe failure falls back safely to software backend
+    backend = "software";
   }
 
-  cachedHardwareAcceleration = backend;
+  if (!options.cacheDir && !options.codec) {
+    cachedHardwareAcceleration = backend;
+  }
   return backend;
+}
+
+export function resolveRenderContent(
+  content: RenderContent | undefined,
+  composition?: { readonly rootTimeline?: { readonly tracks?: readonly { readonly clips?: readonly { readonly type?: string }[] }[] } },
+): ResolvedContentType {
+  if (content === "graphics" || content === "footage") return content;
+  const tracks = composition?.rootTimeline?.tracks ?? [];
+  for (const track of tracks) {
+    for (const clip of track.clips ?? []) {
+      if (clip.type === "video") return "footage";
+    }
+  }
+  return "graphics";
 }
 
 export interface VideoEncoding {
@@ -139,15 +155,34 @@ export function normalizeQuality(setting: QualitySetting | undefined): QualityPr
 function backendFor(
   accel: HardwareAcceleration | EncoderBackend | undefined,
   codec: VideoCodec,
+  profile: QualityPreset,
+  cacheDir?: string,
 ): EncoderBackend {
-  if (codec === "prores" || codec === "ffv1" || codec === "utvideo") return "software";
-  if (!accel || accel === "off") return "software";
-  const detected = detectHardwareAcceleration();
-  if (accel === "auto") {
-    return detected;
-  }
-  if (accel === detected) {
-    return accel;
+  const probeCodec = toProbeCodec(codec);
+  if (!probeCodec) return "software";
+  if (!accel || accel === "off" || accel === "software") return "software";
+
+  try {
+    if (!registeredHardwareProber) return "software";
+    const hwProfile = registeredHardwareProber({ cacheDir });
+    if (accel === "auto") {
+      // Note: hardware encoders are default for draft and preview only; final/medium/lossless stay on software unless opted in.
+      if (profile !== "draft" && profile !== "preview") return "software";
+      return pickHardwareBackend(hwProfile, probeCodec) ?? "software";
+    }
+    if (isHardwareEncoderName(accel)) {
+      const spec = HARDWARE_ENCODER_SPECS.find((s) => s.encoder === accel);
+      if (spec && spec.codec === probeCodec && isEncoderProbedAvailable(hwProfile, spec.vendor, spec.codec)) {
+        return spec.vendor;
+      }
+      return "software";
+    }
+    const vendor = accel as HardwareVendor;
+    if (isEncoderProbedAvailable(hwProfile, vendor, probeCodec)) {
+      return vendor;
+    }
+  } catch { // Note: handled: hardware backend probe failure falls back safely to software
+    return "software";
   }
   return "software";
 }
@@ -156,6 +191,7 @@ export interface ResolveEncodingOptions {
   readonly render?: RenderConfig;
   /** Explicit override from the CLI (`--quality`). */
   readonly quality?: QualitySetting;
+  readonly cacheDir?: string;
 }
 
 /**
@@ -169,21 +205,22 @@ export function resolveVideoEncoding(options: ResolveEncodingOptions = {}): Vide
   const defaults = VIDEO_QUALITY_PROFILES[profile];
 
   const codec = render.codec ?? "h264";
-  const av1Defaults = codec === "av1" ? AV1_QUALITY_PROFILES[profile] : undefined;
-  const crf = clampCrf(render.crf ?? av1Defaults?.crf ?? defaults.crf, codec);
-  const preset = render.preset ?? defaults.preset;
+  const requestedAccel = render.hardwareAcceleration;
+  const chosenBackend = backendFor(requestedAccel, codec, profile, options.cacheDir);
+  if (
+    requestedAccel
+    && requestedAccel !== "off"
+    && requestedAccel !== "auto"
+    && chosenBackend === "software"
+  ) {
+    recordNote(`Hardware acceleration "${requestedAccel}" unavailable or not supported for codec "${codec}"; using software encoding`);
+  }
+
+  const hwDefaults = chosenBackend !== "software" ? HARDWARE_QUALITY_PROFILES[chosenBackend][profile] : undefined;
+  const av1Defaults = chosenBackend === "software" && codec === "av1" ? AV1_QUALITY_PROFILES[profile] : undefined;
+  const crf = clampCrf(render.crf ?? hwDefaults?.cq ?? av1Defaults?.crf ?? defaults.crf, codec);
+  const preset = (render.preset ?? hwDefaults?.preset ?? defaults.preset) as EncoderPreset;
   const pixFmt = codecPixFmt(codec);
-
-  // Auto-detect hardware acceleration when not explicitly configured
-  let backend: HardwareAcceleration | EncoderBackend | undefined = render.hardwareAcceleration;
-  if (backend === "auto" || backend === undefined) {
-    backend = detectHardwareAcceleration();
-  }
-
-  const chosenBackend = backendFor(backend, codec);
-  if (backend && backend !== "off" && chosenBackend === "software") {
-    recordNote(`Hardware acceleration "${backend}" unavailable or not supported for codec "${codec}"; using software encoding`);
-  }
 
   return {
     codec,
@@ -221,7 +258,7 @@ export function resolveImageEncoding(options: ResolveImageEncodingOptions = {}):
     throw createError(
       ErrorCode.CC1008,
       { format: "svg", supported: STILL_FORMATS.join(", ") },
-      { fixHint: "SVG is a vector export, not a raster still: run `cinecode export-svg` instead." },
+      { fixHint: `Unsupported still format "svg". Use one of: ${STILL_FORMATS.join(", ")}.` },
     );
   }
   return {

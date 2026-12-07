@@ -1,4 +1,4 @@
-import type { CinecodeConfig } from "../core/types/index.js";
+import type { CinecodeConfig, Composition } from "../core/types/index.js";
 import type { ManifestProject } from "../manifest/index.js";
 
 export type DevServerMode = "dev" | "preview";
@@ -20,6 +20,7 @@ export interface DevServerOptions {
   readonly allowNetwork?: boolean;
   readonly configPath: string;
   readonly mode?: DevServerMode;
+  readonly overrideComposition?: Composition;
 }
 
 export interface PreviewFrame {

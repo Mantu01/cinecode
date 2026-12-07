@@ -78,6 +78,7 @@ function collectStops(node: ParsedNode, parent: SvgGradient | undefined): SvgGra
     let color: Rgba;
     try {
       color = parseColor(colorValue);
+    // Note: handled: default value used when optional input is unreadable
     } catch {
       color = { r: 0, g: 0, b: 0, a: 1 };
     }

@@ -142,7 +142,7 @@ describe("Phase 35: Golden output visual integration tests", () => {
       { background: "transparent" },
     );
 
-    const result = await renderFrame(comp, 0, 0);
+    const result = await renderFrame(comp, 0, 0, { alpha: true });
     const outside = pixelAt(result.canvas, 48, 48);
     const center = pixelAt(result.canvas, 16, 16);
 

@@ -1,6 +1,7 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
-import type { EffectProcessor, EffectInput } from "./engine.js";
+import { defineEffect, getTempCanvas, type EffectProcessor, type EffectInput } from "./engine.js";
 import { parseColor } from "../renderer/color/parse.js";
+import { ZERO_MARGIN } from "../renderer/bounds/margins.js";
 
 export interface FilmBorderParams {
   mode?: "letterbox" | "pillarbox" | "cinema" | "vhs";
@@ -40,7 +41,7 @@ function filmBars(input: EffectInput, mode: string, barWidth: number, barColor: 
   if (borderRadius > 0 && half > 0) {
     drawRoundedActiveArea(ctx, input.width, input.height, barFill, borderRadius, half, horizontal);
   }
-  if (mode === "vhs") drawVhsOverlay(ctx, input.width, input.height);
+  if (mode === "vhs") drawVhsOverlay(ctx, input.width, input.height, input.time);
 }
 
 function computeCinemaBarWidth(width: number, height: number): number {
@@ -76,7 +77,7 @@ function drawRoundedActiveArea(
   ctx.restore();
 }
 
-function drawVhsOverlay(ctx: EffectInput["ctx"], width: number, height: number): void {
+function drawVhsOverlay(ctx: EffectInput["ctx"], width: number, height: number, time: number): void {
   ctx.save();
   ctx.globalAlpha = 0.06;
   ctx.fillStyle = "#ffffff";
@@ -85,7 +86,8 @@ function drawVhsOverlay(ctx: EffectInput["ctx"], width: number, height: number):
   }
   ctx.globalAlpha = 0.1;
   ctx.fillStyle = "#ffffff";
-  const band = Math.floor((Date.now() % 1000) / 1000 * height);
+  const phase = ((time % 1) + 1) % 1;
+  const band = Math.floor(phase * height);
   ctx.fillRect(0, band, width, 3);
   ctx.restore();
 }
@@ -130,24 +132,25 @@ interface BrightSpot {
 }
 
 function findBrightSpots(input: EffectInput): readonly BrightSpot[] {
-  const data = input.ctx.getImageData(0, 0, input.width, input.height).data;
-  const step = 8;
+  const step = 16;
+  const smallW = Math.max(1, Math.round(input.width / step));
+  const smallH = Math.max(1, Math.round(input.height / step));
+  const tmp = getTempCanvas(smallW, smallH, "flare-probe");
+  const tmpCtx = tmp.getContext("2d");
+  tmpCtx.clearRect(0, 0, smallW, smallH);
+  tmpCtx.drawImage(input.canvas, 0, 0, smallW, smallH);
+  const data = tmpCtx.getImageData(0, 0, smallW, smallH).data;
   const spots: BrightSpot[] = [];
-  const cellSize = Math.max(16, step * 2);
-  for (let y = step / 2; y < input.height; y += cellSize) {
-    for (let x = step / 2; x < input.width; x += cellSize) {
-      let brightest = 0;
-      for (let sy = -step; sy <= step; sy += step) {
-        for (let sx = -step; sx <= step; sx += step) {
-          const px = Math.max(0, Math.min(input.width - 1, Math.round(x + sx)));
-          const py = Math.max(0, Math.min(input.height - 1, Math.round(y + sy)));
-          const index = (py * input.width + px) * 4;
-          const luminance = 0.299 * data[index]! + 0.587 * data[index + 1]! + 0.114 * data[index + 2]!;
-          brightest = Math.max(brightest, luminance);
-        }
-      }
-      if (brightest > 180) {
-        spots.push({ x, y, brightness: Math.min(1, (brightest - 180) / 75) });
+  for (let sy = 0; sy < smallH; sy += 1) {
+    for (let sx = 0; sx < smallW; sx += 1) {
+      const index = (sy * smallW + sx) * 4;
+      const luminance = 0.299 * data[index]! + 0.587 * data[index + 1]! + 0.114 * data[index + 2]!;
+      if (luminance > 180) {
+        spots.push({
+          x: (sx + 0.5) * (input.width / smallW),
+          y: (sy + 0.5) * (input.height / smallH),
+          brightness: Math.min(1, (luminance - 180) / 75),
+        });
       }
     }
   }
@@ -207,9 +210,18 @@ function drawStarburst(
   }
 }
 
-export const filmBorderEffect: EffectProcessor = {
+export const filmBorderEffect: EffectProcessor = defineEffect({
   name: "film-border",
-  apply: (input, params) => {
+  cost: "light",
+  native: true,
+  params: {
+    mode: { default: "letterbox", type: "string" },
+    barWidth: { default: 0.1, type: "number" },
+    barColor: { default: "#000000", type: "string" },
+    borderRadius: { default: 0, type: "number" },
+  },
+  margin: () => ZERO_MARGIN,
+  process: (input, params) => {
     filmBorder(input, {
       mode: params.mode as "letterbox" | "pillarbox" | "cinema" | "vhs" | undefined,
       barWidth: params.barWidth as number | undefined,
@@ -217,11 +229,20 @@ export const filmBorderEffect: EffectProcessor = {
       borderRadius: params.borderRadius as number | undefined,
     });
   },
-};
+});
 
-export const anamorphicFlareEffect: EffectProcessor = {
+export const anamorphicFlareEffect: EffectProcessor = defineEffect({
   name: "anamorphic-flare",
-  apply: (input, params) => {
+  cost: "medium",
+  native: true,
+  margin: () => ZERO_MARGIN,
+  params: {
+    intensity: { default: 0.5, type: "number" },
+    direction: { default: "horizontal", type: "string" },
+    flareColor: { default: "#66aaff", type: "color" },
+    starPoints: { default: 4, type: "number" },
+  },
+  process: (input, params) => {
     anamorphicFlare(input, {
       intensity: params.intensity as number | undefined,
       direction: params.direction as "horizontal" | "vertical" | "both" | undefined,
@@ -229,5 +250,5 @@ export const anamorphicFlareEffect: EffectProcessor = {
       starPoints: params.starPoints as number | undefined,
     });
   },
-};
+});
 

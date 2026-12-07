@@ -16,7 +16,11 @@ import { createError, ErrorCode, FIX_HINTS, formatError, isCinecodeError, type C
 import { runReport, type MachineErrorRecord } from "./output/run-report.js";
 import { Reporter } from "./output/reporter.js";
 import { processStderr, processStdout, stderrIsTTY } from "./output/streams.js";
-import { setInvocationState, resetInvocationState } from "../observability/invocation-context.js";
+
+async function updateInvocationState(patch: { verbose?: boolean; noColor?: boolean; machine?: boolean; quiet?: boolean }): Promise<void> {
+  const { setInvocationState } = await import("../observability/invocation-context.js");
+  setInvocationState(patch);
+}
 
 import { preParseArgs } from "./parse/option-parser.js";
 
@@ -28,6 +32,10 @@ const GLOBAL_OPTIONS: ReadonlyArray<readonly [string, string]> = [
   ["--no-color", "Disable coloured output"],
   ["--verbose", "Verbose output"],
   ["--quiet", "Suppress progress and success output"],
+  ["--log-level <level>", "Log level (silent, error, warn, info, debug)"],
+  ["--events [path]", "Stream NDJSON progress events to stderr or file"],
+  ["--set <path=value>", "Override a config key (repeatable)"],
+  ["--licence", "Show licence information"],
 ];
 
 const PASSTHROUGH_TOKENS = new Set(["help", "version", "licence", "license"]);
@@ -95,48 +103,25 @@ function describeFailure(error: unknown): Failure {
   if (error instanceof CommanderError || error instanceof UsageError) {
     const rawMsg = error.message.replace(/^error:\s*/i, "");
     const coded = createError(ErrorCode.CC0001, { reason: rawMsg });
-    return {
-      exitCode: error instanceof CommanderError && error.exitCode === 0 ? EXIT_CODES.success : EXIT_CODES.usage,
-      error: { code: coded.code, message: coded.message, fixHint: coded.fixHint },
-      errorObject: coded,
-    };
+    return { exitCode: error instanceof CommanderError && error.exitCode === 0 ? EXIT_CODES.success : EXIT_CODES.usage, error: { code: coded.code, message: coded.message, fixHint: coded.fixHint }, errorObject: coded };
   }
   if (isCinecodeError(error)) {
     const rawIssues = (error as { issues?: readonly CinecodeError[] }).issues;
     return {
       exitCode: exitCodeForError(error.code),
       error: {
-        code: error.code,
-        message: error.message,
-        path: error.location?.file,
-        location: error.location,
-        fixHint: error.fixHint,
-        cause: error.cause instanceof Error ? error.cause.message : undefined,
-        issues: Array.isArray(rawIssues)
-          ? rawIssues.map((issue) => ({
-              code: issue.code,
-              message: issue.message,
-              location: issue.location,
-              fixHint: issue.fixHint,
-            }))
-          : undefined,
+        code: error.code, message: error.message, path: error.location?.file, location: error.location, fixHint: error.fixHint, cause: error.cause instanceof Error ? error.cause.message : undefined,
+        issues: Array.isArray(rawIssues) ? rawIssues.map((issue) => ({ code: issue.code, message: issue.message, location: issue.location, fixHint: issue.fixHint })) : undefined,
       },
       errorObject: error,
     };
   }
   if (isModuleError(error)) {
-    return {
-      exitCode: error.code === "USER_MODULE_UNSUPPORTED_SYNTAX" ? EXIT_CODES.environment : EXIT_CODES.validation,
-      error: { code: error.code, message: error.message, path: error.file, location: { file: error.file } },
-    };
+    return { exitCode: error.code === "USER_MODULE_UNSUPPORTED_SYNTAX" ? EXIT_CODES.environment : EXIT_CODES.validation, error: { code: error.code, message: error.message, path: error.file, location: { file: error.file } } };
   }
   const reason = error instanceof Error ? error.message : String(error);
   const wrapped = createError(ErrorCode.CC9001, { reason }, { cause: error });
-  return {
-    exitCode: EXIT_CODES.runtime,
-    error: { code: wrapped.code, message: wrapped.message, fixHint: wrapped.fixHint, cause: reason },
-    errorObject: wrapped,
-  };
+  return { exitCode: EXIT_CODES.runtime, error: { code: wrapped.code, message: wrapped.message, fixHint: wrapped.fixHint, cause: reason }, errorObject: wrapped };
 }
 
 function reportError(
@@ -180,9 +165,10 @@ interface RawGlobals {
 
 function scanRawGlobals(raw: readonly string[]): RawGlobals {
   const has = (flag: string): boolean => raw.some((arg) => arg === flag || arg === `${flag}=true`);
+  const noColorEnv = Boolean(process.env.NO_COLOR) && !process.env.FORCE_COLOR;
   return {
     json: has("--json"),
-    noColor: has("--no-color"),
+    noColor: has("--no-color") || noColorEnv,
     verbose: raw.some((arg) => arg === "--verbose" || arg === "-v"),
     quiet: has("--quiet"),
   };
@@ -229,16 +215,26 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
 
   const showAll = preParsed.globalOptions.all;
   const program = createProgram(showAll);
-  const noColor = preParsed.globalOptions.noColor;
+  const noColor = (preParsed.globalOptions.noColor || Boolean(process.env.NO_COLOR)) && !process.env.FORCE_COLOR;
+  if (preParsed.globalOptions.licence) {
+    reporter.writeRawStdout("Cinecode is MIT licensed.\n");
+    return EXIT_CODES.success;
+  }
   const machine = preParsed.globalOptions.json;
   const quiet = preParsed.globalOptions.quiet;
+  const isInformationalInvocation =
+    preParsed.globalOptions.help ||
+    preParsed.globalOptions.version ||
+    (preParsed.commandToken !== undefined && INFORMATIONAL_COMMANDS.has(preParsed.commandToken));
 
-  setInvocationState({
-    verbose: preParsed.globalOptions.verbose,
-    noColor,
-    machine,
-    quiet,
-  });
+  if (!isInformationalInvocation) {
+    await updateInvocationState({
+      verbose: preParsed.globalOptions.verbose,
+      noColor,
+      machine,
+      quiet,
+    });
+  }
 
   reporter.start("cinecode", machine);
   reporter.setQuiet(quiet);
@@ -304,10 +300,10 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
 
     if (spec) {
       reporter.describe(spec);
-      program.addCommand(describeCommand(buildCommanderCommand(spec, commandNames()), spec));
+      program.addCommand(describeCommand(buildCommanderCommand(spec, commandNames(), false), spec));
     } else if (token === "help") {
       const target = commandArgs[0] ? findCommand(commandArgs[0]) : undefined;
-      if (target) program.addCommand(describeCommand(buildCommanderCommand(target, commandNames()), target));
+      if (target) program.addCommand(describeCommand(buildCommanderCommand(target, commandNames(), false), target));
       else registerStubs(program);
     } else {
       registerStubs(program);
@@ -317,10 +313,10 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
 
     program.hook("preAction", async (_thisCommand, actionCommand) => {
       const opts = actionCommand.opts();
-      if (opts.verbose === true) setInvocationState({ verbose: true });
+      if (opts.verbose === true) await updateInvocationState({ verbose: true });
       if (applied.length > 0 && (opts.verbose === true || preParsed.globalOptions.verbose)) reporter.diagnostic(`cinecode: alias ${applied.join(", ")}`);
       if (opts.json === true || preParsed.globalOptions.json) {
-        setInvocationState({ machine: true });
+        await updateInvocationState({ machine: true });
         const { setJsonMode } = await import("../observability/logger.js");
         setJsonMode(true);
         jsonMode = true;
@@ -337,6 +333,9 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
     if (preParsed.globalOptions.all) executionTokens.push("--all");
     if (preParsed.globalOptions.help) executionTokens.push("--help");
     if (preParsed.globalOptions.version) executionTokens.push("--version");
+    if (preParsed.globalOptions.logLevel) executionTokens.push(`--log-level=${preParsed.globalOptions.logLevel}`);
+    if (preParsed.globalOptions.events !== undefined) executionTokens.push(preParsed.globalOptions.events === true ? "--events" : `--events=${preParsed.globalOptions.events}`);
+    for (const s of preParsed.globalOptions.set) executionTokens.push(`--set=${s}`);
     executionTokens.push(...commandArgs);
 
     await program.parseAsync(executionTokens);
@@ -364,9 +363,12 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
       const { setJsonMode } = await import("../observability/logger.js");
       setJsonMode(false);
     }
-    const { teardownPluginRegistry } = await import("../plugin/registry.js");
-    await teardownPluginRegistry().catch(() => undefined);
-    resetInvocationState();
+    if (!isInformationalInvocation) {
+      const { teardownPluginRegistry } = await import("../plugin/registry.js");
+      await teardownPluginRegistry().catch(() => undefined);
+      const { resetInvocationState } = await import("../observability/invocation-context.js");
+      resetInvocationState();
+    }
   }
 }
 

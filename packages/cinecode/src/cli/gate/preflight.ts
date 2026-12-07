@@ -161,7 +161,8 @@ export async function runPreflight(
   runRuntimeGuardStage();
 
   // Stage 2: Parse & Validate Command Options
-  const validatedOptions = validateCommandOptions(spec, rawOptions);
+  const optionBaseDir = typeof rawOptions.root === "string" && rawOptions.root.length > 0 ? path.resolve(rawOptions.root) : process.cwd();
+  const validatedOptions = validateCommandOptions(spec, rawOptions, optionBaseDir);
   const dryRun = validatedOptions.dryRun === true;
 
   // Stages 3-7: Single Project Resolution
@@ -179,9 +180,12 @@ export async function runPreflight(
   let resolution: ProjectResolution | undefined;
   let resolver: ProjectResolver | undefined;
 
-  if (spec.requiredProject) {
-    const fileArg = validatedOptions.file
-      ? String(validatedOptions.file)
+  const needsProject = spec.requiredProject && !(spec.name === "render" && validatedOptions.listPresets === true);
+
+  if (needsProject) {
+    const rawFile = validatedOptions.__raw_file ?? validatedOptions.file;
+    const fileArg = rawFile
+      ? String(rawFile)
       : ((spec.usage?.includes("[file]") || spec.usage?.includes("[entry]")) && typeof positionalArgs[0] === "string")
         ? positionalArgs[0]
         : undefined;
@@ -220,22 +224,24 @@ export async function runPreflight(
     // Report resolution to runReport and reporter
     reportResolution(resolution, validatedOptions.verbose === true);
 
-    // Expand targets deterministically from resolution
-    const rawTargets = await resolution.targets();
-    targets = rawTargets.map((t) => ({
-      id: t.id,
-      kind: t.kind === "image" || t.kind === "audio" ? "composition" : t.kind,
-      name: t.composition?.name ?? t.id,
-      width: t.geometry.width,
-      height: t.geometry.height,
-      fps: t.geometry.fps,
-      duration: t.geometry.duration,
-      composition: t.composition,
-    }));
+    // Note: validate collects target and composition errors itself across every entry
+    if (spec.name !== "validate") {
+      const rawTargets = await resolution.targets();
+      targets = rawTargets.map((t) => ({
+        id: t.id,
+        kind: t.kind === "image" || t.kind === "audio" ? "composition" : t.kind,
+        name: t.composition?.name ?? t.id,
+        width: t.geometry.width,
+        height: t.geometry.height,
+        fps: t.geometry.fps,
+        duration: t.geometry.duration,
+        composition: t.composition,
+      }));
+    }
   }
 
   // Sweep spools only for project-scoped commands, after the root is known, never on a dry run.
-  if (spec.requiredProject && mode !== "none" && !dryRun) {
+  if (needsProject && mode !== "none" && !dryRun) {
     sweepSpools(roots.cache);
   }
 

@@ -24,9 +24,13 @@ function clip(duration: number): string {
 
 function project(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "cinecode-duration-"));
-  writeFileSync(join(root, "cinecode.config.json"), JSON.stringify(CONFIG));
+  writeFileSync(join(root, "cinecode.json"), JSON.stringify(CONFIG));
   mkdirSync(join(root, "src"), { recursive: true });
-  for (const [name, content] of Object.entries(files)) writeFileSync(join(root, name), content);
+  for (const [name, content] of Object.entries(files)) {
+    const filePath = join(root, name);
+    mkdirSync(join(filePath, ".."), { recursive: true });
+    writeFileSync(filePath, content);
+  }
   return root;
 }
 
@@ -37,8 +41,8 @@ async function load(files: Record<string, string>) {
 
 test("a declared duration shorter than the content is rejected with both numbers and the frame loss", async () => {
   const { project: loaded } = await load({
-    "main.ts": 'export default { timelines: [{ id: "main", file: "./t.ts", duration: 2 }] };\n',
-    "t.ts": clip(5),
+    "main.ts": 'export default { timelines: [{ id: "main", file: "./src/t.ts", duration: 2 }] };\n',
+    "src/t.ts": clip(5),
   });
   await assert.rejects(assembleTimelineComposition(loaded, "main"), (error: any) => {
     assert.equal(error.code, ErrorCode.CC1010);
@@ -53,8 +57,8 @@ test("a declared duration shorter than the content is rejected with both numbers
 test("truncate: true accepts the cut and reports the dropped frames", async () => {
   runReport.reset();
   const { project: loaded } = await load({
-    "main.ts": 'export default { timelines: [{ id: "main", file: "./t.ts", duration: 2, truncate: true }] };\n',
-    "t.ts": clip(5),
+    "main.ts": 'export default { timelines: [{ id: "main", file: "./src/t.ts", duration: 2, truncate: true }] };\n',
+    "src/t.ts": clip(5),
   });
   const composition = await assembleTimelineComposition(loaded, "main");
   assert.equal(composition.duration, 2);
@@ -67,8 +71,8 @@ test("truncate: true accepts the cut and reports the dropped frames", async () =
 test("a declared duration longer than the content is allowed and noted", async () => {
   runReport.reset();
   const { project: loaded } = await load({
-    "main.ts": 'export default { timelines: [{ id: "main", file: "./t.ts", duration: 8 }] };\n',
-    "t.ts": clip(5),
+    "main.ts": 'export default { timelines: [{ id: "main", file: "./src/t.ts", duration: 8 }] };\n',
+    "src/t.ts": clip(5),
   });
   const composition = await assembleTimelineComposition(loaded, "main");
   assert.equal(composition.duration, 8);
@@ -78,8 +82,8 @@ test("a declared duration longer than the content is allowed and noted", async (
 
 test("a scene duration that disagrees with its content is rejected", async () => {
   const { project: loaded } = await load({
-    "main.ts": 'export default { scenes: [{ id: "intro", file: "./s.ts", duration: 2 }] };\n',
-    "s.ts": clip(5),
+    "main.ts": 'export default { scenes: [{ id: "intro", file: "./src/s.ts", duration: 2 }] };\n',
+    "src/s.ts": clip(5),
   });
   await assert.rejects(composeSceneComposition(loaded, "intro"), (error: any) => {
     assert.equal(error.code, ErrorCode.CC1010);
@@ -90,8 +94,8 @@ test("a scene duration that disagrees with its content is rejected", async () =>
 
 test("a mismatched scene is rejected when a timeline references it", async () => {
   const { project: loaded } = await load({
-    "main.ts": 'export default { timelines: [{ id: "main", sceneRefs: ["intro"] }], scenes: [{ id: "intro", file: "./s.ts", duration: 2 }] };\n',
-    "s.ts": clip(5),
+    "main.ts": 'export default { timelines: [{ id: "main", sceneRefs: ["intro"] }], scenes: [{ id: "intro", file: "./src/s.ts", duration: 2 }] };\n',
+    "src/s.ts": clip(5),
   });
   await assert.rejects(assembleTimelineComposition(loaded, "main"), (error: any) => {
     assert.match(error.message, /scene "intro"/);
@@ -101,24 +105,24 @@ test("a mismatched scene is rejected when a timeline references it", async () =>
 
 test("a timeline declaring both file and sceneRefs is rejected with both keys named", async () => {
   const root = project({
-    "main.ts": 'export default { timelines: [{ id: "main", file: "./t.ts", sceneRefs: ["a"] }], scenes: [{ id: "a", file: "./a.ts" }] };\n',
-    "t.ts": clip(1),
-    "a.ts": clip(1),
+    "main.ts": 'export default { timelines: [{ id: "main", file: "./src/t.ts", sceneRefs: ["a"] }], scenes: [{ id: "a", file: "./src/a.ts" }] };\n',
+    "src/t.ts": clip(1),
+    "src/a.ts": clip(1),
   });
   const result = await validateManifestDocument(
-    { timelines: [{ id: "main", file: "./t.ts", sceneRefs: ["a"] }], scenes: [{ id: "a", file: "./a.ts" }] },
+    { timelines: [{ id: "main", file: "./src/t.ts", sceneRefs: ["a"] }], scenes: [{ id: "a", file: "./src/a.ts" }] },
     { rootDir: root, manifestPath: join(root, "main.ts"), config },
   );
   assert.equal(result.valid, false);
-  const error = result.errors.find((candidate) => /both "file" and "sceneRefs"/.test(candidate.message));
+  const error = result.errors.find((candidate) => candidate.code === ErrorCode.CC3010);
   assert.ok(error, result.errors.map((candidate) => candidate.message).join("\n"));
-  assert.match(error.message, /remove either "file" or "sceneRefs"/);
+  assert.match(error.fixHint ?? "", /Remove "sceneRefs" from timeline/);
 });
 
 test("check surfaces the duration error before rendering", async () => {
   const root = project({
-    "main.ts": 'export default { timelines: [{ id: "main", file: "./t.ts", duration: 2 }] };\n',
-    "t.ts": clip(5),
+    "main.ts": 'export default { timelines: [{ id: "main", file: "./src/t.ts", duration: 2 }] };\n',
+    "src/t.ts": clip(5),
   });
   const chunks: string[] = [];
   const code = await runCli(["node", "cinecode", "check", "--root", root, "--json"], {
@@ -127,16 +131,17 @@ test("check surfaces the duration error before rendering", async () => {
   });
   assert.equal(code, 3, chunks.join(""));
   const report = JSON.parse(chunks.join(""));
-  const codes = (report.result.errors as Array<{ code: string }>).map((issue) => issue.code);
+  const issues = (report.result?.errors ?? report.issues) as Array<{ code: string }>;
+  const codes = issues.map((issue) => issue.code);
   assert.ok(codes.includes(ErrorCode.CC1010), codes.join(", "));
-  assert.match(JSON.stringify(report.result.errors), /declares duration 2s but its content runs 5s/);
+  assert.match(JSON.stringify(issues), /declares duration 2s but its content runs 5s/);
 });
 
 test("sequential scenes assemble back-to-back with the sum of their contents", async () => {
   const { project: loaded } = await load({
-    "main.ts": 'export default { timelines: [{ id: "main", sceneRefs: ["a", "b"] }], scenes: [{ id: "a", file: "./a.ts" }, { id: "b", file: "./b.ts" }] };\n',
-    "a.ts": clip(2),
-    "b.ts": clip(3),
+    "main.ts": 'export default { timelines: [{ id: "main", sceneRefs: ["a", "b"] }], scenes: [{ id: "a", file: "./src/a.ts" }, { id: "b", file: "./src/b.ts" }] };\n',
+    "src/a.ts": clip(2),
+    "src/b.ts": clip(3),
   });
   const composition = await assembleTimelineComposition(loaded, "main");
   assert.equal(composition.duration, 5);

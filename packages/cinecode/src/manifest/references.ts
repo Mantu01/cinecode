@@ -56,6 +56,15 @@ export function referenceWarnings(manifest: MainManifest): CinecodeError[] {
   for (const entry of manifest.images ?? []) report("image", entry.id, false, "generate");
   for (const entry of manifest.audio ?? []) report("audio", entry.id, graph.audio.has(entry.id.toLowerCase()), "generate");
   for (const entry of manifest.scenes ?? []) report("scene", entry.id, graph.scenes.has(entry.id.toLowerCase()), "render");
+  for (const entry of graph.overridden) {
+    warnings.push(
+      createError(
+        ErrorCode.CC3010,
+        { timeline: entry.timeline, scene: entry.scene },
+        { severity: "warning" },
+      ),
+    );
+  }
 
   return warnings;
 }

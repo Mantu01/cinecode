@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AudioBuffer } from "../audio/types.js";
 import { decodeAudioFile } from "../audio/decode.js";
+import { createError, ErrorCode } from "../errors/index.js";
 import type { TtsEngine, TtsOptions, TtsVoice } from "./engine.js";
 
 function run(command: string, args: readonly string[]): Promise<number> {
@@ -19,8 +20,8 @@ interface SystemCommandSpec {
   readonly buildArgs: (text: string, outputPath: string, options: TtsOptions) => string[];
 }
 
-function resolveCommand(): SystemCommandSpec | null {
-  if (process.platform === "darwin") {
+export function resolveSystemTtsCommand(platform: NodeJS.Platform = process.platform): SystemCommandSpec | null {
+  if (platform === "darwin") {
     return {
       command: "say",
       buildArgs: (text, outputPath, options) => {
@@ -29,7 +30,7 @@ function resolveCommand(): SystemCommandSpec | null {
       },
     };
   }
-  if (process.platform === "win32") {
+  if (platform === "win32") {
     return {
       command: "powershell",
       buildArgs: (text, outputPath, options) => {
@@ -44,27 +45,42 @@ function resolveCommand(): SystemCommandSpec | null {
       },
     };
   }
-  return {
-    command: "espeak",
-    buildArgs: (text, outputPath, options) => {
-      const speed = Math.max(80, Math.min(450, Math.round((options.speed ?? 1) * 160)));
-      return ["-s", String(speed), "-w", outputPath, text];
-    },
-  };
+  if (platform === "linux") {
+    return {
+      command: "espeak",
+      buildArgs: (text, outputPath, options) => {
+        const speed = Math.max(80, Math.min(450, Math.round((options.speed ?? 1) * 160)));
+        return ["-s", String(speed), "-w", outputPath, text];
+      },
+    };
+  }
+  return null;
 }
 
-export function createSystemTtsEngine(): TtsEngine {
-  const spec = resolveCommand();
+export function createSystemTtsEngine(platform: NodeJS.Platform = process.platform): TtsEngine {
+  const spec = resolveSystemTtsCommand(platform);
   return {
     name: "system",
     available: spec !== null,
     async synthesize(text: string, options: TtsOptions = {}): Promise<AudioBuffer> {
-      if (!spec) throw new Error("No system text-to-speech command is available on this platform.");
+      if (!spec) {
+        throw createError(
+          ErrorCode.CC5401,
+          { engine: "system", reason: `no system speech engine for platform "${platform}"` },
+          { fixHint: "Install espeak on Linux, use System.Speech on Windows, or use 'say' on macOS." },
+        );
+      }
       const directory = await mkdtemp(join(tmpdir(), "cinecode-tts-"));
       const outputPath = join(directory, "speech.wav");
       try {
         const code = await run(spec.command, spec.buildArgs(text, outputPath, options));
-        if (code !== 0) throw new Error(`System TTS command failed with exit code ${code}`);
+        if (code !== 0) {
+          throw createError(
+            ErrorCode.CC5401,
+            { engine: "system", reason: `command "${spec.command}" exited with code ${code}` },
+            { fixHint: `Ensure "${spec.command}" is installed and has an available speech voice.` },
+          );
+        }
         return decodeVoiceOutput(outputPath, options);
       } finally {
         await rm(directory, { recursive: true, force: true }).catch(() => undefined);

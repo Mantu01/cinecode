@@ -108,8 +108,8 @@ test("structured logger writes to stderr and respects log level", () => {
 });
 
 test("check-console-writes script confirms zero disallowed console writes in library modules", () => {
-  const scriptPath = path.join(pkgRoot, "scripts/check-console-writes.mjs");
+  const scriptPath = path.resolve(pkgRoot, "../../scripts/gate/console-writes.mjs");
   const output = execFileSync(process.execPath, [scriptPath], { encoding: "utf8" });
-  assert.match(output, /passed/);
-  assert.match(output, /zero violations/);
+  assert.match(output, /PASS:|passed/);
+  assert.match(output, /0 console writes|zero violations/);
 });

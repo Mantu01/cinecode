@@ -4,8 +4,9 @@ import { createContext, clearCanvas } from "./composite/engine.js";
 import { createEffectInput } from "../effects/engine.js";
 import { createEffectGraphOptimizer, type EffectBatchEntry } from "./postprocess/batch.js";
 import { createError, ErrorCode, type ErrorLocation } from "../errors/index.js";
+import { recordDegradation } from "../errors/degradations.js";
 import { getDefaultRenderRuntime } from "./runtime.js";
-import { computeClipSpan } from "../core/validation/index.js";
+import { computeClipSpan } from "../core/validation/timeline.js";
 import { getFallbackSession } from "./session.js";
 import type { RenderContext, ClipVisualInput } from "./engine-types.js";
 
@@ -56,9 +57,23 @@ export function unknownExtensionError(
   );
 }
 
+const PIXEL_EFFECT_PARAMS = new Set(["radius", "blurRadius", "size", "spread"]);
+
+function scaleEffectParams(params: Record<string, unknown>, scale: number): Record<string, unknown> {
+  if (scale === 1) return params;
+  const out: Record<string, unknown> = { ...params };
+  for (const key of Object.keys(out)) {
+    if (PIXEL_EFFECT_PARAMS.has(key) && typeof out[key] === "number") {
+      out[key] = Math.max(0.5, (out[key] as number) * scale);
+    }
+  }
+  return out;
+}
+
 export function applyEffects(canvas: Canvas, clip: VisualClip, context: RenderContext): Canvas {
   if (!clip.effects || clip.effects.length === 0) return canvas;
   const runtime = context.runtime ?? getDefaultRenderRuntime();
+  const scale = context.resolutionScale ?? 1;
   let current = canvas;
   for (const effectRef of clip.effects) {
     if (!isEffectActive(effectRef, context)) continue;
@@ -72,7 +87,7 @@ export function applyEffects(canvas: Canvas, clip: VisualClip, context: RenderCo
       );
     }
     const input = createEffectInput(current, createContext(current), context.time, context.seed);
-    effect.apply(input, effectRef.params ?? {});
+    effect.apply(input, scaleEffectParams(effectRef.params ?? {}, scale));
     current = input.canvas;
   }
   return current;
@@ -158,9 +173,10 @@ export function applyPostProcessing(
   seed: number,
 ): void {
   const config = composition.postProcessing;
-  if (!config || config.previewMode === true) return;
+  if (!config) return;
   const effects = config.effects;
   if (!effects || effects.length === 0) return;
+  const scale = context.resolutionScale ?? config.resolutionScale ?? 1;
   const entries: EffectBatchEntry[] = [];
   for (const definition of effects) {
     if (definition.enabled === false) continue;
@@ -172,7 +188,7 @@ export function applyPostProcessing(
         time: `${context.time.toFixed(3)}s (frame ${context.frame})`,
       });
     }
-    const params = definition.params ?? {};
+    const params = scaleEffectParams(definition.params ?? {}, scale);
     entries.push({
       name: definition.name,
       priority: definition.priority ?? 0,
@@ -182,9 +198,20 @@ export function applyPostProcessing(
   }
   if (entries.length === 0) return;
   const input = createEffectInput(ctx.canvas, ctx, context.time, seed);
+  const applied = new Set<EffectBatchEntry>();
   try {
-    createEffectGraphOptimizer().execute(input, entries);
-  } catch {
-    for (const entry of entries) entry.apply(input);
+    createEffectGraphOptimizer().execute(input, entries, (entry) => applied.add(entry));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    recordDegradation({
+      code: String(ErrorCode.CC9001),
+      what: "post-processing effect batch",
+      reason: `effect optimizer failed: ${message}`,
+      input: composition.name,
+      instead: `${entries.length - applied.size} effect(s) applied without fusion; ${applied.size} already-applied effect(s) skipped`,
+    });
+    for (const entry of entries) {
+      if (!applied.has(entry)) entry.apply(input);
+    }
   }
 }

@@ -42,15 +42,20 @@ function makeComposition(totalFrames = 10, width = 128, height = 128): Compositi
 test("worker pool statistics are per-job and do not accumulate across jobs", async () => {
   const dir = await mkdtemp(join(tmpdir(), "cinecode-p30-stats-"));
   const comp = makeComposition(6, 64, 64);
+  const manager1 = createWorkerManager({
+    concurrency: 1,
+    composition: comp,
+    seed: 42,
+    cacheDir: join(dir, "cache1"),
+  });
+  const manager2 = createWorkerManager({
+    concurrency: 1,
+    composition: comp,
+    seed: 42,
+    cacheDir: join(dir, "cache2"),
+  });
 
   try {
-    const manager1 = createWorkerManager({
-      concurrency: 1,
-      composition: comp,
-      seed: 42,
-      cacheDir: join(dir, "cache1"),
-    });
-
     const results1 = await manager1.processChunks(createChunks(6, 3));
     assert.equal(results1.length, 2);
     const stats1 = manager1.getStats();
@@ -61,13 +66,6 @@ test("worker pool statistics are per-job and do not accumulate across jobs", asy
     await manager1.terminate();
 
     // Second job in same process
-    const manager2 = createWorkerManager({
-      concurrency: 1,
-      composition: comp,
-      seed: 42,
-      cacheDir: join(dir, "cache2"),
-    });
-
     const results2 = await manager2.processChunks(createChunks(3, 3));
     assert.equal(results2.length, 1);
     const stats2 = manager2.getStats();
@@ -76,8 +74,9 @@ test("worker pool statistics are per-job and do not accumulate across jobs", asy
     assert.equal(stats2.transferredFrames, 3);
     assert.equal(stats2.failures, 0);
     assert.ok(stats2.renderDurationMs > 0);
-    await manager2.terminate();
   } finally {
+    await manager1.terminate();
+    await manager2.terminate();
     await rm(dir, { recursive: true, force: true });
   }
 });
@@ -85,22 +84,20 @@ test("worker pool statistics are per-job and do not accumulate across jobs", asy
 test("two identical renders produce byte-identical output with incremental reuse", async () => {
   const dir = await mkdtemp(join(tmpdir(), "cinecode-p30-bit-"));
   const comp = makeComposition(4, 64, 64);
+  const managerA = createWorkerManager({
+    concurrency: 1,
+    composition: comp,
+    seed: 123,
+    cacheDir: join(dir, "cacheA"),
+  });
+  const managerB = createWorkerManager({
+    concurrency: 1,
+    composition: comp,
+    seed: 123,
+    cacheDir: join(dir, "cacheB"),
+  });
 
   try {
-    const managerA = createWorkerManager({
-      concurrency: 1,
-      composition: comp,
-      seed: 123,
-      cacheDir: join(dir, "cacheA"),
-    });
-
-    const managerB = createWorkerManager({
-      concurrency: 1,
-      composition: comp,
-      seed: 123,
-      cacheDir: join(dir, "cacheB"),
-    });
-
     const resultsA = await managerA.processChunks(createChunks(4, 4));
     const resultsB = await managerB.processChunks(createChunks(4, 4));
 
@@ -114,10 +111,9 @@ test("two identical renders produce byte-identical output with incremental reuse
       const itemB = fB[i]!;
       assert.equal(Buffer.compare(itemA.buffer, itemB.buffer), 0, `frame ${i} differed between identical renders`);
     }
-
+  } finally {
     await managerA.terminate();
     await managerB.terminate();
-  } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });

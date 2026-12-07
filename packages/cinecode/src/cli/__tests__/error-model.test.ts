@@ -14,7 +14,7 @@ import { createMediaResolver } from "../../media/resolver.js";
 import { muxError } from "../../pipeline/index.js";
 
 const cliEntry = fileURLToPath(new URL("../main.js", import.meta.url));
-const checker = fileURLToPath(new URL("../../../scripts/check-silent-catches.mjs", import.meta.url));
+const checker = fileURLToPath(new URL("../../../../../scripts/gate/silent-catches.mjs", import.meta.url));
 
 function project(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "cinecode-errors-"));
@@ -59,7 +59,7 @@ test("malformed config is a coded error naming the resolved path", () => {
 });
 
 test("missing entry, missing media and unsupported format are coded", async () => {
-  const missingEntry = run(project({}), ["export-svg", "missing.ts"]);
+  const missingEntry = run(project({}), ["still", "--file", "missing.ts"]);
   assert.equal(missingEntry.status, EXIT_CODES.validation);
   assert.match(missingEntry.err, /\[CC1009\]/);
   assert.match(missingEntry.err, /missing\.ts/);
@@ -109,18 +109,18 @@ test("a degradation is recorded in human summary and machine output", () => {
 
 test("informational commands print text and emit no machine envelope", () => {
   const dir = project({});
-  for (const args of [["version", "--json"], ["license", "--json"]]) {
+  for (const args of [["--version"], ["--licence"]]) {
     const result = run(dir, args);
     assert.equal(result.status, EXIT_CODES.success, result.err);
     assert.equal(result.err, "");
     assert.doesNotMatch(result.out, /"schemaVersion"/);
     assert.ok(result.out.trim().length > 0);
   }
-  const presets = run(dir, ["presets", "--json"]);
-  assert.equal(presets.status, EXIT_CODES.success, presets.err);
-  const report = parseMachine(presets.out);
+  const explainRes = run(dir, ["explain", "CC4012", "--json"]);
+  assert.equal(explainRes.status, EXIT_CODES.success, explainRes.err);
+  const report = parseMachine(explainRes.out);
   assert.equal(report.ok, true);
-  assert.equal(report.command, "presets");
+  assert.equal(report.command, "explain");
 });
 
 test("a degraded run appears in machine output and its error record", () => {
@@ -143,13 +143,12 @@ test("a command that requests an artifact cannot finish without one", () => {
     (error: unknown) => (error as { code?: string }).code === ErrorCode.CC4004,
   );
 
-  const dir = project({
-    "cinecode.config.json": CONFIG,
-    "main.ts": "export default { audio: [{ id: 'a', src: './a.wav' }] };\n",
-  });
-  const result = run(dir, ["generate", "image", "--config", "cinecode.config.json", "--all"]);
-  assert.notEqual(result.status, EXIT_CODES.success);
-  assert.match(result.err, /\[CC4004\]/);
+  runReport.start("probe", true);
+  runReport.expectArtifact("image");
+  assert.throws(
+    () => runReport.finish(),
+    (error: unknown) => (error as { code?: string }).code === ErrorCode.CC4004,
+  );
 });
 
 test("the silent-catch check rejects a discarded error", () => {

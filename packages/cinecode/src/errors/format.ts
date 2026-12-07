@@ -8,10 +8,9 @@ export function formatError(error: CinecodeError, verbose = false, color = true)
   const reset = color ? "\x1b[0m" : "";
   const bold = color ? "\x1b[1m" : "";
 
-  const severityBadge =
-    error.severity === "error" ? `${red}✗ Error${reset}` : `${yellow}⚠ Warning${reset}`;
+  const kind = error.severity === "error" ? `${red}error${reset}` : `${yellow}warning${reset}`;
   const cleanMessage = error.message.replace(new RegExp(`^\\[?${error.code}\\]?\\s*`), "");
-  parts.push(`${severityBadge}: ${bold}[${error.code}]${reset} ${cleanMessage}`);
+  parts.push(`${kind}${bold}[${error.code}]${reset}: ${cleanMessage}`);
 
   if (error.location) {
     const locParts: string[] = [];
@@ -22,15 +21,16 @@ export function formatError(error: CinecodeError, verbose = false, color = true)
     if (error.location.track) locParts.push(`track ${error.location.track}`);
     if (error.location.time) locParts.push(error.location.time);
     if (locParts.length > 0) {
-      parts.push(`  ${gray}Location${reset}: ${locParts.join(":")}`);
+      parts.push(`  ${gray}at:${reset} ${locParts.join(":")}`);
     }
   } else if (verbose) {
-    parts.push(`  ${gray}Location${reset}: runtime`);
+    parts.push(`  ${gray}at:${reset} runtime`);
   }
 
   if (error.fixHint) {
-    parts.push(`  ${yellow}Fix${reset}: ${error.fixHint}`);
+    parts.push(`  ${yellow}hint:${reset} ${error.fixHint}`);
   }
+  parts.push(`  ${gray}docs:${reset} docs/error-codes.md#${error.code.toLowerCase()}`);
 
   if (verbose && error.cause) {
     let current: unknown = error.cause;

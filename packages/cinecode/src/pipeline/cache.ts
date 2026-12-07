@@ -1,4 +1,5 @@
-import { mkdir, readFile, rename, rm, readdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, open, readFile, rename, rm, readdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { recordDegradation } from "../errors/degradations.js";
 import { CACHE_FORMAT_VERSION } from "../contracts.js";
@@ -99,8 +100,12 @@ export class RenderCache {
     if (!entry) return null;
     try {
       const payload = await readFile(objectPath(this.cacheDir, entry.hash));
+      const offset = entry.offset ?? 0;
+      if (offset + entry.size > payload.length) {
+        throw new Error(`cached frame ${frameIndex} truncated (${payload.length} < ${offset + entry.size})`);
+      }
       if (entry.offset !== undefined) {
-        return payload.subarray(entry.offset, entry.offset + entry.size);
+        return payload.subarray(offset, offset + entry.size);
       }
       return payload;
     } catch (error) {
@@ -162,6 +167,12 @@ export class RenderCache {
     if (chunk.payloadHash) {
       try {
         const payload = await readFile(objectPath(this.cacheDir, chunk.payloadHash));
+        if (chunk.payloadSize !== undefined && payload.length !== chunk.payloadSize) {
+          throw new Error(`cached chunk size mismatch (${payload.length} !== ${chunk.payloadSize})`);
+        }
+        if (createHash("sha256").update(payload).digest("hex") !== chunk.payloadHash) {
+          throw new Error(`cached chunk checksum mismatch for ${chunk.payloadHash}`);
+        }
         const count = payload.readUInt32BE(0);
         const dataStart = 4 + count * 8;
         const frames: { index: number; buffer: Buffer }[] = [];
@@ -203,22 +214,30 @@ export class RenderCache {
     const index = await this.loadIndex(compositionHash);
     const storedFrames: number[] = [];
     const tableSize = 4 + frames.length * 8;
-    const payloadSize = tableSize + frames.reduce((sum, frame) => sum + frame.buffer.length, 0);
-    const payload = Buffer.alloc(payloadSize);
-    payload.writeUInt32BE(frames.length, 0);
-    let offset = tableSize;
+    const header = Buffer.allocUnsafe(tableSize);
+    header.writeUInt32BE(frames.length, 0);
+    const hasher = createHash("sha256");
     let tableIndex = 4;
+    let payloadSize = tableSize;
     for (const frame of frames) {
-      payload.writeInt32BE(frame.index, tableIndex);
-      payload.writeUInt32BE(frame.buffer.length, tableIndex + 4);
-      frame.buffer.copy(payload, offset);
-      offset += frame.buffer.length;
+      header.writeInt32BE(frame.index, tableIndex);
+      header.writeUInt32BE(frame.buffer.length, tableIndex + 4);
+      payloadSize += frame.buffer.length;
       tableIndex += 8;
     }
-    const payloadHash = deriveCacheKey(payload);
+    hasher.update(header);
+    for (const frame of frames) hasher.update(frame.buffer);
+    const payloadHash = hasher.digest("hex");
     const target = objectPath(this.cacheDir, payloadHash);
     await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, payload);
+    const temp = `${target}.${process.pid}.tmp`;
+    const fh = await open(temp, "w");
+    try {
+      await fh.writev([header, ...frames.map((f) => f.buffer)]);
+    } finally {
+      await fh.close();
+    }
+    await rename(temp, target);
     let dataOffset = tableSize;
     for (const frame of frames) {
       index.frames[String(frame.index)] = {
@@ -235,7 +254,7 @@ export class RenderCache {
       frames: storedFrames,
       timestamp: Date.now(),
       payloadHash,
-      payloadSize: payload.length,
+      payloadSize,
     };
     this.markDirty(compositionHash);
   }
@@ -302,15 +321,16 @@ export class RenderCache {
   }
 
   async getStats(): Promise<RenderCacheStats> {
-    const files = await this.listIndexFiles();
+    const diskHashes = (await this.listIndexFiles()).map((file) => file.slice(0, -5));
+    const hashes = Array.from(new Set([...diskHashes, ...this.indexes.keys()]));
     let totalFrames = 0;
     let sizeBytes = 0;
-    for (const file of files) {
-      const index = await this.loadIndex(file.slice(0, -5));
+    for (const hash of hashes) {
+      const index = await this.loadIndex(hash);
       totalFrames += Object.keys(index.frames).length;
       sizeBytes += Object.values(index.frames).reduce((sum, entry) => sum + entry.size, 0);
     }
-    return { entries: files.length, totalFrames, sizeBytes };
+    return { entries: hashes.length, totalFrames, sizeBytes };
   }
 
   async garbageCollect(options: CacheGcOptions = {}): Promise<CacheGcResult> {

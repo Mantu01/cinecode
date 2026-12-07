@@ -9,45 +9,36 @@ const canonicalDir = path.join(templatesRoot, "canonical");
 
 const CANONICAL_FILES = [
   ".gitignore",
-  "cinecode.config.ts",
+  "AGENTS.md",
   "jsconfig.json",
   "main.ts",
-  "media/README.md",
+  "media/.gitkeep",
   "output/.gitkeep",
   "package.json",
   "README.md",
-  "src/components/title-card.ts",
-  "src/scenes/intro.ts",
-  "src/timelines/main.ts",
   "tsconfig.json",
 ];
 
 const EXPECTED = {
   typescript: [
     ".gitignore",
-    "cinecode.config.ts",
+    "AGENTS.md",
     "main.ts",
-    "media/README.md",
+    "media/.gitkeep",
     "output/.gitkeep",
     "package.json",
     "README.md",
-    "src/components/title-card.ts",
-    "src/scenes/intro.ts",
-    "src/timelines/main.ts",
     "tsconfig.json",
   ],
   javascript: [
     ".gitignore",
-    "cinecode.config.js",
+    "AGENTS.md",
     "jsconfig.json",
     "main.js",
-    "media/README.md",
+    "media/.gitkeep",
     "output/.gitkeep",
     "package.json",
     "README.md",
-    "src/components/title-card.js",
-    "src/scenes/intro.js",
-    "src/timelines/main.js",
   ],
 };
 
@@ -113,48 +104,38 @@ function buildVariants() {
   const withExt = (rel, ext) => readCanonical(rel).replaceAll("{{EXT}}", ext);
   const shared = {
     ".gitignore": readCanonical(".gitignore"),
-    "README.md": readCanonical("README.md"),
-    "media/README.md": readCanonical("media/README.md"),
+    "AGENTS.md": readCanonical("AGENTS.md"),
+    "media/.gitkeep": readCanonical("media/.gitkeep"),
     "output/.gitkeep": readCanonical("output/.gitkeep"),
-    "src/components/title-card.ts": readCanonical("src/components/title-card.ts"),
   };
 
   const tsconfig = readCanonical("tsconfig.json");
   const jsconfig = readCanonical("jsconfig.json");
 
-  const jsSyntaxCheck = ["main.js", "src/scenes/intro.js", "src/timelines/main.js", "src/components/title-card.js"]
-    .map((file) => `node --check ${file}`)
-    .join(" && ");
-  const jsPkg = JSON.parse(readCanonical("package.json").replaceAll("{{TYPECHECK_SCRIPT}}", jsSyntaxCheck));
+  const jsPkg = JSON.parse(readCanonical("package.json").replaceAll("{{TYPECHECK_SCRIPT}}", "node --check main.js"));
   delete jsPkg.devDependencies?.typescript;
   delete jsPkg.devDependencies?.["typescript-eslint"];
 
   const typescript = {
     ".gitignore": shared[".gitignore"],
-    "cinecode.config.ts": withExt("cinecode.config.ts", "ts"),
+    "AGENTS.md": shared["AGENTS.md"],
     "main.ts": withExt("main.ts", "ts"),
     "package.json": readCanonical("package.json").replaceAll("{{TYPECHECK_SCRIPT}}", "tsc --noEmit"),
     "tsconfig.json": tsconfig,
-    "README.md": shared["README.md"],
-    "media/README.md": shared["media/README.md"],
+    "README.md": readCanonical("README.md"),
+    "media/.gitkeep": shared["media/.gitkeep"],
     "output/.gitkeep": shared["output/.gitkeep"],
-    "src/components/title-card.ts": shared["src/components/title-card.ts"],
-    "src/scenes/intro.ts": withExt("src/scenes/intro.ts", "ts"),
-    "src/timelines/main.ts": withExt("src/timelines/main.ts", "ts"),
   };
 
   const javascript = {
     ".gitignore": shared[".gitignore"],
-    "cinecode.config.js": withExt("cinecode.config.ts", "js"),
+    "AGENTS.md": shared["AGENTS.md"],
     "main.js": withExt("main.ts", "js"),
     "package.json": JSON.stringify(jsPkg, null, 2) + "\n",
     "jsconfig.json": jsconfig,
-    "README.md": shared["README.md"],
-    "media/README.md": shared["media/README.md"],
+    "README.md": readCanonical("README.md"),
+    "media/.gitkeep": shared["media/.gitkeep"],
     "output/.gitkeep": shared["output/.gitkeep"],
-    "src/components/title-card.js": shared["src/components/title-card.ts"],
-    "src/scenes/intro.js": withExt("src/scenes/intro.ts", "js"),
-    "src/timelines/main.js": withExt("src/timelines/main.ts", "js"),
   };
 
   return { typescript, javascript };

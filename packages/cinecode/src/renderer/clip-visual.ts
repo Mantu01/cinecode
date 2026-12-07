@@ -20,9 +20,9 @@ export async function drawImageClip(
   },
   bounds: Rect,
   params: ShapeDrawParams,
-  _context: RenderContext,
+  context: RenderContext,
 ): Promise<void> {
-  const imgCanvas = await loadCachedImage(clip.src);
+  const imgCanvas = await loadCachedImage(clip.src, context.session);
   const imgWidth = imgCanvas.width;
   const imgHeight = imgCanvas.height;
 

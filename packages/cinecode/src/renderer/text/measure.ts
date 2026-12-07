@@ -1,5 +1,6 @@
 import { Canvas } from "@napi-rs/canvas";
 import type { SKRSContext2D } from "@napi-rs/canvas";
+import { graphemes } from "./segment.js";
 
 export interface TextMeasureStyle {
   readonly fontFamily?: string;
@@ -7,6 +8,7 @@ export interface TextMeasureStyle {
   readonly fontStyle?: string;
   readonly fontSize: number;
   readonly letterSpacing?: number;
+  readonly lang?: string;
 }
 
 export interface TextLetter {
@@ -41,9 +43,10 @@ export function measureTextWidth(text: string, style: TextMeasureStyle): number 
   const ctx = context();
   ctx.font = fontString(style);
   const spacing = style.letterSpacing ?? 0;
+  const clusters = graphemes(text, style.lang);
   let width = 0;
-  for (const ch of text) width += ctx.measureText(ch).width + spacing;
-  if (text.length > 0) width -= spacing;
+  for (const ch of clusters) width += ctx.measureText(ch).width + spacing;
+  if (clusters.length > 0) width -= spacing;
   return width;
 }
 
@@ -53,7 +56,7 @@ export function layoutTextLetters(word: string, style: TextMeasureStyle): TextLe
   const spacing = style.letterSpacing ?? 0;
   const letters: TextLetter[] = [];
   let x = 0;
-  for (const ch of word) {
+  for (const ch of graphemes(word, style.lang)) {
     const width = ctx.measureText(ch).width;
     letters.push({ ch, x, width, center: x + width / 2 });
     x += width + spacing;

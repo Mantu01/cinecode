@@ -1,5 +1,4 @@
 import { recordNote } from "../../errors/degradations.js";
-import { setDiagnosticNoteSink } from "../../observability/notes.js";
 import { MACHINE_SCHEMA_VERSION } from "../../contracts.js";
 import { Reporter } from "./reporter.js";
 import type {
@@ -26,10 +25,16 @@ export type MachineReport = MachineEnvelope;
 export class RunReport {
   private activeReporter: Reporter | undefined = undefined;
 
-  constructor(registerGlobalSink = false) {
-    if (registerGlobalSink) {
+  private sinkRegistered = false;
+
+  constructor(private readonly registerGlobalSink = false) {}
+
+  private ensureNoteSink(): void {
+    if (!this.registerGlobalSink || this.sinkRegistered) return;
+    this.sinkRegistered = true;
+    void import("../../observability/notes.js").then(({ setDiagnosticNoteSink }) => {
       setDiagnosticNoteSink((message) => this.getReporter().note(message));
-    }
+    });
   }
 
   setReporter(reporter: Reporter): void {
@@ -48,6 +53,7 @@ export class RunReport {
   }
 
   start(command: string, machine = false): void {
+    this.ensureNoteSink();
     this.getReporter().start(command, machine);
   }
 

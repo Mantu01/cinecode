@@ -1,6 +1,8 @@
 import type { EffectInput, EffectProcessor } from "./engine.js";
-import { defineEffect, getData, putData } from "./engine.js";
+import { defineEffect } from "./engine.js";
+import { getPooledByteBuffer, withFramePixels } from "./kernels/index.js";
 import { parseColor } from "../renderer/color/parse.js";
+import { uniformMargin } from "../renderer/bounds/margins.js";
 
 export type NeonGlowMode = "radial" | "directional";
 
@@ -168,36 +170,35 @@ export function neonGlow(input: EffectInput, params: NeonGlowParams): void {
   const mode = params.mode ?? "radial";
   const glowRgb = parseGlowColor(params.glowColor ?? "#00ffff");
 
-  const data = getData(input);
-  const { width, height } = input;
-  const field = computeEdgeField(data, width, height);
-  const mask = new Uint8ClampedArray(width * height);
-  for (let i = 0; i < mask.length; i++) {
-    mask[i] = field.magnitude[i]! > threshold ? clampByte(field.magnitude[i]!) : 0;
-  }
-
-  const glow = mode === "directional"
-    ? traceDirectionalGlow(field, threshold, width, height, glowWidth, glowIntensity)
-    : traceGlow(mask, width, height, glowWidth, glowIntensity);
-
-  for (let i = 0, pixel = 0; i < data.length; i += 4, pixel++) {
-    const edge = mask[pixel]! / 255;
-    const glowValue = glow[pixel]!;
-    for (let channel = 0; channel < 3; channel++) {
-      const source = data[i + channel]!;
-      const edgeBoost = source * (1 - edgeIntensity) + edge * 255 * edgeIntensity;
-      const target = glowRgb[channel]! * glowValue;
-      data[i + channel] = 255 - ((255 - edgeBoost) * (255 - target)) / 255;
+  withFramePixels(input, (data, width, height) => {
+    const field = computeEdgeField(data, width, height);
+    const mask = getPooledByteBuffer(width * height, "neon-mask");
+    for (let i = 0; i < mask.length; i++) {
+      mask[i] = field.magnitude[i]! > threshold ? clampByte(field.magnitude[i]!) : 0;
     }
-  }
 
-  putData(input, data);
+    const glow = mode === "directional"
+      ? traceDirectionalGlow(field, threshold, width, height, glowWidth, glowIntensity)
+      : traceGlow(mask, width, height, glowWidth, glowIntensity);
+
+    for (let i = 0, pixel = 0; i < data.length; i += 4, pixel++) {
+      const edge = mask[pixel]! / 255;
+      const glowValue = glow[pixel]!;
+      for (let channel = 0; channel < 3; channel++) {
+        const source = data[i + channel]!;
+        const edgeBoost = source * (1 - edgeIntensity) + edge * 255 * edgeIntensity;
+        const target = glowRgb[channel]! * glowValue;
+        data[i + channel] = 255 - ((255 - edgeBoost) * (255 - target)) / 255;
+      }
+    }
+  });
 }
 
 function parseGlowColor(color: string): [number, number, number] {
   try {
     const parsed = parseColor(color);
     return [parsed.r, parsed.g, parsed.b];
+  // Note: handled: documented fallback value
   } catch {
     return [0, 255, 255];
   }
@@ -213,6 +214,8 @@ function clampByte(value: number): number {
 
 export const neonGlowEffect: EffectProcessor = defineEffect({
   name: "neon-glow",
+  cost: "heavy",
+  native: false,
   params: {
     threshold: { default: 30, type: "number" },
     glowWidth: { default: 8, type: "number" },
@@ -220,6 +223,10 @@ export const neonGlowEffect: EffectProcessor = defineEffect({
     glowIntensity: { default: 0.8, type: "number" },
     edgeIntensity: { default: 0.3, type: "number" },
     mode: { default: "radial", type: "string" },
+  },
+  margin: (params) => {
+    const width = Math.max(0, Math.min(64, Math.round(Number(params.glowWidth ?? 8))));
+    return uniformMargin(width * 3);
   },
   process: (input, params) => {
     neonGlow(input, {

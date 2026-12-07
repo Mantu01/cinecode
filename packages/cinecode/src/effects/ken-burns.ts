@@ -1,5 +1,6 @@
 import type { EffectInput, EffectProcessor } from "./engine.js";
-import { defineEffect, getData, putData } from "./engine.js";
+import { defineEffect, getTempCanvas } from "./engine.js";
+import { uniformMargin } from "../renderer/bounds/margins.js";
 import { cubicBezier } from "../core/easing/curve.js";
 
 export type KenBurnsInterpolation = "bilinear" | "bicubic";
@@ -123,84 +124,40 @@ export function kenBurnsViewport(
   };
 }
 
-function sampleBilinear(
-  data: Uint8ClampedArray,
-  width: number,
-  height: number,
-  x: number,
-  y: number,
-  channel: number,
-): number {
-  const x0 = Math.max(0, Math.min(width - 1, Math.floor(x)));
-  const y0 = Math.max(0, Math.min(height - 1, Math.floor(y)));
-  const x1 = Math.min(width - 1, x0 + 1);
-  const y1 = Math.min(height - 1, y0 + 1);
-  const fx = Math.max(0, Math.min(1, x - x0));
-  const fy = Math.max(0, Math.min(1, y - y0));
-  const top = (data[(y0 * width + x0) * 4 + channel] ?? 0) * (1 - fx) + (data[(y0 * width + x1) * 4 + channel] ?? 0) * fx;
-  const bottom = (data[(y1 * width + x0) * 4 + channel] ?? 0) * (1 - fx) + (data[(y1 * width + x1) * 4 + channel] ?? 0) * fx;
-  return top * (1 - fy) + bottom * fy;
-}
-
-function cubicWeight(distance: number): number {
-  const absolute = Math.abs(distance);
-  if (absolute <= 1) return 1.5 * absolute ** 3 - 2.5 * absolute ** 2 + 1;
-  if (absolute < 2) return -0.5 * absolute ** 3 + 2.5 * absolute ** 2 - 4 * absolute + 2;
-  return 0;
-}
-
-function sampleBicubic(
-  data: Uint8ClampedArray,
-  width: number,
-  height: number,
-  x: number,
-  y: number,
-  channel: number,
-): number {
-  const baseX = Math.floor(x);
-  const baseY = Math.floor(y);
-  let value = 0;
-  let totalWeight = 0;
-  for (let offsetY = -1; offsetY <= 2; offsetY += 1) {
-    for (let offsetX = -1; offsetX <= 2; offsetX += 1) {
-      const sampleX = Math.max(0, Math.min(width - 1, baseX + offsetX));
-      const sampleY = Math.max(0, Math.min(height - 1, baseY + offsetY));
-      const weight = cubicWeight(x - (baseX + offsetX)) * cubicWeight(y - (baseY + offsetY));
-      value += (data[(sampleY * width + sampleX) * 4 + channel] ?? 0) * weight;
-      totalWeight += weight;
-    }
-  }
-  return totalWeight > 0 ? value / totalWeight : 0;
-}
-
 export function applyKenBurns(input: EffectInput, params: KenBurnsParams = {}): void {
-  const source = getData(input);
-  const sourceCopy = new Uint8ClampedArray(source);
+  if (input.width <= 0 || input.height <= 0) return;
   const progress = params.progress ?? (params.durationSeconds && params.durationSeconds > 0 ? input.time / params.durationSeconds : input.time);
   const state = evaluateKenBurns(params, Math.max(0, Math.min(1, progress)));
   const viewport = kenBurnsViewport(state, input.width, input.height);
-  const interpolation = params.interpolation ?? "bicubic";
-  const output = source;
 
-  for (let y = 0; y < input.height; y += 1) {
-    const sourceY = viewport.top + ((y + 0.5) / input.height) * viewport.height;
-    for (let x = 0; x < input.width; x += 1) {
-      const sourceX = viewport.left + ((x + 0.5) / input.width) * viewport.width;
-      const index = (y * input.width + x) * 4;
-      for (let channel = 0; channel < 4; channel += 1) {
-        output[index + channel] = Math.max(0, Math.min(255, Math.round(
-          interpolation === "bicubic"
-            ? sampleBicubic(sourceCopy, input.width, input.height, sourceX, sourceY, channel)
-            : sampleBilinear(sourceCopy, input.width, input.height, sourceX, sourceY, channel),
-        )));
-      }
-    }
-  }
-  putData(input, output);
+  const tmp = getTempCanvas(input.width, input.height, "ken-burns");
+  const tmpCtx = tmp.getContext("2d");
+  tmpCtx.clearRect(0, 0, input.width, input.height);
+  tmpCtx.drawImage(input.canvas, 0, 0);
+
+  input.ctx.save();
+  input.ctx.imageSmoothingEnabled = true;
+  input.ctx.imageSmoothingQuality = params.interpolation === "bilinear" ? "medium" : "high";
+  input.ctx.globalCompositeOperation = "copy";
+  input.ctx.drawImage(
+    tmp,
+    viewport.left,
+    viewport.top,
+    viewport.width,
+    viewport.height,
+    0,
+    0,
+    input.width,
+    input.height,
+  );
+  input.ctx.restore();
 }
 
 export const kenBurnsEffect: EffectProcessor = defineEffect({
   name: "ken-burns",
+  cost: "light",
+  native: true,
+  margin: () => uniformMargin(0),
   params: {
     preset: { default: "zoom-in-center", type: "string" },
     interpolation: { default: "bicubic", type: "string" },

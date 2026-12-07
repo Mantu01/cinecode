@@ -1,5 +1,6 @@
 import type { ProjectResolution } from "../../resolve/project-resolver.js";
 import { collectBinariesHealth } from "./binaries.js";
+import { collectColorHealth } from "./color.js";
 import { collectConfigHealth } from "./config.js";
 import { collectEncodersHealth } from "./encoders.js";
 import { collectFontsHealth } from "./fonts.js";
@@ -26,13 +27,15 @@ export async function collectHealthReport(
     notes.push("No project found in current directory; running global environment checks only.");
   }
 
+  const cacheDir = options.cacheDir ?? resolution?.context.roots.cache;
   const runtime = collectRuntimeHealth(issues);
-  const binaries = collectBinariesHealth(config, projectRoot, issues);
+  const binaries = collectBinariesHealth(config, projectRoot, issues, cacheDir);
   const encoders = collectEncodersHealth(binaries.ffmpeg, config, isProject, options.requiredCodec, issues);
   const hardware = collectHardwareHealth();
   const fonts = await collectFontsHealth(config, projectRoot, isProject, issues);
   const roots = await collectRootsHealth(resolution);
   const configSection = collectConfigHealth(resolution, issues);
+  const color = collectColorHealth(config);
   const manifest = collectManifestHealth(resolution, issues);
   const resources = await collectResourcesHealth(resolution, projectRoot, options.cacheDir, issues);
   const preview = await collectPreviewHealth(issues);
@@ -46,6 +49,7 @@ export async function collectHealthReport(
     fonts,
     roots,
     configSection,
+    color,
     manifest,
     resources.section,
     preview.section,
@@ -63,6 +67,7 @@ export async function collectHealthReport(
       fonts,
       roots,
       config: configSection,
+      color,
       manifest,
       resources: resources.section,
       preview: preview.section,
@@ -82,6 +87,10 @@ export async function collectHealthReport(
       version: binaries.ffmpeg?.version ?? "not found",
       path: binaries.ffmpeg?.path ?? "",
       provenance: binaries.ffmpeg?.provenance,
+      licence: binaries.ffmpeg?.buildInfo?.license ?? (binaries.ffmpeg?.provenance === "package" ? "GPL-3.0-or-later (separate binary)" : "external"),
+      ...(binaries.ffmpeg?.buildInfo ? { buildInfo: binaries.ffmpeg.buildInfo } : {}),
+      hardwareEncoders: binaries.capabilities?.hardwareEncoders ?? [],
+      svtAv1: binaries.capabilities?.keyEncoders.svtAv1 ?? false,
       h264: encoders.h264,
       hevc: encoders.hevc,
       av1: encoders.av1,

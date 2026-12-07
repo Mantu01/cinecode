@@ -61,6 +61,13 @@ verify-cache
 artifacts
 test-output
 *.tsbuildinfo
+/release-report.md
+/cinecode.sbom.json
+junit.xml
+*.junit.xml
+.tmp-*
+apps/docs/.astro
+apps/docs/dist
 packages/*/templates/*/node_modules
 packages/*/templates/*/dist
 packages/*/templates/*/.cinecode

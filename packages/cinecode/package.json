@@ -71,6 +71,8 @@
     "./pdf": { "types": "./dist/esm/pdf/index.d.ts", "import": "./dist/esm/pdf/index.js" },
     "./dataviz": { "types": "./dist/esm/dataviz/index.d.ts", "import": "./dist/esm/dataviz/index.js" },
     "./subtitles": { "types": "./dist/esm/subtitles/index.d.ts", "import": "./dist/esm/subtitles/index.js" },
+    "./authoring": { "types": "./dist/esm/authoring/index.d.ts", "import": "./dist/esm/authoring/index.js" },
+    "./ir": { "types": "./dist/esm/ir/index.d.ts", "import": "./dist/esm/ir/index.js" },
     "./package.json": "./package.json"
   },
   "bin": {
@@ -83,6 +85,7 @@
   "files": [
     "dist/",
     "cinecode.schema.json",
+    "cinecode.air.schema.json",
     "README.md",
     "CHANGELOG.md",
     "THIRD_PARTY_NOTICES.md",
@@ -91,15 +94,16 @@
   "sideEffects": false,
   "scripts": {
     "build": "node ./scripts/build.mjs",
+    "build:test": "node ./scripts/ensure-version.mjs && tsc -p tsconfig.test.json",
+    "test": "npm run build:test && node ../../scripts/run-tests.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint src"
   },
   "dependencies": {
-    "@ffmpeg-installer/ffmpeg": "^1.1.0",
-    "@ffprobe-installer/ffprobe": "^2.1.2",
-    "@napi-rs/canvas": "^1.0.11",
+    "@napi-rs/canvas": "1.2.1",
     "commander": "^15.0.0",
     "earcut": "^3.2.4",
+    "harfbuzzjs": "^1.6.4",
     "opentype.js": "^2.0.0",
     "pdf-lib": "^1.17.1",
     "picocolors": "^1.1.1",
@@ -107,6 +111,15 @@
     "svg-parser": "^2.1.0",
     "svgo": "^4.1.0",
     "zod": "^4.6.7"
+  },
+  "optionalDependencies": {
+    "@cinecode/ffmpeg-darwin-arm64": "workspace:*",
+    "@cinecode/ffmpeg-darwin-x64": "workspace:*",
+    "@cinecode/ffmpeg-linux-arm64": "workspace:*",
+    "@cinecode/ffmpeg-linux-x64": "workspace:*",
+    "@cinecode/ffmpeg-win32-x64": "workspace:*",
+    "@cinecode/fonts-core": "workspace:*",
+    "@cinecode/fonts-cjk": "workspace:*"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",

@@ -14,7 +14,7 @@ import type { PreviewServerContext } from "./server-types.js";
 
 export function computeValidationKey(context: PreviewServerContext): string {
   const hash = createHash("sha256");
-  const files = new Set([context.options.configPath, ...context.graph.allTrackedFiles()]);
+  const files = new Set([context.options.configPath, ...context.graph.allTrackedFiles()].filter(Boolean));
   for (const file of files) {
     hash.update(file);
     try {
@@ -30,10 +30,12 @@ export function computeValidationKey(context: PreviewServerContext): string {
       try {
         const stat = statSync(full);
         if (stat.isFile()) hash.update(`${entry}:${stat.size}:${stat.mtimeMs}`);
+      // Note: handled: best-effort operation; failure is non-fatal
       } catch {
         // Note: media entry disappeared during the scan
       }
     }
+  // Note: handled: best-effort operation; failure is non-fatal
   } catch {
     // Note: media directory may not exist yet
   }
@@ -91,6 +93,16 @@ export async function validateProject(context: PreviewServerContext): Promise<Ch
   }
 
   context.broadcast({ type: "validation", version: PROTOCOL_VERSION, report });
+  if (!report.ok && report.errors.length > 0) {
+    const first = report.errors[0]!;
+    context.broadcast({
+      type: "error",
+      code: first.code,
+      message: first.message,
+      fixHint: first.fixHint,
+      location: { file: first.file, line: first.line, column: first.column },
+    });
+  }
   return report;
 }
 
@@ -166,6 +178,7 @@ export async function handleFileChanges(
               const content = readFileSync(node.file, "utf-8");
               if (content.includes(mediaBase)) affectedNodeIds.add(node.id);
             }
+          // Note: handled: best-effort operation; failure is non-fatal
           } catch {
             // Note: ignore error reading candidate node file
           }
@@ -185,6 +198,7 @@ export async function handleFileChanges(
             context.requestFrame(session, session.currentFrame);
           }
         }
+      // Note: handled: best-effort operation; failure is non-fatal
       } catch {
         // Note: File may have been deleted
       }

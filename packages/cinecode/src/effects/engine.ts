@@ -1,8 +1,16 @@
 import { Canvas } from "@napi-rs/canvas";
 import type { SKRSContext2D, ImageData } from "@napi-rs/canvas";
-import { random } from "../core/random/index.js";
+import {
+  kernelBrightness,
+  kernelContrast,
+  kernelHueRotate,
+  kernelNoise,
+  kernelSaturation,
+  withFramePixels,
+} from "./kernels/index.js";
 
 import { ByteBoundedCache } from "../renderer/pool.js";
+import type { Margin } from "../renderer/bounds/types.js";
 
 /** Pool of temporary canvases for effect processing, byte-bounded with LRU. */
 const tempCanvasPool = new ByteBoundedCache<string, Canvas>(
@@ -11,11 +19,45 @@ const tempCanvasPool = new ByteBoundedCache<string, Canvas>(
   (canvas) => canvas.width * canvas.height * 4,
 );
 
-export function getTempCanvas(width: number, height: number): Canvas {
-  const key = `${width}x${height}`;
+export type EffectCost = "light" | "medium" | "heavy";
+export type EffectsEngineMode = "v2" | "legacy";
+
+export interface EffectAllocationCounts {
+  readonly canvas: number;
+  readonly buffer: number;
+}
+
+const allocationCounts = { canvas: 0, buffer: 0 };
+let effectsEngineMode: EffectsEngineMode =
+  typeof process !== "undefined" && process.env?.CINECODE_EFFECTS_ENGINE === "legacy" ? "legacy" : "v2";
+
+export function setEffectsEngine(mode: EffectsEngineMode): void {
+  effectsEngineMode = mode;
+}
+
+export function getEffectsEngine(): EffectsEngineMode {
+  return effectsEngineMode;
+}
+
+export function recordEffectAllocation(kind: "canvas" | "buffer", count = 1): void {
+  allocationCounts[kind] += count;
+}
+
+export function getEffectAllocationCounts(): EffectAllocationCounts {
+  return { canvas: allocationCounts.canvas, buffer: allocationCounts.buffer };
+}
+
+export function resetEffectAllocationCounts(): void {
+  allocationCounts.canvas = 0;
+  allocationCounts.buffer = 0;
+}
+
+export function getTempCanvas(width: number, height: number, slot = "default"): Canvas {
+  const key = `${width}x${height}:${slot}`;
   let canvas = tempCanvasPool.get(key);
   if (!canvas) {
     canvas = new Canvas(width, height);
+    recordEffectAllocation("canvas");
     tempCanvasPool.set(key, canvas);
   }
   return canvas;
@@ -38,16 +80,44 @@ export interface EffectInput {
 export interface EffectProcessor {
   readonly name: string;
   readonly apply: (input: EffectInput, params: Record<string, unknown>) => void;
+  /** Device-space margin this effect can touch; absent means unknown. */
+  readonly margin?: (params: Record<string, unknown>) => Margin | null;
+  readonly cost?: EffectCost;
+  readonly native?: boolean;
+  readonly linear?: boolean;
 }
 
 export interface EffectDefinition {
   readonly name: string;
   readonly params: Record<string, { default: unknown; type: "number" | "color" | "boolean" | "string" }>;
   readonly process: (input: EffectInput, params: Record<string, unknown>) => void;
+  /** Omitted means unknown bounds, so callers must use the full frame. */
+  readonly margin?: (params: Record<string, unknown>) => Margin | null;
+  readonly cost?: EffectCost;
+  readonly native?: boolean;
+  readonly linear?: boolean;
+}
+
+const effectMargins = new Map<string, (params: Record<string, unknown>) => Margin | null>();
+
+export function resolveEffectMargin(
+  name: string,
+  params: Record<string, unknown>,
+): Margin | null {
+  const margin = effectMargins.get(name);
+  return margin ? margin(params) : null;
 }
 
 export function defineEffect(def: EffectDefinition): EffectProcessor {
-  return { name: def.name, apply: def.process };
+  if (def.margin) effectMargins.set(def.name, def.margin);
+  return {
+    name: def.name,
+    apply: def.process,
+    margin: def.margin,
+    cost: def.cost,
+    native: def.native,
+    linear: def.linear,
+  };
 }
 
 export function createEffectInput(
@@ -101,11 +171,34 @@ function setPixel(data: Uint8ClampedArray, idx: number, r: number, g: number, b:
 
 export function gaussianBlur(input: EffectInput, radius: number): void {
   const { width, height } = input;
-  if (radius <= 60 && width > 0 && height > 0) {
-    const tmp = getTempCanvas(width, height);
+  if (radius <= 0 || width <= 0 || height <= 0) return;
+
+  if (effectsEngineMode !== "legacy") {
+    const scale = radius >= 12 ? 4 : radius >= 2.5 ? 2 : 1;
+    const targetW = Math.max(1, Math.round(width / scale));
+    const targetH = Math.max(1, Math.round(height / scale));
+    const tmp = getTempCanvas(targetW, targetH, "blur-tmp");
     const tmpCtx = tmp.getContext("2d");
+    tmpCtx.clearRect(0, 0, targetW, targetH);
+    tmpCtx.imageSmoothingEnabled = true;
+    tmpCtx.filter = `blur(${radius / scale}px)`;
+    tmpCtx.drawImage(input.canvas, 0, 0, targetW, targetH);
+    tmpCtx.filter = "none";
+    input.ctx.save();
+    input.ctx.imageSmoothingEnabled = true;
+    input.ctx.globalCompositeOperation = "copy";
+    input.ctx.drawImage(tmp, 0, 0, width, height);
+    input.ctx.restore();
+    return;
+  }
+
+  if (radius <= 60 && width > 0 && height > 0) {
+    const tmp = getTempCanvas(width, height, "blur-legacy");
+    const tmpCtx = tmp.getContext("2d");
+    tmpCtx.clearRect(0, 0, width, height);
     tmpCtx.filter = `blur(${radius}px)`;
     tmpCtx.drawImage(input.canvas, 0, 0);
+    tmpCtx.filter = "none";
     input.ctx.drawImage(tmp, 0, 0);
     return;
   }
@@ -159,107 +252,65 @@ export function gaussianBlur(input: EffectInput, radius: number): void {
 }
 
 export function brightness(input: EffectInput, amount: number): void {
-  const data = getData(input);
-  for (let i = 0; i < data.length; i += 4) {
-    const r = getR(data, i);
-    const g = getG(data, i);
-    const b = getB(data, i);
-    const a = getA(data, i);
-    setPixel(data, i, Math.min(255, r * (1 + amount)), Math.min(255, g * (1 + amount)), Math.min(255, b * (1 + amount)), a);
-  }
-  putData(input, data);
+  withFramePixels(input, (data) => kernelBrightness(data, amount));
 }
 
 export function contrast(input: EffectInput, amount: number): void {
-  const data = getData(input);
-  const factor = (259 * (amount * 255 + 255)) / (255 * (259 - amount * 255));
-  for (let i = 0; i < data.length; i += 4) {
-    const r = getR(data, i);
-    const g = getG(data, i);
-    const b = getB(data, i);
-    const a = getA(data, i);
-    setPixel(data, i, Math.max(0, Math.min(255, factor * (r - 128) + 128)), Math.max(0, Math.min(255, factor * (g - 128) + 128)), Math.max(0, Math.min(255, factor * (b - 128) + 128)), a);
-  }
-  putData(input, data);
+  withFramePixels(input, (data) => kernelContrast(data, amount));
 }
 
 export function saturation(input: EffectInput, amount: number): void {
-  const data = getData(input);
-  for (let i = 0; i < data.length; i += 4) {
-    const r = getR(data, i);
-    const g = getG(data, i);
-    const b = getB(data, i);
-    const a = getA(data, i);
-    const gray = 0.299 * r + 0.587 * g + 0.114 * b;
-    setPixel(data, i, gray + amount * (r - gray), gray + amount * (g - gray), gray + amount * (b - gray), a);
-  }
-  putData(input, data);
+  withFramePixels(input, (data) => kernelSaturation(data, amount));
 }
 
 export function hueRotate(input: EffectInput, degrees: number): void {
-  const data = getData(input);
-  const cos = Math.cos((degrees * Math.PI) / 180);
-  const sin = Math.sin((degrees * Math.PI) / 180);
-  const lumR = 0.213 + cos * 0.787 - sin * 0.213;
-  const lumG = 0.715 - cos * 0.715 - sin * 0.715;
-  const lumB = 0.072 - cos * 0.072 + sin * 0.928;
-  for (let i = 0; i < data.length; i += 4) {
-    const r = getR(data, i);
-    const g = getG(data, i);
-    const b = getB(data, i);
-    const a = getA(data, i);
-    setPixel(data, i,
-      Math.max(0, Math.min(255, r * lumR + g * lumG + b * lumB)),
-      Math.max(0, Math.min(255, r * (0.213 - cos * 0.213 + sin * 0.143) + g * (0.715 + cos * 0.285 + sin * 0.14) + b * (0.072 - cos * 0.072 - sin * 0.283))),
-      Math.max(0, Math.min(255, r * (0.213 - cos * 0.213 - sin * 0.787) + g * (0.715 - cos * 0.715 + sin * 0.715) + b * (0.072 + cos * 0.928 + sin * 0.072))),
-      a
-    );
-  }
-  putData(input, data);
+  withFramePixels(input, (data) => kernelHueRotate(data, degrees));
 }
 
 export function noise(input: EffectInput, amount: number): void {
-  const data = getData(input);
-  const rng = random(input.seed);
-  for (let i = 0; i < data.length; i += 4) {
-    const n = rng.next() * 2 - 1;
-    const r = getR(data, i);
-    const g = getG(data, i);
-    const b = getB(data, i);
-    const a = getA(data, i);
-    setPixel(data, i, Math.max(0, Math.min(255, r + n * amount * 255)), Math.max(0, Math.min(255, g + n * amount * 255)), Math.max(0, Math.min(255, b + n * amount * 255)), a);
-  }
-  putData(input, data);
+  withFramePixels(input, (data) => kernelNoise(data, input.seed, amount));
 }
 
 export const BUILTIN_EFFECTS: EffectProcessor[] = [
   defineEffect({
     name: "blur",
+    cost: "medium",
+    native: true,
     params: { radius: { default: 5, type: "number" } },
     process: (input, params) => gaussianBlur(input, params.radius as number),
   }),
   defineEffect({
     name: "brightness",
+    cost: "light",
+    native: false,
     params: { amount: { default: 0, type: "number" } },
     process: (input, params) => brightness(input, params.amount as number),
   }),
   defineEffect({
     name: "contrast",
+    cost: "light",
+    native: false,
     params: { amount: { default: 0, type: "number" } },
     process: (input, params) => contrast(input, params.amount as number),
   }),
   defineEffect({
     name: "saturation",
+    cost: "light",
+    native: false,
     params: { amount: { default: 1, type: "number" } },
     process: (input, params) => saturation(input, params.amount as number),
   }),
   defineEffect({
     name: "hue-rotate",
+    cost: "light",
+    native: false,
     params: { degrees: { default: 0, type: "number" } },
     process: (input, params) => hueRotate(input, params.degrees as number),
   }),
   defineEffect({
     name: "noise",
+    cost: "medium",
+    native: false,
     params: { amount: { default: 0.1, type: "number" } },
     process: (input, params) => noise(input, params.amount as number),
   }),

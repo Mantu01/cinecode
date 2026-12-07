@@ -30,7 +30,7 @@ test("every command declares outcome, network and destructive intent", () => {
   const artifacts = COMMANDS.filter((command) => command.outcome === "artifact").map((command) => command.name);
   assert.ok(artifacts.includes("render"));
   assert.ok(artifacts.includes("still"));
-  assert.equal(COMMANDS.find((command) => command.name === "presets")?.outcome, "report");
+  assert.equal(COMMANDS.find((command) => command.name === "doctor")?.outcome, "report");
 });
 
 test("each exit name maps to its documented number", () => {

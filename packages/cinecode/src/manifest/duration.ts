@@ -170,7 +170,7 @@ export function checkDeclaredDuration(input: DurationCheckInput): CinecodeError[
             `Raise the duration to ${comparison.content}s, or add "truncate": true to accept the cut.`,
         },
         {
-          location: { file: manifestPath, clip: comparison.overflowingClip ?? id },
+          location: { file: manifestPath, clip: id },
           fixHint: `Set ${kind} "${id}" duration to ${comparison.content}s or add "truncate": true.`,
         },
       ),

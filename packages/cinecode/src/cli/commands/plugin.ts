@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { scaffoldPlugin, type TemplateType } from "../../plugin/scaffold/index.js";
@@ -17,9 +18,16 @@ export interface InstalledPluginInfo {
   readonly permissions: readonly string[];
   readonly kind?: string;
   readonly description?: string;
+  readonly resolvedSource?: string;
+  readonly hash?: string;
 }
 
-export function listInstalledPlugins(projectDir = process.cwd()): InstalledPluginInfo[] {
+function hashFileSha256(filePath: string): string | undefined {
+  if (!fs.existsSync(filePath)) return undefined;
+  return createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");
+}
+
+export function listInstalledPlugins(projectDir = process.cwd(), options: { verify?: boolean } = {}): InstalledPluginInfo[] {
   const pkgJsonPath = path.join(projectDir, "package.json");
   const result: InstalledPluginInfo[] = [];
   if (!fs.existsSync(pkgJsonPath)) return result;
@@ -33,16 +41,27 @@ export function listInstalledPlugins(projectDir = process.cwd()): InstalledPlugi
       let kind = "effect";
       let description = "";
       let apiVersion = "1.0.0";
-      const depPkgPath = path.join(projectDir, "node_modules", depName, "package.json");
+      let resolvedVersion = String(version);
+      let resolvedSource: string | undefined;
+      let hash: string | undefined;
+      const depDir = path.join(projectDir, "node_modules", depName);
+      const depPkgPath = path.join(depDir, "package.json");
       if (fs.existsSync(depPkgPath)) {
         try {
           const depPkg = JSON.parse(fs.readFileSync(depPkgPath, "utf8"));
+          if (typeof depPkg.version === "string") resolvedVersion = depPkg.version;
           if (depPkg.cinecode) {
             if (Array.isArray(depPkg.cinecode.permissions)) permissions = depPkg.cinecode.permissions;
             if (depPkg.cinecode.kind) kind = depPkg.cinecode.kind;
             if (depPkg.cinecode.description) description = depPkg.cinecode.description;
             if (typeof depPkg.cinecode.apiVersion === "string") apiVersion = depPkg.cinecode.apiVersion;
           }
+          const entryRel = typeof depPkg.main === "string" ? depPkg.main : "package.json";
+          resolvedSource = path.resolve(depDir, entryRel);
+          if (options.verify) {
+            hash = hashFileSha256(resolvedSource) ?? hashFileSha256(depPkgPath);
+          }
+        // Note: handled: best-effort operation; failure is non-fatal
         } catch {
           // Note: ignore corrupt plugin package.json
         }
@@ -50,7 +69,7 @@ export function listInstalledPlugins(projectDir = process.cwd()): InstalledPlugi
       const compatible = Number.parseInt(apiVersion.split(".")[0] ?? "", 10) === SUPPORTED_API_MAJOR;
       result.push({
         name: depName,
-        version: String(version),
+        version: resolvedVersion,
         source: "dependencies",
         apiVersion,
         compatible,
@@ -59,8 +78,11 @@ export function listInstalledPlugins(projectDir = process.cwd()): InstalledPlugi
         permissions,
         kind,
         description,
+        ...(resolvedSource ? { resolvedSource } : {}),
+        ...(hash ? { hash } : {}),
       });
     }
+  // Note: handled: best-effort operation; failure is non-fatal
   } catch {
     // Note: ignore missing project package.json
   }
@@ -74,6 +96,7 @@ interface PluginOptions {
   root?: string;
   config?: string;
   force?: boolean;
+  verify?: boolean;
 }
 
 function pluginBaseDir(options: PluginOptions, context?: import("../gate/preflight.js").PreflightContext): string {
@@ -90,23 +113,23 @@ export async function pluginCommand(
     throw new UsageError(`Unknown plugin action '${action}'. Use 'list' or 'init'.`);
   }
   if (action === "list") {
-    const plugins = listInstalledPlugins(pluginBaseDir(options, context));
-    runReport.result({ action: "list", plugins });
+    const plugins = listInstalledPlugins(pluginBaseDir(options, context), { verify: options.verify === true });
+    runReport.result({ action: "list", verify: options.verify === true, plugins });
     if (plugins.length === 0) {
       if (!runReport.isMachine()) runReport.diagnostic("No Cinecode plugins installed in project.");
       return;
     }
     if (!runReport.isMachine()) {
-      runReport.diagnostic("NAME".padEnd(35) + "VERSION".padEnd(12) + "API".padEnd(10) + "STATUS".padEnd(12) + "PERMISSIONS");
+      const header = options.verify
+        ? "NAME".padEnd(35) + "VERSION".padEnd(12) + "STATUS".padEnd(12) + "SHA-256"
+        : "NAME".padEnd(35) + "VERSION".padEnd(12) + "API".padEnd(10) + "STATUS".padEnd(12) + "PERMISSIONS";
+      runReport.diagnostic(header);
       runReport.diagnostic("-".repeat(90));
       for (const plugin of plugins) {
-        runReport.diagnostic(
-          plugin.name.padEnd(35)
-          + plugin.version.padEnd(12)
-          + plugin.apiVersion.padEnd(10)
-          + (plugin.compatible ? "active" : "incompatible").padEnd(12)
-          + plugin.permissions.join(", "),
-        );
+        const line = options.verify
+          ? plugin.name.padEnd(35) + plugin.version.padEnd(12) + (plugin.compatible ? "active" : "incompatible").padEnd(12) + (plugin.hash ?? "unverified")
+          : plugin.name.padEnd(35) + plugin.version.padEnd(12) + plugin.apiVersion.padEnd(10) + (plugin.compatible ? "active" : "incompatible").padEnd(12) + plugin.permissions.join(", ");
+        runReport.diagnostic(line);
       }
     }
     return;

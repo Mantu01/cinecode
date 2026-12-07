@@ -43,6 +43,7 @@ export function discoverPluginFromPackageJson(packageJsonPath: string): PackageP
     if (!cinecode && !(pkg as Record<string, unknown>).main) return null;
     if (!cinecode && typeof pkg.name === "string" && !pkg.name.includes("cinecode")) return null;
     return parseManifest(raw, packageJsonPath);
+  // Note: handled: optional value absent; caller handles the fallback
   } catch {
     return null;
   }
@@ -100,6 +101,7 @@ export function isCompatibleVersion(required: string, actual: string): boolean {
 }
 
 import { checkPluginDeprecation, formatDeprecationNotice } from "./deprecation.js";
+import { PLUGIN_API_VERSION } from "./sdk.js";
 
 function validatePlugin(plugin: unknown, source: string): CinecodePlugin {
   if (!plugin || typeof plugin !== "object") {
@@ -125,6 +127,12 @@ function validatePlugin(plugin: unknown, source: string): CinecodePlugin {
 
   if (resolved.manifest.permissions && !Array.isArray(resolved.manifest.permissions)) {
     throw createError(ErrorCode.CC8001, { plugin: resolved.manifest.name, reason: "manifest.permissions must be an array of strings" });
+  }
+  if (resolved.manifest.apiVersion && !isCompatibleVersion(resolved.manifest.apiVersion, PLUGIN_API_VERSION)) {
+    throw createError(ErrorCode.CC8001, {
+      plugin: resolved.manifest.name,
+      reason: `targets plugin API ${resolved.manifest.apiVersion}, which is incompatible with ${PLUGIN_API_VERSION}`,
+    });
   }
   if (resolved.manifest.minEngineVersion && !isCompatibleVersion(`>=${resolved.manifest.minEngineVersion}`, "1.0.0")) {
     throw createError(ErrorCode.CC8001, {
@@ -247,16 +255,31 @@ export interface PluginConfigEntryLike {
 export async function loadPluginsFromConfig(
   entries: readonly PluginConfigEntryLike[] | undefined,
   registry: PluginRegistry,
-  options: { readonly rootDir?: string; readonly autoDiscover?: boolean } = {},
+  options: { readonly rootDir?: string; readonly autoDiscover?: boolean; readonly allowlist?: readonly string[] } = {},
 ): Promise<readonly CinecodePlugin[]> {
+  const allowlist = options.allowlist ? new Set(options.allowlist) : null;
   const loaded: CinecodePlugin[] = [];
   for (const entry of entries ?? []) {
     if (entry.enabled === false) continue;
     try {
+      if (allowlist && !allowlist.has(entry.source)) {
+        throw createError(ErrorCode.CC8001, {
+          plugin: entry.source,
+          reason: "plugin is not in config.pluginAllowlist",
+        });
+      }
       const plugin = await loadPlugin(entry.source, { options: entry.options ?? {}, registry, rootDir: options.rootDir });
+      if (allowlist && !allowlist.has(entry.source) && !allowlist.has(plugin.manifest.name)) {
+        throw createError(ErrorCode.CC8001, {
+          plugin: plugin.manifest.name,
+          reason: "plugin is not in config.pluginAllowlist",
+        });
+      }
       loaded.push(plugin);
     } catch (error) {
-      if (entry.options?.strict === true) throw error;
+      if (entry.options?.strict === true || (allowlist && error && typeof error === "object" && (error as { code?: string }).code === ErrorCode.CC8001)) {
+        throw error;
+      }
       const message = error instanceof Error ? error.message : String(error);
       const code = error && typeof error === "object" && typeof (error as { code?: unknown }).code === "string"
         ? String((error as { code: string }).code)
@@ -276,6 +299,7 @@ export async function loadPluginsFromConfig(
     const result = await discoverPluginsDetailed(options.rootDir ?? process.cwd());
     for (const plugin of result.plugins) {
       if (registry.has(plugin.manifest.name)) continue;
+      if (allowlist && !allowlist.has(plugin.manifest.name)) continue;
       registry.register(plugin);
       loaded.push(plugin);
     }
@@ -298,5 +322,6 @@ export async function loadProjectPlugins(
   return loadPluginsFromConfig(config.plugins, registry, {
     rootDir,
     autoDiscover: config.autoDiscoverPlugins !== false,
+    allowlist: config.pluginAllowlist,
   });
 }

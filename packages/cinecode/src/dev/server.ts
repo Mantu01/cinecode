@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from "node:http";
 import { join, resolve } from "node:path";
 import type { Composition } from "../core/types/index.js";
@@ -44,10 +45,13 @@ export class PreviewHost {
   private nonLoopbackWarned = false;
   private scale: ResolutionScale = 0.5;
   private projectSnapshot: ManifestProject;
+  private overrideComposition?: Composition;
+  readonly writeToken = randomBytes(24).toString("hex");
 
   constructor(options: DevServerOptions) {
     this.options = options;
     this.projectSnapshot = options.project;
+    this.overrideComposition = options.overrideComposition;
     this.graph = new ModuleGraph(options.project, options.rootDir);
     this.actualPort = options.port;
     this.hub.onMessage((client, data) => {
@@ -80,6 +84,7 @@ export class PreviewHost {
   private createContext(): PreviewServerContext {
     return {
       options: this.options,
+      writeToken: this.writeToken,
       setOptions: (opts) => { this.options = opts; },
       graph: this.graph,
       projectSnapshot: this.projectSnapshot,
@@ -89,6 +94,7 @@ export class PreviewHost {
       sessions: this.sessions,
       validationCache: this.validationCache,
       scale: this.scale,
+      overrideComposition: this.overrideComposition,
       setScale: (s) => { this.scale = s; },
       cachePreview: (k, p) => this.cachePreview(k, p),
       producePreview: (n, f, s, c) => this.producePreview(n, f, s, c),
@@ -179,6 +185,9 @@ export class PreviewHost {
     const modeName = this.options.mode ?? "dev";
     runReport.diagnostic(`Cinecode ${modeName} server running at ${this.url}`);
     runReport.diagnostic(`Host: ${this.options.host}, Port: ${this.actualPort}, Targets: ${this.graph.nodes.length}`);
+    if (modeName === "dev") {
+      runReport.diagnostic(`Write token: ${this.writeToken}`);
+    }
 
     this.startWatcher();
     void this.primeFirstFrame();
@@ -282,11 +291,11 @@ export class PreviewHost {
     scale: ResolutionScale = this.scale,
     camera?: PreviewCameraState,
   ): Promise<PreviewFrame> {
-    return produceServerPreview(this.projectSnapshot, node, frame, scale, camera);
+    return produceServerPreview(this.projectSnapshot, node, frame, scale, camera, this.overrideComposition);
   }
 
   async resolveComposition(node: DevNode): Promise<Composition | null> {
-    return resolveServerComposition(this.projectSnapshot, node);
+    return resolveServerComposition(this.projectSnapshot, node, this.overrideComposition);
   }
 
   private createSession(client: WsClient): ClientSession {

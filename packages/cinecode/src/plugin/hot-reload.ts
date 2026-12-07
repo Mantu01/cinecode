@@ -34,6 +34,7 @@ export class PluginHotReloader {
         }, 100);
       });
       this.watchers.set(pluginId, watcher);
+    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: watcher setup failure should not throw
     }
@@ -58,6 +59,7 @@ export class PluginHotReloader {
             options: existing.options,
             log: (msg: string) => logger.debug("plugin", `[Plugin:${pluginId}] ${msg}`),
           });
+        // Note: handled: best-effort operation; failure is non-fatal
         } catch {
           // Note: plugin teardown error must not abort hot-reload
         }

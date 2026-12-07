@@ -1,4 +1,5 @@
 import type { Composition } from "../types/composition.js";
+import type { VisualClip } from "../types/clips.js";
 import { CinecodeError, AUTHORING_CODES, authoringIssue } from "../validation/errors.js";
 
 /**
@@ -14,6 +15,14 @@ import { CinecodeError, AUTHORING_CODES, authoringIssue } from "../validation/er
 
 export function serializeComposition(composition: Composition, pretty = false): string {
   return JSON.stringify(sortKeys(composition), null, pretty ? 2 : undefined);
+}
+
+export function serializeClip(clip: VisualClip): string {
+  return JSON.stringify(sortKeys(clip));
+}
+
+export function serializeStable(value: unknown): string {
+  return JSON.stringify(sortKeys(value));
 }
 
 export function deserializeComposition(json: string): Composition {

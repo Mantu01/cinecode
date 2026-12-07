@@ -139,7 +139,7 @@ export class Model3dRenderer {
         const offscreen = new OffscreenCtor(options.width, options.height);
         gl = offscreen.getContext("webgl2") as Gl | null;
       }
-    } catch {
+    } catch { // Note: handled: best-effort operation; failure is non-fatal
       // Note: fall back to the target canvas context below
     }
     if (!gl) {

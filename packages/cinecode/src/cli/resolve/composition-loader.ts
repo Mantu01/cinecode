@@ -3,6 +3,7 @@ import { resolve, dirname } from "node:path";
 import { isUserModuleFile, loadUserModuleNamespace } from "../../loader/index.js";
 import type { Composition } from "../../core/types/index.js";
 import { createError, ErrorCode } from "../../errors/index.js";
+import { compileAir, parseAir } from "../../ir/index.js";
 
 function assertComposition(value: unknown, path: string): Composition {
   const composition = value as Composition | null | undefined;
@@ -10,6 +11,13 @@ function assertComposition(value: unknown, path: string): Composition {
     throw createError(
       ErrorCode.CC3008,
       { path, expected: "a composition object" },
+      { location: { file: path }, fixHint: "A config file is not a composition. Pass a composition module or use --timeline/--scene." },
+    );
+  }
+  if ("schemaVersion" in composition) {
+    throw createError(
+      ErrorCode.CC3008,
+      { path, expected: "a composition object (got a config object)" },
       { location: { file: path }, fixHint: "A config file is not a composition. Pass a composition module or use --timeline/--scene." },
     );
   }
@@ -50,7 +58,20 @@ export async function loadComposition(file: string): Promise<Composition[]> {
   const ext = file.split(".").pop()?.toLowerCase();
   if (ext === "json") {
     try {
-      return toCompositions(JSON.parse(readFileSync(file, "utf-8")), resolvedPath);
+      const raw = JSON.parse(readFileSync(file, "utf-8")) as unknown;
+      if (raw && typeof raw === "object" && !Array.isArray(raw) && "ir" in raw) {
+        const parsed = parseAir(raw);
+        if (!parsed.ok) {
+          const first = parsed.errors[0]!;
+          throw createError(
+            first.code,
+            { pointer: first.pointer, reason: first.reason, version: String((raw as { ir?: unknown }).ir ?? ""), key: "" },
+            { location: { file: resolvedPath }, fixHint: first.fixHint },
+          );
+        }
+        return [compileAir(parsed.air)];
+      }
+      return toCompositions(raw, resolvedPath);
     } catch (error) {
       if (typeof (error as { code?: unknown }).code === "string") throw error;
       throw createError(ErrorCode.CC1006, { path: resolvedPath, reason: error instanceof Error ? error.message : String(error) }, { location: { file: resolvedPath }, cause: error });
@@ -60,6 +81,18 @@ export async function loadComposition(file: string): Promise<Composition[]> {
 }
 
 function toCompositions(value: unknown, path: string): Composition[] {
+  if (value && typeof value === "object" && !Array.isArray(value) && "ir" in value) {
+    const parsed = parseAir(value);
+    if (!parsed.ok) {
+      const first = parsed.errors[0]!;
+      throw createError(
+        first.code,
+        { pointer: first.pointer, reason: first.reason, version: String((value as { ir?: unknown }).ir ?? ""), key: "" },
+        { location: { file: path }, fixHint: first.fixHint },
+      );
+    }
+    return [compileAir(parsed.air)];
+  }
   if (Array.isArray(value)) {
     if (value.length === 0) {
       throw createError(ErrorCode.CC3008, { path, expected: "at least one composition" }, { location: { file: path } });

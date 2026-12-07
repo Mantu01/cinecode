@@ -1,7 +1,20 @@
 import { Canvas } from "@napi-rs/canvas";
 import { frameFromPixels } from "./frame-format.js";
+import { createError, ErrorCode } from "../errors/codes.js";
 
-export type FrameErrorPolicy = "placeholder" | "repeat-previous" | "abort";
+export type FrameErrorPolicy = "auto" | "placeholder" | "repeat-previous" | "abort";
+export type ResolvedFrameErrorPolicy = Exclude<FrameErrorPolicy, "auto">;
+
+/** `auto` aborts final/lossless and strict renders; drafts keep placeholder frames. */
+export function resolveFrameErrorPolicy(
+  policy: FrameErrorPolicy | undefined,
+  options: { readonly quality?: string; readonly strict?: boolean } = {},
+): ResolvedFrameErrorPolicy {
+  if (policy !== undefined && policy !== "auto") return policy;
+  const quality = options.quality === "high" ? "final" : options.quality === "low" ? "draft" : options.quality;
+  if (options.strict === true || quality === "final" || quality === "lossless") return "abort";
+  return "placeholder";
+}
 
 export type FrameOutcomeKind = "success" | "policy" | "abort";
 
@@ -30,8 +43,21 @@ export function colorSpecToString(color: unknown): string | undefined {
 
 export const DEFAULT_MAX_CONSECUTIVE_FAILURES = 5;
 
+/** Coded error for a chunk aborted by the frame policy (never for cancellation). */
+export function frameAbortError(
+  result: { readonly error?: string; readonly failures?: readonly FrameFailure[]; readonly diagnostics?: string },
+  policy: ResolvedFrameErrorPolicy,
+) {
+  return createError(ErrorCode.CC4013, {
+    policy,
+    frame: result.failures?.[0]?.frame ?? "unknown",
+    reason: `${result.error ?? "frame rendering aborted"}${result.diagnostics ? `; ${result.diagnostics.replace(/\n/g, " | ")}` : ""}`,
+  });
+}
+
 /** One read out of the canvas; straight RGBA with its own transferable buffer. */
-export function frameToBuffer(canvas: Canvas): Buffer {
+export function frameToBuffer(canvas: Canvas, alpha = true): Buffer {
+  if (!alpha) return frameFromPixels(canvas.data());
   const imageData = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
   return frameFromPixels(imageData.data);
 }

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { mkdirSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { resolveBinary } from "../../binary/resolver.js";
+import { requireFfmpeg } from "../../testing/helpers.js";
 import { createMediaCache } from "../cache.js";
 import { createSharedDecodeService } from "../decode-service.js";
 import type { Composition } from "../../core/types/index.js";
@@ -35,9 +36,16 @@ describe("SharedDecodeService (Phase 27)", () => {
   const videoPath = join(testDir, "test_source.mp4");
   const corruptPath = join(testDir, "corrupt.mp4");
   let mediaCache: ReturnType<typeof createMediaCache>;
+  let hasFfmpeg = false;
 
   before(async () => {
     mkdirSync(testDir, { recursive: true });
+    try {
+      resolveBinary("ffmpeg");
+      hasFfmpeg = true;
+    } catch {
+      return;
+    }
     await createTestVideo(videoPath, 2, 30); // 60 frames total, 64x64
     writeFileSync(corruptPath, Buffer.from("NOT_A_VALID_VIDEO_FILE_DATA_CORRUPT"));
     mediaCache = createMediaCache(join(testDir, "cache"));
@@ -54,7 +62,8 @@ describe("SharedDecodeService (Phase 27)", () => {
     }
   });
 
-  it("decodes each range once and shares results across concurrent requests", async () => {
+  it("decodes each range once and shares results across concurrent requests", async (t) => {
+    if (!hasFfmpeg || !requireFfmpeg(t)) return;
     let decodePasses = 0;
     const tempDir = join(testDir, "tmp-share");
     const service = createSharedDecodeService({
@@ -91,7 +100,8 @@ describe("SharedDecodeService (Phase 27)", () => {
     }
   });
 
-  it("preserves bit-for-bit determinism between memory and disk spill paths", async () => {
+  it("preserves bit-for-bit determinism between memory and disk spill paths", async (t) => {
+    if (!hasFfmpeg || !requireFfmpeg(t)) return;
     const frameBytes = 64 * 64 * 4; // 16,384 bytes
     const tempDir = join(testDir, "tmp-spill");
 
@@ -133,7 +143,8 @@ describe("SharedDecodeService (Phase 27)", () => {
     }
   });
 
-  it("enforces disk budget with LRU eviction", async () => {
+  it("enforces disk budget with LRU eviction", async (t) => {
+    if (!hasFfmpeg || !requireFfmpeg(t)) return;
     const frameBytes = 64 * 64 * 4;
     const tempDir = join(testDir, "tmp-lru");
 
@@ -161,7 +172,8 @@ describe("SharedDecodeService (Phase 27)", () => {
     }
   });
 
-  it("reports explicit failure with affected clips on corrupted media", async () => {
+  it("reports explicit failure with affected clips on corrupted media", async (t) => {
+    if (!hasFfmpeg || !requireFfmpeg(t)) return;
     const tempDir = join(testDir, "tmp-corrupt");
     const mockComposition = {
       width: 64,
@@ -215,7 +227,8 @@ describe("SharedDecodeService (Phase 27)", () => {
     }
   });
 
-  it("cleans up disk temporary directory on dispose", async () => {
+  it("cleans up disk temporary directory on dispose", async (t) => {
+    if (!hasFfmpeg || !requireFfmpeg(t)) return;
     const tempDir = join(testDir, "tmp-cleanup");
     const service = createSharedDecodeService({
       mediaCache,
@@ -230,7 +243,8 @@ describe("SharedDecodeService (Phase 27)", () => {
     assert.strictEqual(existsSync(tempDir), false, "Temp dir should be completely deleted after dispose");
   });
 
-  it("aborts in-flight decoders cleanly on cancel", async () => {
+  it("aborts in-flight decoders cleanly on cancel", async (t) => {
+    if (!hasFfmpeg || !requireFfmpeg(t)) return;
     const tempDir = join(testDir, "tmp-cancel");
     const service = createSharedDecodeService({
       mediaCache,

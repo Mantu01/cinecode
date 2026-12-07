@@ -5,7 +5,7 @@ import { noise1d, noise2d } from "../core/random/index.js";
  *
  * These are pure, deterministic functions of time (plus a seed where noise or
  * randomness is involved). They let authors express motion directly rather than
- * enumerating keyframes, and they compose with the frame-builder model.
+ * enumerating keyframes, and they compose directly with clip properties.
  *
  * Every helper is deterministic: the same inputs always produce the same value.
  */

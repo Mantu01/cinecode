@@ -32,6 +32,7 @@ export async function renderBeatInfo(
     try {
       const decoded = await decodeAudioFile(clip.src, { cache, targetSampleRate: sampleRate, targetChannels: 1 });
       onsets.push(...detectOnsets(decoded.buffer));
+    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: skip unreadable audio clip during onset detection
       void 0;

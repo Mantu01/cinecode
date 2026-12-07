@@ -204,8 +204,8 @@ export function resolveTransportBudget(input: TransportBudgetInput): TransportBu
   });
   return {
     totalBytes: plan.totalBudget,
-    frameBytes: plan.frameBytes,
-    chunkBytes: plan.chunkSize * plan.frameBytes,
+    frameBytes: plan.rawFrameBytes,
+    chunkBytes: plan.chunkSize * plan.rawFrameBytes,
     maxQueuedFrames: plan.queueDepth,
     source: plan.source,
     description: plan.summary,
@@ -264,8 +264,8 @@ export class MemoryTracker {
   }
 }
 
-export function estimateFrameBytes(width: number, height: number): number {
-  return Math.max(1, width) * Math.max(1, height) * 4;
+export function estimateFrameBytes(width: number, height: number, bitDepth: 8 | 10 = 8): number {
+  return Math.max(1, width) * Math.max(1, height) * (bitDepth === 10 ? 8 : 4);
 }
 
 export function estimateChunkBytes(

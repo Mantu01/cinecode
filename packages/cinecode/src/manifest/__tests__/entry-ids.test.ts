@@ -8,19 +8,21 @@ import { normalizeConfig } from "../../config/schema.js";
 import { assertIdPathInside, idRule, validateManifestIds } from "../ids.js";
 import { findEntry } from "../index.js";
 import { validateManifestDocument } from "../validation.js";
-import { generateCommand } from "../../cli/commands/generate.js";
-import { runReport } from "../../cli/output/run-report.js";
 
 const config = normalizeConfig({ schemaVersion: 2, video: { width: 32, height: 32, fps: 1 } });
 
 function project(files: Record<string, string> = {}): string {
   const root = mkdtempSync(join(tmpdir(), "cinecode-ids-"));
   writeFileSync(
-    join(root, "cinecode.config.json"),
+    join(root, "cinecode.json"),
     JSON.stringify({ schemaVersion: 2, project: { entry: "./main.ts" }, video: { width: 32, height: 32, fps: 1 } }),
   );
   mkdirSync(join(root, "src"), { recursive: true });
-  for (const [name, content] of Object.entries(files)) writeFileSync(join(root, name), content);
+  for (const [name, content] of Object.entries(files)) {
+    const filePath = join(root, name);
+    mkdirSync(join(filePath, ".."), { recursive: true });
+    writeFileSync(filePath, content);
+  }
   return root;
 }
 
@@ -94,17 +96,6 @@ test("the containment assertion never fires for a valid id and refuses an escape
     () => assertIdPathInside(root, join(root, "..", "outside.png"), "../outside"),
     (error: any) => error.code === ErrorCode.CC1003 && /outside the output root/.test(error.message),
   );
-});
-
-test("a valid id produces the expected file name", async () => {
-  const root = project({
-    "main.ts": "export default { images: [{ id: \"cafe-01\", file: \"./image.ts\" }] };\n",
-    "image.ts": "export default { type: 'solid', color: '#000000' };\n",
-  });
-  runReport.start("generate", true);
-  await generateCommand("image", { root, all: true, dryRun: true });
-  const generated = (runReport.finish().result as any).generated as Array<{ path: string }>;
-  assert.equal(generated[0]!.path, join(root, "output", "images", "cafe-01.png"));
 });
 
 test("validateManifestIds reports every offender in one pass", () => {

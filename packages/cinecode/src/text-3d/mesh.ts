@@ -1,4 +1,5 @@
 import { createCanvas } from "@napi-rs/canvas";
+import { graphemes } from "../renderer/text/segment.js";
 
 export interface Text3dStyle {
   readonly fontFamily?: string;
@@ -48,7 +49,7 @@ function rasterize(text: string, style: Text3dStyle, maxWidth: number): Grid {
   const measureCtx = measureCanvas.getContext("2d");
   measureCtx.font = font;
   const spacing = style.letterSpacing ?? 0;
-  const letterWidths = [...text].map((char) => measureCtx.measureText(char).width + spacing);
+  const letterWidths = graphemes(text).map((char) => measureCtx.measureText(char).width + spacing);
   const totalWidth = Math.max(fontSize, letterWidths.reduce((sum, width) => sum + width, 0));
   const canvasWidth = Math.max(1, Math.min(maxWidth, Math.ceil(totalWidth + fontSize * 0.4)));
   const canvasHeight = Math.max(1, Math.ceil(fontSize * 1.5));

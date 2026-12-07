@@ -2,7 +2,7 @@ import { Canvas } from "@napi-rs/canvas";
 import type { Path2D, SKRSContext2D } from "@napi-rs/canvas";
 import type { Rgba, Gradient } from "../color/types.js";
 import type { BlendMode, Transform } from "../shapes/primitives.js";
-import { applyBlendMode, applyTransform } from "../shapes/primitives.js";
+import { applyBlendMode, applyFill, applyTransform } from "../shapes/primitives.js";
 import {
   canvasOperationForPorterDuff,
   compositeBuffers,
@@ -22,6 +22,8 @@ export interface CompositedLayer {
   readonly matte?: Matte;
   readonly operator?: PorterDuffOperator;
   readonly alphaMode?: AlphaMode;
+  readonly sourceRect?: CompositeClipRect;
+  readonly destRect?: CompositeClipRect;
 }
 
 export interface Mask {
@@ -44,20 +46,40 @@ export function createCanvas(width: number, height: number): Canvas {
   return new Canvas(width, height);
 }
 
-export function createContext(canvas: Canvas): SKRSContext2D {
+export function createContext(canvas: Canvas, colorType: "unorm8" | "float16" = "unorm8"): SKRSContext2D {
+  if (colorType === "float16") {
+    return canvas.getContext("2d", { alpha: true, colorSpace: "srgb", colorType: "float16" } as never);
+  }
   return canvas.getContext("2d", { alpha: true, colorSpace: "srgb" });
 }
 
-export function clearCanvas(ctx: SKRSContext2D, width: number, height: number, background?: Rgba | Gradient): void {
+export function paintBackground(
+  ctx: SKRSContext2D,
+  width: number,
+  height: number,
+  background?: string | Rgba | Gradient,
+): void {
+  if (!background || background === "transparent") return;
+  if (typeof background === "string") {
+    ctx.fillStyle = background;
+  } else if ("r" in background) {
+    ctx.fillStyle = `rgba(${background.r}, ${background.g}, ${background.b}, ${background.a})`;
+  } else {
+    applyFill(ctx, background, width, height);
+  }
+  ctx.fillRect(0, 0, width, height);
+}
+
+export function clearCanvas(
+  ctx: SKRSContext2D,
+  width: number,
+  height: number,
+  background?: string | Rgba | Gradient,
+): void {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  if (background) {
-    if ("r" in background) {
-      ctx.fillStyle = `rgba(${background.r}, ${background.g}, ${background.b}, ${background.a})`;
-      ctx.fillRect(0, 0, width, height);
-    }
-  }
+  paintBackground(ctx, width, height, background);
   ctx.restore();
 }
 
@@ -95,13 +117,26 @@ export function compositeLayers(
       applyMatte(targetCtx, layer.matte, width, height);
     }
     applyTransform(targetCtx, layer.transform, width, height);
-    targetCtx.drawImage(layer.canvas, 0, 0);
+    if (layer.sourceRect && layer.destRect) {
+      targetCtx.drawImage(
+        layer.canvas,
+        layer.sourceRect.x,
+        layer.sourceRect.y,
+        layer.sourceRect.width,
+        layer.sourceRect.height,
+        layer.destRect.x,
+        layer.destRect.y,
+        layer.destRect.width,
+        layer.destRect.height,
+      );
+    } else {
+      targetCtx.drawImage(layer.canvas, 0, 0);
+    }
     targetCtx.restore();
   }
 }
 
 function applyMask(ctx: SKRSContext2D, mask: Mask, width: number, height: number): void {
-  ctx.save();
   ctx.beginPath();
   if (mask.shape.kind === "rectangle") {
     ctx.rect(mask.shape.x, mask.shape.y, mask.shape.width, mask.shape.height);
@@ -111,7 +146,6 @@ function applyMask(ctx: SKRSContext2D, mask: Mask, width: number, height: number
     const path = mask.shape.path;
     ctx.fill(path);
     ctx.clip();
-    ctx.restore();
     return;
   }
   if (mask.invert) {
@@ -120,7 +154,6 @@ function applyMask(ctx: SKRSContext2D, mask: Mask, width: number, height: number
   } else {
     ctx.clip();
   }
-  ctx.restore();
 }
 
 /**

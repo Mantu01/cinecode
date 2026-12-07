@@ -11,7 +11,7 @@ const TIMELINE = "export default { tracks: [] };\n";
 function project(files: Record<string, string> = {}): string {
   const root = mkdtempSync(join(tmpdir(), "cinecode-resolver-"));
   writeFileSync(
-    join(root, "cinecode.config.json"),
+    join(root, "cinecode.json"),
     JSON.stringify({
       schemaVersion: 2,
       project: { sourceDir: "./src", outputDir: "./out", cacheDir: "./.ccache" },
@@ -56,7 +56,7 @@ test("a syntax-broken manifest is a located manifest error", async () => {
 test("a config object is never accepted as a composition", async () => {
   const root = project();
   await assert.rejects(
-    createProjectResolver({ cwd: root, file: join(root, "cinecode.config.json") }).resolve(),
+    createProjectResolver({ cwd: root, file: join(root, "cinecode.json") }).resolve(),
     (error: any) => {
       assert.equal(error.code, ErrorCode.CC3008);
       assert.match(error.fixHint, /config file is not a composition/);
@@ -66,9 +66,9 @@ test("a config object is never accepted as a composition", async () => {
 });
 
 test("mode and flag mismatches are errors, not silent switches", async () => {
-  const root = project({ "main.ts": "export default { timelines: [{ id: 't1', file: './timeline.ts' }] };\n", "timeline.ts": TIMELINE });
+  const root = project({ "main.ts": "export default { timelines: [{ id: 't1', file: './src/timeline.ts' }] };\n", "src/timeline.ts": TIMELINE });
   await assert.rejects(
-    createProjectResolver({ root, file: join(root, "timeline.ts"), timeline: "t1" }).resolve(),
+    createProjectResolver({ root, file: join(root, "src/timeline.ts"), timeline: "t1" }).resolve(),
     (error: any) => {
       assert.equal(error.code, ErrorCode.CC1012);
       assert.match(error.message, /--timeline.*--file/);
@@ -88,7 +88,7 @@ test("mode and flag mismatches are errors, not silent switches", async () => {
 });
 
 test("an unknown timeline id lists what is registered", async () => {
-  const root = project({ "main.ts": "export default { timelines: [{ id: 't1', file: './timeline.ts' }] };\n", "timeline.ts": TIMELINE });
+  const root = project({ "main.ts": "export default { timelines: [{ id: 't1', file: './src/timeline.ts' }] };\n", "src/timeline.ts": TIMELINE });
   await assert.rejects(createProjectResolver({ root, timeline: "missing" }).resolve(), (error: any) => {
     assert.equal(error.code, ErrorCode.CC3007);
     assert.match(error.message, /t1/);
@@ -98,8 +98,8 @@ test("an unknown timeline id lists what is registered", async () => {
 
 test("a missing selector lists the available ids instead of choosing one", async () => {
   const root = project({
-    "main.ts": "export default { timelines: [{ id: 't1', file: './timeline.ts' }], scenes: [{ id: 's1', file: './timeline.ts' }] };\n",
-    "timeline.ts": TIMELINE,
+    "main.ts": "export default { timelines: [{ id: 't1', file: './src/timeline.ts' }], scenes: [{ id: 's1', file: './src/timeline.ts' }] };\n",
+    "src/timeline.ts": TIMELINE,
   });
   await assert.rejects(createProjectResolver({ root, requireSelection: true }).resolve(), (error: any) => {
     assert.equal(error.code, ErrorCode.CC1012);
@@ -110,7 +110,7 @@ test("a missing selector lists the available ids instead of choosing one", async
 });
 
 test("root and nested invocation resolve the same record", async () => {
-  const root = project({ "main.ts": "export default { timelines: [{ id: 't1', file: './timeline.ts' }] };\n", "timeline.ts": TIMELINE });
+  const root = project({ "main.ts": "export default { timelines: [{ id: 't1', file: './src/timeline.ts' }] };\n", "src/timeline.ts": TIMELINE });
   const nested = join(root, "src", "deep");
   mkdirSync(nested, { recursive: true });
   const fromRoot = await createProjectResolver({ cwd: root, timeline: "t1" }).resolve();
@@ -122,7 +122,7 @@ test("root and nested invocation resolve the same record", async () => {
 });
 
 test("resolution is memoized per invocation", async () => {
-  const root = project({ "main.ts": "export default { timelines: [{ id: 't1', file: './timeline.ts' }] };\n", "timeline.ts": TIMELINE });
+  const root = project({ "main.ts": "export default { timelines: [{ id: 't1', file: './src/timeline.ts' }] };\n", "src/timeline.ts": TIMELINE });
   const resolver = createProjectResolver({ root, timeline: "t1" });
   assert.equal(await resolver.resolve(), await resolver.resolve());
   assert.equal(await resolver.all(), await resolver.all());

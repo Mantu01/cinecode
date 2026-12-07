@@ -23,6 +23,7 @@ import type { AudioLikeProps, MediaProps, TimeRange, TransitionRef, VisualProps,
 import type { ColorValue, FitMode, Point, Shadow, Stroke, Transform, BlendMode } from "../types/visual.js";
 import type { KeyframeProp, KeyframeMap } from "../types/clips.js";
 import { createError, ErrorCode } from "../../errors/index.js";
+import { listTransitions } from "../../extensions/index.js";
 import { BUILTIN_TRANSITION_NAMES } from "../../transitions/index.js";
 
 const COMMON_VISUAL_KEYS: readonly string[] = [
@@ -39,6 +40,7 @@ const COMMON_VISUAL_KEYS: readonly string[] = [
   "transitionIn",
   "transitionOut",
   "keyframes",
+  "motionBlur",
   "zIndex",
   "x",
   "y",
@@ -58,6 +60,7 @@ const VIDEO_KEYS: readonly string[] = [
   "preprocess",
   "from",
   "to",
+  "trimStart", "trimEnd",
   "speed",
   "reverse",
   "loop",
@@ -84,6 +87,7 @@ const TEXT_KEYS: readonly string[] = [
   "lineHeight",
   "letterSpacing",
   "align",
+  "lang",
   "maxWidth",
   "autoFit",
   "fill",
@@ -113,6 +117,8 @@ const SHAPE_KEYS: readonly string[] = [
 
 const SOLID_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height"];
 
+const ADJUSTMENT_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height"];
+
 const GROUP_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "children"];
 
 const SCENE_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height", "timeline"];
@@ -120,19 +126,8 @@ const SCENE_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height",
 const COMPONENT_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS];
 
 const AUDIO_KEYS: readonly string[] = [
-  "start",
-  "end",
-  "duration",
-  "name",
-  "volume",
-  "gain",
-  "pan",
-  "fadeIn",
-  "fadeOut",
-  "loop",
-  "muted",
-  "speed",
-  "extra",
+  "start", "end", "duration", "name", "volume", "gain", "pan", "fadeIn", "fadeOut",
+  "trimStart", "trimEnd", "sidechainFrom", "position3d", "reverse", "loop", "muted", "speed", "extra",
 ];
 
 const SOUND_KEYS: readonly string[] = [
@@ -178,11 +173,12 @@ const CHROMA_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "color", "similar
 
 function validateTransition(trans: TransitionRef): void {
   if (typeof trans === "object" && trans && trans.name) {
-    if (!BUILTIN_TRANSITION_NAMES.includes(trans.name)) {
+    const registered = listTransitions();
+    if (!registered.includes(trans.name) && !BUILTIN_TRANSITION_NAMES.includes(trans.name)) {
       throw createError(ErrorCode.CC3007, {
         kind: "transition",
         id: trans.name,
-        available: BUILTIN_TRANSITION_NAMES.join(", "),
+        available: registered.join(", "),
       });
     }
   }
@@ -254,6 +250,7 @@ export interface TextOptions extends WithVisual {
   readonly lineHeight?: number;
   readonly letterSpacing?: number;
   readonly align?: "left" | "center" | "right";
+  readonly lang?: string;
   readonly maxWidth?: number;
   readonly autoFit?: boolean;
   readonly fill?: ColorValue;
@@ -332,6 +329,11 @@ export function shape(shapeType: ShapeType, options: ShapeOptions = {}): ShapeCl
 export function solid(color: ColorValue, options: SolidOptions = {}): SolidClip {
   validateClipOptions(options as Record<string, unknown>, SOLID_KEYS, "solid");
   return { type: "solid", color, ...options };
+}
+
+export function adjustment(options: VisualProps & { readonly width?: number; readonly height?: number } = {}): import("../types/index.js").AdjustmentClip {
+  validateClipOptions(options as Record<string, unknown>, ADJUSTMENT_KEYS, "adjustment");
+  return { type: "adjustment", ...options };
 }
 
 export function group(children: readonly Clip[], options: GroupOptions = {}): GroupClip {

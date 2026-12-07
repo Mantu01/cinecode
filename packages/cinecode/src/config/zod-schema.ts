@@ -1,9 +1,9 @@
 // Size exception (>400 lines): one schema table keeps config, CLI and docs in sync.
 import { z } from "zod";
 import { MANIFEST_SCHEMA_VERSION } from "../contracts.js";
-import { ALL_AUDIO_CODECS, ALL_VIDEO_CODECS, GIF_DITHER_MODES, OUTPUT_FORMATS } from "../core/output-plan.js";
+import { ALL_AUDIO_CODECS, ALL_VIDEO_CODECS, GIF_DITHER_MODES, OUTPUT_FORMATS } from "../core/output-formats.js";
 import { parseMemoryBudgetMb } from "./defaults.js";
-import { PLATFORM_PRESET_IDS } from "../encoder/platform-presets.js";
+import { PLATFORM_PRESET_IDS } from "../core/presets.js";
 import { idRule } from "../manifest/ids.js";
 
 export const RESOLUTION_DIMENSIONS = {
@@ -22,7 +22,13 @@ export const VIDEO_CODECS = ALL_VIDEO_CODECS;
 export const RENDER_FORMATS = OUTPUT_FORMATS;
 export const QUALITY_SETTINGS = ["draft", "preview", "medium", "final", "lossless", "low", "high"] as const;
 export const ENCODER_PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"] as const;
-export const HARDWARE_ACCELERATION = ["auto", "nvenc", "videotoolbox", "qsv", "off"] as const;
+export const HARDWARE_ACCELERATION = [
+  "auto", "nvenc", "amf", "qsv", "videotoolbox", "vaapi",
+  "h264_nvenc", "hevc_nvenc", "av1_nvenc", "h264_amf", "hevc_amf", "av1_amf",
+  "h264_qsv", "hevc_qsv", "av1_qsv", "h264_videotoolbox", "hevc_videotoolbox", "h264_vaapi", "hevc_vaapi", "av1_vaapi",
+  "off",
+] as const;
+export const RENDER_CONTENT_TYPES = ["auto", "graphics", "footage"] as const;
 export const COLOR_SPACES = ["srgb", "linear"] as const;
 /** Derived from the one preset table: config, CLI and docs share these ids. */
 export const PLATFORM_PRESETS = PLATFORM_PRESET_IDS;
@@ -42,7 +48,8 @@ export const RenderFormatSchema = z.enum(RENDER_FORMATS);
 export const QualitySettingSchema = z.enum(QUALITY_SETTINGS);
 export const EncoderPresetSchema = z.enum(ENCODER_PRESETS);
 export const HardwareAccelerationSchema = z.enum(HARDWARE_ACCELERATION);
-export const PlatformPresetSchema = z.enum(PLATFORM_PRESETS as [string, ...string[]]);
+export const RenderContentSchema = z.enum(RENDER_CONTENT_TYPES);
+export const PlatformPresetSchema = z.enum(PLATFORM_PRESETS);
 export const AudioChannelsSchema = z.union([z.literal(1), z.literal(2), z.literal(6)]);
 export const SampleRateSchema = z.union([z.literal(22050), z.literal(44100), z.literal(48000), z.literal(96000)]);
 export const ImageFormatSchema = z.enum(IMAGE_FORMATS);
@@ -61,9 +68,9 @@ export const VideoInputSchema = z.object({
   height: z.number().int().positive().optional(),
   fps: z.number().positive().max(120).optional(),
   defaultDuration: z.union([z.number().positive(), z.string()]).optional(),
-  background: HexColorSchema.optional(),
+  background: HexColorSchema.describe("Painted behind all clips for formats without alpha; ignored when the output keeps alpha").optional(),
+  lang: z.string().min(1).describe("Default BCP-47 language tag for text shaping").optional(),
 }).strict();
-
 export const ImageInputSchema = z.object({
   defaultFormat: ImageFormatSchema.optional(),
   quality: z.number().int().min(1).max(100).optional(),
@@ -95,13 +102,18 @@ export const ColorManagementInputSchema = z.object({
 export const AudioCodecSchema = z.enum(ALL_AUDIO_CODECS as unknown as [string, ...string[]]);
 export const GifDitherModeSchema = z.enum(GIF_DITHER_MODES as unknown as [string, ...string[]]);
 
+export const MotionBlurOptionsSchema = z.object({
+  shutter: z.number().min(0).max(360).optional(), samples: z.union([z.literal("auto"), z.number().int().min(1).max(256)]).optional(), maxSamples: z.number().int().min(1).max(256).optional(), phase: z.enum(["centered", "forward"]).optional(),
+}).strict();
+export const MotionBlurSchema = z.union([z.enum(["off", "auto"]), MotionBlurOptionsSchema]);
+
 export const MemoryBudgetSchema = z.union([
   z.number().min(16),
   z.string().min(1).refine(
     (val) => {
       try {
         return parseMemoryBudgetMb(val) >= 16;
-      } catch {
+      } catch { // Note: handled: probe treats unreadable input as unsupported
         return false;
       }
     },
@@ -118,6 +130,7 @@ export const RenderInputSchema = z.object({
   crf: z.number().int().min(0).max(63).optional(),
   preset: EncoderPresetSchema.optional(),
   hardwareAcceleration: HardwareAccelerationSchema.optional(),
+  content: RenderContentSchema.optional(),
   concurrency: ConcurrencySchema.optional(),
   chunkSize: z.number().int().min(1).max(10000).optional(),
   memoryBudget: MemoryBudgetSchema.optional(),
@@ -136,61 +149,36 @@ export const RenderInputSchema = z.object({
   seed: z.number().int().min(0).optional(),
   effects: z.array(z.string().min(1)).optional(),
   noEffects: z.boolean().optional(),
-  strictFonts: z.boolean().optional(),
-  frameErrorPolicy: z.enum(["placeholder", "repeat-previous", "abort"]).optional(),
+  fonts: z.enum(["auto", "strict", "permissive"]).optional(), strictFonts: z.boolean().optional(),
+  frameErrorPolicy: z.enum(["auto", "placeholder", "repeat-previous", "abort"]).optional(), planner: z.enum(["direct", "legacy"]).optional(),
+  motionBlur: MotionBlurSchema.optional(),
+  precision: z.enum(["standard", "high"]).optional(), dither: z.enum(["auto", "off", "tpdf", "blue-noise"]).optional(), bitDepth: z.union([z.literal(8), z.literal(10)]).optional(),
+  cache: z.object({ boundedLayers: z.boolean().optional(), staticLayers: z.boolean().optional(), frameReuse: z.boolean().optional(), frames: z.boolean().optional() }).strict().optional(),
 }).strict();
 
-export const AudioInputSchema = z.object({
-  sampleRate: SampleRateSchema.optional(),
-  channels: AudioChannelsSchema.optional(),
-  masterVolume: z.number().min(0).max(1).optional(),
-}).strict();
+export const AudioLoudnessSchema = z.union([z.enum(["off", "web", "broadcast"]), z.object({ targetLufs: z.number().min(-70).max(0), maxTruePeakDb: z.number().min(-20).max(0).optional() }).strict()]);
+export const AudioInputSchema = z.object({ sampleRate: SampleRateSchema.optional(), channels: AudioChannelsSchema.optional(), masterVolume: z.number().min(0).max(1).optional(), dither: z.boolean().optional(), loudness: AudioLoudnessSchema.optional() }).strict();
 
-export const FontEntrySchema = z.object({
-  family: z.string().min(1),
-  src: z.string().min(1),
-  weight: z.union([z.number(), z.string()]).optional(),
-  style: z.string().optional(),
-}).strict();
+export const FontEntrySchema = z.object({ family: z.string().min(1), src: z.string().min(1), weight: z.union([z.number(), z.string()]).optional(), style: z.string().optional() }).strict();
 
-export const CloudMediaEntrySchema = z.object({
-  url: z.string(),
-  name: z.string().optional(),
-  sha256: z.string().optional(),
-}).strict();
+export const CloudMediaEntrySchema = z.object({ url: z.string(), name: z.string().optional(), sha256: z.string().optional() }).strict();
 
-export const PluginEntrySchema = z.object({
-  source: z.string().min(1),
-  options: z.record(z.string(), z.unknown()).optional(),
-  enabled: z.boolean().optional(),
-}).strict();
+export const PluginEntrySchema = z.object({ source: z.string().min(1), options: z.record(z.string(), z.unknown()).optional(), enabled: z.boolean().optional() }).strict();
 
-export const BinaryConfigSchema = z.object({
-  ffmpegPath: z.string().min(1).optional(),
-  ffprobePath: z.string().min(1).optional(),
-}).strict();
+export const MediaLimitsSchema = z.object({ maxImagePixels: z.number().int().positive().optional(), maxSvgBytes: z.number().int().positive().optional(), maxSvgNodes: z.number().int().positive().optional(), decodeTimeoutMs: z.number().int().positive().optional() }).strict();
 
+export const BinaryConfigSchema = z.object({ ffmpegPath: z.string().min(1).optional(), ffprobePath: z.string().min(1).optional() }).strict();
 export const CinecodeConfigInputSchema = z.object({
-  $schema: z.string().optional(),
-  extends: z.string().optional(),
-  schemaVersion: SchemaVersionSchema.optional(),
-  project: ProjectInputSchema.optional(),
-  video: VideoInputSchema.optional(),
-  images: ImageInputSchema.optional(),
-  dev: DevInputSchema.optional(),
-  binaries: BinaryConfigSchema.optional(),
-  allowCoLocatedMedia: z.boolean().optional(),
+  $schema: z.string().optional(), extends: z.string().optional(), schemaVersion: SchemaVersionSchema.optional(),
+  project: ProjectInputSchema.optional(), video: VideoInputSchema.optional(), images: ImageInputSchema.optional(), dev: DevInputSchema.optional(),
+  binaries: BinaryConfigSchema.optional(), mediaLimits: MediaLimitsSchema.optional(),
+  allowCoLocatedMedia: z.boolean().optional(), allowNetwork: z.boolean().optional(),
   cloudMedia: z.array(CloudMediaEntrySchema).optional(),
-  render: RenderInputSchema.optional(),
-  audio: AudioInputSchema.optional(),
-  fonts: z.array(FontEntrySchema).optional(),
-  concurrency: ConcurrencySchema.optional(),
-  overwrite: z.boolean().optional(),
-  gitignore: z.boolean().optional(),
+  render: RenderInputSchema.optional(), audio: AudioInputSchema.optional(), fonts: z.array(FontEntrySchema).optional(),
+  concurrency: ConcurrencySchema.optional(), overwrite: z.boolean().optional(), gitignore: z.boolean().optional(),
   plugins: z.array(z.union([z.string().min(1), PluginEntrySchema])).optional(),
-  pluginPrecedence: z.array(z.string()).optional(),
-  autoDiscoverPlugins: z.boolean().optional(),
-  ignorePatterns: z.array(z.string()).optional(),
+  pluginAllowlist: z.array(z.string().min(1)).optional(), pluginPrecedence: z.array(z.string()).optional(),
+  autoDiscoverPlugins: z.boolean().optional(), ignorePatterns: z.array(z.string()).optional(),
 }).strict();
 
 export const ProjectConfigSchema = z.object({
@@ -206,9 +194,9 @@ export const VideoConfigSchema = z.object({
   height: z.number().int().positive(),
   fps: z.number().positive().max(120),
   defaultDuration: z.union([z.number(), z.string()]).optional(),
-  background: z.string().min(1),
+  background: z.string().min(1).describe("Painted behind all clips for formats without alpha; ignored when the output keeps alpha"),
+  lang: z.string().min(1).describe("Default BCP-47 language tag for text shaping"),
 }).strict();
-
 export const ImageConfigSchema = z.object({
   defaultFormat: ImageFormatSchema,
   quality: z.number().int().min(1).max(100).optional(),
@@ -345,7 +333,7 @@ export const ManifestImageEntrySchema = ManifestEntryBaseSchema.extend({
   format: ImageFormatSchema.optional(),
   quality: z.number().int().min(1).max(100).optional(),
   scaleFactor: z.number().positive().optional(),
-  background: HexColorSchema.optional(),
+  background: HexColorSchema.describe("Painted behind all clips for formats without alpha; ignored when the output keeps alpha").optional(),
   seed: z.number().optional(),
 })
   .strict()
@@ -392,7 +380,7 @@ const ManifestVisualEntrySchema = ManifestEntryBaseSchema.extend({
   width: ManifestDimensionSchema.optional(),
   height: ManifestDimensionSchema.optional(),
   fps: ManifestFpsSchema.optional(),
-  background: HexColorSchema.optional(),
+  background: HexColorSchema.describe("Painted behind all clips for formats without alpha; ignored when the output keeps alpha").optional(),
 }).strict();
 
 export const ManifestSceneEntrySchema = ManifestVisualEntrySchema.strict().superRefine((entry, ctx) => {
@@ -498,7 +486,7 @@ function vectorImageIssues(manifest: unknown): ZodValidationIssue[] {
     return [{
       path: `images.${index}.format`,
       code: "custom",
-      message: `image "${String(value.id)}" requests vector format "svg"; image output is raster only. Use \`cinecode export-svg\` to write vector frames.`,
+      message: `image "${String(value.id)}" requests vector format "svg"; image output is raster only. Use \`cinecode still --format svg\` to write vector frames.`,
     }];
   });
 }

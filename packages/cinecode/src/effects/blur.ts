@@ -1,6 +1,6 @@
 import type { EffectProcessor } from "./engine.js";
-import { getData, putData, type EffectInput } from "./engine.js";
-import { gaussianBlur } from "./engine.js";
+import { defineEffect, getData, getEffectsEngine, putData, type EffectInput, gaussianBlur } from "./engine.js";
+import { uniformMargin } from "../renderer/bounds/margins.js";
 
 export interface BoxBlurParams {
   radius?: number;
@@ -41,6 +41,10 @@ function boxBlurPass(data: Uint8ClampedArray, width: number, height: number, rad
 export function boxBlur(input: EffectInput, params: BoxBlurParams): void {
   const radius = Math.max(0, Math.min(50, Math.round(params.radius ?? 2)));
   if (radius === 0) return;
+  if (getEffectsEngine() !== "legacy") {
+    gaussianBlur(input, Math.max(1, radius * 0.6));
+    return;
+  }
   const data = getData(input);
   const horizontal = boxBlurPass(data, input.width, input.height, radius, false);
   const vertical = boxBlurPass(horizontal, input.width, input.height, radius, true);
@@ -53,17 +57,35 @@ export function gaussianBlurEffectFn(input: EffectInput, params: { radius?: numb
   gaussianBlur(input, radius);
 }
 
-export const boxBlurEffect: EffectProcessor = {
+export const boxBlurEffect: EffectProcessor = defineEffect({
   name: "box-blur",
-  apply: (input, params) => {
+  cost: "medium",
+  native: true,
+  params: {
+    radius: { default: 2, type: "number" },
+  },
+  margin: (params) => {
+    const r = Math.max(0, Math.min(50, Math.round(Number(params.radius ?? 2))));
+    return uniformMargin(r * 3);
+  },
+  process: (input, params) => {
     boxBlur(input, { radius: params.radius as number | undefined });
   },
-};
+});
 
-export const gaussianBlurEffect: EffectProcessor = {
+export const gaussianBlurEffect: EffectProcessor = defineEffect({
   name: "gaussian-blur",
-  apply: (input, params) => {
+  cost: "medium",
+  native: true,
+  params: {
+    radius: { default: 5, type: "number" },
+  },
+  margin: (params) => {
+    const r = Math.max(0, Math.min(100, Number(params.radius ?? 5)));
+    return uniformMargin(r * 3);
+  },
+  process: (input, params) => {
     gaussianBlurEffectFn(input, { radius: params.radius as number | undefined });
   },
-};
+});
 

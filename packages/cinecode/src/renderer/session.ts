@@ -1,5 +1,12 @@
 import { createCanvas, createContext } from "./composite/engine.js";
-import { ByteBoundedCache, unregisterByteCache, type CacheStats } from "./pool.js";
+import {
+  ByteBoundedCache,
+  createCanvasPool,
+  unregisterByteCache,
+  type CacheStats,
+  type CanvasAcquireOptions,
+  type CanvasPoolEntry,
+} from "./pool.js";
 import type { Canvas, SKRSContext2D, ImageData } from "@napi-rs/canvas";
 import type { ExtractedFrame } from "../media/frames.js";
 import type { CubeTexture } from "../model-3d/environment/cubeMap.js";
@@ -9,6 +16,7 @@ import type { CompositionIndex } from "./engine-types.js";
 import type { Rect } from "./layout/engine.js";
 import { getProcessCacheRegistry, releaseSessionCaches } from "./cache-registry.js";
 import { clearMultiCameraCache } from "./multi-camera.js";
+import type { StaticLayerEntry } from "./static-cache.js";
 
 export function canvasBytes(canvas: Canvas): number {
   return canvas.width * canvas.height * 4;
@@ -29,6 +37,7 @@ export interface RenderSession {
   readonly id: string;
   isDisposed: boolean;
   lastFrameSurface: FrameSurfaceState | null;
+  lastFrameSignature: string | null;
   consecutiveFullRedraws: number;
 
   readonly imageCache: ByteBoundedCache<string, Canvas>;
@@ -47,6 +56,7 @@ export interface RenderSession {
   readonly model3dRendererCache: Map<string, Model3dRenderer>;
   readonly chromaKeyCanvasCache: ByteBoundedCache<string, Canvas>;
   readonly scaledSurfaceCache: ByteBoundedCache<string, Canvas>;
+  readonly staticLayerCache: ByteBoundedCache<string, StaticLayerEntry>;
   readonly matteCanvasPool: Map<string, Canvas>;
   readonly tempCanvasPool: Canvas[];
   readonly imageDataPool: Map<string, ImageData>;
@@ -66,6 +76,8 @@ export interface RenderSession {
   getScaledSurface(width: number, height: number): Canvas;
   getTempCanvas(width: number, height: number): Canvas;
   getImageData(ctx: SKRSContext2D, width: number, height: number): ImageData;
+  acquireBoundedLayer(width: number, height: number, options?: CanvasAcquireOptions): CanvasPoolEntry;
+  releaseBoundedLayer(entry: CanvasPoolEntry): void;
   clearTempCanvases(): void;
 
   getCacheStats(): readonly CacheStats[];
@@ -114,8 +126,10 @@ export function createRenderSession(id?: string): RenderSession {
   const model3dRendererCache = new Map<string, Model3dRenderer>();
   const chromaKeyCanvasCache = new ByteBoundedCache<string, Canvas>(`${sessionId}:chromakey`, canvasLimit, canvasBytes, undefined, globalService);
   const scaledSurfaceCache = new ByteBoundedCache<string, Canvas>(`${sessionId}:scaled-surfaces`, canvasLimit, canvasBytes, undefined, globalService);
+  const staticLayerCache = new ByteBoundedCache<string, StaticLayerEntry>(`${sessionId}:static-layers`, canvasLimit, (entry) => canvasBytes(entry.canvas), undefined, globalService);
   const matteCanvasPool = new Map<string, Canvas>();
   const tempCanvasPool: Canvas[] = [];
+  const boundedLayerPool = createCanvasPool(8);
   const imageDataPool = new Map<string, ImageData>();
   const indexCache = new WeakMap<object, CompositionIndex>();
 
@@ -133,12 +147,14 @@ export function createRenderSession(id?: string): RenderSession {
     videoFrameCanvasPool,
     chromaKeyCanvasCache,
     scaledSurfaceCache,
+    staticLayerCache,
   ];
 
   const session: RenderSession = {
     id: sessionId,
     isDisposed: false,
     lastFrameSurface: null,
+    lastFrameSignature: null,
     consecutiveFullRedraws: 0,
 
     imageCache,
@@ -157,6 +173,7 @@ export function createRenderSession(id?: string): RenderSession {
     model3dRendererCache,
     chromaKeyCanvasCache,
     scaledSurfaceCache,
+    staticLayerCache,
     matteCanvasPool,
     tempCanvasPool,
     imageDataPool,
@@ -277,6 +294,14 @@ export function createRenderSession(id?: string): RenderSession {
       return imgData;
     },
 
+    acquireBoundedLayer(width, height, options) {
+      return boundedLayerPool.acquire(width, height, options);
+    },
+
+    releaseBoundedLayer(entry) {
+      boundedLayerPool.release(entry);
+    },
+
     clearTempCanvases() {
       tempCanvasPool.length = 0;
     },
@@ -290,6 +315,7 @@ export function createRenderSession(id?: string): RenderSession {
       this.isDisposed = true;
       if (isJob) liveSessionCount = Math.max(0, liveSessionCount - 1);
       this.lastFrameSurface = null;
+      this.lastFrameSignature = null;
       for (const c of allCaches) {
         c.clear();
         unregisterByteCache(c);
@@ -297,6 +323,7 @@ export function createRenderSession(id?: string): RenderSession {
       for (const renderer of model3dRendererCache.values()) {
         try {
           renderer?.dispose?.();
+        // Note: handled: best-effort operation; failure is non-fatal
         } catch {
           // Note: best-effort disposal
         }
@@ -306,6 +333,7 @@ export function createRenderSession(id?: string): RenderSession {
       skyboxCache.clear();
       matteCanvasPool.clear();
       tempCanvasPool.length = 0;
+      boundedLayerPool.clear();
       imageDataPool.clear();
       clearMultiCameraCache();
       releaseSessionCaches(sessionId);

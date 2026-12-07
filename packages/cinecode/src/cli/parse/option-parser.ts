@@ -13,6 +13,10 @@ export interface GlobalCliOptions {
   all: boolean;
   help: boolean;
   version: boolean;
+  licence: boolean;
+  logLevel?: string;
+  events?: string | boolean;
+  set: string[];
 }
 
 export interface PreParsedResult {
@@ -35,6 +39,11 @@ export const GLOBAL_FLAGS = new Set([
   "-h",
   "--version",
   "-V",
+  "--licence",
+  "--license",
+  "--log-level",
+  "--events",
+  "--set",
 ]);
 
 import { parseMemoryBudgetMb as parseRawMemoryBudgetMb } from "../../config/defaults.js";
@@ -62,6 +71,8 @@ export function preParseArgs(
     all: false,
     help: false,
     version: false,
+    licence: false,
+    set: [],
   };
   const rawGlobals = new Map<string, string | boolean>();
   let commandToken: string | undefined;
@@ -176,6 +187,27 @@ export function preParseArgs(
       continue;
     }
 
+    if (arg === "--licence" || arg === "--license") { globalOptions.licence = true; rawGlobals.set("--licence", true); i++; continue; }
+    if (arg.startsWith("--log-level=")) { const val = arg.slice(12); globalOptions.logLevel = val; rawGlobals.set("--log-level", val); i++; continue; }
+    if (arg === "--log-level") {
+      const next = rawArgs[i + 1];
+      if (!next || next.startsWith("-")) throw new UsageError("error: option '--log-level' argument missing");
+      globalOptions.logLevel = next; rawGlobals.set("--log-level", next); i += 2; continue;
+    }
+    if (arg.startsWith("--events=")) { const val = arg.slice(9); globalOptions.events = val; rawGlobals.set("--events", val); i++; continue; }
+    if (arg === "--events") {
+      const next = rawArgs[i + 1];
+      if (next && !next.startsWith("-") && !isKnownCommand(next)) { globalOptions.events = next; rawGlobals.set("--events", next); i += 2; }
+      else { globalOptions.events = true; rawGlobals.set("--events", true); i++; }
+      continue;
+    }
+    if (arg.startsWith("--set=")) { globalOptions.set.push(arg.slice(6)); i++; continue; }
+    if (arg === "--set") {
+      const next = rawArgs[i + 1];
+      if (!next) throw new UsageError("error: option '--set' argument missing");
+      globalOptions.set.push(next); i += 2; continue;
+    }
+
     // If it starts with - and is not a global flag
     if (arg.startsWith("-")) {
       if (commandToken === undefined) {
@@ -273,6 +305,9 @@ export function validateEnumOption(opt: CommandOptionSpec, value: unknown): stri
   const str = String(value);
   if (!opt.choices || !opt.choices.includes(str)) {
     const allowed = opt.choices ? opt.choices.join(", ") : "none";
+    if (opt.name === "format") {
+      throw createError(ErrorCode.CC1008, { format: str, supported: allowed }, { fixHint: `Choose one of: ${allowed}` });
+    }
     throw createError(
       ErrorCode.CC0001,
       { reason: `error: option '${opt.flags}' argument '${value}' is invalid. Allowed choices: ${allowed}` },

@@ -2,6 +2,8 @@ import { Canvas } from "@napi-rs/canvas";
 import type { CanvasRenderingContext2D } from "@napi-rs/canvas";
 import type { Rgba, Gradient } from "../color/types.js";
 import { getDefaultFontFallbackResolver } from "./font-fallback.js";
+import { resolveTextLang } from "./lang.js";
+import { graphemes } from "./segment.js";
 
 export interface FontFace {
   readonly family: string;
@@ -18,6 +20,7 @@ export interface TextStyle {
   readonly lineHeight: number;
   readonly letterSpacing: number;
   readonly align: "left" | "center" | "right";
+  readonly lang?: string;
   readonly maxWidth?: number;
   readonly autoFit?: boolean;
   readonly fill?: Rgba | Gradient;
@@ -115,6 +118,7 @@ export function getFontKey(style: TextStyle): string {
 }
 
 export function measureText(ctx: CanvasRenderingContext2D, text: string, style: TextStyle): TextMetricsResult {
+  ctx.lang = resolveTextLang(text, style.lang);
   ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize}px "${style.fontFamily}"`;
   ctx.textBaseline = "alphabetic";
   ctx.letterSpacing = `${style.letterSpacing ?? 0}px`;
@@ -175,7 +179,8 @@ function getAlignOffset(width: number, align: TextStyle["align"], maxWidth: numb
 
 export function prepareText(options: TextLayoutOptions): PreparedText {
   const { style, text, characterAccess, wordAccess } = options;
-  const cacheKey = `${text}::${style.fontFamily}::${style.fontSize}::${style.fontWeight}::${style.fontStyle}::${style.letterSpacing ?? 0}::${style.lineHeight ?? 1.2}::${style.maxWidth ?? 0}::${style.align ?? "left"}::${characterAccess ? 1 : 0}::${wordAccess ? 1 : 0}`;
+  const lang = resolveTextLang(text, style.lang);
+  const cacheKey = `${text}::${lang}::${style.fontFamily}::${style.fontSize}::${style.fontWeight}::${style.fontStyle}::${style.letterSpacing ?? 0}::${style.lineHeight ?? 1.2}::${style.maxWidth ?? 0}::${style.align ?? "left"}::${characterAccess ? 1 : 0}::${wordAccess ? 1 : 0}`;
 
   let entry = textLayoutCache.get(cacheKey);
   if (entry) {
@@ -185,6 +190,7 @@ export function prepareText(options: TextLayoutOptions): PreparedText {
   } else {
     textLayoutCacheMisses++;
     const ctx = _measureCtx();
+    ctx.lang = lang;
     ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize}px "${style.fontFamily}"`;
     ctx.textBaseline = "alphabetic";
     ctx.letterSpacing = `${style.letterSpacing ?? 0}px`;
@@ -203,7 +209,7 @@ export function prepareText(options: TextLayoutOptions): PreparedText {
         if (wordAccess) {
           words.push({ text: word, x: wordX, y: line.y - line.baseline, width: wordMetrics.width, height: line.height });
         }
-        for (const char of word) {
+        for (const char of graphemes(word, lang)) {
           const charWidth = resolver.measure(style, char);
           if (characterAccess) {
             glyphs.push({
@@ -238,10 +244,11 @@ export function prepareText(options: TextLayoutOptions): PreparedText {
   const { metrics, glyphs, words, lineRuns } = entry;
   const draw = (drawCtx: CanvasRenderingContext2D, x: number, y: number, opacity = 1): void => {
     drawCtx.save();
+    drawCtx.lang = lang;
     drawCtx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize}px "${style.fontFamily}"`;
     drawCtx.textBaseline = "alphabetic";
     drawCtx.letterSpacing = `${style.letterSpacing ?? 0}px`;
-    drawCtx.globalAlpha = opacity;
+    drawCtx.globalAlpha *= opacity;
     if (style.shadow) {
       drawCtx.shadowColor = `rgba(${style.shadow.color.r}, ${style.shadow.color.g}, ${style.shadow.color.b}, ${style.shadow.color.a})`;
       drawCtx.shadowBlur = style.shadow.blur;
@@ -283,8 +290,9 @@ export function prepareText(options: TextLayoutOptions): PreparedText {
 export function checkMissingGlyphs(text: string, style: TextStyle): string[] {
   const missing = getDefaultFontFallbackResolver().missingGlyphs(style, text);
   const ctx = _measureCtx();
+  ctx.lang = resolveTextLang(text, style.lang);
   ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize}px "${style.fontFamily}"`;
-  for (const char of text) {
+  for (const char of graphemes(text, style.lang)) {
     if (char.trim() && ctx.measureText(char).width === 0 && !missing.includes(char)) missing.push(char);
   }
   return missing;

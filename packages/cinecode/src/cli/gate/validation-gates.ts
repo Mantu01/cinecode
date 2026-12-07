@@ -334,6 +334,7 @@ async function runDeterminismGate(resolution: ProjectResolution): Promise<GateRe
   const errors: ValidationIssue[] = [];
   const targets = new Set<string>();
   if (resolution.configPath && existsSync(resolution.configPath)) targets.add(resolution.configPath);
+  if (resolution.manifestPath && existsSync(resolution.manifestPath)) targets.add(resolution.manifestPath);
   if (resolution.manifest?.entryPath && existsSync(resolution.manifest.entryPath)) targets.add(resolution.manifest.entryPath);
   if (resolution.manifest?.manifest) {
     const entries = [

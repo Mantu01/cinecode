@@ -34,12 +34,12 @@ This block is written and re-added by `turbo` before repository-scoped commands 
 Every agent modifying code or documentation in this repository must uphold these rules:
 
 1. **File Size Budget:** Every TypeScript file in `packages/cinecode/src` and `packages/create-cinecode/src` must remain strictly **under 400 lines**.
-2. **TypeScript & Comments:** Erasable TypeScript only (no runtime enums or decorators; explicit `.ts`/`.js` imports). Minimal comments: only single-line `// Note: ...` for non-obvious logic.
+2. **TypeScript & Comments:** Erasable TypeScript only (no runtime enums or decorators; explicit `.ts`/`.js` imports). Minimal comments: TSDoc is allowed on exported public API symbols (D18); elsewhere only single-line `// Note: ...` for non-obvious logic.
 3. **The Four Roots:** User projects strictly isolate `sourceDir` (`src/`), `mediaDir` (`media/`), `outputDir` (`output/`), and `cacheDir` (`.cinecode/cache/`). The pipeline never reads outside source/media or writes outside output/cache.
 4. **Machine Mode & Stream Separation:** When `--json` is passed, `stdout` must output **exactly one** valid JSON envelope. All human progress, warnings, and diagnostic logs write strictly to `stderr`.
 5. **Coded Errors:** Every error carries a unique `CCxxxx` error code (from `docs/error-codes.md`), descriptive reason, and actionable `fixHint`. Never fabricate phantom files.
 6. **Zero Git Operations:** Do not run `git commit`, `git push`, `git checkout -b`, or `git tag` unless explicitly commanded by the user.
-7. **Manual Scaffolding Verification:** Verify changes using manual CLI execution and temporary fixture scripts; do not add unapproved test files.
+7. **Testing & Deterministic Coverage:** Behaviour changes require tests. Tests live in `__tests__` or the golden corpus, are deterministic and offline, and clean up temporary directories.
 
 ---
 
@@ -63,7 +63,7 @@ Instead of reading entire documents, use this routing table to jump directly to 
 | --- | --- | --- |
 | **Master Doc Index** | [`docs/README.md`](docs/README.md) | Master documentation directory and navigation hub. |
 | **Core Rules & Boundaries** | [`docs/rules.md`](docs/rules.md) | Four roots, single project resolver, preview server contracts. |
-| **CLI Commands, Flags & Options** | [`docs/command-reference.md`](docs/command-reference.md) | All 30 canonical verbs, flags, defaults, and usage examples. |
+| **CLI Commands, Flags & Options** | [`docs/command-reference.md`](docs/command-reference.md) | All 14 canonical verbs, flags, defaults, and usage examples. |
 | **Config Schema & Field Paths** | [`docs/config-reference.md`](docs/config-reference.md) | Exhaustive field-by-field reference for `cinecode.config.ts`. |
 | **Config Normalized Consumers** | [`docs/config-inventory.md`](docs/config-inventory.md) | Maps authoring keys to internal consumers and observable effects. |
 | **Asset Manifest Format** | [`docs/manifest-reference.md`](docs/manifest-reference.md) | Declaring scenes, timelines, images, and audio in `main.ts`. |

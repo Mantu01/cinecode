@@ -22,6 +22,7 @@ export async function produceServerPreview(
   frame: number,
   scale: ResolutionScale,
   camera?: PreviewCameraState,
+  overrideComposition?: Composition,
 ): Promise<PreviewFrame> {
   const safeFrame = Number.isFinite(frame) && frame >= 0 ? Math.floor(frame) : 0;
   switch (node.kind) {
@@ -53,7 +54,7 @@ export async function produceServerPreview(
       return { buffer, contentType: "image/png", width, height, frame: safeFrame };
     }
     case "timeline": {
-      const composition = await assembleTimelineComposition(project, node.id);
+      const composition = overrideComposition ?? await assembleTimelineComposition(project, node.id);
       const engine = new PreviewEngine(composition, { scale, bypassEffects: true, camera });
       const renderResult = await engine.render(safeFrame);
       const buffer = (renderResult.canvas as unknown as { toBuffer(mime: string): Buffer }).toBuffer("image/png");
@@ -70,7 +71,9 @@ export async function produceServerPreview(
 export async function resolveServerComposition(
   project: ManifestProject,
   node: DevNode,
+  overrideComposition?: Composition,
 ): Promise<Composition | null> {
+  if (overrideComposition) return overrideComposition;
   if (node.kind === "scene") return composeSceneComposition(project, node.id);
   if (node.kind === "timeline") return assembleTimelineComposition(project, node.id);
   return null;

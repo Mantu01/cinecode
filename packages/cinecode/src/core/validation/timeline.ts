@@ -7,9 +7,38 @@ import { existsSync } from "node:fs";
 import { AUTHORING_CODES, type ValidationIssue, authoringIssue } from "./errors.js";
 import { findTimelineOvershoots } from "../time/timeline.js";
 
+export const CLIP_TYPES = new Set([
+  "video",
+  "image",
+  "text",
+  "shape",
+  "solid",
+  "group",
+  "scene",
+  "component",
+  "audio",
+  "sound",
+  "tts",
+  "model3d",
+  "svg",
+  "particle",
+  "noise",
+  "audioVisualizer",
+  "chromakey",
+  "subtitle",
+  "dataViz",
+  "sticker",
+  "gradient-mesh",
+  "meshwarp",
+  "text3d",
+  "multiCamera",
+  "adjustment",
+]);
+
 export interface ClipSpan {
   readonly clip: Clip;
   readonly startFrames: number;
+  readonly rawStartFrames?: number;
   readonly endFrames: number;
   readonly declared: boolean;
 }
@@ -246,7 +275,7 @@ export function computeClipSpan(clip: Clip, conversion: FrameConversion): ClipSp
   if (declared) {
     endFrames = startFrames + 1;
   }
-  return { clip, startFrames, endFrames, declared };
+  return { clip, startFrames, rawStartFrames: rawStart, endFrames, declared };
 }
 
 export function minimumDurationFrames(_conversion: FrameConversion): number {
@@ -299,7 +328,7 @@ export function validateTimeline(
         );
         continue;
       }
-      if (span.startFrames < 0) {
+      if ((span.rawStartFrames ?? span.startFrames) < 0) {
         const name = clipName(span.clip);
         issues.push(
           authoringIssue(AUTHORING_CODES.outsideComposition, `Clip "${name}" starts before the composition start`, {
@@ -311,21 +340,23 @@ export function validateTimeline(
       }
     }
 
-    for (let i = 1; i < spans.length; i += 1) {
-      const previous = spans[i - 1]!;
-      const current = spans[i]!;
-      if (current.startFrames < previous.endFrames) {
-        const hasDeclaredTransition =
-          hasTransition(previous.clip, "transitionOut") && hasTransition(current.clip, "transitionIn");
-        if (!hasDeclaredTransition) {
-          const name = clipName(current.clip);
-          issues.push(
-            authoringIssue(
-              AUTHORING_CODES.overlappingClips,
-              `Clip "${name}" overlaps the previous clip on track "${track.name ?? "unnamed"}"`,
-              { clipName: name, trackName: track.name, position },
-            ),
-          );
+    if (track.kind !== "audio") {
+      for (let i = 1; i < spans.length; i += 1) {
+        const previous = spans[i - 1]!;
+        const current = spans[i]!;
+        if (current.startFrames < previous.endFrames) {
+          const hasDeclaredTransition =
+            hasTransition(previous.clip, "transitionOut") && hasTransition(current.clip, "transitionIn");
+          if (!hasDeclaredTransition) {
+            const name = clipName(current.clip);
+            issues.push(
+              authoringIssue(
+                AUTHORING_CODES.overlappingClips,
+                `Clip "${name}" overlaps the previous clip on track "${track.name ?? "unnamed"}"`,
+                { clipName: name, trackName: track.name, position },
+              ),
+            );
+          }
         }
       }
     }

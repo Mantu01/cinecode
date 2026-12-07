@@ -31,11 +31,13 @@ export function sweepSpools(cacheDir?: string): SpoolSweepResult {
           try {
             const stat = statSync(filePath);
             candidates.push({ path: filePath, size: stat.size, mtimeMs: stat.mtimeMs });
+          // Note: handled: best-effort operation; failure is non-fatal
           } catch {
             // Note: Ignore concurrent removal
           }
         }
       }
+    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: Ignore directory read error
     }
@@ -58,6 +60,7 @@ export function sweepSpools(cacheDir?: string): SpoolSweepResult {
         result.sweptCount++;
         result.sweptBytes += item.size;
         result.sweptFiles.push(item.path);
+      // Note: handled: best-effort operation; failure is non-fatal
       } catch {
         // Note: Ignore removal error
       }

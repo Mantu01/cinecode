@@ -118,6 +118,7 @@ export function serializeFrameToSvg(
         floatPrecision: precision,
       });
       return result.data;
+    // Note: handled: documented fallback value
     } catch {
       return rawSvg;
     }

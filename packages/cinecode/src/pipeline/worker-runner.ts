@@ -1,5 +1,6 @@
+import { Buffer } from "node:buffer";
 import type { Worker } from "node:worker_threads";
-import type { FrameChunk } from "./chunk-identity.js";
+import type { ChunkIdentity, FrameChunk } from "./chunk-identity.js";
 import type { ActiveWorker, QueuedChunk, WorkerResult } from "./worker-types.js";
 import type { ChunkReservations } from "./worker-reservations.js";
 
@@ -20,6 +21,7 @@ export interface QueueRunnerHost {
   ) => void;
   readonly recordSuccess: (value: WorkerResult) => void;
   readonly recordFailure: () => void;
+  readonly releaseChunk?: (identity: ChunkIdentity) => void;
   readonly setBudgetNotifier: (cb: (() => void) | undefined) => void;
 }
 
@@ -98,13 +100,23 @@ export async function executeWorkQueue(host: QueueRunnerHost): Promise<number> {
       completed.reject(winner.error);
     } else {
       host.recordSuccess(winner.value);
-      try {
-        if (completed.onChunk) await completed.onChunk(winner.value);
-      } catch (error) {
-        completed.reject(error instanceof Error ? error : new Error(String(error)));
-        continue;
+      if (completed.onChunk) {
+        try {
+          await completed.onChunk(winner.value);
+          // Note: frames are already encoded by onChunk; keep them only for recovery callers
+          completed.resolve({ ...winner.value, frames: [] });
+        } catch (error) {
+          completed.reject(error instanceof Error ? error : new Error(String(error)));
+        }
+      } else {
+        // Note: copy SAB views and release chunk slots immediately to avoid multi-chunk slot deadlock
+        const frames = winner.value.frames.map((frame) => ({
+          ...frame,
+          buffer: Buffer.from(frame.buffer),
+        }));
+        host.releaseChunk?.(completed.identity);
+        completed.resolve({ ...winner.value, frames });
       }
-      completed.resolve(winner.value);
     }
 
     while (!host.isTerminated() && freeWorkers.length > 0 && (await dispatchNext(freeWorkers[0]!))) {

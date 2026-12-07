@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { extname, resolve, sep } from "node:path";
+import { extname, resolve } from "node:path";
 import { compositionTotalFrames } from "../core/time/index.js";
 import { clampResolutionScale } from "../renderer/scale.js";
+import { isPathInside, isUnsafeWindowsPath, resolveRealPathOrAncestor } from "../media/paths.js";
 import { getViewerDocument, getViewerAsset } from "./viewer-assets.js";
 import type { PreviewServerContext } from "./server-types.js";
 
@@ -27,11 +28,40 @@ export function decodePath(value: string): string {
   }
 }
 
+function isLoopbackHostHeader(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return true;
+  const host = hostHeader.trim().toLowerCase();
+  if (host.startsWith("[::1]")) {
+    const rest = host.slice(5);
+    return rest === "" || /^:\d+$/.test(rest);
+  }
+  const hostname = host.split(":")[0] ?? "";
+  return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1";
+}
+
+function isLoopbackOriginHeader(originHeader: string | undefined): boolean {
+  if (!originHeader) return true;
+  try {
+    const parsed = new URL(originHeader);
+    return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "::1" || parsed.hostname === "[::1]";
+  // Note: handled: malformed Origin header is rejected as non-loopback
+  } catch {
+    return false;
+  }
+}
+
 export async function handleServerRequest(
   context: PreviewServerContext,
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
+  if (!context.options.allowNetwork) {
+    if (!isLoopbackHostHeader(req.headers.host) || !isLoopbackOriginHeader(req.headers.origin)) {
+      res.writeHead(403, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ code: "CC6001", error: "Forbidden Host or Origin header." }));
+      return;
+    }
+  }
   const method = req.method ?? "GET";
   if (method !== "GET" && method !== "HEAD") {
     res.writeHead(405, {
@@ -184,11 +214,16 @@ export async function handleServerRequest(
 
   if (pathname.startsWith("/media/")) {
     const mediaRoot = resolve(context.options.rootDir, context.options.config.mediaDir ?? "./media");
-    const rel = pathname.slice("/media/".length);
-    const safePath = resolve(mediaRoot, decodePath(rel));
-    const rootWithSep = mediaRoot.endsWith(sep) ? mediaRoot : mediaRoot + sep;
+    const rel = decodePath(pathname.slice("/media/".length));
+    if (isUnsafeWindowsPath(rel)) {
+      sendPayload(403, { "Content-Type": "application/json" }, JSON.stringify({ error: "Access denied: unsafe media path" }));
+      return;
+    }
+    const safePath = resolve(mediaRoot, rel);
+    const realMediaRoot = resolveRealPathOrAncestor(mediaRoot);
+    const realTarget = resolveRealPathOrAncestor(safePath);
 
-    if (!safePath.startsWith(rootWithSep) && safePath !== mediaRoot) {
+    if (!isPathInside(realMediaRoot, realTarget)) {
       sendPayload(403, { "Content-Type": "application/json" }, JSON.stringify({ error: "Access denied: outside media directory" }));
       return;
     }

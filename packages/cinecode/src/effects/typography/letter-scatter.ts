@@ -1,6 +1,9 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
 import { random } from "../../core/random/index.js";
 import { cubicBezier } from "../../core/easing/curve.js";
+import { ErrorCode } from "../../errors/code-enum.js";
+import { recordDegradation } from "../../errors/degradations.js";
+import { graphemes, hasCursiveScript } from "../../renderer/text/segment.js";
 
 export interface LetterScatterParams {
   readonly scatterRadius?: number;
@@ -32,14 +35,27 @@ export interface LetterScatterState extends LetterLayout {
 export function layoutLetters(
   ctx: SKRSContext2D,
   text: string,
-  options: { readonly font?: string; readonly letterSpacing?: number } = {},
+  options: { readonly font?: string; readonly letterSpacing?: number; readonly lang?: string } = {},
 ): readonly LetterLayout[] {
   ctx.save();
   ctx.font = options.font ?? "48px sans-serif";
   const spacing = options.letterSpacing ?? 0;
   let cursor = 0;
   const layout: LetterLayout[] = [];
-  for (const char of text) {
+  let units: readonly string[];
+  if (hasCursiveScript(text)) {
+    recordDegradation({
+      code: ErrorCode.CC3006,
+      what: "letter-scatter cursive script layout",
+      reason: "per-letter layout breaks cursive joining; falling back to word-level units",
+      input: text.slice(0, 40),
+      instead: "word-level scatter layout",
+    });
+    units = text.split(/(\s+)/).filter((part) => part.length > 0);
+  } else {
+    units = graphemes(text, options.lang);
+  }
+  for (const char of units) {
     const width = ctx.measureText(char).width;
     layout.push({ char, x: cursor, y: 0, width });
     cursor += width + spacing;

@@ -43,7 +43,7 @@ export interface ResolveProjectOptions {
 
 export function invalid(reason: string, path?: string): never {
   throw createError(
-    ErrorCode.CC0001,
+    ErrorCode.CC1012,
     { reason },
     path ? { location: { file: path } } : {},
   );
@@ -106,7 +106,7 @@ export function selectFromProject(
         reason: `manifest at ${project.entryPath} (read from config at ${configPath}) registers no timelines`,
       }, { location: { file: project.entryPath } });
     }
-    if (timelines.length === 1) {
+    if (timelines.length === 1 && scenes.length === 0) {
       return { kind: "timeline", id: timelines[0]!.id, ids: [timelines[0]!.id] };
     }
     const available = [

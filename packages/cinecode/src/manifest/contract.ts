@@ -100,16 +100,23 @@ export function assertMainContract(raw: unknown, entryPath = "main.ts"): MainMan
   ) {
     return raw as MainManifest;
   }
+  const reserved =
+    typeof raw === "object" && raw !== null && !Array.isArray(raw)
+      ? (["characters", "motions"].find((key) => key in (raw as object)))
+      : undefined;
   const error = createError(
     ErrorCode.CC1010,
     {
       path: entryPath,
-      reason: `the entry file must default-export defineMain({ images, audio, scenes, timelines }), but it exported ${describeShape(raw)}`,
+      reason: reserved
+        ? `collection "${reserved}" is reserved and not supported; use defineMain({ images, audio, scenes, timelines })`
+        : `the entry file must default-export defineMain({ images, audio, scenes, timelines }), but it exported ${describeShape(raw)}`,
     },
     {
       location: { file: entryPath },
-      fixHint:
-        "Default-export defineMain({ images, audio, scenes, timelines }). A composition, timeline or asset definition belongs in an entry file referenced from that manifest, not in main.ts.",
+      fixHint: reserved
+        ? `Remove "${reserved}" from ${entryPath}. Only images, audio, scenes, and timelines collections are supported.`
+        : "Default-export defineMain({ images, audio, scenes, timelines }). A composition, timeline or asset definition belongs in an entry file referenced from that manifest, not in main.ts.",
     },
   );
   throw error;

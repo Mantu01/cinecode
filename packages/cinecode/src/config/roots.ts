@@ -50,6 +50,7 @@ export function normalizeRoot(path: string): string {
   let existing: string;
   try {
     existing = realpathSync.native(absolute);
+  // Note: handled: default value used when optional input is unreadable
   } catch {
     existing = absolute;
   }
@@ -218,6 +219,7 @@ function isDirectoryWritable(dirPath: string): boolean {
   try {
     accessSync(cur, constants.W_OK);
     return true;
+  // Note: handled: probe treats unreadable input as unsupported
   } catch {
     return false;
   }

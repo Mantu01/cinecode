@@ -338,8 +338,8 @@ export function displaceMesh(
 }
 
 export function displaceCanvas(
-  sourceCtx: SKRSContext2D | CanvasRenderingContext2D,
-  targetCtx: SKRSContext2D | CanvasRenderingContext2D,
+  sourceCtx: SKRSContext2D,
+  targetCtx: SKRSContext2D,
   width: number,
   height: number,
   time: number,
@@ -373,5 +373,5 @@ export function displaceCanvas(
     }
   }
 
-  targetCtx.putImageData(dstImg as unknown as ImageData, 0, 0);
+  (targetCtx as SKRSContext2D).putImageData(dstImg as never, 0, 0);
 }

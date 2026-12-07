@@ -15,7 +15,7 @@ const BASE = join("src", "media");
 
 function project(extra: Record<string, unknown> = {}): { root: string; config: string } {
   const root = mkdtempSync(join(tmpdir(), "cinecode-root-"));
-  const config = join(root, "cinecode.config.json");
+  const config = join(root, "cinecode.json");
   writeFileSync(
     config,
     JSON.stringify({
@@ -26,7 +26,11 @@ function project(extra: Record<string, unknown> = {}): { root: string; config: s
     }),
   );
   mkdirSync(join(root, BASE), { recursive: true });
-  writeFileSync(join(root, "main.ts"), "export default { audio: [{ id: 'a', src: './a.wav' }] };\n");
+  mkdirSync(join(root, "media"), { recursive: true });
+  writeFileSync(
+    join(root, "main.ts"),
+    "export default { ir: '1', name: 'root-check', size: '320x180', fps: 24, tracks: [{ id: 'main', clips: [{ type: 'solid', color: '#000000', for: '1s' }] }] };\n",
+  );
   return { root, config };
 }
 
@@ -66,20 +70,20 @@ test("a nested run finds the root and writes caches there", () => {
   const { root } = project();
   const nested = join(root, "src", "media", "deep");
   mkdirSync(nested, { recursive: true });
-  const fromRoot = run(root, ["media:list", "--json"]);
-  const fromNested = run(nested, ["media:list", "--json"]);
+  const fromRoot = run(root, ["validate", "--json"]);
+  const fromNested = run(nested, ["validate", "--json"]);
   assert.equal(fromRoot.status, 0, fromRoot.err);
   assert.equal(fromNested.status, 0, fromNested.err);
   assert.ok(existsSync(join(root, ".ccache")), "cache created at the project root");
   assert.equal(existsSync(join(nested, ".ccache")), false, "no cache beside the nested cwd");
 
-  const explicit = run(nested, ["media:list", "--json", "--root", root]);
+  const explicit = run(nested, ["validate", "--json", "--root", root]);
   assert.equal(explicit.status, 0, explicit.err);
 });
 
 test("a missing project config is fatal and located", () => {
   const empty = mkdtempSync(join(tmpdir(), "cinecode-none-"));
-  const result = run(empty, ["media:list"]);
+  const result = run(empty, ["validate"]);
   assert.notEqual(result.status, 0);
   assert.match(result.err, /\[CC1005\]/);
   assert.match(result.err, /No cinecode config found/);

@@ -1,4 +1,4 @@
-import type { Composition, FontEntry } from "../core/types/index.js";
+import type { Composition, DitherMode, FontEntry, MotionBlurSetting, RenderBitDepth, RenderPrecision } from "../core/types/index.js";
 import { formatBytes, type ByteBudget } from "./memory.js";
 import { createWorkerManager, type FrameManager } from "./workers.js";
 import { createInProcessFrameManager } from "./in-process-manager.js";
@@ -17,7 +17,12 @@ export function createPipelineWorkerManager(params: {
   readonly fonts?: readonly FontEntry[];
   readonly projectRoot?: string;
   readonly mediaDir?: string;
-  readonly frameErrorPolicy?: "placeholder" | "repeat-previous" | "abort";
+  readonly frameErrorPolicy?: "auto" | "placeholder" | "repeat-previous" | "abort";
+  readonly alpha?: boolean;
+  readonly motionBlur?: MotionBlurSetting;
+  readonly precision?: RenderPrecision;
+  readonly dither?: DitherMode;
+  readonly bitDepth?: RenderBitDepth;
   readonly registry: PluginRegistry;
   readonly extensionDescriptor: ExtensionDescriptor;
   readonly binaries?: { readonly ffmpegPath?: string; readonly ffprobePath?: string };
@@ -37,6 +42,11 @@ export function createPipelineWorkerManager(params: {
     projectRoot,
     mediaDir,
     frameErrorPolicy,
+    alpha,
+    motionBlur,
+    precision,
+    dither,
+    bitDepth,
     registry,
     extensionDescriptor,
     binaries,
@@ -62,6 +72,11 @@ export function createPipelineWorkerManager(params: {
     projectRoot: projectRoot ?? process.cwd(),
     mediaDir: mediaDir ?? "media",
     errorPolicy: frameErrorPolicy ?? "placeholder",
+    alpha,
+    motionBlur,
+    precision,
+    dither,
+    bitDepth,
     plugins: workerPlugins,
     extensions: extensionDescriptor,
     binaries,

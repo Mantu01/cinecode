@@ -39,8 +39,6 @@ export * from "./pipeline-exports.js";
 export { FrameQueue } from "./frame-queue.js";
 export { muxError } from "./pipeline-audio.js";
 
-const DEFAULT_CHUNK_SIZE = 32;
-
 export async function renderVideo(options: RenderOptions): Promise<RenderResult> {
   resetFrameTransportStats();
   const startTime = Date.now();
@@ -48,7 +46,7 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
     composition,
     outputPath,
     cacheDir,
-    chunkSize = DEFAULT_CHUNK_SIZE,
+    chunkSize,
     overwrite,
     fresh,
     fromFrame = 0,
@@ -149,6 +147,7 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
   const pendingChunkCallbacks = new Set<Promise<void>>();
   let cancelled = false;
   let finalBudgetStats: RenderResult["budgetStats"] = undefined;
+  let failedFrames = 0;
 
   const tempExtension = ".tmp" + (plan.extension || "." + format);
   const tempVideoPath = outputPath + tempExtension;
@@ -255,6 +254,7 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
         resolvedConcurrency,
         resolvedChunkSize,
         inProcess,
+        alpha,
         extensionDescriptor,
         onProgress,
         silent,
@@ -268,6 +268,7 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
         setDecodeServiceRef: (s) => { decodeServiceRef = s; },
         setActiveSinkRef: (s) => { activeSinkRef = s; },
         setFinalBudgetStats: (s) => { finalBudgetStats = s; },
+        setFailedFrameCount: (c) => { failedFrames = c; },
         addCacheReuseFrames: (c) => { cacheReuseFrames += c; },
         createReporter: () => createProgressReporter({ totalFrames, onProgress, silent, onWarning: warningHook }),
       },
@@ -312,46 +313,48 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
         fileSize: sinkResult.fileSize,
         timeTaken: resultTimeTaken,
         cacheReuse,
-        totalFrames,
-        frames: totalFrames,
-        pages: plan.strategy === "document" ? totalFrames : undefined,
-        budgetStats: finalBudgetStats,
-      };
-    }
-
-    const streamResult = await executeStreamPipeline({
-      options,
-      processedComposition,
-      composition,
-      cacheDir,
-      outputPath,
-      tempVideoPath,
-      planExtension: plan.extension,
-      twoPass,
-      encodeStarted,
       totalFrames,
-      renderConversion,
-      mediaCache,
-      renderCache,
-      checkpointManager,
-      muxPlan,
-      format,
-      registry,
-      reporter,
-      createVideoSink,
-      runProducer,
-      startTime,
-      cacheReuseFrames,
-      finalBudgetStats,
-      noCache,
-    });
+      frames: plan.strategy === "still" ? 1 : totalFrames,
+      pages: plan.strategy === "document" ? totalFrames : undefined,
+      budgetStats: finalBudgetStats,
+      failedFrames,
+    };
+  }
+
+  const streamResult = await executeStreamPipeline({
+    options,
+    processedComposition,
+    composition,
+    cacheDir,
+    outputPath,
+    tempVideoPath,
+    planExtension: plan.extension,
+    twoPass,
+    encodeStarted,
+    totalFrames,
+    renderConversion,
+    mediaCache,
+    renderCache,
+    checkpointManager,
+    muxPlan,
+    format,
+    registry,
+    reporter,
+    createVideoSink,
+    runProducer,
+    startTime,
+    cacheReuseFrames,
+    getFinalBudgetStats: () => finalBudgetStats,
+    noCache,
+    resolvedEncoding,
+  });
 
     await registry.runHook("afterRender", { composition: processedComposition, outputPath, totalFrames, durationMs: Date.now() - startTime });
     renderSession.dispose();
     cancellation.dispose();
     options.signal?.removeEventListener("abort", onAbortSignal);
 
-    return streamResult;
+    return { ...streamResult, failedFrames };
   } catch (error) {
     renderSession.dispose();
     if (aborting) await aborting;

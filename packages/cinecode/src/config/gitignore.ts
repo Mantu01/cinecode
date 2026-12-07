@@ -47,6 +47,7 @@ export async function ensureGitignoreEntries(options: GitignoreManagerOptions): 
     });
     content = readFileSync(gitignorePath, "utf-8");
     existingLines = content.split(/\r?\n/);
+  // Note: handled: default value used when optional input is unreadable
   } catch {
     existingLines = [];
   }
@@ -116,6 +117,7 @@ export async function removeGitignoreEntries(options: GitignoreManagerOptions): 
         else resolvePromise();
       });
     });
+  // Note: handled: item is non-essential and skipped
   } catch {
     return;
   }
@@ -177,6 +179,7 @@ export async function checkGitignoreEntries(options: GitignoreManagerOptions): P
     });
     const content = readFileSync(gitignorePath, "utf-8");
     existingLines = content.split(/\r?\n/);
+  // Note: handled: default value used when optional input is unreadable
   } catch {
     existingLines = [];
   }

@@ -181,6 +181,7 @@ export function resolveEmitterConfig(
 function parseSafeColor(value: string, fallbackHex: number): Rgba {
   try {
     return parseColor(value);
+  // Note: handled: documented fallback value
   } catch {
     return { r: (fallbackHex >> 16) & 0xff, g: (fallbackHex >> 8) & 0xff, b: fallbackHex & 0xff, a: 1 };
   }

@@ -123,6 +123,8 @@ export function lightLeak(input: EffectInput, params: LightLeakParams = {}): voi
 
 export const lightLeakEffect: EffectProcessor = defineEffect({
   name: "light-leak",
+  cost: "light",
+  native: true,
   params: {
     preset: { default: "vintage", type: "string" },
     intensity: { default: 0.6, type: "number" },

@@ -7,6 +7,7 @@ import { createProjectResolver } from "../resolve/project-resolver.js";
 import { downloadFileAtomic } from "../pipeline/media-download.js";
 import { ensureGitignoreEntries } from "../../config/gitignore.js";
 import { ErrorCode } from "../../errors/index.js";
+import { requireFfmpeg } from "../../testing/helpers.js";
 
 const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
@@ -27,7 +28,7 @@ function makeProject(options: {
     video: { width: 320, height: 240, fps: 24, background: "#000000" },
     ...options.config,
   };
-  writeFileSync(join(root, "cinecode.config.json"), JSON.stringify(config, null, 2));
+  writeFileSync(join(root, "cinecode.json"), JSON.stringify(config, null, 2));
   mkdirSync(join(root, "src"), { recursive: true });
   mkdirSync(join(root, "media"), { recursive: true });
 
@@ -50,7 +51,8 @@ export default {
   return root;
 }
 
-test("media reference found in media root", async () => {
+test("media reference found in media root", async (t) => {
+  if (!requireFfmpeg(t)) return;
   const root = makeProject({
     files: {
       "media/logo.png": TINY_PNG,
@@ -65,7 +67,8 @@ test("media reference found in media root", async () => {
   assert.equal(resolved.type, "image");
 });
 
-test("found co-located under source root when explicitly allowed", async () => {
+test("found co-located under source root when explicitly allowed", async (t) => {
+  if (!requireFfmpeg(t)) return;
   const root = makeProject({
     config: {
       allowCoLocatedMedia: true,

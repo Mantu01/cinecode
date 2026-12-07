@@ -10,6 +10,8 @@ export interface LoudnessPreset {
 }
 
 export const LOUDNESS_PRESETS: Readonly<Record<string, LoudnessPreset>> = {
+  web: { name: "web", targetLufs: -14, maxTruePeakDb: -1 },
+  broadcast: { name: "broadcast", targetLufs: -23, maxTruePeakDb: -1 },
   youtube: { name: "youtube", targetLufs: -14, maxTruePeakDb: -1 },
   spotify: { name: "spotify", targetLufs: -14, maxTruePeakDb: -1 },
   "apple-music": { name: "apple-music", targetLufs: -16, maxTruePeakDb: -1 },
@@ -17,6 +19,12 @@ export const LOUDNESS_PRESETS: Readonly<Record<string, LoudnessPreset>> = {
   "ebu-r128": { name: "ebu-r128", targetLufs: -23, maxTruePeakDb: -1 },
   "atsc-a85": { name: "atsc-a85", targetLufs: -24, maxTruePeakDb: -2 },
 };
+
+export type AudioLoudnessSetting =
+  | "off"
+  | "web"
+  | "broadcast"
+  | { readonly targetLufs: number; readonly maxTruePeakDb?: number };
 
 export type LoudnessPresetName = keyof typeof LOUDNESS_PRESETS;
 
@@ -97,4 +105,18 @@ export function normalizeLoudnessToPreset(
   options: Omit<LoudnessNormalizationOptions, "preset"> = {},
 ): LoudnessNormalizationResult {
   return normalizeLoudness(buffer, { ...options, preset });
+}
+
+export function applyLoudnessSetting(
+  buffer: AudioBuffer,
+  setting: AudioLoudnessSetting | undefined,
+): LoudnessNormalizationResult | null {
+  if (!setting || setting === "off") return null;
+  if (typeof setting === "string") {
+    return normalizeLoudness(buffer, { preset: setting });
+  }
+  return normalizeLoudness(buffer, {
+    targetLufs: setting.targetLufs,
+    maxTruePeakDb: setting.maxTruePeakDb ?? -1,
+  });
 }

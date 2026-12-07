@@ -88,6 +88,16 @@ export interface TypedRenderJob extends Omit<RenderJob, "promise"> {
   readonly promise: Promise<RenderApiResult>;
 }
 
+/**
+ * Programmatically compiles and renders a composition, timeline, or project entry.
+ *
+ * @example
+ * ```ts
+ * import { render } from "cinecode";
+ * const job = await render({ entry: "./main.ts", out: "./output/out.mp4" });
+ * const result = await job.promise;
+ * ```
+ */
 export async function render(options: RenderApiOptions): Promise<TypedRenderJob> {
   if (options.quality !== undefined && !VALID_QUALITIES.has(options.quality)) {
     throw createError(ErrorCode.CC1012, {
@@ -208,9 +218,11 @@ export async function render(options: RenderApiOptions): Promise<TypedRenderJob>
           hardwareAcceleration: parameters.hardwareAcceleration.value,
         },
         quality: parameters.quality.value,
+        cacheDir: resolution.context.roots.cache,
       }),
     },
     format: parameters.format.value,
+    content: resolution.config.render?.content,
     fromFrame: parameters.frameWindow.value.from,
     toFrame: parameters.frameWindow.value.to,
     twoPass: parameters.twoPass.value,
@@ -248,6 +260,15 @@ export async function render(options: RenderApiOptions): Promise<TypedRenderJob>
   };
 }
 
+/**
+ * Convenience wrapper around {@link render} that awaits completion directly.
+ *
+ * @example
+ * ```ts
+ * import { renderSync } from "cinecode/api";
+ * const result = await renderSync({ input: composition, output: "out.mp4" });
+ * ```
+ */
 export async function renderSync(options: RenderApiOptions): Promise<RenderApiResult> {
   const job = await render(options);
   return job.promise;

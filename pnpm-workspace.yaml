@@ -3,6 +3,7 @@ packages:
   - "examples/*"
   - "example/*"
   - "apps/*"
+  - "bench"
 
 allowBuilds:
   canvas: true

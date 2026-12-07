@@ -4,5 +4,5 @@ export async function devCommand(
   options: DevCliOptions,
   preflightCtx?: DevPreflightContext,
 ): Promise<void> {
-  await runPreviewHost(options, "dev", preflightCtx);
+  await runPreviewHost(options, options.preview ? "preview" : "dev", preflightCtx);
 }

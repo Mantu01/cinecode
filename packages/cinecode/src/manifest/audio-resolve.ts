@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { AudioBuffer } from "../audio/types.js";
-import type { AudioDef, SoundContext } from "../core/define/definitions.js";
+import type { SoundContext } from "../core/define/definitions.js";
+interface AudioDef { readonly kind: "audio"; readonly build: (ctx: unknown) => AudioBuffer | Promise<AudioBuffer>; }
 import { createError, ErrorCode } from "../errors/index.js";
 import { loadModuleFile } from "./loader.js";
 import { resolveMediaFilePath } from "../media/paths.js";

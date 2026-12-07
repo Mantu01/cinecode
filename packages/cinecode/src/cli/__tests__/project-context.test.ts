@@ -9,23 +9,24 @@ import { resolveProjectLocation } from "../../config/project.js";
 import { ErrorCode } from "../../errors/index.js";
 import { loadProjectContext } from "../resolve/project-context.js";
 import { renderSync } from "../../api/render.js";
+import { requireFfmpeg } from "../../testing/helpers.js";
 
 const cli = fileURLToPath(new URL("../main.js", import.meta.url));
 
 function project(): string {
   const root = mkdtempSync(join(tmpdir(), "cinecode-context-"));
   writeFileSync(
-    join(root, "cinecode.config.json"),
+    join(root, "cinecode.json"),
     JSON.stringify({
       schemaVersion: 2,
-      project: { entry: "./comp.ts", sourceDir: "./src", mediaDir: "./media", outputDir: "./out", cacheDir: "./.ccache" },
+      project: { entry: "./src/comp.ts", sourceDir: "./src", mediaDir: "./media", outputDir: "./out", cacheDir: "./.ccache" },
       video: { width: 32, height: 32, fps: 1 },
     }),
   );
   mkdirSync(join(root, "src"), { recursive: true });
   mkdirSync(join(root, "media"), { recursive: true });
   writeFileSync(
-    join(root, "comp.ts"),
+    join(root, "src", "comp.ts"),
     'export default { name: "probe", width: 32, height: 32, fps: 1, duration: 1, rootTimeline: { tracks: [] } };\n',
   );
   return root;
@@ -53,7 +54,7 @@ test("context resolves config paths against the root, not the config folder", as
 
 test("discovery never crosses a project marker into a parent project", () => {
   const parent = mkdtempSync(join(tmpdir(), "cinecode-parent-"));
-  writeFileSync(join(parent, "cinecode.config.json"), JSON.stringify({ schemaVersion: 2 }));
+  writeFileSync(join(parent, "cinecode.json"), JSON.stringify({ schemaVersion: 2 }));
   const projectRoot = join(parent, "child");
   const nested = join(projectRoot, "deep", "dir");
   mkdirSync(nested, { recursive: true });
@@ -78,7 +79,7 @@ test("a still render from two cwds writes under the root and leaves both cwds un
   for (const cwd of [outsideA, outsideB]) {
     const result = spawnSync(
       process.execPath,
-      [cli, "still", "--root", root, "--file", "comp.ts", "--frame", "0", "--format", "png", "--json"],
+      [cli, "still", "--root", root, "--file", "src/comp.ts", "--frame", "0", "--format", "png", "--json"],
       { cwd, encoding: "utf8" },
     );
     assert.equal(result.status, 0, result.stderr);
@@ -90,11 +91,12 @@ test("a still render from two cwds writes under the root and leaves both cwds un
   assert.equal(existsSync(join(root, "src", "probe.png")), false);
 });
 
-test("the programmatic API resolves the same output path as the CLI", async () => {
+test("the programmatic API resolves the same output path as the CLI", async (t) => {
+  if (!requireFfmpeg(t)) return;
   const root = project();
   const dryRun = spawnSync(
     process.execPath,
-    [cli, "render", "--root", root, "--file", "comp.ts", "--dry-run", "--json"],
+    [cli, "render", "--root", root, "--file", "src/comp.ts", "--dry-run", "--json"],
     { cwd: mkdtempSync(join(tmpdir(), "cinecode-api-cwd-")), encoding: "utf8" },
   );
   assert.equal(dryRun.status, 0, dryRun.stderr);
@@ -103,7 +105,7 @@ test("the programmatic API resolves the same output path as the CLI", async () =
 
   const result = await renderSync({
     root,
-    entry: "comp.ts",
+    entry: "src/comp.ts",
     overwrite: true,
     fresh: true,
     noCache: true,

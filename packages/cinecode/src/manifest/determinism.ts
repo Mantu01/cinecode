@@ -42,6 +42,7 @@ export function collectDeterminismTargets(seeds: Iterable<string>, rootDir: stri
     let source: string;
     try {
       source = readFileSync(file, "utf-8");
+    // Note: handled: item is non-essential and skipped
     } catch {
       continue;
     }
@@ -64,6 +65,7 @@ function identity(file: string): string {
   try {
     const stats = statSync(file);
     return `${file}:${stats.size}:${stats.mtimeMs}`;
+  // Note: handled: documented fallback value
   } catch {
     return file;
   }
@@ -78,6 +80,7 @@ export function scanAuthoredModule(file: string, rootDir: string): readonly Cine
   let source: string;
   try {
     source = readFileSync(resolved, "utf-8");
+  // Note: handled: documented empty result fallback
   } catch {
     return [];
   }

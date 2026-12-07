@@ -5,6 +5,9 @@
  * them into a summary.
  */
 
+import { getBoundsMissCounts, resetBoundsMissCounts } from "../renderer/bounds/diagnostics.js";
+import { getRenderPlanCounts, resetRenderPlanCounts, type RenderPlanCounts } from "../renderer/render-plan.js";
+
 export type ProfilableStage = "decode" | "render" | "encode" | "mux" | "audio" | "other";
 
 export interface StageTiming {
@@ -18,6 +21,9 @@ export interface RenderProfile {
   readonly totalMs: number;
   /** Stage consuming the largest share of wall time. */
   readonly bottleneck: ProfilableStage | null;
+  /** Unknown-bounds count per clip type, so later phases can price full-frame fallbacks. */
+  readonly boundsMisses: Readonly<Record<string, number>>;
+  readonly renderPlan?: RenderPlanCounts;
 }
 
 export interface RenderProfiler {
@@ -41,7 +47,10 @@ export function createRenderProfiler(): RenderProfiler {
   };
 
   return {
-    start() {},
+    start() {
+      resetBoundsMissCounts();
+      resetRenderPlanCounts();
+    },
     end() {},
     measure(stage, fn) {
       const t0 = performance.now();
@@ -64,7 +73,13 @@ export function createRenderProfiler(): RenderProfiler {
         .map(([stage, entry]) => ({ stage, totalMs: entry.ms, count: entry.count }))
         .sort((a, b) => b.totalMs - a.totalMs);
       const totalMs = stages.reduce((sum, s) => sum + s.totalMs, 0);
-      return { stages, totalMs, bottleneck: stages[0]?.stage ?? null };
+      return {
+        stages,
+        totalMs,
+        bottleneck: stages[0]?.stage ?? null,
+        boundsMisses: getBoundsMissCounts(),
+        renderPlan: getRenderPlanCounts(),
+      };
     },
   };
 }

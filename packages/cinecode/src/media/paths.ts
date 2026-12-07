@@ -1,8 +1,77 @@
 import { existsSync, realpathSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
 import type { CinecodeConfig } from "../core/types/index.js";
 import { createError, ErrorCode } from "../errors/codes.js";
 import { emitDiagnosticNote } from "../observability/notes.js";
+
+const WIN_DEVICE_RE = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$/i;
+
+/** Returns true if `filePath` uses unsafe Windows forms (NUL bytes, UNC, device namespace, reserved names, or trailing dots/spaces). */
+export function isUnsafeWindowsPath(filePath: string): boolean {
+  if (filePath.includes("\0")) return true;
+  if (/^\\\\[.?]\\/.test(filePath) || /^\\\\[^\\]/.test(filePath) || /^\/\/[^/]/.test(filePath)) {
+    return true;
+  }
+  const segments = filePath.split(/[\\/]+/).filter(Boolean);
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i]!;
+    if (i === 0 && /^[a-zA-Z]:$/.test(seg)) continue;
+    if (WIN_DEVICE_RE.test(seg)) return true;
+    if (seg !== "." && seg !== ".." && /[. ]$/.test(seg)) return true;
+  }
+  return false;
+}
+
+/** Resolves `filePath` to its realpath, or resolves against the nearest existing ancestor when the leaf does not exist yet. */
+export function resolveRealPathOrAncestor(filePath: string): string {
+  const abs = resolve(filePath);
+  if (existsSync(abs)) {
+    try {
+      return realpathSync(abs);
+    // Note: handled: fallback to lexical path when realpath fails
+    } catch {
+      return abs;
+    }
+  }
+  let cur = dirname(abs);
+  const tail: string[] = [abs.slice(cur.length).replace(/^[\\/]+/, "")];
+  while (!existsSync(cur) && cur !== dirname(cur)) {
+    const next = dirname(cur);
+    tail.unshift(cur.slice(next.length).replace(/^[\\/]+/, ""));
+    cur = next;
+  }
+  let realBase = cur;
+  if (existsSync(cur)) {
+    try {
+      realBase = realpathSync(cur);
+    // Note: handled: fallback to lexical base path when realpath fails
+    } catch {
+      realBase = cur;
+    }
+  }
+  return resolve(realBase, ...tail);
+}
+
+/** Validates that `targetPath` is inside `rootDir` after symlink resolution and Windows path safety checks. */
+export function assertPathInsideRoot(rootDir: string, targetPath: string, key = "path"): string {
+  if (isUnsafeWindowsPath(targetPath)) {
+    throw createError(ErrorCode.CC1003, {
+      key,
+      path: targetPath,
+      reason: `unsafe path "${targetPath}" is not permitted`,
+    });
+  }
+  const realRoot = resolveRealPathOrAncestor(rootDir);
+  const realTarget = resolveRealPathOrAncestor(targetPath);
+  if (!isPathInside(realRoot, realTarget)) {
+    throw createError(ErrorCode.CC1003, {
+      key,
+      path: targetPath,
+      reason: `path "${targetPath}" resolves to "${realTarget}" which escapes root "${realRoot}"`,
+    });
+  }
+  return realTarget;
+}
 
 /** Converts backslashes to forward slashes for POSIX-compliant relative paths. */
 export function toPosixPath(filePath: string): string {
@@ -32,6 +101,7 @@ export function canonicalPathIdentity(
   let resolved = resolve(filePath);
   try {
     resolved = realpathSync(filePath);
+  // Note: handled: best-effort operation; failure is non-fatal
   } catch {
     // Note: fallback to lexical path if file does not exist yet
   }
@@ -66,6 +136,20 @@ export function resolveMediaFilePath(
   const mediaDir = resolve(projectRoot, config.mediaDir ?? "media");
   const sourceDir = resolve(projectRoot, config.sourceDir ?? "src");
   const allowCoLocated = config.allowCoLocatedMedia === true;
+
+  if (isUnsafeWindowsPath(ref)) {
+    throw createError(
+      ErrorCode.CC1003,
+      {
+        key: "media",
+        path: ref,
+        reason: `media reference "${ref}" uses an unsafe path form`,
+      },
+      {
+        fixHint: `Use a relative path without Windows device names, UNC prefixes, or trailing dots/spaces inside "${mediaDir}"`,
+      },
+    );
+  }
 
   // Re-encode or traversal checks on ref
   const lexicalMedia = resolve(mediaDir, ref);
@@ -108,6 +192,7 @@ export function resolveMediaFilePath(
     let canonicalMedia = lexicalMedia;
     try {
       canonicalMedia = realpathSync(lexicalMedia);
+    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: fallback to lexical path if file does not exist
     }
@@ -172,6 +257,7 @@ export function resolveMediaFilePath(
       let canonicalSource = lexicalSource;
       try {
         canonicalSource = realpathSync(lexicalSource);
+      // Note: handled: best-effort operation; failure is non-fatal
       } catch {
         // Note: fallback to lexical path if file does not exist
       }

@@ -104,6 +104,27 @@ export async function orchestrateRender(
   const audioPlacements: AudioPlacement[] = [];
   const overwrite = options.overwrite ?? config.render?.overwrite ?? config.overwrite ?? false;
 
+  for (const target of targets) {
+    const { parameters, preset } = resolveRenderParameters({
+      flags: options,
+      selection: {
+        id: target.id, name: target.name, width: target.width, height: target.height,
+        fps: target.fps, format: target.format, codec: target.codec, quality: target.quality,
+        duration: target.duration ?? target.composition.duration,
+      },
+      project: { root, configPath, manifestPath, mode, selection: `${target.kind} ${target.id}`, config, roots: resolution.context.roots },
+      explicit: resolution.context.explicit,
+    });
+    assertRenderableFormat({
+      command: "render",
+      format: parameters.format.value,
+      fromFrame: parameters.frameWindow.value.from,
+      toFrame: parameters.frameWindow.value.to,
+      preset: preset?.id,
+    });
+    assertFormatFlags(parameters.format.value, options);
+  }
+
   let explicitOutDir: string | undefined;
   let singleOutFile: string | undefined;
 
@@ -254,9 +275,11 @@ export async function orchestrateRender(
             hardwareAcceleration: parameters.hardwareAcceleration.value,
           },
           quality: parameters.quality.value,
+          cacheDir,
         }),
       },
       format: parameters.format.value,
+      content: config.render?.content,
       fromFrame: parameters.frameWindow.value.from,
       toFrame: parameters.frameWindow.value.to,
       twoPass: parameters.twoPass.value,
@@ -285,6 +308,7 @@ export async function orchestrateRender(
       units: Math.max(1, Math.round(result.duration * parameters.fps.value)),
       unit: "frames",
     });
+    runReport.result({ failedFrames: result.failedFrames ?? 0 });
     if (result.budgetStats) {
       runReport.result({ budget: result.budgetStats });
     }
@@ -302,6 +326,10 @@ export async function orchestrateRender(
     });
     if (result.audioStats) {
       runReport.result({ audioStats: result.audioStats });
+      if (!runReport.isMachine() && result.audioStats.integratedLufs !== undefined) {
+        const tp = result.audioStats.truePeakDb !== undefined ? `${result.audioStats.truePeakDb.toFixed(2)} dBTP` : "n/a";
+        runReport.diagnostic(`Audio loudness: ${result.audioStats.integratedLufs.toFixed(2)} LUFS, true peak: ${tp}`);
+      }
     }
     if (result.containerVerification) {
       runReport.result({ containerVerification: result.containerVerification });

@@ -18,6 +18,7 @@ import type {
   WorkerThroughputMeasurement,
 } from "./worker-types.js";
 import { bootstrapWorker, stripAudioForWorkers } from "./worker-lifecycle.js";
+import { SharedSlotPool } from "./slot-pool.js";
 import { planChunks } from "./worker-chunks.js";
 import { ChunkReservations } from "./worker-reservations.js";
 import { bindWorkerEvents } from "./worker-events.js";
@@ -54,6 +55,7 @@ export class WorkerManager {
   private warned = false;
   private frameWidth: number;
   private frameHeight: number;
+  private alpha: boolean; private motionBlur?: import("../core/types/index.js").MotionBlurSetting; private precision?: import("../core/types/index.js").RenderPrecision; private dither?: import("../core/types/index.js").DitherMode; private bitDepth?: import("../core/types/index.js").RenderBitDepth;
   private errorPolicy: FrameErrorPolicy;
   private cacheProvider: CacheProvider;
   private batchCacheProvider?: BatchCacheProvider;
@@ -74,6 +76,8 @@ export class WorkerManager {
   private transferredFrames = 0;
   private peakActiveWorkers = 0;
   private readonly cacheChannelCleanups: (() => void)[] = [];
+  private readonly slotPools = new Map<Worker, SharedSlotPool>();
+  private readonly chunkSlots = new Map<string, { worker: Worker; slots: readonly number[] }>();
 
   constructor(options: WorkerManagerOptions) {
     this.concurrency = options.concurrency;
@@ -85,6 +89,7 @@ export class WorkerManager {
     this.onMemoryWarning = options.onMemoryWarning;
     this.frameWidth = options.composition.width;
     this.frameHeight = options.composition.height;
+    this.alpha = options.alpha === true; this.motionBlur = options.motionBlur; this.precision = options.precision; this.dither = options.dither; this.bitDepth = options.bitDepth;
     this.errorPolicy = options.errorPolicy ?? "placeholder";
     this.cacheProvider = options.cacheProvider ?? (async () => undefined);
     this.batchCacheProvider = options.batchCacheProvider;
@@ -128,6 +133,15 @@ export class WorkerManager {
   }
 
   releaseChunk(target: ChunkIdentity | string | number): void {
+    const id = typeof target === "object" ? target.id : String(target);
+    const tracked = this.chunkSlots.get(id);
+    if (tracked) {
+      this.chunkSlots.delete(id);
+      const pool = this.slotPools.get(tracked.worker);
+      if (pool) {
+        for (const slot of tracked.slots) pool.release(slot);
+      }
+    }
     this.reservations.release(target);
   }
 
@@ -156,6 +170,8 @@ export class WorkerManager {
         if (index < 0) return undefined;
         return this.activeWorkers.splice(index, 1)[0];
       },
+      slotPoolFor: (target) => this.slotPools.get(target),
+      trackChunkSlots: (chunkId, w, slots) => this.chunkSlots.set(chunkId, { worker: w, slots }),
       dropReservation: (identity, bytes) => this.reservations.drop(identity, bytes),
       countFailure: () => {
         this.failures += 1;
@@ -171,9 +187,13 @@ export class WorkerManager {
     if (this.terminated) throw createError(ErrorCode.CC4003, { details: "worker pool already terminated" });
     if (this.initialized) return;
     this.initialized = true;
+    const frameBytes = Math.max(1, this.frameWidth * this.frameHeight * 4);
+    const slotCount = Math.max(4, Math.min(32, Math.floor((this.maxChunkBytes ?? 128 * 1024 * 1024) / frameBytes)));
     const bootstraps: Promise<void>[] = [];
     for (let i = 0; i < this.concurrency; i++) {
       const worker = new Worker(getWorkerPath());
+      const slotPool = new SharedSlotPool({ width: this.frameWidth, height: this.frameHeight, slotCount, shared: true, bytesPerPixel: this.bitDepth === 10 ? 8 : 4 });
+      this.slotPools.set(worker, slotPool);
       const detach = attachCacheChannel(worker, { single: this.cacheProvider, batch: this.batchCacheProvider });
       this.cacheChannelCleanups.push(detach);
       this.bindEvents(worker);
@@ -188,6 +208,11 @@ export class WorkerManager {
             errorPolicy: this.errorPolicy,
             frameWidth: this.frameWidth,
             frameHeight: this.frameHeight,
+            alpha: this.alpha,
+            motionBlur: this.motionBlur,
+            precision: this.precision,
+            dither: this.dither,
+            bitDepth: this.bitDepth,
             fonts: this.fonts,
             projectRoot: this.projectRoot,
             mediaDir: this.mediaDir,
@@ -196,6 +221,7 @@ export class WorkerManager {
             extensions: this.extensions,
             binaries: this.binaries,
             verbose: this.verbose,
+            slotPool: slotPool.getDescriptor(),
           },
           this.startup,
         ).then((ms) => {
@@ -254,6 +280,7 @@ export class WorkerManager {
       identity: chunk.identity,
       chunkIndex: chunk.identity.chunkIndex,
       estimatedBytes,
+      collectedSlots: [],
       internalResolve,
       internalReject,
     });
@@ -297,6 +324,7 @@ export class WorkerManager {
     if (!hook) return;
     try {
       await hook(chunk);
+    // Note: handled: item is non-essential and skipped
     } catch {
       return;
     }
@@ -321,6 +349,7 @@ export class WorkerManager {
       recordFailure: () => {
         this.failures += 1;
       },
+      releaseChunk: (identity) => this.releaseChunk(identity),
       setBudgetNotifier: (cb) => {
         this.budgetNotifier = cb;
       },
@@ -331,6 +360,9 @@ export class WorkerManager {
   async terminate(): Promise<void> {
     if (this.terminated) return;
     this.terminated = true;
+    for (const pool of this.slotPools.values()) pool.dispose();
+    this.slotPools.clear();
+    this.chunkSlots.clear();
     await shutdownWorkerPool({
       cacheChannelCleanups: this.cacheChannelCleanups,
       takeActive: () => {

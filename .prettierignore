@@ -1,8 +1,10 @@
 node_modules
 dist
+dist-test
 coverage
 .turbo
 pnpm-lock.yaml
+packages/cinecode/src/version.generated.ts
 packages/create-cinecode/templates
 plan
 spikes

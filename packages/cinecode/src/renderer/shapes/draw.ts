@@ -10,7 +10,7 @@ export function drawRectangle(
   const transform = { ...createDefaultTransform(), ...params.transform };
   ctx.save();
   applyBlendMode(ctx, params.blendMode ?? "source-over");
-  ctx.globalAlpha = (params.opacity ?? 1) * context.opacity;
+  ctx.globalAlpha *= (params.opacity ?? 1) * context.opacity;
   applyTransform(ctx, transform, rect.width, rect.height);
   if (params.shadow) applyShadow(ctx, params.shadow);
   if (params.fill) {
@@ -35,7 +35,7 @@ export function drawRoundedRectangle(
   const r = typeof radius === "number" ? { tl: radius, tr: radius, br: radius, bl: radius } : radius;
   ctx.save();
   applyBlendMode(ctx, params.blendMode ?? "source-over");
-  ctx.globalAlpha = (params.opacity ?? 1) * context.opacity;
+  ctx.globalAlpha *= (params.opacity ?? 1) * context.opacity;
   applyTransform(ctx, transform, rect.width, rect.height);
   if (params.shadow) applyShadow(ctx, params.shadow);
   ctx.beginPath();
@@ -71,7 +71,7 @@ export function drawEllipse(
   const transform = { ...createDefaultTransform(), ...params.transform };
   ctx.save();
   applyBlendMode(ctx, params.blendMode ?? "source-over");
-  ctx.globalAlpha = (params.opacity ?? 1) * context.opacity;
+  ctx.globalAlpha *= (params.opacity ?? 1) * context.opacity;
   applyTransform(ctx, transform, radiusX * 2, radiusY * 2);
   if (params.shadow) applyShadow(ctx, params.shadow);
   ctx.beginPath();
@@ -99,7 +99,7 @@ export function drawLine(
   const height = Math.abs(to.y - from.y) || 1;
   ctx.save();
   applyBlendMode(ctx, params.blendMode ?? "source-over");
-  ctx.globalAlpha = (params.opacity ?? 1) * context.opacity;
+  ctx.globalAlpha *= (params.opacity ?? 1) * context.opacity;
   applyTransform(ctx, transform, width, height);
   if (params.shadow) applyShadow(ctx, params.shadow);
   ctx.beginPath();
@@ -135,7 +135,7 @@ export function drawPolygon(
   const height = maxY - minY;
   ctx.save();
   applyBlendMode(ctx, params.blendMode ?? "source-over");
-  ctx.globalAlpha = (params.opacity ?? 1) * context.opacity;
+  ctx.globalAlpha *= (params.opacity ?? 1) * context.opacity;
   applyTransform(ctx, transform, width, height);
   if (params.shadow) applyShadow(ctx, params.shadow);
   ctx.beginPath();
@@ -184,7 +184,7 @@ export function drawPath(
   const height = maxY - minY || 1;
   ctx.save();
   applyBlendMode(ctx, params.blendMode ?? "source-over");
-  ctx.globalAlpha = (params.opacity ?? 1) * context.opacity;
+  ctx.globalAlpha *= (params.opacity ?? 1) * context.opacity;
   applyTransform(ctx, transform, width, height);
   if (params.shadow) applyShadow(ctx, params.shadow);
   ctx.beginPath();

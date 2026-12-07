@@ -10,6 +10,8 @@ import { authoredRoots } from "../../config/roots.js";
 import { collectHealthReport } from "../shared/health/collect.js";
 import type { HealthSectionStatus } from "../shared/health/types.js";
 import { colorEnabled } from "../../observability/invocation-context.js";
+import { probeHardwareEncoders, VENDOR_VALIDATION_STATUS, type HwProfile } from "../../encoder/hw-probe.js";
+import { probeGpuAdapters, type GpuProbeReport } from "../../renderer/gpu-probe.js";
 
 
 export interface DoctorFixOutcome {
@@ -26,6 +28,8 @@ export interface DoctorCommandOptions {
   readonly strict?: boolean;
   readonly verbose?: boolean;
   readonly cache?: string;
+  readonly hardware?: boolean;
+  readonly gpu?: boolean;
   readonly noColor?: boolean;
 }
 
@@ -62,6 +66,7 @@ export async function doctorCommand(
     try {
       const resolver = createProjectResolver({ root: options.root, config: options.config });
       activeProject = await resolver.resolve();
+    // Note: handled: default value used when optional input is unreadable
     } catch {
       activeProject = null;
     }
@@ -112,9 +117,26 @@ export async function doctorCommand(
     }
   }
 
+  let hardwareProbe: HwProfile | { readonly error: string } | undefined;
+  if (options.hardware) {
+    try {
+      hardwareProbe = probeHardwareEncoders({ cacheDir: options.cache ?? activeProject?.context.roots.cache });
+    } catch (err) {
+      hardwareProbe = { error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  let gpuProbe: GpuProbeReport | undefined;
+  if (options.gpu) {
+    gpuProbe = await probeGpuAdapters({ cacheDir: options.cache ?? activeProject?.context.roots.cache });
+  }
+
   runReport.result({
     ...report,
+    privacy: "No data leaves your machine.",
     ...(fix ? { fix } : {}),
+    ...(hardwareProbe ? { hardwareProbe } : {}),
+    ...(gpuProbe ? { gpuProbe, gpu: gpuProbe } : {}),
   });
 
   for (const issue of report.issues) {
@@ -138,6 +160,49 @@ export async function doctorCommand(
       runReport.diagnostic(`${statusBadge} ${check.name}: ${check.message}${fixableStr}`);
       if (check.status === "FAIL" && check.fixHint) {
         runReport.diagnostic(useColor ? pc.dim(`       Hint: ${check.fixHint}`) : `       Hint: ${check.fixHint}`);
+      }
+    }
+
+    const hwList = report.ffmpeg.hardwareEncoders && report.ffmpeg.hardwareEncoders.length > 0
+      ? report.ffmpeg.hardwareEncoders.join(", ")
+      : "none";
+    const keyList = [
+      report.ffmpeg.h264 ? "h264" : null,
+      report.ffmpeg.hevc ? "hevc" : null,
+      report.ffmpeg.svtAv1 ? "svt-av1" : (report.ffmpeg.av1 ? "av1" : null),
+      report.ffmpeg.vp9 ? "vp9" : null,
+    ].filter(Boolean).join(", ") || "none";
+    runReport.diagnostic("");
+    runReport.diagnostic(`FFmpeg: ${report.ffmpeg.version} (${report.ffmpeg.provenance ?? "unknown"})`);
+    if (report.ffmpeg.buildInfo) {
+      runReport.diagnostic(`  Build: target=${report.ffmpeg.buildInfo.target}, configure=${report.ffmpeg.buildInfo.configureLine}`);
+    }
+    runReport.diagnostic(`  Key encoders: ${keyList}`);
+    runReport.diagnostic(`  Hardware encoders (binary): ${hwList}`);
+    runReport.diagnostic(`  Licence: ${report.ffmpeg.licence ?? "unknown"}`);
+    runReport.diagnostic("  Privacy: No telemetry; no data leaves your machine except explicit `upgrade` and `media download` actions.");
+    if (hardwareProbe) {
+      runReport.diagnostic("");
+      runReport.diagnostic(useColor ? pc.bold("Hardware Encoder Probe") : "Hardware Encoder Probe");
+      if ("error" in hardwareProbe) {
+        runReport.diagnostic(`  Unavailable: ${hardwareProbe.error}`);
+      } else {
+        runReport.diagnostic(`  OS: ${hardwareProbe.os} | Driver: ${hardwareProbe.driverIdentity}`);
+        for (const entry of hardwareProbe.entries) {
+          const badge = entry.available ? (useColor ? pc.green("[OK]") : "[OK]") : (useColor ? pc.dim("[NO]") : "[NO]");
+          const status = VENDOR_VALIDATION_STATUS[entry.vendor];
+          const detail = entry.available ? `${entry.durationMs ?? 0}ms (${status})` : (entry.reason ?? "unavailable");
+          runReport.diagnostic(`  ${badge} ${entry.encoder} (${entry.vendor}/${entry.codec}): ${detail}`);
+        }
+      }
+    }
+    if (gpuProbe) {
+      runReport.diagnostic("");
+      runReport.diagnostic(useColor ? pc.bold("GPU Adapter Probe") : "GPU Adapter Probe");
+      runReport.diagnostic(`  OS: ${gpuProbe.os} | Driver: ${gpuProbe.driverIdentity} | Cached: ${gpuProbe.cached}`);
+      for (const a of gpuProbe.adapters) {
+        const badge = a.available ? (useColor ? pc.green("[OK]") : "[OK]") : (useColor ? pc.dim("[NO]") : "[NO]");
+        runReport.diagnostic(`  ${badge} ${a.api} (${a.name}): ${a.available ? "available" : (a.reason ?? "unavailable")}`);
       }
     }
   }

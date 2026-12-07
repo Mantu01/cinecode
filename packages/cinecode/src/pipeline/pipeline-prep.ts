@@ -122,6 +122,23 @@ export async function preparePipeline(
   }
   const format: RenderFormat = output.format;
   const alpha = output.alpha;
+  if (options.bitDepth === 10) {
+    const { resolveBitDepthPixFmt } = await import("../encoder/index.js");
+    const targetPixFmt = resolveBitDepthPixFmt(resolvedEncoding.codec, resolvedEncoding.pixFmt, 10, alpha);
+    (resolvedEncoding as { pixFmt: string }).pixFmt = targetPixFmt;
+    if (resolvedEncoding.codec === "h264") {
+      recordDegradation({
+        code: ErrorCode.CC4004,
+        what: "10-bit H.264 hardware decode compatibility warning",
+        field: "bitDepth",
+        requested: "h264 10-bit",
+        actual: "high10",
+        reason: "10-bit H.264 (High10) has limited hardware decoder support across devices",
+        input: composition.name,
+        instead: "encoded with High10; recommend h265 or av1 for broad 10-bit playback",
+      });
+    }
+  }
   const requestedAudioChannels = composition.audio?.channels ?? 2;
   const hasAudioTracks = composition.rootTimeline.tracks.some((track) => track.kind === "audio");
   const forceAudio = options.forceAudio === true || (options as { withAudio?: boolean }).withAudio === true;

@@ -76,7 +76,7 @@ export class OrderedFrameFeed {
   }
 
   async pushBatch(
-    frames: readonly { readonly index: number; readonly buffer: Buffer }[],
+    frames: readonly { readonly index: number; readonly buffer: Buffer; readonly reusable?: boolean }[],
     reusable = false,
     identity?: ChunkIdentity,
   ): Promise<void> {
@@ -88,7 +88,11 @@ export class OrderedFrameFeed {
         });
       }
       this.seenFrames.add(frame.index);
-      this.bufferedFrames.set(frame.index, { buffer: frame.buffer, reusable, identity });
+      this.bufferedFrames.set(frame.index, {
+        buffer: frame.buffer,
+        reusable: frame.reusable ?? reusable,
+        identity,
+      });
     }
     await this.flushContiguous();
   }

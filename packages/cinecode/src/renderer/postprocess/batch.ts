@@ -1,5 +1,12 @@
 import type { EffectInput } from "../../effects/engine.js";
-import { getData, putData } from "../../effects/engine.js";
+import {
+  clearKernelBufferPools,
+  kernelBrightness,
+  kernelContrast,
+  kernelHueRotate,
+  kernelSaturation,
+  withFramePixels,
+} from "../../effects/kernels/index.js";
 
 export interface EffectBatchEntry {
   readonly name: string;
@@ -54,87 +61,20 @@ function fusedAmount(kind: ColorPassKind, params: Record<string, unknown>): numb
   }
 }
 
-const pingPongPools = new Map<string, [Uint8ClampedArray, Uint8ClampedArray]>();
-
-function getPingPongPair(width: number, height: number): [Uint8ClampedArray, Uint8ClampedArray] {
-  const key = `${width}x${height}`;
-  const bytes = width * height * 4;
-  const existing = pingPongPools.get(key);
-  if (existing && existing[0].length === bytes) return existing;
-  const pair: [Uint8ClampedArray, Uint8ClampedArray] = [new Uint8ClampedArray(bytes), new Uint8ClampedArray(bytes)];
-  pingPongPools.set(key, pair);
-  return pair;
-}
-
-function clampByte(value: number): number {
-  return value < 0 ? 0 : value > 255 ? 255 : value;
-}
-
-function applyBrightness(data: Uint8ClampedArray, amount: number): void {
-  if (amount === 0) return;
-  const factor = 1 + amount;
-  for (let index = 0; index < data.length; index += 4) {
-    data[index] = clampByte((data[index] ?? 0) * factor);
-    data[index + 1] = clampByte((data[index + 1] ?? 0) * factor);
-    data[index + 2] = clampByte((data[index + 2] ?? 0) * factor);
-  }
-}
-
-function applyContrast(data: Uint8ClampedArray, amount: number): void {
-  if (amount === 0) return;
-  const factor = (259 * (amount * 255 + 255)) / (255 * (259 - amount * 255));
-  for (let index = 0; index < data.length; index += 4) {
-    data[index] = clampByte(factor * ((data[index] ?? 0) - 128) + 128);
-    data[index + 1] = clampByte(factor * ((data[index + 1] ?? 0) - 128) + 128);
-    data[index + 2] = clampByte(factor * ((data[index + 2] ?? 0) - 128) + 128);
-  }
-}
-
-function applySaturation(data: Uint8ClampedArray, amount: number): void {
-  if (amount === 1) return;
-  for (let index = 0; index < data.length; index += 4) {
-    const red = data[index] ?? 0;
-    const green = data[index + 1] ?? 0;
-    const blue = data[index + 2] ?? 0;
-    const gray = 0.299 * red + 0.587 * green + 0.114 * blue;
-    data[index] = clampByte(gray + amount * (red - gray));
-    data[index + 1] = clampByte(gray + amount * (green - gray));
-    data[index + 2] = clampByte(gray + amount * (blue - gray));
-  }
-}
-
-function applyHueRotate(data: Uint8ClampedArray, degrees: number): void {
-  if (degrees % 360 === 0) return;
-  const radians = (degrees * Math.PI) / 180;
-  const cos = Math.cos(radians);
-  const sin = Math.sin(radians);
-  const rowR = [0.213 + cos * 0.787 - sin * 0.213, 0.715 - cos * 0.715 - sin * 0.715, 0.072 - cos * 0.072 + sin * 0.928];
-  const rowG = [0.213 - cos * 0.213 + sin * 0.143, 0.715 + cos * 0.285 + sin * 0.14, 0.072 - cos * 0.072 - sin * 0.283];
-  const rowB = [0.213 - cos * 0.213 - sin * 0.787, 0.715 - cos * 0.715 + sin * 0.715, 0.072 + cos * 0.928 + sin * 0.072];
-  for (let index = 0; index < data.length; index += 4) {
-    const red = data[index] ?? 0;
-    const green = data[index + 1] ?? 0;
-    const blue = data[index + 2] ?? 0;
-    data[index] = clampByte(red * rowR[0]! + green * rowR[1]! + blue * rowR[2]!);
-    data[index + 1] = clampByte(red * rowG[0]! + green * rowG[1]! + blue * rowG[2]!);
-    data[index + 2] = clampByte(red * rowB[0]! + green * rowB[1]! + blue * rowB[2]!);
-  }
-}
-
 function applyFusedPasses(data: Uint8ClampedArray, passes: readonly FusedColorPass[]): void {
   for (const pass of passes) {
     switch (pass.kind) {
       case "brightness":
-        applyBrightness(data, pass.amount);
+        kernelBrightness(data, pass.amount);
         break;
       case "contrast":
-        applyContrast(data, pass.amount);
+        kernelContrast(data, pass.amount);
         break;
       case "saturation":
-        applySaturation(data, pass.amount);
+        kernelSaturation(data, pass.amount);
         break;
       case "hue-rotate":
-        applyHueRotate(data, pass.amount);
+        kernelHueRotate(data, pass.amount);
         break;
     }
   }
@@ -169,29 +109,47 @@ export class EffectGraphOptimizer {
     return plan;
   }
 
-  execute(input: EffectInput, entries: readonly EffectBatchEntry[]): EffectBatchMetrics {
+  execute(
+    input: EffectInput,
+    entries: readonly EffectBatchEntry[],
+    onApplied?: (entry: EffectBatchEntry) => void,
+  ): EffectBatchMetrics {
+    // Note: nondeterminism-allowed: batch execution duration telemetry only
     const started = Date.now();
     const plan = this.plan(entries);
-    const [bufferA, bufferB] = getPingPongPair(input.width, input.height);
+    const ordered = [...entries].sort((left, right) => (left.priority ?? 0) - (right.priority ?? 0));
 
-    if (plan.fused.length > 0) {
-      const data = getData(input);
-      bufferA.set(data);
-      applyFusedPasses(bufferA, plan.fused);
-      putData(input, bufferA);
-    }
-
-    let batches = plan.fused.length > 0 ? 1 : 0;
-    for (const entry of plan.spatial) {
-      entry.apply(input);
+    let batches = 0;
+    let index = 0;
+    while (index < ordered.length) {
+      const current = ordered[index]!;
+      if (isFusible(current.name)) {
+        const runEntries: EffectBatchEntry[] = [];
+        const runPasses: FusedColorPass[] = [];
+        while (index < ordered.length && isFusible(ordered[index]!.name)) {
+          const item = ordered[index]!;
+          runEntries.push(item);
+          runPasses.push({ kind: item.name as ColorPassKind, amount: fusedAmount(item.name as ColorPassKind, item.params) });
+          index += 1;
+        }
+        withFramePixels(input, (data) => {
+          applyFusedPasses(data, runPasses);
+        });
+        for (const item of runEntries) onApplied?.(item);
+        batches += 1;
+        continue;
+      }
+      current.apply(input);
+      onApplied?.(current);
       batches += 1;
+      index += 1;
     }
 
-    void bufferB;
     return {
       batches,
       fusedPasses: plan.fused.length,
       allocationsSaved: plan.allocationsSaved,
+      // Note: nondeterminism-allowed: batch execution duration telemetry only
       durationMs: Date.now() - started,
     };
   }
@@ -206,5 +164,5 @@ export function createEffectGraphOptimizer(): EffectGraphOptimizer {
 }
 
 export function clearFusedBufferCache(): void {
-  pingPongPools.clear();
+  clearKernelBufferPools();
 }

@@ -13,21 +13,20 @@ import type {
   GradientMeshClip,
   MeshWarpClip,
   Text3dClip,
+  GroupClip,
 } from "../core/types/index.js";
-import { computeClipSpan, CLIP_TYPES } from "../core/validation/index.js";
+import { computeClipSpan, CLIP_TYPES } from "../core/validation/timeline.js";
 import { resolveClipKeyframes } from "../core/keyframes/engine.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { applyBlendMode, applyTransform, createDefaultTransform, type ShapeDrawParams, type Rect } from "./shapes/index.js";
 import { createCanvas, createContext, clearCanvas, compositeLayers } from "./composite/engine.js";
 import { renderSubtitles } from "../subtitles/render.js";
-import { getFallbackSession } from "./session.js";
 import {
   type RenderContext,
   REJECTED_CLIP_TYPES,
   SUPPORTED_VISUAL_CLIP_TYPES,
 } from "./engine-types.js";
 import {
-  getClipBounds,
   getClipTransform,
   resolveBlendMode,
   toRgba,
@@ -42,6 +41,7 @@ import {
 import { drawSolidOrShapeClip } from "./clip-shapes.js";
 import { drawImageClip, drawVideoClip, drawSvgClip } from "./clip-visual.js";
 import { drawTextClip } from "./clip-text.js";
+import { measureClipDrawBounds, measureGroupLocalBounds } from "./bounds/index.js";
 import { drawModel3dClip, drawMultiCameraClip, drawText3dClip } from "./clip-3d.js";
 import { drawAudioVisualizerClip } from "./clip-audio-reactive.js";
 import {
@@ -59,32 +59,64 @@ export function isAudioClip(clip: { type: string }): clip is AudioClip | SoundCl
   return clip.type === "audio" || clip.type === "sound" || clip.type === "tts";
 }
 
+export interface GroupRender {
+  readonly canvas: Canvas;
+  readonly x: number;
+  readonly y: number;
+}
+
 export async function drawGroupClip(
   ctx: SKRSContext2D,
   clip: VisualClip & { children: readonly VisualClip[] },
   context: RenderContext,
   seed: number,
-): Promise<Canvas> {
-  const bounds = getClipBounds(clip);
-  const groupCanvas = (context.session ?? getFallbackSession()).getGroupCanvas(bounds.width, bounds.height);
+): Promise<GroupRender> {
+  const fullWidth = Math.max(1, Math.round(context.width));
+  const fullHeight = Math.max(1, Math.round(context.height));
+  const local = measureGroupLocalBounds(clip as GroupClip, {
+    width: context.width,
+    height: context.height,
+    frame: context.frame,
+    time: context.time,
+    session: context.session,
+    composition: context.composition,
+  });
+  const box = local ?? { x: 0, y: 0, width: fullWidth, height: fullHeight };
+  const width = Math.max(1, Math.round(box.width));
+  const height = Math.max(1, Math.round(box.height));
+  const groupCanvas = createCanvas(width, height);
   const groupCtx = createContext(groupCanvas);
+  clearCanvas(groupCtx, width, height);
+  groupCtx.save();
+  groupCtx.translate(-box.x, -box.y);
+
+  const groupStart = computeClipSpan(clip, context.conversion).startFrames;
+  const relativeFrame = context.frame - groupStart;
+  const childContext: RenderContext = {
+    ...context,
+    frame: relativeFrame,
+    time: relativeFrame / context.conversion.fpsFloat,
+  };
 
   for (const child of clip.children) {
-    if (!isAudioClip(child)) {
-      await drawClip(groupCtx, child as VisualClip, context, seed);
-    }
+    if (isAudioClip(child)) continue;
+    const span = computeClipSpan(child as Clip, context.conversion);
+    if (relativeFrame < span.startFrames || relativeFrame >= span.endFrames) continue;
+    const activeChild = resolveClipKeyframes(child as VisualClip, relativeFrame, context.composition.fps);
+    // Note: child opacity is composited here; drawClip paints at full opacity
+    const childCanvas = createCanvas(fullWidth, fullHeight);
+    const childCtx = createContext(childCanvas);
+    clearCanvas(childCtx, fullWidth, fullHeight);
+    await drawClip(childCtx, activeChild, childContext, seed);
+    groupCtx.save();
+    applyBlendMode(groupCtx, resolveBlendMode(activeChild.blend));
+    groupCtx.globalAlpha = activeChild.opacity ?? 1;
+    groupCtx.drawImage(childCanvas, 0, 0);
+    groupCtx.restore();
   }
+  groupCtx.restore();
 
-  const opacity = clip.opacity ?? 1;
-  if (opacity < 1) {
-    const result = (context.session ?? getFallbackSession()).getGroupCanvas(bounds.width, bounds.height);
-    const resultCtx = createContext(result);
-    resultCtx.globalAlpha = opacity;
-    resultCtx.drawImage(groupCanvas, 0, 0);
-    return result;
-  }
-
-  return groupCanvas;
+  return { canvas: groupCanvas, x: box.x, y: box.y };
 }
 
 export async function drawSceneClip(
@@ -176,20 +208,25 @@ export async function drawClip(
   context: RenderContext,
   seed: number,
 ): Promise<void> {
-  const bounds = getClipBounds(clip);
+  const bounds = measureClipDrawBounds(clip, {
+    width: context.width,
+    height: context.height,
+    frame: context.frame,
+    time: context.time,
+    session: context.session,
+    composition: context.composition,
+  });
   const transform = getClipTransform(clip, bounds.width, bounds.height);
-  const opacity = clip.opacity ?? 1;
   const blendMode = resolveBlendMode(clip.blend);
-  const fill = toRgba(getClipFill(clip), opacity);
+  const fill = toRgba(getClipFill(clip), 1);
   const stroke = toStroke(getClipStroke(clip));
   const shadow = toShadow(getClipShadow(clip));
-  const params: ShapeDrawParams = { transform, opacity, blendMode, fill, stroke, shadow };
+  const params: ShapeDrawParams = { transform, opacity: 1, blendMode, fill, stroke, shadow };
 
   const mask = getMask(clip, bounds.width, bounds.height);
 
   ctx.save();
   applyBlendMode(ctx, blendMode);
-  ctx.globalAlpha = opacity;
   if (clip.dropShadow) {
     ctx.shadowColor = clip.dropShadow.color;
     ctx.shadowBlur = clip.dropShadow.blur;
@@ -226,7 +263,7 @@ export async function drawClip(
       await drawSolidOrShapeClip(ctx, clip, bounds, params);
       break;
     case "text":
-      drawTextClip(ctx, clip, bounds, transform, opacity);
+      drawTextClip(ctx, clip, bounds, transform, 1, context.composition.lang);
       break;
     case "image":
       await drawImageClip(ctx, clip as VisualClip & { src: string }, bounds, params, context);
@@ -235,13 +272,16 @@ export async function drawClip(
       await drawVideoClip(ctx, clip as VisualClip & { src: string }, bounds, params, context);
       break;
     case "group": {
-      const groupCanvas = await drawGroupClip(
+      const group = await drawGroupClip(
         ctx,
         clip as VisualClip & { children: readonly VisualClip[] },
         context,
         seed,
       );
-      ctx.drawImage(groupCanvas, 0, 0);
+      ctx.save();
+      applyTransform(ctx, transform, bounds.width, bounds.height);
+      ctx.drawImage(group.canvas, group.x, group.y);
+      ctx.restore();
       break;
     }
     case "scene":
@@ -289,6 +329,8 @@ export async function drawClip(
       break;
     case "text3d":
       drawText3dClip(ctx, clip as Text3dClip, bounds, params);
+      break;
+    case "adjustment":
       break;
     default: {
       const unsupported = (clip as { type: string }).type;

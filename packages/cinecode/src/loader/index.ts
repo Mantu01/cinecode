@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { extname, isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { assertSupportedRuntime } from "./runtime.js";
+import { ensureMediaVirtualModuleHook, setActiveMediaDir } from "../authoring/media.js";
 import { isCinecodeError } from "../errors/index.js";
 import { isVerbose } from "../observability/invocation-context.js";
 
@@ -131,6 +132,8 @@ function userModuleFailure(error: unknown, file: string): Error {
 
 /** User modules read their own assets relative to the project root, never the caller's cwd. */
 async function importFromRoot(url: URL, rootDir: string): Promise<unknown> {
+  ensureMediaVirtualModuleHook();
+  setActiveMediaDir(resolve(rootDir, "media"));
   const previous = process.cwd();
   const target = resolve(rootDir);
   const changed = target !== resolve(previous);

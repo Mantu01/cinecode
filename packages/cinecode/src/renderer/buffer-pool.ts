@@ -5,6 +5,7 @@ export interface PixelBufferPoolOptions {
   readonly height: number;
   readonly capacity?: number;
   readonly shared?: boolean;
+  readonly bytesPerPixel?: 4 | 8;
 }
 
 export interface PixelBufferStats {
@@ -30,7 +31,7 @@ export class PixelBufferPool {
     }
     this.frameWidth = options.width;
     this.frameHeight = options.height;
-    this.frameBytes = options.width * options.height * 4;
+    this.frameBytes = options.width * options.height * (options.bytesPerPixel ?? 4);
     this.capacity = Math.max(1, options.capacity ?? 8);
     this.shared = options.shared === true;
     for (let i = 0; i < this.capacity; i += 1) this.free.push(this.allocate());

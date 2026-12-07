@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Composition } from "../../core/types/index.js";
+import { exitCodeForError } from "../../cli/shared/exit-codes.js";
+import { frameAbortError, resolveFrameErrorPolicy } from "../frame-policy.js";
+import { renderFrameBatch } from "../frame-batch.js";
+import { createRenderSession } from "../../renderer/engine.js";
+import { getDefaultRenderRuntime } from "../../renderer/runtime.js";
+
+function composition(): Composition {
+  return {
+    name: "frame-failure",
+    width: 32,
+    height: 18,
+    fps: 30,
+    duration: 1,
+    background: "#000000",
+    audio: { sampleRate: 48000, channels: 2, masterVolume: 1 },
+    rootTimeline: {
+      tracks: [
+        {
+          name: "visual",
+          kind: "visual",
+          clips: [{ type: "not-a-real-clip", start: 0, duration: 1 } as never],
+        },
+      ],
+    },
+  };
+}
+
+test("auto policy aborts final, lossless and strict renders only", () => {
+  assert.equal(resolveFrameErrorPolicy("auto", { quality: "final" }), "abort");
+  assert.equal(resolveFrameErrorPolicy(undefined, { quality: "lossless" }), "abort");
+  assert.equal(resolveFrameErrorPolicy("auto", { quality: "medium", strict: true }), "abort");
+  assert.equal(resolveFrameErrorPolicy("auto", { quality: "draft" }), "placeholder");
+  assert.equal(resolveFrameErrorPolicy("auto", { quality: "preview" }), "placeholder");
+  assert.equal(resolveFrameErrorPolicy("repeat-previous", { quality: "final" }), "repeat-previous");
+});
+
+test("frame failure abort carries CC4013, the frame index and exit code 1", () => {
+  const error = frameAbortError(
+    {
+      error: "render aborted on failed frame 7",
+      failures: [{ frame: 7, timecode: 0.23, message: "clip failed" }],
+      diagnostics: "failed frames: 1/3",
+    },
+    "abort",
+  );
+  assert.equal(error.code, "CC4013");
+  assert.match(error.message, /frame 7/);
+  assert.equal(exitCodeForError(error.code), 1);
+  assert.ok(error.fixHint && error.fixHint.length > 0);
+});
+
+test("abort policy stops the batch with the failed frame index", async () => {
+  const session = createRenderSession();
+  try {
+    const result = await renderFrameBatch({
+      composition: composition(),
+      seed: 1,
+      frames: [0, 1, 2],
+      policy: "abort",
+      maxConsecutiveFailures: 5,
+      frameWidth: 32,
+      frameHeight: 18,
+      runtime: getDefaultRenderRuntime(),
+      session,
+    });
+    assert.equal(result.aborted, true);
+    assert.equal(result.failures?.[0]?.frame, 0);
+    assert.match(result.error ?? "", /failed frame 0/);
+  } finally {
+    session.dispose();
+  }
+});

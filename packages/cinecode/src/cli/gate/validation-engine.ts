@@ -84,6 +84,7 @@ export function summarizeProjectContract(resolution: ProjectResolution): Project
     try {
       accessSync(p, mode);
       return true;
+    // Note: handled: probe treats unreadable input as unsupported
     } catch {
       return false;
     }

@@ -1,5 +1,7 @@
 import type { EffectInput, EffectProcessor } from "./engine.js";
-import { defineEffect, getData, putData } from "./engine.js";
+import { defineEffect } from "./engine.js";
+import { getPooledByteBuffer, withFramePixels } from "./kernels/index.js";
+import { uniformMargin } from "../renderer/bounds/margins.js";
 
 export interface ChromaticAberrationCenter {
   readonly x: number;
@@ -55,46 +57,43 @@ export function chromaticAberration(input: EffectInput, params: ChromaticAberrat
     Math.hypot(width - cx, height - cy),
   ));
 
-  const data = getData(input);
-  const source = new Uint8ClampedArray(data);
+  withFramePixels(input, (data) => {
+    const source = getPooledByteBuffer(data.length, "ca-src");
+    source.set(data);
 
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const index = (y * width + x) * 4;
-      if (!radial) {
-        const shift = maxDisplacement * (x / width);
-        data[index] = sampleBilinear(source, width, height, x + shift, y, 0);
-        data[index + 2] = sampleBilinear(source, width, height, x - shift, y, 2);
-        data[index + 1] = source[index + 1]!;
-        data[index + 3] = source[index + 3]!;
-        continue;
-      }
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const index = (y * width + x) * 4;
+        if (!radial) {
+          const shift = maxDisplacement * (x / width);
+          data[index] = sampleBilinear(source, width, height, x + shift, y, 0);
+          data[index + 2] = sampleBilinear(source, width, height, x - shift, y, 2);
+          continue;
+        }
 
-      const dx = x - cx;
-      const dy = y - cy;
-      const distance = Math.hypot(dx, dy);
-      if (distance < 0.0001) {
-        data[index] = source[index]!;
-        data[index + 1] = source[index + 1]!;
-        data[index + 2] = source[index + 2]!;
-        data[index + 3] = source[index + 3]!;
-        continue;
+        const dx = x - cx;
+        const dy = y - cy;
+        const distance = Math.hypot(dx, dy);
+        if (distance < 0.0001) continue;
+        const normalized = distance / maxDist;
+        const displacement = maxDisplacement * Math.pow(normalized, power);
+        const directionX = dx / distance;
+        const directionY = dy / distance;
+        data[index] = sampleBilinear(source, width, height, x + directionX * displacement, y + directionY * displacement, 0);
+        data[index + 2] = sampleBilinear(source, width, height, x - directionX * displacement, y - directionY * displacement, 2);
       }
-      const normalized = distance / maxDist;
-      const displacement = maxDisplacement * Math.pow(normalized, power);
-      const directionX = dx / distance;
-      const directionY = dy / distance;
-      data[index] = sampleBilinear(source, width, height, x + directionX * displacement, y + directionY * displacement, 0);
-      data[index + 1] = source[index + 1]!;
-      data[index + 2] = sampleBilinear(source, width, height, x - directionX * displacement, y - directionY * displacement, 2);
-      data[index + 3] = source[index + 3]!;
     }
-  }
-  putData(input, data);
+  });
 }
 
 export const chromaticAberrationEffect: EffectProcessor = defineEffect({
   name: "chromatic-aberration",
+  cost: "medium",
+  native: false,
+  margin: (params) => {
+    const intensity = Number(params.intensity ?? 0.003);
+    return uniformMargin(Math.ceil(Math.abs(intensity) * 1920));
+  },
   params: {
     intensity: { default: 0.003, type: "number" },
     radial: { default: true, type: "boolean" },

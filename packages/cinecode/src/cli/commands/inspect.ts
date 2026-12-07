@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { extname, isAbsolute, resolve } from "node:path";
+import { isSupportedVideoExtension, probeMediaFile } from "../../media/inspector.js";
 import type { VisualClip, AudioClip, SoundClip, Clip, Composition } from "../../core/types/index.js";
 import { parseTimeArgument, parseDurationArgument } from "../shared/shared.js";
 
@@ -232,8 +233,9 @@ export async function inspectCommand(
   maybeContext?: import("../gate/preflight.js").PreflightContext,
 ): Promise<void> {
   const isPositional = typeof entryOrOptions === "string";
-  const options = (isPositional ? (maybeOptions ?? {}) : (entryOrOptions ?? {})) as InspectOptions;
-  const context = isPositional ? maybeContext : (maybeOptions as unknown as import("../gate/preflight.js").PreflightContext | undefined);
+  const hasTrailingOptions = entryOrOptions === undefined && typeof maybeOptions === "object" && maybeOptions !== null;
+  const options = (isPositional || hasTrailingOptions ? (maybeOptions ?? {}) : (entryOrOptions ?? {})) as InspectOptions;
+  const context = isPositional || hasTrailingOptions ? maybeContext : (maybeOptions as unknown as import("../gate/preflight.js").PreflightContext | undefined);
   const file = isPositional ? entryOrOptions : options.file;
   const resolution = context?.resolution ?? await createProjectResolver({
     root: options.root,
@@ -290,7 +292,15 @@ export async function inspectCommand(
     if (existsSync(artPath)) {
       const digest = createHash("sha256").update(readFileSync(artPath)).digest("hex");
       const matches = options.compareDigest ? digest === options.compareDigest : undefined;
-      runReport.result({ determinism: { artifact: artPath, digest, expectedDigest: options.compareDigest, matches } });
+      const color = isSupportedVideoExtension(extname(artPath).slice(1))
+        ? (await probeMediaFile(artPath).catch(() => null))?.colorTags ?? null
+        : null;
+      runReport.result({ determinism: { artifact: artPath, digest, expectedDigest: options.compareDigest, matches }, color });
+      if (!options.json && !runReport.isMachine()) {
+        runReport.diagnostic(color
+          ? `Colour tags: matrix=${color.matrix ?? "—"} primaries=${color.primaries ?? "—"} transfer=${color.transfer ?? "—"} range=${color.range ?? "—"}`
+          : "Colour tags: none (not a video file or untagged)");
+      }
       if (options.compareDigest && !matches) {
         runReport.warn("CC1013", `Determinism check failed: expected ${options.compareDigest}, got ${digest}`);
       }

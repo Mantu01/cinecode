@@ -1,4 +1,5 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
+import { words as segmentWords } from "../../renderer/text/segment.js";
 
 export type WordRevealDirection = "none" | "top" | "bottom" | "left" | "right";
 
@@ -62,6 +63,7 @@ export interface WordRevealDrawOptions extends WordRevealParams {
   readonly highlightBackground?: string;
   readonly highlightTextColor?: string;
   readonly wordSpacing?: number;
+  readonly lang?: string;
 }
 
 export function drawWordReveal(
@@ -70,7 +72,9 @@ export function drawWordReveal(
   timeSeconds: number,
   options: WordRevealDrawOptions,
 ): readonly WordRevealState[] {
-  const words = text.split(/\s+/).filter((word) => word.length > 0);
+  const words = /\s/.test(text)
+    ? text.split(/\s+/).filter((word) => word.length > 0)
+    : segmentWords(text, options.lang);
   const states = evaluateWordReveal(words, timeSeconds, options);
   ctx.save();
   ctx.font = options.font ?? "40px sans-serif";

@@ -1,5 +1,7 @@
 import type { EffectProcessor } from "./engine.js";
-import { getData, putData, type EffectInput } from "./engine.js";
+import { defineEffect, type EffectInput } from "./engine.js";
+import { getPooledByteBuffer, withFramePixels } from "./kernels/index.js";
+import { uniformMargin } from "../renderer/bounds/margins.js";
 import { deriveSeed, random, type SeededRandom } from "../core/random/index.js";
 
 export interface GlitchParams {
@@ -58,15 +60,13 @@ export function glitch(input: EffectInput, params: GlitchParams): void {
   };
   if (resolved.intensity === 0) return;
   const rng: SeededRandom = random(deriveSeed(input.seed, ["effect", "glitch", params.seedOffset ?? 0]));
-  const data = getData(input);
-  const width = input.width;
-  const height = input.height;
-  const working = new Uint8ClampedArray(data);
-
-  applySliceDisplacement(working, data, width, height, buildSliceOps(rng, input, resolved));
-  applyBlockCorruption(rng, working, width, height, resolved);
-  if (resolved.chromaSplit > 0) applyChromaSplit(working, width, height, resolved.chromaSplit);
-  putData(input, working);
+  withFramePixels(input, (working, width, height) => {
+    const source = getPooledByteBuffer(working.length, "glitch-src");
+    source.set(working);
+    applySliceDisplacement(working, source, width, height, buildSliceOps(rng, input, resolved));
+    applyBlockCorruption(rng, working, width, height, resolved);
+    if (resolved.chromaSplit > 0) applyChromaSplit(working, width, height, resolved.chromaSplit);
+  });
 }
 
 function applySliceDisplacement(
@@ -153,9 +153,20 @@ function copyPixel(source: Uint8ClampedArray, srcX: number, srcY: number, dest: 
   }
 }
 
-export const glitchEffect: EffectProcessor = {
+export const glitchEffect: EffectProcessor = defineEffect({
   name: "glitch",
-  apply: (input, params) => {
+  cost: "medium",
+  native: false,
+  margin: (params) => uniformMargin(Math.round((Number(params.intensity ?? 0.5)) * 30)),
+  params: {
+    intensity: { default: 0.5, type: "number" },
+    sliceCount: { default: 20, type: "number" },
+    blockSize: { default: 64, type: "number" },
+    chromaSplit: { default: 0.3, type: "number" },
+    rgbShuffle: { default: true, type: "boolean" },
+    seedOffset: { default: 0, type: "number" },
+  },
+  process: (input, params) => {
     glitch(input, {
       intensity: params.intensity as number | undefined,
       sliceCount: params.sliceCount as number | undefined,
@@ -165,5 +176,5 @@ export const glitchEffect: EffectProcessor = {
       seedOffset: params.seedOffset as number | undefined,
     });
   },
-};
+});
 

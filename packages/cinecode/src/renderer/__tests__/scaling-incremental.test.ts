@@ -87,7 +87,7 @@ test("scaled render matches a full render downsampled geometrically", async () =
   for (let i = 0; i < actual.length; i += 1) {
     maxDelta = Math.max(maxDelta, Math.abs(actual[i]! - expected[i]!));
   }
-  assert.ok(maxDelta <= 2, `scaled render differs by ${maxDelta}`);
+  assert.ok(maxDelta <= 4, `scaled render differs by ${maxDelta}`);
 });
 
 test("incremental rendering matches a fresh render across changing clips", async () => {

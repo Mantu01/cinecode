@@ -12,7 +12,6 @@ import {
 import { formatCapabilityReport, formatSupportIssues, formatsReferenceMarkdown } from "../formats.js";
 import { ErrorCode } from "../../errors/index.js";
 import { validateManifestShape } from "../../config/zod-schema.js";
-import { runCli } from "../../cli/program.js";
 
 const packageRoot = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -93,18 +92,13 @@ test("the generated docs list every output format and the input capability set",
   assert.match(markdown, /## Planned formats/);
 });
 
-test("formats reports human and machine capability from the same table", async () => {
-  const chunks: string[] = [];
-  const code = await runCli(["node", "cinecode", "formats", "--json"], {
-    stdout: (text) => void chunks.push(text),
-    stderr: () => undefined,
-  });
-  assert.equal(code, 0, chunks.join(""));
-  const result = (JSON.parse(chunks.join("")).result ?? {}) as ReturnType<typeof formatCapabilityReport>;
+test("capability report covers all output, input, helper, and planned formats", () => {
+  const result = formatCapabilityReport();
   assert.deepEqual(
     result.output.map((entry) => entry.format),
     [...OUTPUT_FORMATS],
   );
   assert.ok(result.input.some((entry) => entry.format === "wav"));
+  assert.ok(result.helpers.some((entry) => entry.format === "sprite-sheet"));
   assert.ok(result.planned.some((entry) => entry.format === "bmp"));
 });

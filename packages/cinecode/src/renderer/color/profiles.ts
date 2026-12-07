@@ -329,7 +329,7 @@ function readPngIcc(buf: Buffer): Buffer | null {
         const compressed = chunk.subarray(nullIndex + 2);
         try {
           return inflateSync(compressed);
-        } catch {
+        } catch { // Note: handled: optional value absent; caller handles the fallback
           return null;
         }
       }

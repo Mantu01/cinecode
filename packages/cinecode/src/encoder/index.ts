@@ -1,12 +1,26 @@
 // Size exception (>400 lines): unified encoder pipeline orchestration facade per quality-standards §2.
 import { spawn } from "node:child_process";
 import { resolveBinary } from "../binary/resolver.js";
+import { createError, ErrorCode } from "../errors/index.js";
 import { mkdir, rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import type { RenderFormat, QualityPreset, VideoCodec } from "../core/types/config.js";
 import type { EncoderBackend, VideoEncoding } from "../core/quality.js";
 import { normalizeQuality, resolveVideoEncoding } from "../core/quality.js";
 import { frameInputPixFmt, outputPlanFor, type OutputPlan } from "../core/output-plan.js";
+import { buildSdrColorArgs, type SdrTransfer } from "./color-args.js";
+import { buildCodecArgs, buildX265HdrParams, type ResolvedContentType } from "./hw-args.js";
+
+export { buildX265HdrParams };
+export type { ResolvedContentType, RenderContentType } from "./hw-args.js";
+export {
+  probeHardwareEncoders,
+  resetHwProfileCache,
+  pickHardwareBackend,
+  type HardwareVendor,
+  type HwProbeEntry,
+  type HwProfile,
+} from "./hw-probe.js";
 
 export interface EncoderOptions {
   readonly fps: number;
@@ -25,11 +39,15 @@ export interface EncoderOptions {
   readonly pass?: 1 | 2;
   readonly passLogFile?: string;
   readonly bitrateKbps?: number;
-  readonly av1Encoder?: "svt" | "aom";
+  readonly content?: ResolvedContentType;
+  readonly profile?: QualityPreset;
   /** Write fragmented MP4 so sequential output stays playable when interrupted. */
   readonly fragmented?: boolean;
   /** HDR10 / HLG metadata passed to the encoder and container. */
   readonly hdr?: HdrMetadata;
+  readonly colorTransfer?: SdrTransfer;
+  /** Target output bit depth: 8 (default) or 10. */
+  readonly bitDepth?: 8 | 10;
   /** WebP/AVIF still-image quality (0-100 for WebP, 0-63 for AVIF). */
   readonly stillQuality?: number;
   readonly lossless?: boolean;
@@ -56,32 +74,7 @@ export interface EncoderResult {
   readonly error?: string;
 }
 
-/**
- * SVT-AV1 preset mapping. Presets 0-13: lower = slower/better quality.
- * x264 "fast" maps to SVT 6 which is the recommended quality/speed tradeoff.
- * The old inverse-index mapping produced presets that were far too slow.
- */
-const SVT_PRESET_MAP: Readonly<Record<string, number>> = {
-  "ultrafast": 13,
-  "superfast": 12,
-  "veryfast": 10,
-  "faster": 8,
-  "fast": 6,
-  "medium": 4,
-  "slow": 3,
-  "slower": 2,
-  "veryslow": 1,
-};
-
-function svtPreset(preset: string): number {
-  return SVT_PRESET_MAP[preset] ?? 6;
-}
-
-/**
- * Builds the ffmpeg output args for a codec + backend combination. The
- * framework never forces a low quality ceiling: CRF/preset/pix_fmt all come
- * from the resolved user config.
- */
+/** Container comes from the output plan table, never from an ad-hoc guess. */
 export type ResolvedContainer = "mp4" | "webm" | "prores" | "mkv" | "avi" | "apng";
 
 /** Container comes from the output plan table, never from an ad-hoc guess. */
@@ -119,8 +112,7 @@ export function buildVideoEncoderArgs(options: EncoderOptions): string[] {
   const alpha = options.alpha === true || plan.defaultAlpha === true;
   const pixFmt = alpha ? (plan.alphaPixFmt ?? options.pixFmt) : options.pixFmt;
   const format = resolveContainerFormat(requested);
-
-  const video: string[] = [];
+  const colorArgs = hdr ? [] : buildSdrColorArgs(plan, { pixFmt, transfer: options.colorTransfer });
   const pass = options.pass;
   const passArgs: string[] = pass !== undefined
     ? ["-pass", String(pass), "-passlogfile", options.passLogFile ?? "cinecode-pass"]
@@ -128,41 +120,21 @@ export function buildVideoEncoderArgs(options: EncoderOptions): string[] {
   const bitrateArgs: string[] = options.bitrateKbps !== undefined
     ? ["-b:v", `${Math.round(options.bitrateKbps)}k`]
     : [];
-
-  if (alpha && (format === "webm" || codec === "vp9")) {
-    video.push("-c:v", "libvpx-vp9", "-pix_fmt", pixFmt, "-row-mt", "1", "-auto-alt-ref", "0");
-    if (bitrateArgs.length === 0) video.push("-crf", String(crf), "-b:v", "0");
-  } else if (alpha && format === "prores") {
-    video.push("-c:v", "prores_ks", "-profile:v", "4", "-pix_fmt", pixFmt, "-vendor", "apl0");
-  } else if (codec === "prores") {
-    video.push("-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", pixFmt);
-  } else if (backend === "nvenc") {
-    const encoder = codec === "h265" ? "hevc_nvenc" : codec === "av1" ? "av1_nvenc" : "h264_nvenc";
-    video.push("-c:v", encoder, "-preset", preset === "veryslow" ? "p7" : "p5", "-rc", "vbr", "-cq", String(crf), "-b:v", "0", "-pix_fmt", pixFmt);
-  } else if (backend === "videotoolbox") {
-    const encoder = codec === "h265" ? "hevc_videotoolbox" : "h264_videotoolbox";
-    video.push("-c:v", encoder, "-q:v", String(Math.max(1, Math.min(100, 100 - crf))), "-pix_fmt", pixFmt);
-  } else if (backend === "qsv") {
-    const encoder = codec === "h265" ? "hevc_qsv" : "h264_qsv";
-    video.push("-c:v", encoder, "-global_quality", String(crf), "-preset", preset, "-pix_fmt", pixFmt);
-  } else if (codec === "ffv1") {
-    video.push("-c:v", "ffv1", "-level", "3", "-slicecrc", "1", "-pix_fmt", pixFmt);
-  } else if (codec === "utvideo") {
-    video.push("-c:v", "utvideo", "-pix_fmt", pixFmt);
-  } else if (codec === "h265") {
-    video.push("-c:v", "libx265", "-preset", preset, "-crf", String(crf), "-pix_fmt", pixFmt);
-    if (hdr) video.push("-x265-params", buildX265HdrParams(hdr));
-  } else if (codec === "av1") {
-    if (options.av1Encoder === "aom" || format === "mp4") {
-      video.push("-c:v", "libaom-av1", "-crf", String(crf), "-b:v", "0", "-cpu-used", String(Math.max(0, Math.min(8, 8 - svtPreset(preset)))), "-pix_fmt", pixFmt);
-    } else {
-      video.push("-c:v", "libsvtav1", "-preset", String(svtPreset(preset)), "-crf", String(crf), "-pix_fmt", pixFmt);
-    }
-  } else if (codec === "vp9") {
-    video.push("-c:v", "libvpx-vp9", "-crf", String(crf), "-b:v", "0", "-row-mt", "1", "-pix_fmt", pixFmt);
-  } else {
-    video.push("-c:v", "libx264", "-preset", preset, "-crf", String(crf), "-pix_fmt", pixFmt);
-  }
+  const video = buildCodecArgs({
+    codec,
+    backend,
+    crf,
+    preset,
+    pixFmt,
+    fps: options.fps,
+    format,
+    alpha,
+    content: options.content,
+    bitrateKbps: options.bitrateKbps,
+    hdr,
+    profile: options.profile,
+    av1Encoder: (options as { readonly av1Encoder?: unknown }).av1Encoder,
+  });
 
   if (pass !== undefined) {
     for (let i = video.length - 1; i >= 0; i -= 1) {
@@ -172,10 +144,8 @@ export function buildVideoEncoderArgs(options: EncoderOptions): string[] {
 
   const container: string[] = [];
   if (format === "mp4" || format === "prores") {
-    container.push(
-      "-movflags",
-      options.fragmented === true ? "empty_moov+default_base_moof+frag_keyframe" : "+faststart",
-    );
+    const movflags = options.fragmented === true ? "empty_moov+default_base_moof+frag_keyframe" : "+faststart";
+    container.push("-movflags", `${movflags}${format === "prores" ? "+write_colr" : ""}`);
   }
   if (format === "mkv") container.push("-f", "matroska");
   if (format === "avi") container.push("-f", "avi");
@@ -183,30 +153,36 @@ export function buildVideoEncoderArgs(options: EncoderOptions): string[] {
   if (hdr) container.push(...buildHdrColorArgs(hdr));
 
   if (pass === 1) {
-    return [...video, ...passArgs, ...bitrateArgs, "-an", "-f", "null", "-"];
+    return [...video, ...colorArgs, ...passArgs, ...bitrateArgs, "-an", "-f", "null", "-"];
   }
 
-  return [...video, ...passArgs, ...bitrateArgs, ...container, options.outputPath];
+  return [...video, ...colorArgs, ...passArgs, ...bitrateArgs, ...container, options.outputPath];
 }
 
-export function buildX265HdrParams(hdr: HdrMetadata): string {
-  const params: string[] = [];
-  if (hdr.masterDisplay) params.push(`master-display=${hdr.masterDisplay}`);
-  if (hdr.maxCLL !== undefined) params.push(`max-cll=${Math.round(hdr.maxCLL)},${Math.round(hdr.maxFALL ?? hdr.maxCLL)}`);
-  else if (hdr.maxFALL !== undefined) params.push(`max-cll=0,${Math.round(hdr.maxFALL)}`);
-  if (params.length > 0) params.push("hdr10=1");
-  return params.join(":");
+export function resolveBitDepthPixFmt(
+  codec: VideoCodec | undefined,
+  basePixFmt: string,
+  bitDepth: 8 | 10 | undefined,
+  alpha = false,
+): string {
+  if (bitDepth !== 10) return basePixFmt;
+  const targetCodec = codec ?? "h264";
+  if (targetCodec === "prores") return alpha ? "yuva444p10le" : "yuv422p10le";
+  if (targetCodec === "h265" || targetCodec === "av1" || targetCodec === "vp9" || targetCodec === "h264") {
+    return alpha && targetCodec === "vp9" ? basePixFmt : "yuv420p10le";
+  }
+  throw createError(ErrorCode.CC1012, {
+    reason: `10-bit delivery is not supported for codec "${targetCodec}"`,
+  }, {
+    fixHint: "Use codec h265, av1, or prores for 10-bit delivery.",
+  });
 }
 
 export function buildHdrColorArgs(hdr: HdrMetadata): string[] {
   const primaries = hdr.colorPrimaries ?? "bt2020";
   const transfer = hdr.transfer === "hlg" ? "arib-std-b67" : "smpte2084";
   const matrix = hdr.matrix ?? (primaries === "bt2020" ? "bt2020nc" : "bt709");
-  return [
-    "-color_primaries", primaries,
-    "-color_trc", transfer,
-    "-colorspace", matrix,
-  ];
+  return ["-color_primaries", primaries, "-color_trc", transfer, "-colorspace", matrix];
 }
 
 export class VideoEncoder {
@@ -229,8 +205,9 @@ export class VideoEncoder {
     });
   }
 
-  /** Alpha-aware stdin pixel format matching the canonical RGBA transport. */
-  private inputPixFmt(): "rgba" | "rgb0" {
+  /** Alpha-aware stdin pixel format matching the canonical RGBA or 16-bit RGBA64LE transport. */
+  private inputPixFmt(): "rgba" | "rgb0" | "rgba64le" {
+    if (this.options.bitDepth === 10) return "rgba64le";
     const plan = outputPlanFor(this.options.format);
     return frameInputPixFmt(this.options.alpha === true || plan.defaultAlpha === true);
   }
@@ -330,7 +307,7 @@ export class VideoEncoder {
     if (this.process && !this.process.killed) {
       try {
         this.process.kill();
-      } catch {
+      } catch { // Note: handled: best-effort operation; failure is non-fatal
         // Note: already gone
       }
       await new Promise<void>((resolve) => {
@@ -338,7 +315,7 @@ export class VideoEncoder {
         const timer = setTimeout(() => {
           try {
             this.process?.kill("SIGKILL");
-          } catch {
+          } catch { // Note: handled: best-effort operation; failure is non-fatal
             // Note: process might already be terminated
           }
           resolve();
@@ -375,8 +352,11 @@ export interface CreateEncoderInput {
   readonly bitrateKbps?: number;
   readonly fragmented?: boolean;
   readonly hdr?: HdrMetadata;
+  readonly colorTransfer?: SdrTransfer;
+  readonly bitDepth?: 8 | 10;
   readonly pass?: 1 | 2;
   readonly passLogFile?: string;
+  readonly content?: ResolvedContentType;
 }
 
 /** Creates an encoder from an already-resolved `VideoEncoding` profile. */
@@ -397,9 +377,13 @@ export function createVideoEncoderWithEncoding(input: CreateEncoderInput): Video
     tempDir: input.tempDir,
     fragmented: input.fragmented,
     hdr: input.hdr,
+    colorTransfer: input.colorTransfer,
+    bitDepth: input.bitDepth,
     overwrite: input.overwrite ?? false,
     pass: input.pass,
     passLogFile: input.passLogFile,
+    content: input.content,
+    profile: input.encoding.profile,
   });
 }
 

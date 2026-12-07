@@ -319,7 +319,7 @@ export async function prepareAudioTracks(
       : faded;
 
     tracks.push({
-      id: `audio-${clipIndex}`,
+      id: authored.name ? `${authored.name}-${clipIndex}` : `audio-${clipIndex}`,
       name: authored.name,
       sidechainFrom: authored.sidechainFrom,
       buffer,

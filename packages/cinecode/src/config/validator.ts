@@ -27,6 +27,7 @@ export const REMOVED_CONFIG_KEYS: Readonly<Record<string, string>> = {
   "video.pixelAspectRatio": "Removed; pixel aspect is always 1.",
   "video.colorSpace": "Removed; use render.colorManagement.",
   "render.background": "Removed; use video.background.",
+  "render.av1Encoder": 'Removed; Cinecode uses SVT-AV1 exclusively. Remove "render.av1Encoder" and set render.codec to "av1".',
   "render.enforceAspectRatio": "Removed; use render.platformPreset or explicit video.width/video.height.",
   "render.variants": "Removed; use `cinecode render --variants` instead.",
   "dev.historyDepth": "Removed; editor state is not configurable.",
@@ -67,18 +68,19 @@ function levenshtein(a: string, b: string): number {
 const KNOWN_CONFIG_KEYS: readonly string[] = [
   "$schema", "extends", "schemaVersion",
   "project", "project.entry", "project.sourceDir", "project.mediaDir", "project.outputDir", "project.cacheDir",
-  "video", "video.width", "video.height", "video.fps", "video.defaultDuration", "video.background",
+  "video", "video.width", "video.height", "video.fps", "video.defaultDuration", "video.background", "video.lang",
   "images", "images.defaultFormat", "images.quality", "images.scaleFactor",
   "dev", "dev.port", "dev.host", "dev.open", "dev.hmr",
   "render", "render.fps", "render.resolution", "render.format", "render.quality", "render.codec", "render.crf",
-  "render.preset", "render.hardwareAcceleration", "render.concurrency", "render.chunkSize", "render.memoryBudget", "render.memoryBudgetMb",
+  "render.preset", "render.hardwareAcceleration", "render.content", "render.concurrency", "render.chunkSize", "render.memoryBudget", "render.memoryBudgetMb",
   "render.overwrite", "render.alpha", "render.twoPass", "render.platformPreset", "render.bitrate", "render.colorManagement",
   "render.audioCodec", "render.audioBitrate", "render.gifQuality", "render.gifDither", "render.gifMaxFrames",
   "render.seed", "render.effects", "render.noEffects", "render.strictFonts",
   "audio", "audio.sampleRate", "audio.channels", "audio.masterVolume",
   "binaries", "binaries.ffmpegPath", "binaries.ffprobePath",
-  "allowCoLocatedMedia", "cloudMedia", "fonts", "concurrency", "overwrite", "gitignore",
-  "plugins", "pluginPrecedence", "autoDiscoverPlugins", "ignorePatterns",
+  "mediaLimits", "mediaLimits.maxImagePixels", "mediaLimits.maxSvgBytes", "mediaLimits.maxSvgNodes", "mediaLimits.decodeTimeoutMs",
+  "allowCoLocatedMedia", "allowNetwork", "cloudMedia", "fonts", "concurrency", "overwrite", "gitignore",
+  "plugins", "pluginAllowlist", "pluginPrecedence", "autoDiscoverPlugins", "ignorePatterns",
   "entry", "sourceDir", "mediaDir", "outputDir", "cacheDir", "width", "height", "fps", "background", "duration", "defaultDuration",
 ];
 
@@ -226,6 +228,7 @@ function findConfigLocation(configPath: string, keyPath: string): ErrorLocation 
         return { file: configPath, line: i + 1, column: idx + 1 };
       }
     }
+  // Note: handled: documented fallback value
   } catch {
     return { file: configPath };
   }

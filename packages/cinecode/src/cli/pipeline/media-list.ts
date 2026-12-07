@@ -62,6 +62,7 @@ export async function mediaListCommand(
         const metadata = await inspectMedia(entry.absolutePath, { cache: access.cache, sourceDir: resolution.context.roots.source });
         duration = metadata.duration ?? 0;
         resolutionStr = metadata.width && metadata.height ? `${metadata.width}x${metadata.height}` : "unknown";
+      // Note: handled: default value used when optional input is unreadable
       } catch {
         status = "unreadable";
       }

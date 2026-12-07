@@ -112,7 +112,7 @@ test("timebase agreement test table over all boundary and rate conditions", () =
       `[${entry.label}] resolveFrameWindow totalFrames mismatch`,
     );
     assert.equal(window.from, 0);
-    assert.equal(window.to, entry.expectedFrames);
+    assert.equal(window.to, Math.max(0, entry.expectedFrames - 1));
 
     // 3. Composition total frames
     assert.equal(
@@ -135,7 +135,7 @@ test("window exceeding composition reports degradation CC4001 and clamps without
   const window = resolveFrameWindow(comp, 0, 100);
   assert.equal(window.clamped, true);
   assert.equal(window.from, 0);
-  assert.equal(window.to, 60);
+  assert.equal(window.to, 59);
   assert.equal(window.totalFrames, 60);
 
   const degradations = pendingDegradations().filter((d) => d.code === "CC4001");

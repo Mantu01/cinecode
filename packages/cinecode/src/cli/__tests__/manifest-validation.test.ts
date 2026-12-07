@@ -31,7 +31,7 @@ function capture(run: (sinks: Sinks) => Promise<number>): Promise<{ code: number
 function project(files: Record<string, string> = {}): string {
   const root = mkdtempSync(join(tmpdir(), "cinecode-val-"));
   writeFileSync(
-    join(root, "cinecode.config.json"),
+    join(root, "cinecode.json"),
     JSON.stringify({
       schemaVersion: 2,
       project: { sourceDir: "./src", outputDir: "./out", cacheDir: "./.ccache" },
@@ -39,18 +39,22 @@ function project(files: Record<string, string> = {}): string {
     }),
   );
   mkdirSync(join(root, "src"), { recursive: true });
-  for (const [name, content] of Object.entries(files)) writeFileSync(join(root, name), content);
+  for (const [name, content] of Object.entries(files)) {
+    const filePath = join(root, name);
+    mkdirSync(join(filePath, ".."), { recursive: true });
+    writeFileSync(filePath, content);
+  }
   return root;
 }
 
 test("duplicate ids within same collection names both entries", async () => {
   const root = project({
-    "main.ts": "export default { scenes: [{ id: 'intro', file: './s1.ts' }, { id: 'intro', file: './s2.ts' }] };\n",
-    "s1.ts": SCENE,
-    "s2.ts": SCENE,
+    "main.ts": "export default { scenes: [{ id: 'intro', file: './src/s1.ts' }, { id: 'intro', file: './src/s2.ts' }] };\n",
+    "src/s1.ts": SCENE,
+    "src/s2.ts": SCENE,
   });
   await assert.rejects(createProjectResolver({ root }).resolve(), (error: any) => {
-    assert.equal(error.code, ErrorCode.CC1010);
+    assert.equal(error.code, ErrorCode.CC1003);
     assert.match(error.message, /duplicate id "intro" declared in scenes\[0\] and scenes\[1\]/);
     return true;
   });
@@ -58,12 +62,12 @@ test("duplicate ids within same collection names both entries", async () => {
 
 test("duplicate ids across referenceable collections names both occurrences", async () => {
   const root = project({
-    "main.ts": "export default { timelines: [{ id: 'shared', file: './t.ts' }], scenes: [{ id: 'shared', file: './s.ts' }] };\n",
-    "t.ts": TIMELINE,
-    "s.ts": SCENE,
+    "main.ts": "export default { timelines: [{ id: 'shared', file: './src/t.ts' }], scenes: [{ id: 'shared', file: './src/s.ts' }] };\n",
+    "src/t.ts": TIMELINE,
+    "src/s.ts": SCENE,
   });
   await assert.rejects(createProjectResolver({ root }).resolve(), (error: any) => {
-    assert.equal(error.code, ErrorCode.CC1010);
+    assert.equal(error.code, ErrorCode.CC1003);
     assert.match(error.message, /duplicate id "shared" declared in (timelines\[0\] and scenes\[0\]|scenes\[0\] and timelines\[0\])/);
     return true;
   });
@@ -83,8 +87,8 @@ test("dangling scene reference fails naming the referencing timeline id", async 
 
 test("dangling audio reference fails naming the referencing timeline id", async () => {
   const root = project({
-    "main.ts": "export default { timelines: [{ id: 't1', file: './t.ts', audioRef: ['missing-audio'] }] };\n",
-    "t.ts": TIMELINE,
+    "main.ts": "export default { timelines: [{ id: 't1', file: './src/t.ts', audioRef: ['missing-audio'] }] };\n",
+    "src/t.ts": TIMELINE,
   });
   await assert.rejects(createProjectResolver({ root }).resolve(), (error: any) => {
     assert.equal(error.code, ErrorCode.CC3007);
@@ -96,7 +100,7 @@ test("dangling audio reference fails naming the referencing timeline id", async 
 
 test("missing entry file reports entry id, declared path and resolved path", async () => {
   const root = project({
-    "main.ts": "export default { scenes: [{ id: 's1', file: './missing-scene.ts' }] };\n",
+    "main.ts": "export default { scenes: [{ id: 's1', file: './src/missing-scene.ts' }] };\n",
   });
   await assert.rejects(createProjectResolver({ root }).resolve(), (error: any) => {
     assert.equal(error.code, ErrorCode.CC1009);
@@ -108,8 +112,8 @@ test("missing entry file reports entry id, declared path and resolved path", asy
 
 test("wrong-export entry reports the entry id", async () => {
   const root = project({
-    "main.ts": "export default { scenes: [{ id: 's1', file: './bad-export.ts' }] };\n",
-    "bad-export.ts": "export default { kind: 'image' };\n",
+    "main.ts": "export default { scenes: [{ id: 's1', file: './src/bad-export.ts' }] };\n",
+    "src/bad-export.ts": "export default { kind: 'image' };\n",
   });
   await assert.rejects(createProjectResolver({ root }).resolve(), (error: any) => {
     assert.equal(error.code, ErrorCode.CC3008);
@@ -121,8 +125,8 @@ test("wrong-export entry reports the entry id", async () => {
 
 test("invalid duration fails with coded error", async () => {
   const root = project({
-    "main.ts": "export default { scenes: [{ id: 's1', file: './s.ts', duration: -5 }] };\n",
-    "s.ts": SCENE,
+    "main.ts": "export default { scenes: [{ id: 's1', file: './src/s.ts', duration: -5 }] };\n",
+    "src/s.ts": SCENE,
   });
   await assert.rejects(createProjectResolver({ root }).resolve(), (error: any) => {
     assert.equal(error.code, ErrorCode.CC3002);
@@ -133,8 +137,8 @@ test("invalid duration fails with coded error", async () => {
 
 test("bad timecode fails against project frame rate", async () => {
   const root = project({
-    "main.ts": "export default { scenes: [{ id: 's1', file: './s.ts', duration: '00:00:01:30' }] };\n",
-    "s.ts": SCENE,
+    "main.ts": "export default { scenes: [{ id: 's1', file: './src/s.ts', duration: '00:00:01:30' }] };\n",
+    "src/s.ts": SCENE,
   });
   await assert.rejects(createProjectResolver({ root }).resolve(), (error: any) => {
     assert.equal(error.code, ErrorCode.CC1010);
@@ -146,8 +150,8 @@ test("bad timecode fails against project frame rate", async () => {
 
 test("unknown manifest key is rejected with its path", async () => {
   const root = project({
-    "main.ts": "export default { timelines: [{ id: 't1', file: './t.ts', unsupportedField: true }] };\n",
-    "t.ts": TIMELINE,
+    "main.ts": "export default { timelines: [{ id: 't1', file: './src/t.ts', unsupportedField: true }] };\n",
+    "src/t.ts": TIMELINE,
   });
   await assert.rejects(createProjectResolver({ root }).resolve(), (error: any) => {
     assert.equal(error.code, ErrorCode.CC1002);
@@ -163,15 +167,15 @@ test("path traversal outside root is rejected with entry id", async () => {
   await assert.rejects(createProjectResolver({ root }).resolve(), (error: any) => {
     assert.equal(error.code, ErrorCode.CC1003);
     assert.match(error.message, /s1/);
-    assert.match(error.message, /outside project root/);
+    assert.match(error.message, /outside (project root|source directory)/);
     return true;
   });
 });
 
 test("media reference missing reports coded error and entry id", async () => {
   const root = project({
-    "main.ts": "export default { timelines: [{ id: 't1', file: './t.ts', audioRef: ['a1'] }], audio: [{ id: 'a1', src: './nonexistent.mp3' }] };\n",
-    "t.ts": TIMELINE,
+    "main.ts": "export default { timelines: [{ id: 't1', file: './src/t.ts', audioRef: ['a1'] }], audio: [{ id: 'a1', src: './nonexistent.mp3' }] };\n",
+    "src/t.ts": TIMELINE,
   });
   await assert.rejects(createProjectResolver({ root }).resolve(), (error: any) => {
     assert.equal(error.code, ErrorCode.CC2001);
@@ -194,13 +198,13 @@ test("reserved collections are explicitly rejected as unsupported", async () => 
 
 test("render, validate and inspect report identical issue lists for the same project", async () => {
   const root = project({
-    "main.ts": "export default { scenes: [{ id: 'dup', file: './s.ts' }, { id: 'dup', file: './s.ts' }] };\n",
-    "s.ts": SCENE,
+    "main.ts": "export default { timelines: [{ id: 'dup', file: './src/s.ts' }, { id: 'dup', file: './src/s.ts' }] };\n",
+    "src/s.ts": TIMELINE,
   });
 
-  const renderResult = await capture((sinks) => runCli(["node", "cinecode", "render", "--root", root, "--scene", "dup", "--json"], sinks));
+  const renderResult = await capture((sinks) => runCli(["node", "cinecode", "render", "--root", root, "--json"], sinks));
   const validateResult = await capture((sinks) => runCli(["node", "cinecode", "validate", "--root", root, "--json"], sinks));
-  const inspectResult = await capture((sinks) => runCli(["node", "cinecode", "inspect", "--root", root, "--scene", "dup", "--json"], sinks));
+  const inspectResult = await capture((sinks) => runCli(["node", "cinecode", "inspect", "--root", root, "--timeline", "dup", "--json"], sinks));
 
   assert.equal(renderResult.code, 3);
   assert.equal(validateResult.code, 3);
@@ -218,8 +222,8 @@ test("render, validate and inspect report identical issue lists for the same pro
 
 test("entry modules are loaded at most once per resolution", async () => {
   const root = project({
-    "main.ts": "export default { scenes: [{ id: 's1', file: './s.ts' }] };\n",
-    "s.ts": "globalThis.__LOAD_COUNT = (globalThis.__LOAD_COUNT || 0) + 1; export default { kind: 'scene', name: 's1', duration: 1, build: () => ({ tracks: [] }) };\n",
+    "main.ts": "export default { scenes: [{ id: 's1', file: './src/s.ts' }] };\n",
+    "src/s.ts": "globalThis.__LOAD_COUNT = (globalThis.__LOAD_COUNT || 0) + 1; export default { kind: 'scene', name: 's1', duration: 1, build: () => ({ tracks: [] }) };\n",
   });
   (globalThis as any).__LOAD_COUNT = 0;
   const resolver = createProjectResolver({ root, scene: "s1" });

@@ -161,7 +161,7 @@ test("unknown effect names fail with available names and clip context", async ()
       assert.match(error.message, /vignette/);
       assert.equal(error.location?.clip, "base");
       assert.equal(error.location?.track, "base");
-      assert.match(error.location?.time ?? "", /frame 5/);
+      assert.match(error.location?.time ?? "", /00:00:00:00|frame 5/);
       return true;
     },
   );

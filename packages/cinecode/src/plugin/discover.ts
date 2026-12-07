@@ -85,6 +85,7 @@ async function readPackageJson(packageDir: string): Promise<Record<string, unkno
   try {
     const raw = await readFile(join(packageDir, "package.json"), "utf-8");
     return JSON.parse(raw) as Record<string, unknown>;
+  // Note: handled: optional value absent; caller handles the fallback
   } catch {
     return null;
   }
@@ -98,6 +99,7 @@ async function scanNodeModules(
   let entries;
   try {
     entries = await readdir(nodeModulesDir, { withFileTypes: true });
+  // Note: handled: item is non-essential and skipped
   } catch {
     return;
   }
@@ -112,6 +114,7 @@ async function scanNodeModules(
       let scoped;
       try {
         scoped = await readdir(fullPath, { withFileTypes: true });
+      // Note: handled: item is non-essential and skipped
       } catch {
         continue;
       }
@@ -264,6 +267,7 @@ export function manifestFromPackageJson(packageDir: string): PluginManifest | nu
       kind: marker.kinds[0] ?? "effect",
       main: marker.entries[0],
     };
+  // Note: handled: optional value absent; caller handles the fallback
   } catch {
     return null;
   }

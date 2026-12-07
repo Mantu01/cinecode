@@ -38,6 +38,7 @@ export interface VisualProps {
   readonly transitionIn?: TransitionRef;
   readonly transitionOut?: TransitionRef;
   readonly keyframes?: readonly KeyframeProp[] | KeyframeMap;
+  readonly motionBlur?: boolean;
   readonly name?: string;
 }
 
@@ -98,30 +99,13 @@ export interface TransitionRef {
 }
 
 export type Clip =
-  | VideoClip
-  | ImageClip
-  | TextClip
-  | ShapeClip
-  | SolidClip
-  | GroupClip
-  | SceneClip
-  | ComponentClip
-  | AudioClip
-  | SoundClip
-  | TtsClip
-  | Model3dClip
-  | SvgClip
-  | ParticleClip
-  | NoiseClip
-  | AudioVisualizerClip
-  | ChromaKeyClip
-  | SubtitleClip
-  | DataVizClip
-  | StickerClip
-  | GradientMeshClip
-  | MeshWarpClip
-  | Text3dClip
-  | MultiCameraClip;
+  | VideoClip | ImageClip | TextClip | ShapeClip | SolidClip | GroupClip
+  | SceneClip | ComponentClip | AudioClip | SoundClip | TtsClip | Model3dClip
+  | SvgClip | ParticleClip | NoiseClip | AudioVisualizerClip | ChromaKeyClip
+  | SubtitleClip | DataVizClip | StickerClip | GradientMeshClip | MeshWarpClip
+  | Text3dClip | MultiCameraClip | AdjustmentClip;
+
+export interface AdjustmentClip extends VisualProps { readonly type: "adjustment"; readonly width?: number; readonly height?: number; }
 
 export type VisualClip = Exclude<Clip, AudioClip | SoundClip | TtsClip>;
 
@@ -207,6 +191,7 @@ export interface TextClip extends VisualProps {
   readonly lineHeight?: number;
   readonly letterSpacing?: number;
   readonly align?: "left" | "center" | "right";
+  readonly lang?: string;
   readonly maxWidth?: number;
   readonly autoFit?: boolean;
   readonly fill?: ColorValue;
@@ -216,7 +201,6 @@ export interface TextClip extends VisualProps {
   readonly wordAccess?: boolean;
   readonly lineAccess?: boolean;
 }
-
 export interface ShapeClip extends VisualProps {
   readonly type: "shape";
   readonly shapeType: ShapeType;

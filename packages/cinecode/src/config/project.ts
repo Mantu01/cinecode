@@ -38,6 +38,14 @@ function configIn(dir: string): string | null {
   return null;
 }
 
+function entryIn(dir: string): string | null {
+  for (const filename of ["main.ts", "main.js", "main.mts", "main.mjs"]) {
+    const candidate = resolve(dir, filename);
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
 function isProjectMarker(dir: string): boolean {
   return PROJECT_MARKERS.some((marker) => existsSync(join(dir, marker)));
 }
@@ -67,7 +75,15 @@ export function resolveProjectLocation(options: ProjectLocationOptions = {}): Pr
 
   // 1. Explicit config path wins or combines with explicit root
   if (options.config) {
-    const configPath = isAbsolute(options.config) ? options.config : resolve(cwd, options.config);
+    const explicitRoot = options.root ? resolve(cwd, options.root) : undefined;
+    if (explicitRoot && !existsSync(explicitRoot)) {
+      throw createError(ErrorCode.CC1005, { path: explicitRoot, reason: `Project root directory does not exist: ${explicitRoot}` });
+    }
+    let configPath = isAbsolute(options.config) ? options.config : resolve(explicitRoot ?? cwd, options.config);
+    if (explicitRoot && !isAbsolute(options.config) && !existsSync(configPath)) {
+      const fromCwd = resolve(cwd, options.config);
+      if (existsSync(fromCwd)) configPath = fromCwd;
+    }
     if (!existsSync(configPath)) {
       throw createError(ErrorCode.CC1005, { path: configPath, reason: `Config file does not exist: ${configPath}` });
     }
@@ -79,25 +95,7 @@ export function resolveProjectLocation(options: ProjectLocationOptions = {}): Pr
       });
     }
 
-    const derivedRoot = dirname(configPath);
-    if (options.root) {
-      const root = resolve(cwd, options.root);
-      if (!existsSync(root)) {
-        throw createError(ErrorCode.CC1005, { path: root, reason: `Project root directory does not exist: ${root}` });
-      }
-      if (root !== derivedRoot) {
-        throw createError(
-          ErrorCode.CC0001,
-          {
-            reason: `Conflicting --root and --config options: root '${root}' does not match config directory '${derivedRoot}'`,
-          },
-          { fixHint: "Ensure --config is located in --root, or specify only one of --root and --config." },
-        );
-      }
-      return { root, configPath, source: "config-flag" };
-    }
-
-    return { root: derivedRoot, configPath, source: "config-flag" };
+    return { root: explicitRoot ?? dirname(configPath), configPath, source: "config-flag" };
   }
 
   // 2. Explicit root requires a canonical config inside it
@@ -108,6 +106,7 @@ export function resolveProjectLocation(options: ProjectLocationOptions = {}): Pr
     }
     const configPath = configIn(root);
     if (!configPath) {
+      if (entryIn(root)) return { root, configPath: "", source: "root-flag" };
       throw createError(
         ErrorCode.CC1005,
         {
@@ -123,6 +122,7 @@ export function resolveProjectLocation(options: ProjectLocationOptions = {}): Pr
   // 3. Upward bounded walk from cwd stopping before crossing package.json or .git
   const { configPath, searched } = findConfigUpwardDetailed(cwd);
   if (!configPath) {
+    if (entryIn(cwd)) return { root: cwd, configPath: "", source: "discovered" };
     throw createError(
       ErrorCode.CC1005,
       {
@@ -135,5 +135,5 @@ export function resolveProjectLocation(options: ProjectLocationOptions = {}): Pr
       },
     );
   }
-  return { root: dirname(configPath), configPath, source: "discovered", searched };
+  return { root: dirname(configPath), configPath, source: "discovered" };
 }

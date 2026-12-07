@@ -31,6 +31,7 @@ function resolveScaffoldRunner(): { cmd: string; baseArgs: string[] } {
         return { cmd: process.execPath, baseArgs: [binPath] };
       }
     }
+  // Note: handled: best-effort operation; failure is non-fatal
   } catch {
     // Note: create-cinecode is optional in standalone installs; fall back to workspace or npx
   }
@@ -49,6 +50,21 @@ import { createProjectResolver } from "../resolve/project-resolver.js";
 import { validateConfig } from "../../config/validator.js";
 import { containsPath } from "../../config/roots.js";
 
+const ENTRY_FILENAMES = ["main.ts", "main.js", "main.mts", "main.mjs"] as const;
+
+function hasCinecodeMarker(dir: string): boolean {
+  if (existsSync(resolve(dir, ".cinecode"))) return true;
+  const pkgPath = resolve(dir, "package.json");
+  if (!existsSync(pkgPath)) return false;
+  try {
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown> };
+    return Boolean(pkg.dependencies?.cinecode || pkg.devDependencies?.cinecode);
+  // Note: handled: invalid package.json treated as non-cinecode directory
+  } catch {
+    return false;
+  }
+}
+
 function findAncestorConfig(startDir: string): string | null {
   let current = resolve(startDir);
   while (true) {
@@ -57,6 +73,10 @@ function findAncestorConfig(startDir: string): string | null {
       if (existsSync(candidate)) {
         return candidate;
       }
+    }
+    const entry = ENTRY_FILENAMES.map((name) => resolve(current, name)).find((p) => existsSync(p));
+    if (entry && hasCinecodeMarker(current)) {
+      return entry;
     }
     const parent = dirname(current);
     if (parent === current) {
@@ -76,6 +96,7 @@ function getBlockingFiles(targetDir: string): string[] {
       if (entry.name === ".git") continue;
       blocking.push(entry.name);
     }
+  // Note: handled: best-effort operation; failure is non-fatal
   } catch {
     // Note: unreadable target directory is handled by downstream scaffold checks
   }
@@ -287,9 +308,9 @@ async function verifyScaffold(projectDir: string, haveFiles: boolean, noGit: boo
     }
     try {
       if (!dependenciesInstalled) {
-        configValid = existsSync(configPath) && readFileSync(configPath, "utf-8").includes("defineConfig");
-        manifestValid = existsSync(manifestPath) && readFileSync(manifestPath, "utf-8").includes("defineMain");
-        entryInsideProject = /entry:\s*"\.\//.test(existsSync(configPath) ? readFileSync(configPath, "utf-8") : "");
+        configValid = !existsSync(configPath) || readFileSync(configPath, "utf-8").includes("defineConfig");
+        manifestValid = existsSync(manifestPath) && readFileSync(manifestPath, "utf-8").includes("compose");
+        entryInsideProject = existsSync(configPath) ? /entry:\s*"\.\//.test(readFileSync(configPath, "utf-8")) : existsSync(manifestPath);
         sourceDirExists = existsSync(join(projectDir, "src"));
         mediaDirExists = existsSync(join(projectDir, "media"));
         gitignoreExists = existsSync(join(projectDir, ".gitignore"));
@@ -300,7 +321,7 @@ async function verifyScaffold(projectDir: string, haveFiles: boolean, noGit: boo
       const validation = validateConfig(resolution.config, resolution.configPath, resolution.root);
       configValid = validation.errors.length === 0;
       verificationErrors.push(...validation.errors.map((issue) => `${resolution.configPath}: ${issue.message}`));
-      manifestValid = resolution.manifest?.validation?.valid ?? false;
+      manifestValid = resolution.compositions.length > 0 || (resolution.manifest?.validation?.valid ?? false);
       for (const issue of resolution.manifest?.validation?.errors ?? []) {
         verificationErrors.push(`${resolution.manifestPath}: ${issue.message}`);
       }

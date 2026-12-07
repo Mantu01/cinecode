@@ -1,6 +1,7 @@
 export * from "./engine.js";
+export * from "./kernels/index.js";
 export { chromaKeyEffect, chromaKey, type ChromaKeyParams } from "./chroma-key.js";
-export { vignetteEffect, vignette, type VignetteParams } from "./vignette.js";
+export { vignetteEffect, vignette, clearVignetteCache, type VignetteParams } from "./vignette.js";
 export { boxBlurEffect, gaussianBlurEffect, boxBlur, type BoxBlurParams } from "./blur.js";
 export { sharpenEffect, sharpen, type SharpenParams } from "./sharpen.js";
 export { denoiseEffect, denoise, type DenoiseParams } from "./denoise.js";
@@ -21,7 +22,7 @@ export {
   type CubeLut,
 } from "./lut-cube-parser.js";
 export { rgbCurvesEffect } from "./rgb-curves.js";
-export { filmGrainEffect, filmGrain, type FilmGrainParams, type FilmGrainType } from "./film-grain.js";
+export { filmGrainEffect, filmGrain, clearFilmGrainCache, type FilmGrainParams, type FilmGrainType } from "./film-grain.js";
 export {
   overlayEffect, applyOverlay, blendOverlayCanvas, preloadOverlay, registerOverlayFrames, clearOverlayCache,
   type OverlayParams, type OverlayBlendMode,

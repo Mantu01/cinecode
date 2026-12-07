@@ -85,7 +85,7 @@ test("absent flag honors config format and concurrency", () => {
 
 test("a composition declaring a non-default size and frame rate renders at those values", async () => {
   const root = makeProject({
-    "cinecode.config.json": JSON.stringify({
+    "cinecode.json": JSON.stringify({
       schemaVersion: 2,
       video: { width: 1920, height: 1080, fps: 30 },
       render: { resolution: "1920x1080", fps: 30 },
@@ -127,7 +127,7 @@ test("a composition declaring a non-default size and frame rate renders at those
 });
 
 test("explain output labels every origin correctly", () => {
-  const raw = { render: { format: "webm", concurrency: 6 } };
+  const raw = { render: { format: "webm-alpha", concurrency: 6 } };
   const config = normalizeConfig(raw);
   const { explain } = resolveRenderParameters({
     flags: { fps: 60, alpha: true },
@@ -148,7 +148,7 @@ test("explain output labels every origin correctly", () => {
   const formatted = formatExplainReport(explain);
   assert.match(formatted, /fps:\s+60 \(origin: flag\)/);
   assert.match(formatted, /width:\s+800 \(origin: selection\)/);
-  assert.match(formatted, /format:\s+webm \(origin: render\.format\)/);
+  assert.match(formatted, /format:\s+webm-alpha \(origin: render\.format\)/);
   assert.match(formatted, /twoPass:\s+false \(origin: default\)/);
 });
 
@@ -178,7 +178,7 @@ test("chunk size and hardware acceleration resolve from flag, config and default
   assert.equal(fromFlag.hardwareAcceleration.origin, "flag");
 
   const defaults = resolveRenderParameters({ selection: { name: "clip" } }).parameters;
-  assert.equal(defaults.chunkSize.value, 32);
+  assert.equal(defaults.chunkSize.value, 50);
   assert.equal(defaults.chunkSize.origin, "default");
   assert.equal(defaults.hardwareAcceleration.value, "off");
   assert.equal(defaults.hardwareAcceleration.origin, "default");

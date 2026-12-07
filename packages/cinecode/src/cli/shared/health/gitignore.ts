@@ -42,6 +42,7 @@ export async function collectGitignoreHealth(
       fixHint: "Run `cinecode doctor --fix` to add missing entries to .gitignore",
       fixable: true,
     };
+  // Note: handled: documented fallback value
   } catch {
     return {
       name: ".gitignore",

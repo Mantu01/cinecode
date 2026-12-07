@@ -22,6 +22,9 @@ function createMockReqRes(options: { method?: string; url?: string; body?: strin
   const headers: Record<string, string> = {};
   let body = "";
 
+  res.setHeader = (name: string, value: string) => {
+    headers[name] = value;
+  };
   res.writeHead = (status: number, hdrs?: Record<string, string>) => {
     statusCode = status;
     if (hdrs) Object.assign(headers, hdrs);
@@ -134,17 +137,15 @@ describe("Phase 29: Read-only preview and one protocol", () => {
 
       // 1. Status request
       await server.dispatchWsMessage(mockClient, { type: "status:request" });
-      const statusMsg = sentMessages.find((m) => m.type === "status:response");
+      const statusMsg = sentMessages.find((m) => m.type === "status");
       assert.ok(statusMsg !== undefined);
-      assert.equal(statusMsg.readOnly, true);
-      assert.equal(statusMsg.version, "1.0.0");
+      assert.equal(statusMsg.ready, true);
+      assert.equal(statusMsg.version, 1);
 
-      // 2. Camera view state (zoom, pan, orbit)
+      // 2. Camera view state (zoom)
       await server.dispatchWsMessage(mockClient, {
-        type: "view:state",
+        type: "view:set",
         zoom: 1.5,
-        pan: { x: 10, y: 20 },
-        orbit: { theta: 45, phi: 30 },
       });
       const viewAck = sentMessages.find((m) => m.type === "view:ack");
       assert.ok(viewAck !== undefined);
@@ -157,9 +158,9 @@ describe("Phase 29: Read-only preview and one protocol", () => {
         propertyPath: "x",
         value: 100,
       });
-      const errorMsg = sentMessages.find((m) => m.type === "error" && m.code === "CC6001");
+      const errorMsg = sentMessages.find((m) => m.type === "error" && m.code === "CC1014");
       assert.ok(errorMsg !== undefined);
-      assert.ok(errorMsg.message.includes("read-only"));
+      assert.ok(errorMsg.message.includes("Read-only"));
     } finally {
       await server.stop();
       await rm(tempDir, { recursive: true, force: true });
@@ -180,7 +181,7 @@ describe("Phase 29: Read-only preview and one protocol", () => {
               {
                 id: "c1",
                 type: "solid" as const,
-                fill: "#336699",
+                color: "#336699",
                 start: 0,
                 duration: 5,
                 effects: [{ name: "bloom", intensity: 1 }],

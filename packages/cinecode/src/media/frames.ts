@@ -6,6 +6,7 @@ import type { MediaCache } from "./cache.js";
 import { frameCacheKey, getDefaultFrameCache, type FrameCache } from "./frame-cache.js";
 import { createError, ErrorCode } from "../errors/codes.js";
 import { recordDegradation } from "../errors/degradations.js";
+import { assertNonEmptyMediaFile, assertSafeMediaDimensions } from "./limits.js";
 
 export interface FrameExtractorOptions {
   cache: MediaCache;
@@ -45,29 +46,21 @@ export async function extractFrameByIndex(
 }
 
 export async function getVideoResolution(filePath: string): Promise<{ width: number; height: number }> {
+  assertNonEmptyMediaFile(filePath);
   return new Promise((resolve, reject) => {
     const args = [
-      "-v", "error",
-      "-select_streams", "v:0",
-      "-show_entries", "stream=width,height",
-      "-of", "csv=p=0:s=x",
-      filePath,
+      "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0",
+      "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", filePath,
     ];
-
     const child = spawn(resolveBinary("ffprobe").path, args, { windowsHide: true });
     let stdout = "";
     child.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
     child.on("close", (code) => {
-      if (code !== 0) {
-        reject(new Error("Failed to get video resolution"));
-        return;
-      }
+      if (code !== 0) { reject(new Error("Failed to get video resolution")); return; }
       const trimmed = stdout.trim();
-      if (trimmed) {
-        resolve(parseResolution(trimmed));
-      } else {
-        reject(new Error("No video stream found"));
-      }
+      if (!trimmed) { reject(new Error("No video stream found")); return; }
+      const dims = parseResolution(trimmed);
+      try { assertSafeMediaDimensions(dims.width, dims.height, filePath); resolve(dims); } catch (err) { reject(err); }
     });
     child.on("error", reject);
   });
@@ -90,9 +83,7 @@ async function extractFrameWithFfmpeg(
   return new Promise((resolve, reject) => {
     const seekTime = frameIndex / fps;
     const args = [
-      "-v", "error",
-      "-ss", String(seekTime),
-      "-i", filePath,
+      "-v", "error", "-protocol_whitelist", "file,pipe", "-ss", String(seekTime), "-i", filePath,
       "-frames:v", "1",
       "-f", "rawvideo",
       "-pix_fmt", "rgba",
@@ -141,9 +132,7 @@ async function extractFrameBatchWithFfmpeg(
   return new Promise((resolve, reject) => {
     const seekTime = startFrame / fps;
     const args = [
-      "-v", "error",
-      "-ss", String(seekTime),
-      "-i", filePath,
+      "-v", "error", "-protocol_whitelist", "file,pipe", "-ss", String(seekTime), "-i", filePath,
       "-frames:v", String(count),
       "-f", "rawvideo",
       "-pix_fmt", "rgba",
@@ -342,10 +331,7 @@ async function extractFrameUncached(
   const format = options.format ?? "png";
   const timestamp = seekToTimestamp(timestampSeconds);
   return collectFfmpeg([
-    "-v", "error",
-    "-ss", String(timestamp),
-    "-accurate_seek",
-    "-i", videoPath,
+    "-v", "error", "-protocol_whitelist", "file,pipe", "-ss", String(timestamp), "-accurate_seek", "-i", videoPath,
     "-frames:v", "1",
     ...scaleArgs(options),
     ...outputFormatArgs(format, options.quality ?? DEFAULT_IMAGES.quality),
@@ -399,9 +385,7 @@ export async function* extractFrameRange(
   const height = options.height !== undefined ? Math.max(1, Math.round(options.height)) : resolution.height;
   const frameBytes = width * height * 4;
   const args = [
-    "-v", "error",
-    "-ss", String(start),
-    "-i", videoPath,
+    "-v", "error", "-protocol_whitelist", "file,pipe", "-ss", String(start), "-i", videoPath,
     "-t", String(duration),
     "-vf", `fps=${fps},scale=${width}:${height}:flags=lanczos`,
     "-f", "rawvideo",

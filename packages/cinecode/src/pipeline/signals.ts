@@ -72,6 +72,7 @@ export class CancellationController {
     });
     try {
       await Promise.race([Promise.resolve(this.options.onCancel(signal)), timeout]);
+    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: cancellation callback error must not interrupt shutdown
       void 0;

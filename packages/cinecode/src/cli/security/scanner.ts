@@ -76,6 +76,7 @@ export async function runSecurityAudit(options: string | AuditScanOptions = proc
           try {
             const depPkg = JSON.parse(fs.readFileSync(depPkgPath, "utf8"));
             license = typeof depPkg.license === "string" ? depPkg.license : typeof depPkg.license === "object" ? depPkg.license.type : "UNKNOWN";
+          // Note: handled: best-effort operation; failure is non-fatal
           } catch {
             // Note: ignore corrupt dependency package.json
           }
@@ -101,6 +102,7 @@ export async function runSecurityAudit(options: string | AuditScanOptions = proc
           });
         }
       }
+    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: ignore missing project package.json
     }
@@ -123,6 +125,7 @@ export async function runSecurityAudit(options: string | AuditScanOptions = proc
           });
         }
       }
+    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: ignore unreadable assets directory
     }

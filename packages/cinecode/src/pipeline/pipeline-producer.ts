@@ -22,8 +22,8 @@ import type { ProgressReporter, ProgressHandler } from "./progress.js";
 import type { ColorTransform } from "../renderer/color/profiles.js";
 import { createPipelineWorkerManager } from "./pipeline-workers-setup.js";
 import { handleChunkFailure } from "./pipeline-chunk-recovery.js";
+import { frameAbortError, resolveFrameErrorPolicy } from "./frame-policy.js";
 import { partitionChunksForRender } from "./pipeline-chunk-partition.js";
-
 export interface FrameProducerContext {
   readonly composition: Composition;
   readonly processedComposition: Composition;
@@ -46,6 +46,7 @@ export interface FrameProducerContext {
   readonly resolvedConcurrency: number;
   readonly resolvedChunkSize: number;
   readonly inProcess: boolean;
+  readonly alpha: boolean;
   readonly extensionDescriptor: ExtensionDescriptor;
   readonly onProgress?: ProgressHandler;
   readonly silent: boolean;
@@ -59,10 +60,10 @@ export interface FrameProducerContext {
   readonly setDecodeServiceRef: (s: SharedDecodeService | null) => void;
   readonly setActiveSinkRef: (s: FrameSink | null) => void;
   readonly setFinalBudgetStats: (stats: RenderResult["budgetStats"]) => void;
+  readonly setFailedFrameCount: (count: number) => void;
   readonly addCacheReuseFrames: (count: number) => void;
   readonly createReporter: () => ProgressReporter;
 }
-
 export async function executeFrameProducer(
   ctx: FrameProducerContext,
   sink: FrameSink,
@@ -90,6 +91,7 @@ export async function executeFrameProducer(
     resolvedConcurrency,
     resolvedChunkSize,
     inProcess,
+    alpha,
     extensionDescriptor,
     silent,
     fireProgressHook,
@@ -101,14 +103,14 @@ export async function executeFrameProducer(
     setDecodeServiceRef,
     setActiveSinkRef,
     setFinalBudgetStats,
+    setFailedFrameCount,
     addCacheReuseFrames,
     createReporter,
   } = ctx;
-
   setActiveSinkRef(sink);
   let passCompletedFrames = 0;
+  let failedFrameCount = 0;
   let notifyBufferDrain: (() => void) | null = null;
-
   const triggerNotifyDrain = (): void => {
     if (notifyBufferDrain) {
       const fn = notifyBufferDrain;
@@ -116,16 +118,18 @@ export async function executeFrameProducer(
       fn();
     }
   };
-
+  const effectiveFrameErrorPolicy = resolveFrameErrorPolicy(options.frameErrorPolicy, {
+    quality: options.quality,
+    strict: options.strict,
+  });
   const frameQueue = new FrameQueue(
     sink,
     frameBudget,
-    rawFrameBytes(composition.width, composition.height),
+    rawFrameBytes(composition.width, composition.height, options.bitDepth),
     options.encoderDelayMs ?? 0,
   );
   const reporter = createReporter();
   reporter.setStage("rendering");
-
   if (tuning && !silent) {
     reporter.reportWarning(
       `[CC7006] ${tuning.reason} (${workload.classification}, ${resolvedConcurrency} worker(s))`,
@@ -147,7 +151,6 @@ export async function executeFrameProducer(
     prefetchAhead: 8,
   });
   setDecodeServiceRef(decodeService);
-
   const workerManager = createPipelineWorkerManager({
     inProcess,
     resolvedConcurrency,
@@ -159,7 +162,12 @@ export async function executeFrameProducer(
     fonts: options.fonts,
     projectRoot: options.projectRoot,
     mediaDir: options.mediaDir,
-    frameErrorPolicy: options.frameErrorPolicy,
+    frameErrorPolicy: effectiveFrameErrorPolicy,
+    alpha,
+    motionBlur: options.motionBlur,
+    precision: options.precision,
+    dither: options.dither,
+    bitDepth: options.bitDepth,
     registry,
     extensionDescriptor,
     binaries: options.binaries,
@@ -167,9 +175,7 @@ export async function executeFrameProducer(
     decodeService,
     onWarning: (msg) => reporter.reportWarning(msg),
   });
-
   setWorkerManagerRef(workerManager);
-
   const reorderBufferMaxBytes = Math.max(
     transportBudget.chunkBytes,
     Math.floor(transportBudget.totalBytes * 0.5),
@@ -183,17 +189,16 @@ export async function executeFrameProducer(
       `[CC7105] streaming pipeline: reorder buffer bound ${reorderBufferMaxChunks} chunk(s) (${formatBytes(reorderBufferMaxBytes)})\n`,
     );
   }
-
+  const rawFrameCacheEnabled = options.cacheFrames === true && !options.noCache;
   const { reusedByChunk, cachedGapsByChunk, chunksToRender } = await partitionChunksForRender({
     chunks,
     renderCache,
     compositionHash,
-    noCache: options.noCache,
+    noCache: !rawFrameCacheEnabled,
     fresh: options.fresh,
     canResume,
     resumedFrames,
   });
-
   const orderedFeed = new OrderedFrameFeed({
     totalFrames,
     startFrame: effectiveFromFrame,
@@ -217,7 +222,6 @@ export async function executeFrameProducer(
       triggerNotifyDrain();
     },
   });
-
   for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
     const reused = reusedByChunk.get(chunkIndex);
     if (reused) {
@@ -230,9 +234,7 @@ export async function executeFrameProducer(
       }
     }
   }
-
   let renderError: Error | null = null;
-
   const renderPromise = (async () => {
     if (chunksToRender.length === 0) return;
     try {
@@ -247,16 +249,12 @@ export async function executeFrameProducer(
           registerPendingCallback(chunkGate);
           try {
             if (result.failures && result.failures.length > 0) {
+              failedFrameCount += result.failures.length;
               reporter.reportWarning(
-                `[CC4011] chunk ${result.chunkIndex}: ${result.failures.length} frame(s) failed; policy "${options.frameErrorPolicy ?? "placeholder"}" applied`,
+                `[CC4011] chunk ${result.chunkIndex}: ${result.failures.length} frame(s) failed; policy "${effectiveFrameErrorPolicy}" applied`,
               );
             }
-            if (result.aborted) {
-              throw createError(ErrorCode.CC4003, {
-                details: `${result.error ?? "frame rendering aborted"}${result.diagnostics ? `\n${result.diagnostics}` : ""}`,
-              });
-            }
-
+            if (result.aborted) throw frameAbortError(result, effectiveFrameErrorPolicy);
             const framesToEncode = await handleChunkFailure({
               result,
               chunksToRender,
@@ -265,7 +263,6 @@ export async function executeFrameProducer(
               processedComposition,
               reporter,
             });
-
             for (const frame of framesToEncode) {
               await registry.runHook("afterFrame", {
                 composition: processedComposition,
@@ -275,7 +272,6 @@ export async function executeFrameProducer(
                 timestamp: frameToSeconds(frame.index, renderConversion),
               });
             }
-
             const cachedGaps = cachedGapsByChunk.get(result.chunkIndex);
             let orderedFrames = framesToEncode;
             if (cachedGaps) {
@@ -292,7 +288,7 @@ export async function executeFrameProducer(
             }
 
             orderedFeed.registerPart(result.identity, orderedFrames.length);
-            if (!options.noCache && !isCancelled()) {
+            if (rawFrameCacheEnabled && !isCancelled()) {
               await renderCache.setChunk(compositionHash, result.chunkIndex, orderedFrames);
             }
             await orderedFeed.pushBatch(orderedFrames, false, result.identity);
@@ -305,7 +301,7 @@ export async function executeFrameProducer(
           }
         },
         async (chunk) => {
-          while (!isCancelled() && !workerManager.isTerminated() && orderedFeed.bufferedCount >= reorderBufferMaxChunks * options.chunkSize) {
+          while (!isCancelled() && !workerManager.isTerminated() && orderedFeed.bufferedCount >= reorderBufferMaxChunks * resolvedChunkSize) {
             await new Promise<void>((resolve) => {
               notifyBufferDrain = resolve;
             });
@@ -351,6 +347,12 @@ export async function executeFrameProducer(
     orderedFeed.finish();
   }
 
+  setFailedFrameCount(failedFrameCount);
+  if (failedFrameCount > 0) {
+    reporter.reportWarning(
+      `[CC4011] ${failedFrameCount} frame(s) failed and were substituted under policy "${effectiveFrameErrorPolicy}"`,
+    );
+  }
   const peakBytes = frameBudget.peakBytes;
   const waitCount = frameBudget.waitCount;
   const waitDurationMs = frameBudget.waitDurationMs;

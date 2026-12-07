@@ -327,3 +327,15 @@ export function computeDirtyRect(
 export function isFullFrameRect(rect: Rect, width: number, height: number): boolean {
   return rect.x <= 0 && rect.y <= 0 && rect.width >= width && rect.height >= height;
 }
+
+export {
+  layoutFlex,
+  layoutGrid,
+  titleSafeArea,
+  type ContainerLayoutItem,
+  type ExtendedLayoutResult,
+  type FlexLayoutOptions,
+  type GridLayoutOptions,
+  type JustifyMode,
+  type SizingMode,
+} from "./containers.js";

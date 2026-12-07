@@ -109,7 +109,7 @@ export function sphereTrace(
 
 export class RaymarchEngine {
   public static renderCPU(
-    ctx: SKRSContext2D | CanvasRenderingContext2D,
+    ctx: SKRSContext2D,
     width: number,
     height: number,
     sdf: SDFEvaluator,
@@ -199,7 +199,7 @@ export class RaymarchEngine {
       }
     }
 
-    ctx.putImageData(img as unknown as ImageData, 0, 0);
+    (ctx as SKRSContext2D).putImageData(img as never, 0, 0);
     return { depthBuffer };
   }
 

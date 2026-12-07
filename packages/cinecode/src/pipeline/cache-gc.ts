@@ -48,6 +48,7 @@ async function loadIndexFiles(cacheDir: string): Promise<IndexFileState[]> {
       const index = JSON.parse(raw) as FrameCacheIndex;
       if (index.version !== 2 || typeof index.frames !== "object") continue;
       states.push({ path, hash: file.slice(0, -5), index, modified: info.mtimeMs });
+    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: skip unreadable or corrupt cache index entry
       void 0;

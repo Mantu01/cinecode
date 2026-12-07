@@ -12,32 +12,9 @@ import {
 } from "./errors.js";
 import { computeClipSpan } from "./timeline.js";
 
-export const CLIP_TYPES = new Set([
-  "video",
-  "image",
-  "text",
-  "shape",
-  "solid",
-  "group",
-  "scene",
-  "component",
-  "audio",
-  "sound",
-  "tts",
-  "model3d",
-  "svg",
-  "particle",
-  "noise",
-  "audioVisualizer",
-  "chromakey",
-  "subtitle",
-  "dataViz",
-  "sticker",
-  "gradient-mesh",
-  "meshwarp",
-  "text3d",
-  "multiCamera",
-]);
+import { CLIP_TYPES } from "./timeline.js";
+
+export { CLIP_TYPES };
 
 const REQUIRED_PROPERTIES: Readonly<Record<string, readonly string[]>> = {
   video: ["src"],
@@ -206,7 +183,7 @@ export function validateComposition(
         );
         continue;
       }
-      if (span.startFrames < 0) {
+      if ((span.rawStartFrames ?? span.startFrames) < 0) {
         errors.push(
           issueAt(
             authoringIssue(AUTHORING_CODES.outsideComposition, `Clip "${name}" starts before the composition start`),
@@ -321,30 +298,32 @@ export function validateComposition(
       }
     }
 
-    for (let i = 1; i < spans.length; i += 1) {
-      const previous = spans[i - 1]!;
-      const current = spans[i]!;
-      if (current.startFrames >= previous.endFrames) continue;
-      const allowed =
-        (current.clip as VisualClip).transitionIn !== undefined ||
-        (previous.clip as VisualClip).transitionOut !== undefined ||
-        (previous.clip as VisualClip).transitionIn !== undefined ||
-        (current.clip as VisualClip).transitionOut !== undefined;
-      if (allowed) continue;
-      const name = clipNameOf(current.clip);
-      errors.push(
-        issueAt(
-          authoringIssue(
-            AUTHORING_CODES.overlappingClips,
-            `Clip "${name}" overlaps the previous clip on track "${track.name ?? "unnamed"}"`,
-            { hint: "Give the incoming clip a transitionIn or the outgoing clip a transitionOut to allow the overlap." },
+    if (track.kind !== "audio") {
+      for (let i = 1; i < spans.length; i += 1) {
+        const previous = spans[i - 1]!;
+        const current = spans[i]!;
+        if (current.startFrames >= previous.endFrames) continue;
+        const allowed =
+          (current.clip as VisualClip).transitionIn !== undefined ||
+          (previous.clip as VisualClip).transitionOut !== undefined ||
+          (previous.clip as VisualClip).transitionIn !== undefined ||
+          (current.clip as VisualClip).transitionOut !== undefined;
+        if (allowed) continue;
+        const name = clipNameOf(current.clip);
+        errors.push(
+          issueAt(
+            authoringIssue(
+              AUTHORING_CODES.overlappingClips,
+              `Clip "${name}" overlaps the previous clip on track "${track.name ?? "unnamed"}"`,
+              { hint: "Give the incoming clip a transitionIn or the outgoing clip a transitionOut to allow the overlap." },
+            ),
+            name,
+            track.name,
+            current.startFrames,
+            fps,
           ),
-          name,
-          track.name,
-          current.startFrames,
-          fps,
-        ),
-      );
+        );
+      }
     }
   }
 
@@ -443,7 +422,7 @@ function timeInputToFramesSafe(value: number | string, conversion: ReturnType<ty
   try {
     const frames = timeInputToFrames(value, conversion);
     return Number.isFinite(frames) ? frames : undefined;
-  } catch {
+  } catch { // Note: handled: optional value absent; caller handles the fallback
     return undefined;
   }
 }
@@ -454,20 +433,16 @@ export function compositionValidationError(
   file?: string,
 ): CinecodeError {
   const first = result.errors[0]!;
+  const isSingleExt = result.errors.length === 1 && first.code === ErrorCode.CC3007 && /unknown (?:effect|transition)/i.test(first.message);
   const error = createError(
-    ErrorCode.CC1013,
-    { count: result.errors.length },
+    isSingleExt ? ErrorCode.CC3007 : ErrorCode.CC1013,
+    isSingleExt ? { kind: "extension", id: first.clipName ?? "clip", available: first.hint ?? "" } : { count: result.errors.length },
     {
-      location: {
-        file,
-        clip: first.clipName,
-        track: first.trackName,
-        time: first.timecode,
-      },
+      location: { file, clip: first.clipName, track: first.trackName, time: first.timecode },
       fixHint: first.hint,
     },
   );
-  error.message = `${error.message}: [${first.code}] ${first.message}`;
+  error.message = `${error.message}: [${first.code}] ${first.message}${isSingleExt && first.hint ? ` (${first.hint})` : ""}`;
   (error as CinecodeError & { issues?: readonly ValidationIssue[] }).issues = result.errors;
   return error;
 }

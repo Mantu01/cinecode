@@ -34,6 +34,7 @@ export function clearMultiCameraCache(): void {
   for (const renderer of modelCache.values()) {
     try {
       renderer.dispose();
+    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: best-effort disposal
     }

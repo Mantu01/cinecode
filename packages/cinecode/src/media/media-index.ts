@@ -101,6 +101,7 @@ export class MediaIndex {
           try {
             const st = await stat(fullPath);
             size = st.size;
+          // Note: handled: best-effort operation; failure is non-fatal
           } catch {
             // Note: stat failed, use size 0
             void 0;

@@ -62,13 +62,20 @@ export const READ_ONLY_ALLOWLIST = [
   "view:reset",
   "camera:orbit",
   "camera:zoom",
+  "ir/get",
+  "frame/request",
 ] as const;
 
-export type ClientMessageType = (typeof READ_ONLY_ALLOWLIST)[number];
+export const DEV_ALLOWLIST = [
+  ...READ_ONLY_ALLOWLIST,
+  "ir/patch",
+  "ir/save",
+] as const;
 
-// Dev adds watcher-driven reload messages only; the client allowlist is identical
+export type ClientMessageType = (typeof DEV_ALLOWLIST)[number];
+
 export const MODE_ALLOWLISTS: Readonly<Record<"dev" | "preview", readonly ClientMessageType[]>> = {
-  dev: READ_ONLY_ALLOWLIST,
+  dev: DEV_ALLOWLIST,
   preview: READ_ONLY_ALLOWLIST,
 };
 
@@ -90,7 +97,7 @@ export interface ClientMessage {
   readonly [field: string]: unknown;
 }
 
-type FieldKind = "string" | "number";
+type FieldKind = "string" | "number" | "array";
 
 interface MessageSchema {
   readonly required: Readonly<Record<string, FieldKind>>;
@@ -106,6 +113,10 @@ const CLIENT_SCHEMAS: Readonly<Record<ClientMessageType, MessageSchema>> = {
   "view:reset": { required: {} },
   "camera:orbit": { required: { theta: "number", phi: "number" } },
   "camera:zoom": { required: { zoom: "number" } },
+  "ir/get": { required: {} },
+  "ir/patch": { required: { patch: "array" } },
+  "ir/save": { required: {}, optional: { path: "string", token: "string" } },
+  "frame/request": { required: { frame: "number" }, optional: { scale: "number" } },
 };
 
 export type ClientMessageResult =
@@ -114,6 +125,7 @@ export type ClientMessageResult =
 
 function matchesKind(value: unknown, kind: FieldKind): boolean {
   if (kind === "string") return typeof value === "string" && value.length > 0;
+  if (kind === "array") return Array.isArray(value);
   return typeof value === "number" && Number.isFinite(value);
 }
 
@@ -134,7 +146,7 @@ export function parseClientMessage(value: unknown): ClientMessageResult {
       message: `Read-only preview rejects '${type}': transport, scrubbing, and layer changes are forbidden.`,
     };
   }
-  if (!(READ_ONLY_ALLOWLIST as readonly string[]).includes(type)) {
+  if (!(DEV_ALLOWLIST as readonly string[]).includes(type)) {
     return { ok: false, code: PROTOCOL_ERROR, type, message: `Unknown message type '${type}'.` };
   }
   const messageType = type as ClientMessageType;
@@ -174,7 +186,10 @@ export type ServerMessageType =
   | "preview:unavailable"
   | "view:ack"
   | "update"
-  | "warning";
+  | "warning"
+  | "ir:state"
+  | "ir:patched"
+  | "ir:saved";
 
 export interface ServerStatusMessage {
   readonly type: "status";
@@ -219,6 +234,9 @@ const SERVER_REQUIRED: Readonly<Record<ServerMessageType, readonly string[]>> = 
   "view:ack": ["version", "state"],
   update: ["node", "url", "at"],
   warning: ["message"],
+  "ir:state": ["version", "hash"],
+  "ir:patched": ["version", "hash"],
+  "ir:saved": ["version", "path"],
 };
 
 export function validateServerMessage(value: unknown): string[] {

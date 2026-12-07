@@ -33,6 +33,7 @@ export class MidiDeviceManager {
       const module = await import("midi" as string) as { default?: MidiBackend } & MidiBackend;
       this.backend = module.default ?? module;
       return true;
+    // Note: handled: probe treats unreadable input as unsupported
     } catch {
       this.backend = null;
       return false;

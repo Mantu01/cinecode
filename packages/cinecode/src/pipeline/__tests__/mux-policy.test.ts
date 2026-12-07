@@ -8,6 +8,7 @@ import type { Composition } from "../../core/types/index.js";
 import type { AudioBuffer } from "../../audio/types.js";
 import { probeMediaFile } from "../../media/inspector.js";
 import { resetDiagnostics, takeDegradations } from "../../errors/index.js";
+import { requireFfmpeg } from "../../testing/helpers.js";
 
 function tone(seconds: number): AudioBuffer {
   const sampleRate = 48000;
@@ -72,26 +73,30 @@ async function render(kind: boolean | "missing", allowSilentAudio = false): Prom
   }
 }
 
-test("a composition without audio produces no audio stream", async () => {
+test("a composition without audio produces no audio stream", async (t) => {
+  if (!requireFfmpeg(t)) return;
   const result = await render(false);
   assert.equal(result.audio, false);
   assert.equal(result.streamCount, 1);
 });
 
-test("an audible composition produces an audio stream", async () => {
+test("an audible composition produces an audio stream", async (t) => {
+  if (!requireFfmpeg(t)) return;
   const result = await render(true);
   assert.equal(result.audio, true);
   assert.equal(result.streamCount, 2);
 });
 
-test("a failed mix is a coded error by default", async () => {
+test("a failed mix is a coded error by default", async (t) => {
+  if (!requireFfmpeg(t)) return;
   await assert.rejects(
     render("missing"),
     (error: { code?: string }) => error.code === "CC5001",
   );
 });
 
-test("a failed mix falls back to silence only when opted in", async () => {
+test("a failed mix falls back to silence only when opted in", async (t) => {
+  if (!requireFfmpeg(t)) return;
   resetDiagnostics();
   const result = await render("missing", true);
   assert.equal(result.audio, false);

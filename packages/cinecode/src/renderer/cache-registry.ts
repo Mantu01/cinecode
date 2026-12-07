@@ -58,6 +58,7 @@ export class ProcessCacheRegistry {
     for (const entry of list) {
       try {
         entry.cleanup?.();
+      // Note: handled: best-effort operation; failure is non-fatal
       } catch {
         // Note: best-effort cleanup on release
       }
@@ -70,6 +71,7 @@ export class ProcessCacheRegistry {
       for (const entry of list) {
         try {
           entry.cleanup?.();
+        // Note: handled: best-effort operation; failure is non-fatal
         } catch {
           // Note: best-effort cleanup
         }

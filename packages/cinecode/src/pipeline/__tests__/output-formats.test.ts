@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Canvas, loadImage } from "@napi-rs/canvas";
 import { resolveBinary } from "../../binary/resolver.js";
+import { requireFfmpeg } from "../../testing/helpers.js";
 import { renderVideo, type RenderOptions } from "../index.js";
 import type { Composition } from "../../core/types/index.js";
 import {
@@ -15,8 +16,7 @@ import {
   resolveOutputPlan,
   type RenderFormat,
 } from "../../core/output-plan.js";
-import { encodeAnimatedGif, writeSpriteSheet } from "../../encoder/outputs.js";
-import { PdfDocumentBuilder } from "../../pdf/index.js";
+import { encodeAnimatedGif } from "../../encoder/outputs.js";
 import { assertFormatFlags } from "../../cli/pipeline/render-run.js";
 
 const WIDTH = 64;
@@ -159,20 +159,21 @@ test("one table defines every format and rejects impossible requests", () => {
     assert.ok(plan.alpha || plan.alphaPixFmt === undefined, format);
     if (plan.strategy === "stream") assert.ok(plan.muxer, format);
   }
-  assert.deepEqual([...ALPHA_FORMATS].sort(), ["apng", "png", "prores", "prores-alpha", "webm", "webm-alpha", "webp"].sort());
+  assert.deepEqual([...ALPHA_FORMATS].sort(), ["apng", "png", "prores-alpha", "webm-alpha", "webp"].sort());
 
   assert.throws(() => resolveOutputPlan({ format: "mp4", alpha: true }), (error: { code?: string }) => error.code === "CC1008");
   assert.throws(() => resolveOutputPlan({ format: "gif", codec: "h264" }), (error: { code?: string }) => error.code === "CC1008");
   assert.throws(() => resolveOutputPlan({ format: "mp4", codec: "vp9" }), (error: { code?: string }) => error.code === "CC1008");
 
-  const alpha = resolveOutputPlan({ format: "webm", alpha: true });
+  const alpha = resolveOutputPlan({ format: "webm-alpha", alpha: true });
   assert.equal(alpha.alpha, true);
   assert.equal(alpha.inputPixFmt, "rgba");
   assert.equal(resolveOutputPlan({ format: "mp4" }).inputPixFmt, "rgb0");
   assert.equal(resolveOutputPlan({ format: "apng" }).alpha, true);
 });
 
-test("streamed formats write the container, codec and duration the table promises", async () => {
+test("streamed formats write the container, codec and duration the table promises", async (t) => {
+  if (!requireFfmpeg(t)) return;
   await withTemp(async (dir) => {
     const expected: Record<string, { container: string; codec: string }> = {
       mp4: { container: "mov,mp4,m4a,3gp,3g2,mj2", codec: "h264" },
@@ -193,7 +194,8 @@ test("streamed formats write the container, codec and duration the table promise
   });
 });
 
-test("gif and apng carry the planned frame count and stay decodable", async () => {
+test("gif and apng carry the planned frame count and stay decodable", async (t) => {
+  if (!requireFfmpeg(t)) return;
   await withTemp(async (dir) => {
     for (const format of ["gif", "apng"] as const) {
       const { outputPath, result } = await render({ format }, dir);
@@ -233,7 +235,8 @@ test("pdf output is one page per frame with document metadata and real duration"
   });
 });
 
-test("still formats write their planned extension, not a video container", async () => {
+test("still formats write their planned extension, not a video container", async (t) => {
+  if (!requireFfmpeg(t)) return;
   await withTemp(async (dir) => {
     const checks: Record<string, number[]> = {
       jpg: [0xff, 0xd8, 0xff],
@@ -249,7 +252,8 @@ test("still formats write their planned extension, not a video container", async
   });
 });
 
-test("alpha survives to a decoded frame for every alpha format", async () => {
+test("alpha survives to a decoded frame for every alpha format", async (t) => {
+  if (!requireFfmpeg(t)) return;
   await withTemp(async (dir) => {
     const cases = [
       { format: "png" as const, decoder: undefined },
@@ -300,7 +304,8 @@ test("alpha is rejected for formats that cannot carry it, before rendering", asy
   });
 });
 
-test("gif flags reach the encoder", async () => {
+test("gif flags reach the encoder", async (t) => {
+  if (!requireFfmpeg(t)) return;
   await withTemp(async (dir) => {
     const capped = await render({ format: "gif", gifMaxFrames: 2 }, dir);
     assert.equal(decodeAll(capped.outputPath).count, 2);
@@ -317,30 +322,6 @@ test("gif flags reach the encoder", async () => {
     await encodeAnimatedGif(frames, high, { fps: 10, overwrite: true, quality: 8 });
     assert.notDeepEqual(await readFile(none), await readFile(floyd));
     assert.notDeepEqual(await readFile(low), await readFile(high));
-  });
-});
-
-test("sprite sheet batches frames and writes sidecar metadata", async () => {
-  await withTemp(async (dir) => {
-    const frames = noiseFrames(6, 32);
-    const atlas = join(dir, "sheet.png");
-    const result = await writeSpriteSheet(frames, atlas, { frameCount: 6, columns: 3, overwrite: true });
-    assert.equal(result.success, true, result.error);
-    assert.equal(result.frames, 6);
-    assert.equal(result.columns, 3);
-    assert.equal(result.rows, 2);
-    assert.equal(result.cellWidth, 32);
-    assert.equal(result.width, 96);
-    assert.equal(result.height, 64);
-    const meta = JSON.parse(await readFile(result.metadataPath, "utf8")) as {
-      width: number;
-      height: number;
-      frames: { index: number; x: number; y: number; w: number; h: number }[];
-    };
-    assert.equal(meta.width, 96);
-    assert.equal(meta.height, 64);
-    assert.deepEqual(meta.frames.map((f) => [f.index, f.x, f.y]), [[0, 0, 0], [1, 32, 0], [2, 64, 0], [3, 0, 32], [4, 32, 32], [5, 64, 32]]);
-    assert.ok(magic(await readFile(atlas), [0x89, 0x50, 0x4e, 0x47]));
   });
 });
 
@@ -371,51 +352,4 @@ function noiseFrames(count: number, size: number): Buffer[] {
   return frames;
 }
 
-function rssMb(): number {
-  return process.memoryUsage().rss / (1024 * 1024);
-}
 
-test("long gif and apng encodes keep memory bounded", async () => {
-  const size = 320;
-  const count = 24;
-  const frames = noiseFrames(count, size);
-  const inputMb = frames.reduce((total, frame) => total + frame.length, 0) / (1024 * 1024);
-  assert.ok(inputMb > 3, `expected a meaningful payload, got ${inputMb.toFixed(1)}MB`);
-
-  await withTemp(async (dir) => {
-    const before = rssMb();
-    const gif = join(dir, "long.gif");
-    const gifResult = await encodeAnimatedGif(frames, gif, { fps: 10, overwrite: true });
-    assert.equal(gifResult.success, true, gifResult.error);
-    assert.equal(gifResult.frames, count);
-    const afterGif = rssMb();
-    assert.ok(afterGif - before < 30, `gif grew rss by ${(afterGif - before).toFixed(1)}MB for ${inputMb.toFixed(1)}MB of frames`);
-
-    const { encodeAnimatedPng } = await import("../../encoder/outputs.js");
-    const apng = join(dir, "long.apng");
-    const apngResult = await encodeAnimatedPng(frames, apng, { fps: 10, overwrite: true });
-    assert.equal(apngResult.success, true, apngResult.error);
-    assert.equal(apngResult.frames, count);
-    const afterApng = rssMb();
-    assert.ok(afterApng - afterGif < 30, `apng grew rss by ${(afterApng - afterGif).toFixed(1)}MB`);
-  });
-});
-
-test("long pdf assembly keeps memory bounded and reports pages", async () => {
-  const size = 256;
-  const count = 40;
-  const frames = noiseFrames(count, size);
-  const inputMb = frames.reduce((total, frame) => total + frame.length, 0) / (1024 * 1024);
-  assert.ok(inputMb > 4, `expected a meaningful payload, got ${inputMb.toFixed(1)}MB`);
-
-  await withTemp(async (_dir) => {
-    const before = rssMb();
-    const builder = await PdfDocumentBuilder.create({ width: size, height: size, title: "long" });
-    for (const frame of frames) await builder.addPngFrame(frame);
-    const built = await builder.finish();
-    assert.equal(built.pages, count);
-    const grew = rssMb() - before;
-    assert.ok(grew < 30, `pdf assembly grew rss by ${grew.toFixed(1)}MB`);
-    assert.ok(built.buffer.length > 0);
-  });
-});

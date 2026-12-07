@@ -353,6 +353,10 @@ export class Reporter {
       const text = `${serializeEnvelope(report)}\n`;
       this.documentsWritten += 1;
       this.stdoutWrite(text);
+      if (!this.quiet && report.degraded && report.degradations.length > 0) {
+        const degText = this.degradationSummary();
+        if (degText.length > 0) this.stderrWrite(`${degText}\n`);
+      }
     } else if (!this.quiet) {
       this.documentsWritten += 1;
       const summaryText = this.summary(report);

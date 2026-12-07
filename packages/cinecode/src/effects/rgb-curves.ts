@@ -1,5 +1,7 @@
 import type { EffectInput, EffectProcessor } from "./engine.js";
-import { defineEffect, getData, putData } from "./engine.js";
+import { defineEffect } from "./engine.js";
+import { kernelRgbLut, withFramePixels } from "./kernels/index.js";
+import { uniformMargin } from "../renderer/bounds/margins.js";
 
 export interface CurvePoint {
   readonly x: number;
@@ -39,23 +41,20 @@ function buildLookupTable(points: CurvePoint[]): Uint8Array {
 }
 
 export function applyColorCurves(input: EffectInput, curves: ColorCurves): void {
-  const data = getData(input);
-
   const master = curves.master ?? DEFAULT_CURVE;
   const redLut = buildLookupTable(curves.red ?? master);
   const greenLut = buildLookupTable(curves.green ?? master);
   const blueLut = buildLookupTable(curves.blue ?? master);
-
-  for (let i = 0; i < data.length; i += 4) {
-    data[i]     = redLut[data[i]!]!;
-    data[i + 1] = greenLut[data[i + 1]!]!;
-    data[i + 2] = blueLut[data[i + 2]!]!;
-  }
-  putData(input, data);
+  withFramePixels(input, (data) => {
+    kernelRgbLut(data, redLut, greenLut, blueLut);
+  });
 }
 
 export const rgbCurvesEffect: EffectProcessor = defineEffect({
   name: "rgb-curves",
+  cost: "light",
+  native: false,
+  margin: () => uniformMargin(0),
   params: {},
   process: (input, params) => {
     const curves: ColorCurves = {};
@@ -74,4 +73,3 @@ function parseCurvePoints(flat: number[]): CurvePoint[] {
   }
   return points.sort((a, b) => a.x - b.x);
 }
-

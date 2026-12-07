@@ -1,5 +1,5 @@
-import { rm } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createError, ErrorCode } from "../errors/codes.js";
 import type { VideoEncoder, EncoderResult } from "../encoder/index.js";
@@ -31,6 +31,9 @@ export async function executeTwoPassEncoding(params: {
 
   let videoEncoder: VideoEncoder;
   let videoResult: EncoderResult;
+
+  await mkdir(dirname(tempVideoPath), { recursive: true });
+  await mkdir(dirname(outputPath), { recursive: true });
 
   if (twoPass && passLogFile) {
     const analysisPath = join(cacheDir, `two-pass-analysis-${randomUUID().slice(0, 8)}${planExtension || ".mp4"}`);

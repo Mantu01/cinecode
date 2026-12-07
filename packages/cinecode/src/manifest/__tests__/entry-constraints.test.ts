@@ -8,13 +8,14 @@ import { normalizeConfig } from "../../config/schema.js";
 import { validateManifestDocument } from "../validation.js";
 
 const config = normalizeConfig({ schemaVersion: 2, video: { width: 32, height: 32, fps: 1 } });
-const defineUrl = new URL("../../core/define/index.js", import.meta.url).href;
 
 function project(files: Record<string, string> = {}): string {
   const root = mkdtempSync(join(tmpdir(), "cinecode-entry-"));
   mkdirSync(join(root, "src"), { recursive: true });
   for (const [name, content] of Object.entries(files)) {
-    writeFileSync(join(root, name), content);
+    const filePath = join(root, name);
+    mkdirSync(join(filePath, ".."), { recursive: true });
+    writeFileSync(filePath, content);
   }
   return root;
 }
@@ -48,10 +49,10 @@ test("an audio entry with both file and src names both keys", async () => {
 });
 
 test("a timeline with file and sceneRefs is rejected with CC3010", async () => {
-  const root = project({ "t.ts": "export default { tracks: [] };\n" });
+  const root = project({ "src/t.ts": "export default { tracks: [] };\n" });
   const result = await validate(root, {
-    timelines: [{ id: "main", file: "./t.ts", sceneRefs: ["intro"] }],
-    scenes: [{ id: "intro", file: "./t.ts" }],
+    timelines: [{ id: "main", file: "./src/t.ts", sceneRefs: ["intro"] }],
+    scenes: [{ id: "intro", file: "./src/t.ts" }],
   });
   assert.equal(result.errors[0]!.code, ErrorCode.CC3010);
   assert.match(result.errors[0]!.message, /Timeline "main" references scene "intro"/);
@@ -65,41 +66,42 @@ test("a timeline with no source is rejected", async () => {
 
 test("a scene module exporting a timeline is the documented raw shape", async () => {
   const root = project({
-    "scene.ts": "export default { tracks: [{ name: 'a', clips: [] }] };\n",
-    "image.ts": "export default { type: 'text', content: 'hi', fontSize: 20 };\n",
+    "src/scene.ts": "export default { tracks: [{ name: 'a', clips: [] }] };\n",
+    "src/image.ts": "export default { type: 'text', content: 'hi', fontSize: 20 };\n",
   });
   const result = await validate(root, {
-    scenes: [{ id: "intro", file: "./scene.ts" }],
-    images: [{ id: "poster", file: "./image.ts" }],
+    scenes: [{ id: "intro", file: "./src/scene.ts" }],
+    images: [{ id: "poster", file: "./src/image.ts" }],
   });
   assert.deepEqual(result.errors.map((error) => error.message), []);
 });
 
 test("a module exporting the wrong kind reports expected and received", async () => {
-  const root = project({ "wrong.ts": "export default { tracks: [{ name: 'a', clips: [] }] };\n" });
-  const result = await validate(root, { images: [{ id: "poster", file: "./wrong.ts" }] });
+  const root = project({ "src/wrong.ts": "export default { tracks: [{ name: 'a', clips: [] }] };\n" });
+  const result = await validate(root, { images: [{ id: "poster", file: "./src/wrong.ts" }] });
   const error = result.errors.find((candidate) => candidate.code === ErrorCode.CC3008);
   assert.ok(error, result.errors.map((candidate) => candidate.message).join("\n"));
   assert.match(error.message, /does not export an image \(defineImage\)/);
   assert.match(error.message, /received a timeline \(tracks array\)/);
   assert.equal(error.location?.clip, "poster");
-  assert.equal(error.location?.file, join(root, "wrong.ts"));
+  assert.equal(error.location?.file, join(root, "src", "wrong.ts"));
 });
 
 test("branded definitions load and unbranded wrong kinds fail by brand", async () => {
+  const brandUrl = new URL("../brands.js", import.meta.url).href;
   const root = project({
-    "scene.ts": `import { defineScene } from "${defineUrl}";\nexport default defineScene("Intro", 1, () => ({ tracks: [] }));\n`,
-    "image.ts": `import { defineImage } from "${defineUrl}";\nexport default defineImage(() => ({ type: "solid", color: "#000000" }));\n`,
-    "timeline.ts": `import { defineTimeline } from "${defineUrl}";\nexport default defineTimeline(() => ({ tracks: [] }));\n`,
+    "src/scene.ts": `import { brandDefinition } from "${brandUrl}";\nexport default brandDefinition({ kind: "scene", name: "Intro", duration: 1, build: () => ({ tracks: [] }) }, "scene");\n`,
+    "src/image.ts": `import { brandDefinition } from "${brandUrl}";\nexport default brandDefinition(() => ({ type: "solid", color: "#000000" }), "image");\n`,
+    "src/timeline.ts": `import { brandDefinition } from "${brandUrl}";\nexport default brandDefinition(() => ({ tracks: [] }), "timeline");\n`,
   });
   const ok = await validate(root, {
-    images: [{ id: "poster", file: "./image.ts" }],
-    scenes: [{ id: "intro", file: "./scene.ts", duration: 1 }],
-    timelines: [{ id: "main", file: "./timeline.ts" }],
+    images: [{ id: "poster", file: "./src/image.ts" }],
+    scenes: [{ id: "intro", file: "./src/scene.ts", duration: 1 }],
+    timelines: [{ id: "main", file: "./src/timeline.ts" }],
   });
   assert.deepEqual(ok.errors.map((error) => error.message), []);
 
-  const wrong = await validate(root, { scenes: [{ id: "intro", file: "./image.ts" }] });
+  const wrong = await validate(root, { scenes: [{ id: "intro", file: "./src/image.ts" }] });
   const error = wrong.errors.find((candidate) => candidate.code === ErrorCode.CC3008);
   assert.ok(error);
   assert.match(error.message, /does not export a scene \(defineScene\)/);

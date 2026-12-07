@@ -26,7 +26,7 @@ import {
   applyWarp,
   isIdentityWarp,
 } from "../warp/index.js";
-import { computeClipSpan } from "../core/validation/index.js";
+import { computeClipSpan } from "../core/validation/timeline.js";
 import { getFallbackSession, type RenderSession } from "./session.js";
 import type { RenderContext } from "./engine-types.js";
 import { getVideoMetadata, extractVideoFrameCanvas, loadCachedImage } from "./video-cache.js";
@@ -70,8 +70,8 @@ export function drawNoiseClip(
   params: ShapeDrawParams,
   context: RenderContext,
 ): void {
-  const width = Math.max(1, Math.round(clip.width ?? 100));
-  const height = Math.max(1, Math.round(clip.height ?? 100));
+  const width = Math.max(1, Math.round(clip.width ?? context.width));
+  const height = Math.max(1, Math.round(clip.height ?? context.height));
   const texture = (context.session ?? getFallbackSession()).getNoiseTexture(width, height);
   ctx.save();
   applyTransform(ctx, { ...createDefaultTransform(), ...params.transform }, width, height);
@@ -263,7 +263,7 @@ export function drawGradientMeshClip(
   ctx.rect(0, 0, bounds.width, bounds.height);
   ctx.clip();
   ctx.globalAlpha = params.opacity ?? 1;
-  drawMeshGradient(ctx, bounds.width, bounds.height, anchors);
+  drawMeshGradient(ctx, Math.max(1, Math.round(bounds.width)), Math.max(1, Math.round(bounds.height)), anchors);
   ctx.restore();
 }
 

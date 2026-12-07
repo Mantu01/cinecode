@@ -249,6 +249,7 @@ export function evictOldestWithDispose<K, V extends { dispose?: () => void }>(ma
     map.delete(firstKey);
     try {
       value?.dispose?.();
+    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: best-effort disposal
     }

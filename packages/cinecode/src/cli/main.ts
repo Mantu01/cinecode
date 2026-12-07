@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import "../renderer/canvas-init.js";
 import { guardRuntime } from "./shared/runtime-guard.js";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -14,6 +15,7 @@ function isEntryPoint(): boolean {
   if (!entry) return false;
   try {
     return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  // Note: handled: probe treats unreadable input as unsupported
   } catch {
     return false;
   }

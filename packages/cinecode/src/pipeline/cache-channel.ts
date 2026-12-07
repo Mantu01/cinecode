@@ -194,6 +194,7 @@ function isCacheBatchResponse(msg: unknown): msg is CacheBatchResponse {
 export interface CacheClient {
   request(key: string, resolution?: { width: number; height: number }): Promise<CacheResponse>;
   requestBatch(keys: readonly string[]): Promise<CacheResponse[]>;
+  dispose(): void;
 }
 
 let batchIdSequence = 0;
@@ -201,12 +202,13 @@ let batchIdSequence = 0;
 /** Worker-thread side: supports single and batch raw binary frame requests. */
 export function createCacheClient(port: {
   on(event: "message", listener: (msg: unknown) => void): unknown;
+  off?(event: "message", listener: (msg: unknown) => void): unknown;
   postMessage(value: unknown): void;
 }): CacheClient {
   const pending = new Map<string, (response: CacheResponse) => void>();
   const pendingBatches = new Map<number, (items: CacheResponse[]) => void>();
 
-  port.on("message", (msg: unknown) => {
+  const onMessage = (msg: unknown): void => {
     if (isCacheResponse(msg)) {
       pending.get(msg.key)?.(msg);
       pending.delete(msg.key);
@@ -216,9 +218,18 @@ export function createCacheClient(port: {
       pendingBatches.get(msg.id)?.(msg.items);
       pendingBatches.delete(msg.id);
     }
-  });
+  };
+  port.on("message", onMessage);
 
   return {
+    dispose() {
+      const portWithOff = port as { off?: (event: "message", fn: (msg: unknown) => void) => unknown };
+      if (typeof portWithOff.off === "function") {
+        portWithOff.off("message", onMessage);
+      }
+      pending.clear();
+      pendingBatches.clear();
+    },
     request(key, resolution) {
       return new Promise<CacheResponse>((resolve) => {
         pending.set(key, resolve);

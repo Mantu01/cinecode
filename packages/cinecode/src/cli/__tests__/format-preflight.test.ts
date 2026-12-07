@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -68,15 +68,16 @@ test("config format and manifest entry format run the same validation", () => {
 
 test("a rejected preset render creates no cache, output or temp files", async () => {
   const root = mkdtempSync(join(tmpdir(), "cinecode-preflight-"));
-  writeFileSync(join(root, "cinecode.config.json"), JSON.stringify({ schemaVersion: 2 }));
+  writeFileSync(join(root, "cinecode.json"), JSON.stringify({ schemaVersion: 2 }));
+  mkdirSync(join(root, "src"), { recursive: true });
   writeFileSync(
-    join(root, "comp.ts"),
+    join(root, "src", "comp.ts"),
     'export default { name: "still-preset", width: 1080, height: 1080, fps: 30, duration: 2, rootTimeline: { tracks: [] } };\n',
   );
   await assert.rejects(
     renderCommand({
       root,
-      file: join(root, "comp.ts"),
+      file: join(root, "src", "comp.ts"),
       preset: "web-webp",
       all: false,
       preview: false,

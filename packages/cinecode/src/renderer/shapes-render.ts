@@ -1,12 +1,18 @@
 import { Canvas } from "@napi-rs/canvas";
-import type { Composition, VisualClip, SceneClip } from "../core/types/index.js";
+import type { Composition, VisualClip } from "../core/types/index.js";
 import type { Rgba, Gradient } from "./color/types.js";
 import { parseColor } from "./color/index.js";
-import type { BlendMode, ShapeDrawParams, Transform, Rect } from "./shapes/index.js";
+import type { BlendMode, ShapeDrawParams } from "./shapes/index.js";
 import type { Mask, Matte } from "./composite/engine.js";
-import { transformedAabb } from "./layout/engine.js";
 import { getFallbackSession } from "./session.js";
 import { UNBOUNDED_CLIP_TYPES } from "./engine-types.js";
+import { getIncrementalBounds, type BoundsContext, type BoundsResult } from "./bounds/index.js";
+import { clipTransform } from "./bounds/transform.js";
+import type { Transform } from "./shapes/index.js";
+
+export function getClipTransform(clip: VisualClip, _width: number, _height: number): Transform {
+  return clipTransform(clip);
+}
 
 export function corePaintToRenderer(
   paint:
@@ -81,62 +87,6 @@ export function corePaintToTextRenderer(
   return result;
 }
 
-export function getClipTransform(clip: VisualClip, _width: number, _height: number): Transform {
-  const t = clip.transform ?? {};
-  return {
-    translateX: t.x ?? 0,
-    translateY: t.y ?? 0,
-    rotate: t.rotation ?? 0,
-    scaleX: t.scaleX ?? 1,
-    scaleY: t.scaleY ?? 1,
-    anchorX:
-      t.anchor === "top-left" || t.anchor === "left" || t.anchor === "bottom-left"
-        ? 0
-        : t.anchor === "top-right" || t.anchor === "right" || t.anchor === "bottom-right"
-          ? 1
-          : 0.5,
-    anchorY:
-      t.anchor === "top-left" || t.anchor === "top" || t.anchor === "top-right"
-        ? 0
-        : t.anchor === "bottom-left" || t.anchor === "bottom" || t.anchor === "bottom-right"
-          ? 1
-          : 0.5,
-  };
-}
-
-export function getClipBounds(clip: VisualClip): Rect {
-  if (clip.type === "shape" || clip.type === "solid") {
-    return { x: 0, y: 0, width: clip.width ?? 100, height: clip.height ?? 100 };
-  }
-  if (clip.type === "text") {
-    return {
-      x: 0,
-      y: 0,
-      width: clip.maxWidth ?? 200,
-      height: clip.fontSize * (clip.lineHeight ?? 1.2),
-    };
-  }
-  if (clip.type === "text3d") {
-    return { x: 0, y: 0, width: clip.width ?? 600, height: clip.height ?? clip.fontSize * 1.5 };
-  }
-  if (clip.type === "scene") {
-    const sceneClip = clip as SceneClip;
-    return { x: 0, y: 0, width: sceneClip.width ?? 100, height: sceneClip.height ?? 100 };
-  }
-  if (
-    clip.type === "image" ||
-    clip.type === "video" ||
-    clip.type === "svg" ||
-    clip.type === "noise" ||
-    clip.type === "audioVisualizer" ||
-    clip.type === "chromakey" ||
-    clip.type === "gradient-mesh"
-  ) {
-    const imageClip = clip as VisualClip & { width?: number; height?: number };
-    return { x: 0, y: 0, width: imageClip.width ?? 100, height: imageClip.height ?? 100 };
-  }
-  return { x: 0, y: 0, width: 100, height: 100 };
-}
 
 export function toRgba(
   color: string | Rgba | Gradient | undefined,
@@ -317,9 +267,8 @@ export function isIncrementallySafe(clip: VisualClip): boolean {
   );
 }
 
-export function clipScreenRect(clip: VisualClip): Rect {
-  const bounds = getClipBounds(clip);
-  return transformedAabb(bounds, getClipTransform(clip, bounds.width, bounds.height));
+export function clipScreenRect(clip: VisualClip, context: BoundsContext): BoundsResult {
+  return getIncrementalBounds(clip, context);
 }
 
 export function hasSubtitleTracks(composition: Composition): boolean {

@@ -71,6 +71,7 @@ export async function resolveOutputPath(basePath: string, overwrite: boolean): P
   if (overwrite) return basePath;
   try {
     await stat(basePath);
+  // Note: handled: documented fallback value
   } catch {
     return basePath;
   }
@@ -81,6 +82,7 @@ export async function resolveOutputPath(basePath: string, overwrite: boolean): P
     const candidate = join(dir, `${stem}-v${i}${extname(basePath)}`);
     try {
       await stat(candidate);
+    // Note: handled: documented fallback value
     } catch {
       return candidate;
     }
@@ -122,6 +124,7 @@ export interface StartRenderOptions {
   readonly quality?: QualitySetting;
   readonly encoding?: VideoEncoding;
   readonly format?: RenderFormat;
+  readonly content?: import("../../core/types/index.js").RenderContent;
   readonly fromFrame?: number;
   readonly toFrame?: number;
   readonly silent?: boolean;
@@ -143,7 +146,7 @@ export interface StartRenderOptions {
   readonly mediaDir?: string;
   readonly strictFonts?: boolean;
   readonly strict?: boolean;
-  readonly frameErrorPolicy?: "placeholder" | "repeat-previous" | "abort";
+  readonly frameErrorPolicy?: "auto" | "placeholder" | "repeat-previous" | "abort";
   readonly entryContent?: string | Buffer;
 }
 
@@ -180,6 +183,11 @@ export function startCompositionRender(options: StartRenderOptions): RenderJob {
     onProgress: options.onProgress,
     twoPass: options.twoPass ?? (options.config.render?.twoPass === true),
     alpha: options.alpha ?? (options.config.render?.alpha === true),
+    motionBlur: options.config.render?.motionBlur,
+    precision: options.config.render?.precision,
+    dither: options.config.render?.dither,
+    bitDepth: options.config.render?.bitDepth,
+    content: options.content ?? options.config.render?.content,
     bitrateKbps: options.bitrateKbps ?? options.config.render?.bitrate,
     forceAudio: options.forceAudio,
     audioCodec: options.audioCodec,

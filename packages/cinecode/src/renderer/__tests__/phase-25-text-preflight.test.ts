@@ -55,14 +55,25 @@ test("a 30-frame render with missing glyphs produces exactly one degradation and
   assert.equal(warnings.length, 0, "no library text warning may be printed to standard output");
 });
 
-test("strict mode fails before the first frame when preflight finds a problem", () => {
-  const comp = makeTextComposition("Missing \u{E000} char", "DefinitelyNonExistentFont123");
+test("strict mode fails before the first frame when preflight finds missing glyphs or unregistered font", () => {
+  const missingGlyphComp = makeTextComposition("Missing \u{E000} char", "Cinecode Sans");
 
   assert.throws(
-    () => preflightText(comp, { strictFonts: true }),
+    () => preflightText(missingGlyphComp, { strictFonts: true }),
     (err: Error & { code?: string }) => {
       assert.equal(err.code, "CC3006");
       assert.match(err.message, /missing glyphs/i);
+      return true;
+    },
+  );
+
+  const unregisteredComp = makeTextComposition("Hello", "DefinitelyNonExistentFont123");
+
+  assert.throws(
+    () => preflightText(unregisteredComp, { strictFonts: true }),
+    (err: Error & { code?: string }) => {
+      assert.equal(err.code, "CC3011");
+      assert.match(err.message, /Cinecode Sans/);
       return true;
     },
   );

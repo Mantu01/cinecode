@@ -146,25 +146,25 @@ test("the exit-code table maps unknown code to runtime fallback", () => {
 });
 
 test("aliases are opt-in and fail loudly when they resolve to nothing", async () => {
-  const dir = tempProject({ cinecode: { aliases: { v: "version", bad: "rendr" } } });
+  const dir = tempProject({ cinecode: { aliases: { v: "explain", bad: "rendr" } } });
   const original = process.env.CINECODE_ALIASES;
   try {
     delete process.env.CINECODE_ALIASES;
-    const off = await capture((sinks) => runCli(["node", "cinecode", "v"], { cwd: dir, ...sinks }));
+    const off = await capture((sinks) => runCli(["node", "cinecode", "v", "CC4012"], { cwd: dir, ...sinks }));
     assert.equal(off.code, EXIT_CODES.usage);
 
     process.env.CINECODE_ALIASES = "1";
-    const on = await capture((sinks) => runCli(["node", "cinecode", "v"], { cwd: dir, ...sinks }));
+    const on = await capture((sinks) => runCli(["node", "cinecode", "v", "CC4012"], { cwd: dir, ...sinks }));
     assert.equal(on.code, EXIT_CODES.success);
-    assert.match(on.out, /^\d+\.\d+\.\d+/);
+    assert.match(on.err, /CC4012/);
 
     const bad = await capture((sinks) => runCli(["node", "cinecode", "bad"], { cwd: dir, ...sinks }));
     assert.equal(bad.code, EXIT_CODES.usage);
     assert.match(bad.err, /did you mean render/);
 
-    const verbose = await capture((sinks) => runCli(["node", "cinecode", "--verbose", "v"], { cwd: dir, ...sinks }));
+    const verbose = await capture((sinks) => runCli(["node", "cinecode", "--verbose", "v", "CC4012"], { cwd: dir, ...sinks }));
     assert.equal(verbose.code, EXIT_CODES.success);
-    assert.match(verbose.err, /alias v = version/);
+    assert.match(verbose.err, /alias v = explain/);
   } finally {
     if (original === undefined) delete process.env.CINECODE_ALIASES;
     else process.env.CINECODE_ALIASES = original;
@@ -221,7 +221,7 @@ test("help and version are clean exits; unknown command and flag are not", () =>
     assert.ok(result.out.trim().length > 0, `${args.join(" ")} wrote nothing`);
     assert.doesNotMatch(result.out, /\bCC\d{4}\b/, `${args.join(" ")} leaked a coded error`);
   }
-  assert.match(invoke(["--help"]).out, /still.*render.*presets/s);
+  assert.match(invoke(["--help"]).out, /render.*still.*compare/s);
   assert.match(invoke(["help", "render"]).out, /Usage: cinecode render/);
 
   for (const args of [["nope"], ["--bogus"]]) {

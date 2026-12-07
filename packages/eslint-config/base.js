@@ -7,7 +7,7 @@ import { plugin as noMathRandomPlugin } from "./rules/no-math-random.js";
 
 export const config = [
   {
-    ignores: ["**/dist/**", "**/coverage/**", "**/.turbo/**", "**/node_modules/**", "**/version.generated.ts"],
+    ignores: ["**/dist/**", "**/dist-test/**", "**/coverage/**", "**/.turbo/**", "**/node_modules/**", "**/version.generated.ts"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

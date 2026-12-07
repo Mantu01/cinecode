@@ -121,13 +121,13 @@ export function createAudioStreamMixer(
     excludedTracks,
     channelConversions,
     peakBeforeLimit: peakEstimate,
-    peakAfterLimit: Math.min(1, peakEstimate),
+    peakAfterLimit: peakEstimate > 0.95 ? 0.95 : peakEstimate,
     limiterEngaged: peakEstimate > 0.95,
     silent: audible.length === 0,
     allocation: {
       blockFrames,
       scratchBytes: blockFrames * channels * 4 + pairGains.reduce((sum, curve) => sum + curve.byteLength, 0),
-      outputBytes: 0,
+      outputBytes: totalFrames * channels * 4,
     },
   };
 
