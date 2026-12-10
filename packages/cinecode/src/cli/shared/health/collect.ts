@@ -59,6 +59,7 @@ export async function collectHealthReport(
   return {
     passed: checks.every((c) => c.status !== "FAIL"),
     isProject,
+    isolationStatus: binaries.isolationStatus,
     sections: {
       runtime: runtime.section,
       binaries: binaries.section,

@@ -1,10 +1,12 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, resolve } from "node:path";
 import { compositionTotalFrames } from "../core/time/index.js";
+import { createError, ErrorCode } from "../errors/index.js";
 import { clampResolutionScale } from "../renderer/scale.js";
 import { isPathInside, isUnsafeWindowsPath, resolveRealPathOrAncestor } from "../media/paths.js";
 import { getViewerDocument, getViewerAsset } from "./viewer-assets.js";
+import { handleStudioRequest } from "./studio-routes.js";
 import type { PreviewServerContext } from "./server-types.js";
 
 const MIME_TYPES: Record<string, string> = {
@@ -50,6 +52,42 @@ function isLoopbackOriginHeader(originHeader: string | undefined): boolean {
   }
 }
 
+export async function bindServerWithRetry(server: Server, host: string, basePort: number): Promise<number> {
+  const triedPorts: number[] = [];
+  for (let offset = 0; offset < 10; offset += 1) {
+    const portToTry = basePort + offset;
+    triedPorts.push(portToTry);
+    try {
+      await new Promise<void>((resolveListen, rejectListen) => {
+        const onListen = (): void => { server.off("error", onError); resolveListen(); };
+        const onError = (err: unknown): void => { server.off("listening", onListen); rejectListen(err); };
+        server.once("listening", onListen);
+        server.once("error", onError);
+        server.listen(portToTry, host);
+      });
+      const addr = server.address();
+      return addr && typeof addr === "object" ? addr.port : portToTry;
+    } catch (err: unknown) {
+      if (err && (err as { code?: string }).code === "EADDRINUSE") continue;
+      throw err;
+    }
+  }
+  throw createError(
+    ErrorCode.CC7004,
+    { reason: `Could not bind server: ports ${triedPorts.join(", ")} are in use` },
+    { fixHint: "Specify an available port using --port <number>." },
+  );
+}
+
+export function failServerRequest(res: ServerResponse, error: unknown): void {
+  if (res.headersSent) { res.end(); return; }
+  const malformed = error instanceof URIError;
+  const code = malformed ? "CC1012" : (error as { code?: string } | null)?.code ?? "CC9001";
+  const message = error instanceof Error ? error.message : String(error);
+  res.writeHead(malformed ? 400 : 500, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify({ code, error: message }));
+}
+
 export async function handleServerRequest(
   context: PreviewServerContext,
   req: IncomingMessage,
@@ -62,19 +100,6 @@ export async function handleServerRequest(
       return;
     }
   }
-  const method = req.method ?? "GET";
-  if (method !== "GET" && method !== "HEAD") {
-    res.writeHead(405, {
-      "Allow": "GET, HEAD",
-      "Content-Type": "application/json; charset=utf-8",
-    });
-    res.end(JSON.stringify({
-      code: "CC6001",
-      error: "Preview server is read-only. Only GET and HEAD methods are allowed.",
-    }));
-    return;
-  }
-
   const rawUrl = req.url ?? "/";
   let url: URL;
   try {
@@ -83,9 +108,30 @@ export async function handleServerRequest(
     throw new URIError("Malformed request URL.");
   }
   const pathname = url.pathname;
+  const method = req.method ?? "GET";
+  const mode = context.options.mode ?? "preview";
+  const allowDevPost = mode === "dev" && method === "POST" && pathname.startsWith("/api/studio/");
+
+  if (method !== "GET" && method !== "HEAD" && !allowDevPost) {
+    res.writeHead(405, {
+      "Allow": mode === "dev" ? "GET, HEAD, POST" : "GET, HEAD",
+      "Content-Type": "application/json; charset=utf-8",
+    });
+    res.end(JSON.stringify({
+      code: "CC6001",
+      error: mode === "preview"
+        ? "Preview server is read-only. Only GET and HEAD methods are allowed."
+        : "Method not allowed on this route.",
+    }));
+    return;
+  }
 
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
+
+  if (await handleStudioRequest(context, req, res, url, method, decodePath)) {
+    return;
+  }
 
   const sendPayload = (status: number, headers: Record<string, string>, body?: Buffer | string): void => {
     res.writeHead(status, headers);
@@ -127,10 +173,11 @@ export async function handleServerRequest(
   if (pathname === "/health" || pathname === "/api/health") {
     const payload = JSON.stringify({
       status: "ok",
-      readOnly: true,
-      mode: context.options.mode ?? "preview",
+      readOnly: mode === "preview",
+      mode,
       targets: context.graph.nodes.length,
       scale: context.scale,
+      effectsMode: context.effectsMode ?? "auto",
       sessions: context.sessions.size,
       uptime: Math.floor(process.uptime()),
     });

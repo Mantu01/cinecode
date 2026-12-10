@@ -1,228 +1,66 @@
 import { Command } from "commander";
-import {
-  readFileSync,
-  writeFileSync,
-  mkdirSync,
-  readdirSync,
-  existsSync,
-  constants,
-  accessSync,
-} from "node:fs";
-import { resolve, relative, dirname, basename } from "node:path";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, relative, resolve } from "node:path";
+import { isTargetBootloaderOptedOut, mergeBootloaderContent } from "./bootloader.js";
 import { __dirname } from "./meta.js";
 import { detectPackageManager, getInstallCommand, getRunCommand } from "./detect-pm.js";
 import type { PackageManager } from "./detect-pm.js";
 import { selectLanguage } from "./prompt.js";
 import type { Language } from "./prompt.js";
+import {
+  availableTemplates,
+  checkTargetDir,
+  findAncestorConfig,
+  FRAMEWORK_RANGE,
+  generateScaffoldPlan,
+  getBlockingFiles,
+  isPresetTemplate,
+  resolveCinecodeDep,
+  slugifyPackageName,
+  TEMPLATE_PRESETS,
+  type FilePlan,
+  type ScaffoldOptions,
+  type ScaffoldPlan,
+  type TemplatePreset,
+} from "./scaffold-plan.js";
 
-export const FRAMEWORK_RANGE = "^1.0.0";
-const TEMPLATES_DIR = resolve(__dirname, "templates");
+export {
+  availableTemplates,
+  findAncestorConfig,
+  FRAMEWORK_RANGE,
+  generateScaffoldPlan,
+  getBlockingFiles,
+  resolveCinecodeDep,
+  slugifyPackageName,
+  TEMPLATE_PRESETS,
+  type FilePlan,
+  type ScaffoldOptions,
+  type ScaffoldPlan,
+  type TemplatePreset,
+};
 
-export function availableTemplates(): string[] {
-  return readdirSync(TEMPLATES_DIR, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort();
-}
-
-/** Same rule as the CLI: lowercase, separators become hyphens, invalid runs removed. */
-export function slugifyPackageName(value: string): string {
-  const slug = value.trim().toLowerCase().replace(/[\s_]+/g, "-").replace(/[^a-z0-9]+/g, "-").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "");
-  if (!/^[a-z0-9][a-z0-9-]{0,213}$/.test(slug)) {
-    throw new Error(`Invalid project name "${value}": expected lowercase letters, digits, and single hyphens.`);
-  }
-  return slug;
-}
+const VALID_PMS = ["pnpm", "npm", "bun", "yarn"] as const;
 
 export const CREATE_CINECODE_VERSION = JSON.parse(
   readFileSync(resolve(__dirname, "../../package.json"), "utf8"),
 ).version;
-
-export interface ScaffoldOptions {
-  readonly targetDir: string;
-  readonly language: Language;
-  readonly name?: string;
-  readonly template?: string;
-  readonly fps: number;
-  readonly resolution: string;
-  readonly noGit: boolean;
-  readonly force: boolean;
-  readonly dryRun: boolean;
-  readonly verbose: boolean;
-  readonly pm: PackageManager;
-  readonly skipInstall?: boolean;
-  readonly localLink?: boolean;
-}
-
-export interface FilePlan {
-  readonly path: string;
-  readonly content: string;
-}
-
-export interface ScaffoldPlan {
-  readonly files: readonly FilePlan[];
-  readonly gitignoreEntries: readonly string[];
-  readonly gitInit: boolean;
-}
-
-function renderTemplate(template: string, vars: Record<string, string>): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => vars[key] ?? "");
-}
-
-function resolveTemplateDir(template: string | undefined, language: Language): string {
-  const name = template ?? language;
-  const dir = resolve(TEMPLATES_DIR, name);
-  if (!existsSync(dir)) {
-    throw new Error(`Unknown template "${name}". Available: ${availableTemplates().join(", ")}`);
-  }
-  return dir;
-}
-
-function listTemplateFiles(templateDir: string): string[] {
-  const files: string[] = [];
-
-  function walk(dir: string, prefix: string): void {
-    const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-      a.name.localeCompare(b.name),
-    );
-    for (const entry of entries) {
-      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) {
-        walk(resolve(dir, entry.name), rel);
-      } else {
-        files.push(rel);
-      }
-    }
-  }
-
-  walk(templateDir, "");
-  return files;
-}
-
-export function resolveCinecodeDep(localLink?: boolean): string {
-  if (localLink) {
-    return "workspace:*";
-  }
-  return FRAMEWORK_RANGE;
-}
-
-function generateScaffoldPlan(options: ScaffoldOptions): ScaffoldPlan {
-  const { targetDir, language, fps, resolution, noGit, localLink } = options;
-
-  const isTypeScript = language === "typescript";
-  const [width, height] = resolution.split("x").map(Number);
-  const dep = resolveCinecodeDep(localLink);
-  const templateDir = resolveTemplateDir(options.template, language);
-
-  const vars = {
-    FPS: String(fps),
-    RESOLUTION: resolution,
-    WIDTH: String(width),
-    HEIGHT: String(height),
-    EXT: isTypeScript ? "ts" : "js",
-    CONFIG_EXT: isTypeScript ? "ts" : "js",
-    LANGUAGE: language,
-    CINECODE_DEP: dep,
-    PROJECT_NAME: slugifyPackageName(options.name ?? basename(targetDir)),
-    TYPECHECK_SCRIPT: "tsc --noEmit",
-  };
-
-  const files: FilePlan[] = [];
-  for (const relPath of listTemplateFiles(templateDir)) {
-    const content = readFileSync(resolve(templateDir, relPath), "utf-8");
-    const rendered = content.includes("{{") ? renderTemplate(content, vars) : content;
-    files.push({ path: resolve(targetDir, relPath), content: rendered });
-  }
-
-  if (!files.some((f) => f.path === resolve(targetDir, "output/.gitkeep"))) {
-    files.push({ path: resolve(targetDir, "output/.gitkeep"), content: "" });
-  }
-
-  const gitignoreEntries = ["output", ".cinecode/cache"];
-
-  const gitInit = !noGit && !existsSync(resolve(targetDir, ".git"));
-
-  return { files, gitignoreEntries, gitInit };
-}
-
-const CONFIG_NAMES = [
-  "cinecode.config.ts",
-  "cinecode.config.js",
-  "cinecode.config.mjs",
-  "cinecode.config.cjs",
-  "cinecode.json",
-];
-
-const ENTRY_NAMES = ["main.ts", "main.js", "main.mts", "main.mjs"];
-
-export function findAncestorConfig(startDir: string): string | null {
-  let current = resolve(startDir);
-  while (true) {
-    for (const name of CONFIG_NAMES) {
-      const candidate = resolve(current, name);
-      if (existsSync(candidate)) return candidate;
-    }
-    const entry = ENTRY_NAMES.map((name) => resolve(current, name)).find((p) => existsSync(p));
-    if (entry && existsSync(resolve(current, ".cinecode"))) return entry;
-    if (entry && existsSync(resolve(current, "package.json"))) {
-      try {
-        const pkg = JSON.parse(readFileSync(resolve(current, "package.json"), "utf-8")) as { dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown> };
-        if (pkg.dependencies?.cinecode || pkg.devDependencies?.cinecode) return entry;
-      // Note: handled: unreadable ancestor package.json does not block scaffold
-      } catch {
-        void 0;
-      }
-    }
-    const parent = dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
-  return null;
-}
-
-export function getBlockingFiles(targetDir: string): string[] {
-  const blocking: string[] = [];
-  if (!existsSync(targetDir)) {
-    return blocking;
-  }
-  try {
-    const entries = readdirSync(targetDir, { withFileTypes: true });
-    for (const entry of entries) {
-      if (entry.name === ".git") continue;
-      blocking.push(entry.name);
-    }
-  } catch {
-    void 0;
-  }
-  return blocking;
-}
-
-async function checkTargetDir(targetDir: string, force: boolean): Promise<string[]> {
-  const ancestorConfig = findAncestorConfig(targetDir);
-  if (ancestorConfig) {
-    throw new Error(
-      `[CC1003] Cannot scaffold inside an existing Cinecode project: found config at ${ancestorConfig}. Scaffold in an isolated directory.`,
-    );
-  }
-
-  const blocking = getBlockingFiles(targetDir);
-  if (blocking.length > 0 && !force) {
-    throw new Error(
-      `[CC1003] Target directory is not empty. Blocking files: ${blocking.join(", ")}. Use --force to proceed.`,
-    );
-  }
-
-  return blocking;
-}
 
 async function executePlan(plan: ScaffoldPlan, options: ScaffoldOptions): Promise<void> {
   const { targetDir, verbose } = options;
 
   for (const file of plan.files) {
     const relPath = relative(process.cwd(), file.path);
+    const isAgentsMd = basename(file.path) === "AGENTS.md";
+    if (isAgentsMd && isTargetBootloaderOptedOut(targetDir)) {
+      continue;
+    }
+    let content = file.content;
+    if (isAgentsMd && existsSync(file.path)) {
+      content = mergeBootloaderContent(readFileSync(file.path, "utf8"), file.content);
+    }
     if (verbose) console.log(`write ${relPath}`);
     mkdirSync(dirname(file.path), { recursive: true });
-    writeFileSync(file.path, file.content, "utf-8");
+    writeFileSync(file.path, content, "utf-8");
   }
 
   if (plan.gitInit) {
@@ -244,31 +82,20 @@ async function executePlan(plan: ScaffoldPlan, options: ScaffoldOptions): Promis
     } catch {
       void 0;
     }
-
-    const lines = existingContent.split(/\r?\n/).filter((l) => l.trim() !== "");
-    const existingEntries = new Set(lines.map((l) => l.trim()));
+    const existingEntries = new Set(existingContent.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
     const newEntries = plan.gitignoreEntries.filter((e) => !existingEntries.has(e));
-
     if (newEntries.length > 0) {
       let newContent = existingContent;
       if (newContent && !newContent.endsWith("\n")) newContent += "\n";
       if (newContent && existingContent.trim() !== "") newContent += "\n";
-      newContent += "# Cinecode\n";
-      for (const entry of newEntries) {
-        newContent += `${entry}\n`;
-      }
-      newContent += "# End Cinecode\n";
+      newContent += `# Cinecode\n${newEntries.join("\n")}\n# End Cinecode\n`;
       writeFileSync(gitignorePath, newContent, "utf-8");
       if (verbose) console.log("write .gitignore (updated)");
     }
   }
 }
 
-async function installDependencies(
-  targetDir: string,
-  pm: PackageManager,
-  verbose: boolean,
-): Promise<void> {
+async function installDependencies(targetDir: string, pm: PackageManager, verbose: boolean): Promise<void> {
   const installCmd = getInstallCommand(pm);
   if (verbose) console.log(`run ${installCmd.join(" ")}`);
   const { spawnSync } = await import("node:child_process");
@@ -282,12 +109,8 @@ async function installDependencies(
   });
   if (result.status !== 0) {
     const fullCmd = `${cmd} ${args.join(" ")}`;
-    if (result.stderr) {
-      console.error(result.stderr);
-    }
-    if (result.stdout && !verbose) {
-      console.log(result.stdout);
-    }
+    if (result.stderr) console.error(result.stderr);
+    if (result.stdout && !verbose) console.log(result.stdout);
     throw new Error(
       `Dependency installation failed running '${fullCmd}' with exit code ${result.status ?? "unknown"}. ` +
         `Project files are intact. Retry with: cd ${targetDir} && ${fullCmd}`,
@@ -295,226 +118,187 @@ async function installDependencies(
   }
 }
 
+async function installProjectBinariesPostInstall(targetDir: string, verbose: boolean): Promise<void> {
+  const localMain = resolve(targetDir, "node_modules", "cinecode", "dist", "esm", "cli", "main.js");
+  const workspaceMain = resolve(__dirname, "../../../cinecode/dist/esm/cli/main.js");
+  const cliEntry = existsSync(localMain) ? localMain : existsSync(workspaceMain) ? workspaceMain : null;
+  if (!cliEntry) {
+    console.warn("Warning: cinecode CLI entry not found; run `cinecode doctor --install-binaries` after installing dependencies.");
+    return;
+  }
+  const { spawnSync } = await import("node:child_process");
+  const result = spawnSync(process.execPath, [cliEntry, "doctor", "--install-binaries", "--root", targetDir], {
+    cwd: targetDir,
+    stdio: verbose ? "inherit" : "pipe",
+    encoding: "utf8",
+  });
+  if (result.status !== 0) {
+    if (result.stderr) console.error(result.stderr);
+    throw new Error(`Binary installation failed running 'cinecode doctor --install-binaries' (exit ${result.status ?? "unknown"}).`);
+  }
+}
+
 function printNextSteps(targetDir: string, pm: PackageManager): void {
   const dirName = basename(resolve(targetDir));
-  const cdCmd = `cd ${dirName}`;
-  const devCmd = getRunCommand(pm, "dev");
-  const renderCmd = getRunCommand(pm, "render");
-
-  console.log("");
-  console.log("Project created successfully!");
-  console.log("");
-  console.log("Next steps:");
-  console.log(`  ${cdCmd}`);
-  console.log(`  ${devCmd}          Start the dev server`);
-  console.log(`  ${renderCmd}       Render the default timeline`);
-  console.log("");
+  console.log(`\nProject created successfully!\n\nNext steps:\n  cd ${dirName}\n  ${getRunCommand(pm, "dev")}          Start the dev server\n  ${getRunCommand(pm, "render")}       Render the default timeline\n`);
 }
 
 async function verifyScaffold(targetDir: string, language: Language, verbose: boolean): Promise<void> {
   const ext = language === "typescript" ? "ts" : "js";
   const manifestPath = resolve(targetDir, `main.${ext}`);
   const pkgPath = resolve(targetDir, "package.json");
-
-  if (!existsSync(pkgPath)) {
-    throw new Error(`Scaffold verification failed: package.json missing at ${pkgPath}`);
-  }
+  if (!existsSync(pkgPath)) throw new Error(`Scaffold verification failed: package.json missing at ${pkgPath}`);
   let pkg: Record<string, unknown>;
   try {
     pkg = JSON.parse(readFileSync(pkgPath, "utf-8")) as Record<string, unknown>;
   } catch (err) {
-    throw new Error(`Scaffold verification failed: package.json is invalid JSON`, { cause: err });
+    throw new Error("Scaffold verification failed: package.json is invalid JSON", { cause: err });
   }
   const deps = pkg.dependencies as Record<string, string> | undefined;
-  if (!deps?.cinecode) {
-    throw new Error(`Scaffold verification failed: package.json does not declare cinecode dependency`);
-  }
-  if (!existsSync(manifestPath)) {
-    throw new Error(`Scaffold verification failed: entry file missing at ${manifestPath}`);
-  }
-  const manifestContent = readFileSync(manifestPath, "utf-8");
-  if (!manifestContent.includes("compose")) {
+  if (!deps?.cinecode) throw new Error("Scaffold verification failed: package.json does not declare cinecode dependency");
+  if (!existsSync(manifestPath)) throw new Error(`Scaffold verification failed: entry file missing at ${manifestPath}`);
+  if (!readFileSync(manifestPath, "utf-8").includes("compose")) {
     throw new Error(`Scaffold verification failed: entry at ${manifestPath} does not use compose()`);
   }
-
-  const expectedFiles = [
-    "media/.gitkeep",
-    "output/.gitkeep",
-    "AGENTS.md",
-    "README.md",
-    ".gitignore",
-  ];
+  const expectedFiles = ["media/.gitkeep", "output/.gitkeep", "AGENTS.md", "README.md", ".gitignore"];
   for (const rel of expectedFiles) {
     const full = resolve(targetDir, rel);
-    if (!existsSync(full)) {
-      throw new Error(`Scaffold verification failed: expected file missing at ${full}`);
-    }
+    if (!existsSync(full)) throw new Error(`Scaffold verification failed: expected file missing at ${full}`);
   }
-
   if (verbose) {
-    for (const rel of [`main.${ext}`, "package.json", ...expectedFiles]) {
-      console.log(`  verified ${rel}`);
-    }
+    for (const rel of [`main.${ext}`, "package.json", ...expectedFiles]) console.log(`  verified ${rel}`);
     console.log("Scaffold post-verification passed.");
   }
 }
 
 export async function scaffoldCommand(options: ScaffoldOptions): Promise<void> {
   const { targetDir, dryRun, verbose, pm, localLink } = options;
-
-  const dep = resolveCinecodeDep(localLink);
-  console.log(`Resolved dependency: cinecode@${dep}`);
-
+  console.log(`Resolved dependency: cinecode@${resolveCinecodeDep(localLink)}`);
   const blocking = await checkTargetDir(targetDir, options.force);
   if (blocking.length > 0 && options.force && verbose) {
     console.log(`Proceeding with --force. Existing files preserved: ${blocking.join(", ")}`);
   }
 
   const plan = generateScaffoldPlan(options);
-
   if (dryRun) {
-    console.log("Dry run - would create:");
-    console.log("");
-    for (const file of plan.files) {
-      console.log(`  write ${relative(process.cwd(), file.path)}`);
-    }
-    if (plan.gitInit) {
-      console.log("  git init");
-    }
+    console.log("Dry run - would create:\n");
+    for (const file of plan.files) console.log(`  write ${relative(process.cwd(), file.path)}`);
+    if (plan.gitInit) console.log("  git init");
     if (plan.gitignoreEntries.length > 0) {
       console.log("  .gitignore entries:");
-      for (const entry of plan.gitignoreEntries) {
-        console.log(`    ${entry}`);
-      }
+      for (const entry of plan.gitignoreEntries) console.log(`    ${entry}`);
     }
+    if (options.installBinaries) console.log("  run cinecode doctor --install-binaries");
     console.log("");
     return;
   }
 
   await executePlan(plan, options);
   await verifyScaffold(targetDir, options.language, verbose);
-
-  if (options.skipInstall === true) {
-    printNextSteps(targetDir, pm);
-    return;
+  if (options.skipInstall !== true) {
+    await installDependencies(targetDir, pm, verbose);
   }
-
-  await installDependencies(targetDir, pm, verbose);
+  if (options.installBinaries) {
+    await installProjectBinariesPostInstall(targetDir, verbose);
+  }
   printNextSteps(targetDir, pm);
 }
 
 export function createScaffoldCommand(): Command {
-  const cmd = new Command("create-cinecode")
+  return new Command("create-cinecode")
     .description("Create a new Cinecode project")
     .version(CREATE_CINECODE_VERSION)
     .argument("<directory>", "Target directory")
     .option("--ts", "Use TypeScript (skips the language prompt)", false)
     .option("--js", "Use JavaScript (skips the language prompt)", false)
     .option("-n, --name <name>", "Project package name (slugified)")
-    .option("-t, --template <name>", `Template directory (${availableTemplates().join(", ")})`)
+    .option("-t, --template <name>", `Template preset (${availableTemplates().join(", ")})`)
     .option("--fps <number>", "Frames per second", "30")
     .option("--resolution <WxH>", "Resolution geometry, e.g. 1920x1080", "1920x1080")
+    .option("--pm <pm>", "Package manager: pnpm, npm, bun")
+    .option("--install-binaries", "Install verified binaries into .cinecode/bin after scaffold", false)
     .option("--no-git", "Skip git initialization")
     .option("--local-link", "Use local workspace dependency for development", false)
     .option("--skip-install", "Skip dependency installation", false)
     .option("-f, --force", "Proceed even if directory is not empty", false)
     .option("--dry-run", "Print plan without writing files", false)
     .option("-v, --verbose", "Verbose output", false)
-    .action(
-      async (
-        directory: string,
-        opts: {
-          ts?: boolean;
-          js?: boolean;
-          name?: string;
-          template?: string;
-          fps?: string;
-          resolution?: string;
-          git?: boolean;
-          localLink?: boolean;
-          force?: boolean;
-          dryRun?: boolean;
-          verbose?: boolean;
-          skipInstall?: boolean;
-        },
-      ) => {
-        const targetDir = resolve(directory);
-
-        if (opts.ts && opts.js) {
-          console.error("Conflicting flags: --ts and --js cannot be used together.");
+    .action(async (directory: string, opts: Record<string, unknown>) => {
+      const targetDir = resolve(directory);
+      if (opts.ts && opts.js) {
+        console.error("Conflicting flags: --ts and --js cannot be used together.");
+        process.exitCode = 2;
+        return;
+      }
+      const template = opts.template as string | undefined;
+      if (template !== undefined) {
+        if (!availableTemplates().includes(template)) {
+          console.error(`Unknown template "${template}". Available: ${availableTemplates().join(", ")}`);
           process.exitCode = 2;
           return;
         }
-        let language: Language | undefined;
-        if (opts.ts) language = "typescript";
-        if (opts.js) language = "javascript";
-
-        if (opts.template !== undefined) {
-          if (!availableTemplates().includes(opts.template)) {
-            console.error(`Unknown template "${opts.template}". Available: ${availableTemplates().join(", ")}`);
-            process.exitCode = 2;
-            return;
-          }
-          if (opts.template === "javascript" && opts.ts) {
-            console.error("Conflicting flags: --ts and template \"javascript\" cannot be used together.");
-            process.exitCode = 2;
-            return;
-          }
-          if (opts.template !== "javascript" && opts.js) {
-            console.error(`Conflicting flags: --js and template "${opts.template}" cannot be used together.`);
-            process.exitCode = 2;
-            return;
-          }
-          language = opts.template === "javascript" ? "javascript" : "typescript";
-        }
-
-        if (!language) {
-          language = await selectLanguage();
-        }
-
-        let projectName: string | undefined;
-        try {
-          projectName = opts.name !== undefined ? slugifyPackageName(opts.name) : undefined;
-        } catch (err) {
-          console.error((err as Error).message);
+        if (template === "javascript" && opts.ts) {
+          console.error('Conflicting flags: --ts and template "javascript" cannot be used together.');
           process.exitCode = 2;
           return;
         }
-
-        const fpsInput = opts.fps ?? "30";
-        const fps = parseInt(fpsInput, 10);
-        if (isNaN(fps) || fps < 1 || fps > 240) {
-          console.error("FPS must be a number between 1 and 240");
-          process.exit(1);
+        if (template === "typescript" && opts.js) {
+          console.error('Conflicting flags: --js and template "typescript" cannot be used together.');
+          process.exitCode = 2;
+          return;
         }
+      }
 
-        const resolution = opts.resolution ?? "1920x1080";
-        const resMatch = resolution.match(/^(\d+)x(\d+)$/);
-        if (!resMatch) {
-          console.error('Resolution must be in format "WIDTHxHEIGHT" (e.g., 1920x1080)');
-          process.exit(1);
-        }
+      let language: Language | undefined = opts.ts ? "typescript" : opts.js ? "javascript" : undefined;
+      if (!language) {
+        if (template === "javascript") language = "javascript";
+        else if (template === "typescript" || isPresetTemplate(template)) language = "typescript";
+        else language = await selectLanguage();
+      }
 
-        const pm = detectPackageManager();
+      let projectName: string | undefined;
+      try {
+        projectName = typeof opts.name === "string" ? slugifyPackageName(opts.name) : undefined;
+      } catch (err) {
+        console.error((err as Error).message);
+        process.exitCode = 2;
+        return;
+      }
 
-        await scaffoldCommand({
-          targetDir,
-          language,
-          name: projectName,
-          template: opts.template,
-          fps,
-          resolution,
-          noGit: opts.git === false,
-          localLink: opts.localLink ?? false,
-          force: opts.force ?? false,
-          dryRun: opts.dryRun ?? false,
-          verbose: opts.verbose ?? false,
-          skipInstall: opts.skipInstall ?? false,
-          pm,
-        });
-      },
-    );
+      const fps = parseInt(String(opts.fps ?? "30"), 10);
+      if (Number.isNaN(fps) || fps < 1 || fps > 240) {
+        console.error("FPS must be a number between 1 and 240");
+        process.exit(1);
+      }
+      const resolution = String(opts.resolution ?? "1920x1080");
+      if (!/^(\d+)x(\d+)$/.test(resolution)) {
+        console.error('Resolution must be in format "WIDTHxHEIGHT" (e.g., 1920x1080)');
+        process.exit(1);
+      }
 
-  return cmd;
+      const requestedPm = opts.pm as string | undefined;
+      if (requestedPm !== undefined && !(VALID_PMS as readonly string[]).includes(requestedPm)) {
+        console.error(`Unknown package manager "${requestedPm}". Expected: pnpm, npm, bun.`);
+        process.exitCode = 2;
+        return;
+      }
+      const pm = (requestedPm as PackageManager | undefined) ?? detectPackageManager();
+
+      await scaffoldCommand({
+        targetDir,
+        language,
+        name: projectName,
+        template,
+        fps,
+        resolution,
+        noGit: opts.git === false,
+        localLink: Boolean(opts.localLink),
+        force: Boolean(opts.force),
+        dryRun: Boolean(opts.dryRun),
+        verbose: Boolean(opts.verbose),
+        skipInstall: Boolean(opts.skipInstall),
+        installBinaries: Boolean(opts.installBinaries),
+        pm,
+      });
+    });
 }
-

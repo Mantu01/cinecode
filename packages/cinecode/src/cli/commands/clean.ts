@@ -1,5 +1,5 @@
 import { readdir, rm, stat } from "node:fs/promises";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { pc } from "../output/palette.js";
 import prompts from "prompts";
 import { loadProjectContext } from "../resolve/project-context.js";
@@ -13,6 +13,7 @@ import type { PreflightContext } from "../gate/preflight.js";
 export interface CleanOptions {
   cache?: boolean;
   output?: boolean;
+  tmp?: boolean;
   prune?: boolean;
   all?: boolean;
   yes?: boolean;
@@ -69,24 +70,27 @@ function formatSize(bytes: number): string {
 export async function cleanCommand(options: CleanOptions = {}, context?: PreflightContext): Promise<void> {
   const cleanCache = options.cache === true || options.all === true;
   const cleanOutput = options.output === true || options.all === true;
+  const cleanTmp = options.tmp === true && !cleanCache;
   const pruneCache = options.prune === true || options.pruneStaleDays !== undefined || options.deleteOrphans === true;
 
-  if (!cleanCache && !cleanOutput && !pruneCache) {
+  if (!cleanCache && !cleanOutput && !cleanTmp && !pruneCache) {
     throw createError(
       ErrorCode.CC0001,
-      { reason: "Nothing to clean. Specify at least one target: --cache, --output, --prune, or --all." },
-      { fixHint: "Run `cinecode clean --cache`, `cinecode clean --output`, `cinecode clean --prune`, or `cinecode clean --all`." },
+      { reason: "Nothing to clean. Specify at least one target: --cache, --tmp, --output, --prune, or --all." },
+      { fixHint: "Run `cinecode clean --cache`, `cinecode clean --tmp`, `cinecode clean --output`, `cinecode clean --prune`, or `cinecode clean --all`." },
     );
   }
 
   const ctx = context ?? (await loadProjectContext({ root: options.root, config: options.config, allowStandalone: true }));
   const resolvedCacheDir = resolve(ctx.roots.cache);
+  const resolvedTmpDir = join(resolvedCacheDir, "tmp");
   const resolvedOutputDir = resolve(ctx.roots.output);
 
   // Spool sweep is safe and idempotent
   const spools = sweepSpools(resolvedCacheDir);
 
   const cacheTargets: TargetFileInfo[] = [];
+  const tmpTargets: TargetFileInfo[] = [];
   const outputTargets: TargetFileInfo[] = [];
 
   if (options.pruneStaleDays !== undefined && (!Number.isInteger(options.pruneStaleDays) || options.pruneStaleDays <= 0)) {
@@ -97,13 +101,19 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
   if (cleanCache) {
     const files = await collectFilesRecursively(resolvedCacheDir);
     cacheTargets.push(...files);
-  } else if (pruneCache) {
-    prunePlan = await collectFrameCacheGarbage({
-      cacheDir: resolvedCacheDir,
-      maxAgeDays: options.pruneStaleDays,
-      deleteOrphans: options.deleteOrphans === true,
-      dryRun: true,
-    });
+  } else {
+    if (cleanTmp) {
+      const files = await collectFilesRecursively(resolvedTmpDir);
+      tmpTargets.push(...files);
+    }
+    if (pruneCache) {
+      prunePlan = await collectFrameCacheGarbage({
+        cacheDir: resolvedCacheDir,
+        maxAgeDays: options.pruneStaleDays,
+        deleteOrphans: options.deleteOrphans === true,
+        dryRun: true,
+      });
+    }
   }
 
   if (cleanOutput) {
@@ -112,7 +122,7 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
   }
 
   // Safety invariant: Ensure no targets are outside their respective roots
-  for (const t of cacheTargets) {
+  for (const t of [...cacheTargets, ...tmpTargets]) {
     const resolved = resolve(t.path);
     if (!resolved.startsWith(resolvedCacheDir)) {
       throw createError(ErrorCode.CC1003, {
@@ -129,13 +139,14 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
     }
   }
 
-  const allTargets = [...cacheTargets, ...outputTargets];
+  const allTargets = [...cacheTargets, ...tmpTargets, ...outputTargets];
   const totalBytes = allTargets.reduce((sum, t) => sum + t.size, 0);
   const pruneFiles = prunePlan ? prunePlan.removedIndexes + prunePlan.removedObjects + prunePlan.removedOrphans : 0;
   const pruneBytes = prunePlan ? prunePlan.removedBytes + prunePlan.orphanBytes : 0;
 
   const summary = [
     ...(cleanCache ? [{ name: "cache", path: resolvedCacheDir, files: cacheTargets.length, size: cacheTargets.reduce((s, t) => s + t.size, 0) }] : []),
+    ...(cleanTmp ? [{ name: "tmp", path: resolvedTmpDir, files: tmpTargets.length, size: tmpTargets.reduce((s, t) => s + t.size, 0) }] : []),
     ...(cleanOutput ? [{ name: "output", path: resolvedOutputDir, files: outputTargets.length, size: outputTargets.reduce((s, t) => s + t.size, 0) }] : []),
     ...(prunePlan ? [{ name: "prune", path: resolvedCacheDir, files: pruneFiles, size: pruneBytes }] : []),
   ];
@@ -209,14 +220,16 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
   // Perform deletion
   const deleted: string[] = [];
 
-  for (const t of cacheTargets) {
+  for (const t of [...cacheTargets, ...tmpTargets]) {
     try {
       await rm(t.path, { force: true });
       deleted.push(t.path);
-    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
-      // Note: Continue removing remaining targets
+      // Note: continue removing remaining targets
     }
+  }
+  if (cleanTmp) {
+    await rm(resolvedTmpDir, { recursive: true, force: true }).catch(() => undefined);
   }
 
   const pruned = prunePlan
@@ -238,7 +251,8 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
     }
   }
 
-  const cacheDeleted = deleted.filter((p) => p.startsWith(resolvedCacheDir));
+  const cacheDeleted = deleted.filter((p) => p.startsWith(resolvedCacheDir) && !p.startsWith(resolvedTmpDir));
+  const tmpDeleted = deleted.filter((p) => p.startsWith(resolvedTmpDir));
   const outputDeleted = deleted.filter((p) => p.startsWith(resolvedOutputDir));
 
   runReport.result({
@@ -247,6 +261,11 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
       files: cacheDeleted.length,
       bytes: cacheTargets.reduce((s, t) => s + t.size, 0),
       removedFiles: cacheDeleted,
+    },
+    tmp: {
+      files: tmpDeleted.length,
+      bytes: tmpTargets.reduce((s, t) => s + t.size, 0),
+      removedFiles: tmpDeleted,
     },
     output: {
       files: outputDeleted.length,
@@ -271,6 +290,9 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
   if (!runReport.isMachine()) {
     if (cleanCache) {
       runReport.diagnostic(pc.green(`✔ Removed ${cacheTargets.length} file(s) from cache (${formatSize(cacheTargets.reduce((s, t) => s + t.size, 0))})`));
+    }
+    if (cleanTmp) {
+      runReport.diagnostic(pc.green(`✔ Removed ${tmpTargets.length} file(s) from temp cache (${formatSize(tmpTargets.reduce((s, t) => s + t.size, 0))})`));
     }
     if (pruned) {
       runReport.diagnostic(pc.green(`✔ Pruned ${pruned.removedIndexes} index file(s), ${pruned.removedObjects} object(s), ${pruned.removedOrphans} orphan(s) (${formatSize(pruned.removedBytes + pruned.orphanBytes)})`));

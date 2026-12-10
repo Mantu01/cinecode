@@ -3,7 +3,7 @@ import { chmodSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { assertBuildOutput } from "../../../scripts/assert-output.mjs";
+import { assertBuildOutput } from "./assert-output.mjs";
 import { compareTemplates, writeTemplates } from "./generate-templates.mjs";
 
 const pkgDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");

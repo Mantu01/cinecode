@@ -39,30 +39,14 @@ import {
 const DIRTY_RECT_AREA_LIMIT = 0.6;
 
 export {
-  getRendererCacheStats,
-  createRenderSession,
-  getLiveSessionCount,
-  resetLiveSessionCount,
-  compositionConversion,
-  setDisableLocalVideoDecode,
-  setMediaCacheForRenderer,
-  hasVideoFrameCached,
-  storeRemoteVideoFrame,
-  getMediaCacheForRenderer,
-  videoFrameRefsFor,
-  primeVideoFramesForRange,
-  clipCoverageIssues,
-  REJECTED_CLIP_TYPES,
-  SUPPORTED_VISUAL_CLIP_TYPES,
+  getRendererCacheStats, createRenderSession, getLiveSessionCount, resetLiveSessionCount,
+  compositionConversion, setDisableLocalVideoDecode, setMediaCacheForRenderer,
+  hasVideoFrameCached, storeRemoteVideoFrame, getMediaCacheForRenderer,
+  videoFrameRefsFor, primeVideoFramesForRange, clipCoverageIssues,
+  REJECTED_CLIP_TYPES, SUPPORTED_VISUAL_CLIP_TYPES,
 };
 
-export type {
-  RenderSession,
-  RenderContext,
-  RenderResult,
-  RenderFrameOptions,
-  VideoFrameRef,
-};
+export type { RenderSession, RenderContext, RenderResult, RenderFrameOptions, VideoFrameRef };
 export type RenderSessionState = RenderSession;
 
 export function clearRendererCaches(session?: RenderSession): void {

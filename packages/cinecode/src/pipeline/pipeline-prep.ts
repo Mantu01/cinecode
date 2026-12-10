@@ -143,7 +143,7 @@ export async function preparePipeline(
   const hasAudioTracks = composition.rootTimeline.tracks.some((track) => track.kind === "audio");
   const forceAudio = options.forceAudio === true || (options as { withAudio?: boolean }).withAudio === true;
   const audioPlan = resolveAudioPlan(format, options.audioCodec);
-  if ((forceAudio || options.audioCodec !== undefined) && audioPlan === null) {
+  if ((forceAudio || options.audioCodec !== undefined) && audioPlan === null && plan.strategy !== "audio") {
     throw createError(ErrorCode.CC1008, {
       format: requestedFormat ?? "mp4",
       supported: STREAM_FORMATS.filter((f) => OUTPUT_PLANS[f].audio !== undefined).join(", "),
@@ -164,7 +164,7 @@ export async function preparePipeline(
           containerFormat: audioPlan.muxer,
         })
       : null;
-  if (audioPlan === null && hasAudioTracks) {
+  if (audioPlan === null && hasAudioTracks && plan.strategy !== "audio" && plan.strategy !== "story") {
     recordDegradation({
       code: ErrorCode.CC4005,
       what: "audio tracks ignored by this output format",

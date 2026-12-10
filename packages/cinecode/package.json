@@ -34,6 +34,10 @@
       "types": "./dist/esm/index.d.ts",
       "import": "./dist/esm/index.js"
     },
+    "./loader-preload": {
+      "types": "./dist/esm/loader/preload.d.ts",
+      "import": "./dist/esm/loader/preload.js"
+    },
     "./cli/main.js": {
       "types": "./dist/esm/cli/main.d.ts",
       "import": "./dist/esm/cli/main.js"
@@ -83,6 +87,7 @@
     "provenance": true
   },
   "files": [
+    "assets/",
     "dist/",
     "cinecode.schema.json",
     "cinecode.air.schema.json",
@@ -95,7 +100,7 @@
   "scripts": {
     "build": "node ./scripts/build.mjs",
     "build:test": "node ./scripts/ensure-version.mjs && tsc -p tsconfig.test.json",
-    "test": "npm run build:test && node ../../scripts/run-tests.mjs",
+    "test": "npm run build:test && node ./scripts/run-tests.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint src"
   },
@@ -111,15 +116,6 @@
     "svg-parser": "^2.1.0",
     "svgo": "^4.1.0",
     "zod": "^4.6.7"
-  },
-  "optionalDependencies": {
-    "@cinecode/ffmpeg-darwin-arm64": "workspace:*",
-    "@cinecode/ffmpeg-darwin-x64": "workspace:*",
-    "@cinecode/ffmpeg-linux-arm64": "workspace:*",
-    "@cinecode/ffmpeg-linux-x64": "workspace:*",
-    "@cinecode/ffmpeg-win32-x64": "workspace:*",
-    "@cinecode/fonts-core": "workspace:*",
-    "@cinecode/fonts-cjk": "workspace:*"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",

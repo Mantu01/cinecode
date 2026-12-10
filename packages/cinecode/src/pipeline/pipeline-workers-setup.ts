@@ -5,6 +5,7 @@ import { createInProcessFrameManager } from "./in-process-manager.js";
 import type { SharedDecodeService } from "../media/decode-service.js";
 import type { PluginRegistry } from "../plugin/registry.js";
 import type { ExtensionDescriptor } from "../plugin/descriptor.js";
+import { hasNonSerializableCanvasHooks } from "../renderer/clip-canvas.js";
 
 export function createPipelineWorkerManager(params: {
   readonly inProcess: boolean;
@@ -128,7 +129,8 @@ export function createPipelineWorkerManager(params: {
     },
   };
 
-  return inProcess
+  const runInProcess = inProcess || hasNonSerializableCanvasHooks(processedComposition);
+  return runInProcess
     ? createInProcessFrameManager(workerManagerOptions)
     : createWorkerManager(workerManagerOptions);
 }

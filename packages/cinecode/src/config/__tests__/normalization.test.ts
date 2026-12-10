@@ -72,6 +72,7 @@ const FULL: Record<string, unknown> = {
   pluginPrecedence: ["x"],
   autoDiscoverPlugins: false,
   ignorePatterns: ["**/*.tmp"],
+  agentRules: false,
 };
 
 function segments(path: string, index = 0): string[] {

@@ -25,7 +25,7 @@ async function updateInvocationState(patch: { verbose?: boolean; noColor?: boole
 import { preParseArgs } from "./parse/option-parser.js";
 
 /** Single source for the global options every command exposes. */
-const GLOBAL_OPTIONS: ReadonlyArray<readonly [string, string]> = [
+export const GLOBAL_OPTIONS: ReadonlyArray<readonly [string, string]> = [
   ["--root <dir>", "Project root directory"],
   ["--config <path>", "Config file path"],
   ["--json", "Emit machine-readable output"],

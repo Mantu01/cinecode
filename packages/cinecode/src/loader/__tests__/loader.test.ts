@@ -48,16 +48,18 @@ test("rejects non-erasable TypeScript syntax with the authoring rule", async () 
   }
 });
 
-test("rejects a relative import without a file extension", async () => {
+test("loads extensionless relative TypeScript imports and rejects truly missing ones", async () => {
   const dir = fixture({
     "config.ts": "import { theme } from './theme';\nexport default { theme };\n",
     "theme.ts": "export const theme = 'dark';\n",
+    "broken.ts": "import { nope } from './missing-helper';\nexport default { nope };\n",
   });
   try {
-    await assert.rejects(loadUserModule(join(dir, "config.ts"), dir), (error: unknown) => {
+    assert.deepEqual(await loadUserModule(join(dir, "config.ts"), dir), { theme: "dark" });
+    await assert.rejects(loadUserModule(join(dir, "broken.ts"), dir), (error: unknown) => {
       assert.ok(error instanceof UserModuleError);
       assert.equal(error.code, "USER_MODULE_IMPORT_NOT_FOUND");
-      assert.match(error.message, /name the file extension/);
+      assert.match(error.message, /missing-helper/);
       return true;
     });
   } finally {

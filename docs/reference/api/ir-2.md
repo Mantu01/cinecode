@@ -1,0 +1,71 @@
+---
+id: reference-api-ir-2
+title: cinecode/ir (2/2)
+description: API exports shard 2 for cinecode/ir.
+kind: reference
+contract:
+  type: api
+  target: ./ir
+stability: stable
+since: "1.0.0"
+deprecated: false
+replaced_by: null
+token_budget: 1500
+related:
+  - reference/api/ir.md
+---
+
+# `cinecode/ir` (Part 2/2)
+
+Shard 2 of 2 for `cinecode/ir`.
+
+<!-- GENERATED:START id="exports" -->
+| Symbol | Kind | Signature |
+| --- | --- | --- |
+| `AirSizeSchema` | const | `z.ZodUnion<readonly [z.ZodString, z.ZodTuple<[z.ZodNumber...` |
+| `AirSolidClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"solid">; color: z.ZodUn...` |
+| `AirSoundClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"sound">; ref: z.ZodStri...` |
+| `AirStickerClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"sticker">; emoji: z.Zod...` |
+| `AirSubtitleClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"subtitle">; src: z.ZodO...` |
+| `AirSvgClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"svg">; src: z.ZodOption...` |
+| `AirText3dClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"text3d">; text: z.ZodOp...` |
+| `AirTextClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"text">; text: z.ZodStri...` |
+| `AirTimeValue` | type | `string \| number` |
+| `AirTimeValueSchema` | const | `z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>` |
+| `AirTrack` | type | `{ id: string; clips: ({ type: "text"; text: string; fontS...` |
+| `AirTrackSchema` | const | `z.ZodObject<{ id: z.ZodString; kind: z.ZodOptional<z.ZodE...` |
+| `AirTransitionMarkerSchema` | const | `z.ZodObject<{ name: z.ZodString; duration: z.ZodUnion<rea...` |
+| `AirTransitionNode` | type | `{ type: "transition"; name: string; duration?: string \| n...` |
+| `AirTransitionNodeSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"transition">; name: z.Z...` |
+| `AirTtsClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"tts">; text: z.ZodStrin...` |
+| `AirUnitValueSchema` | const | `z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>` |
+| `AirVideoClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"video">; src: z.ZodStri...` |
+| `BaseNodeProps` | const | `{ id: z.ZodOptional<z.ZodString>; at: z.ZodOptional<z.Zod...` |
+| `canonicalizeAir` | function | `(air: AirDocument): string` |
+| `compileAir` | function | `(air: AirDocument): Composition` |
+| `computeReadingTimeSeconds` | function | `(text: string, options?: { readonly readingWpm?: number; ...` |
+| `ContentMeasurer` | interface | `ContentMeasurer` |
+| `countReadableWords` | function | `(text: string, lang?: string): number` |
+| `DEFAULT_DECLICK_FADE_SEC` | const | `0.01` |
+| `defaultContentMeasurer` | const | `ContentMeasurer` |
+| `generateAirSchemaJson` | function | `(): string` |
+| `irHash` | function | `(air: AirDocument): string` |
+| `lowerAir` | function | `(air: AirDocument): Composition` |
+| `parseAir` | function | `(input: unknown): ParseAirResult` |
+| `ParseAirResult` | type | `ParseAirResult` |
+| `planAudioSidechains` | function | `(air: AirDocument): SidechainConfig[]` |
+| `resolveAssets` | const | `(air: AirDocument): AirDocument` |
+| `resolveAudio` | const | `(air: AirDocument): AirDocument` |
+| `resolveAudioPass` | function | `(air: AirDocument): AirDocument` |
+| `resolveEdits` | const | `(air: AirDocument): AirDocument` |
+| `resolveEditsPass` | function | `(air: AirDocument): AirDocument` |
+| `resolveLayout` | const | `(air: AirDocument): AirDocument` |
+| `resolveLayoutPass` | function | `(air: AirDocument, measurer?: ContentMeasurer): AirDocument` |
+| `resolveTime` | const | `(air: AirDocument): AirDocument` |
+| `resolveTimePass` | function | `(air: AirDocument, ctx?: TimeResolveContext): AirDocument` |
+| `resolveTransitions` | const | `(air: AirDocument): AirDocument` |
+| `resolveTransitionsPass` | function | `(air: AirDocument): AirDocument` |
+| `resolveUnits` | const | `(air: AirDocument): AirDocument` |
+| `resolveUnitsPass` | function | `(air: AirDocument): AirDocument` |
+| `TimeResolveContext` | interface | `TimeResolveContext` |
+<!-- GENERATED:END -->

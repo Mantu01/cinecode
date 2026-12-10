@@ -9,15 +9,19 @@ This package incorporates material from the following third-party software and d
   - Source: https://github.com/Mantu01/cinecode/tree/main/ffmpeg
   - Description: Prebuilt FFmpeg and FFprobe binaries for supported platforms (`win32-x64`, `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`), distributed as separate programs with `LICENSE.md`, `BUILD_INFO.json`, and `SOURCE_OFFER.md`.
 
-## Bundled Font Packs
+## Bundled Fonts
 
-- **@cinecode/fonts-core** (1.0.0)
-  - License: OFL-1.1
-  - Fonts: 4 bundled Noto font face(s)
+- **JetBrains Mono** (2.305)
+  - License: OFL-1.1 (SIL Open Font License 1.1)
+  - Copyright: Copyright 2020 The JetBrains Mono Project Authors
+  - Source: https://github.com/JetBrains/JetBrainsMono
+  - Bundled Faces: `assets/fonts/JetBrainsMono-Regular.ttf`, `assets/fonts/JetBrainsMono-Bold.ttf`
 
-- **@cinecode/fonts-cjk** (1.0.0)
-  - License: OFL-1.1
-  - Fonts: 0 bundled Noto font face(s)
+- **Space Grotesk** (2.000)
+  - License: OFL-1.1 (SIL Open Font License 1.1)
+  - Copyright: Copyright 2020 The Space Grotesk Project Authors
+  - Source: https://github.com/floriankarsten/space-grotesk
+  - Bundled Faces: `assets/fonts/SpaceGrotesk-Medium.ttf`, `assets/fonts/SpaceGrotesk-SemiBold.ttf`, `assets/fonts/SpaceGrotesk-Bold.ttf`
 
 ## Runtime Dependencies
 

@@ -1,6 +1,24 @@
-import { Command, Option } from "commander";
+import { Command, Help, Option } from "commander";
 import { validateNumericBounds } from "../parse/option-parser.js";
-import type { CommandSpec } from "./types.js";
+import type { CommandSpec, OptionGroup } from "./types.js";
+
+const GLOBAL_LONG_FLAGS = new Set([
+  "--root",
+  "--config",
+  "--json",
+  "--no-color",
+  "--verbose",
+  "--quiet",
+  "--log-level",
+  "--events",
+  "--set",
+  "--licence",
+  "--help",
+]);
+
+function groupHeading(group: OptionGroup): string {
+  return `${group} Options:`;
+}
 
 function defaultLabel(option: Option): string {
   if (option.defaultValue !== undefined) return JSON.stringify(option.defaultValue);
@@ -9,7 +27,39 @@ function defaultLabel(option: Option): string {
   return "unset";
 }
 
+function applyOptionGroups(command: Command, spec: CommandSpec): void {
+  const byFlags = new Map<string, OptionGroup>();
+  const byName = new Map<string, OptionGroup>();
+  for (const opt of spec.options) {
+    if (!opt.group) continue;
+    byFlags.set(opt.flags, opt.group);
+    byName.set(opt.name, opt.group);
+  }
+  for (const option of command.options) {
+    const matched = byFlags.get(option.flags) ?? byName.get(option.attributeName());
+    if (matched) {
+      option.helpGroup(groupHeading(matched));
+    } else if (!option.helpGroupHeading && option.long && GLOBAL_LONG_FLAGS.has(option.long)) {
+      option.helpGroup(groupHeading("Global"));
+    }
+  }
+  command.configureHelp({
+    visibleOptions(cmd) {
+      const visible = Help.prototype.visibleOptions.call(this, cmd);
+      for (const option of visible) {
+        if (!option.helpGroupHeading && (option.long === "--help" || option.short === "-h")) {
+          option.helpGroup(groupHeading("Global"));
+        }
+      }
+      return visible;
+    },
+  });
+}
+
 export function attachCommandHelp(command: Command, specOrExample: CommandSpec | string): void {
+  if (typeof specOrExample === "object") {
+    applyOptionGroups(command, specOrExample);
+  }
   const defaults = command.options
     .map((option) => `  ${option.flags.padEnd(42)} ${defaultLabel(option)}`)
     .join("\n");
@@ -62,6 +112,9 @@ export function buildCommanderCommand(
     option.attributeName = () => opt.name;
     if (opt.flags.startsWith("--no-")) {
       option.negate = false;
+    }
+    if (opt.group) {
+      option.helpGroup(groupHeading(opt.group));
     }
     if (opt.choices && opt.choices.length > 0 && opt.name !== "format") {
       option.choices(opt.choices);

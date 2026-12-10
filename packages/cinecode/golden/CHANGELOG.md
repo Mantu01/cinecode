@@ -1,0 +1,27 @@
+# Golden Frame Changelog
+
+- rect-solid: Phase 12 baseline golden corpus
+- rect-positioned: Phase 12 baseline golden corpus
+- ellipse-solid: Phase 12 baseline golden corpus
+- rounded-rect: Phase 12 baseline golden corpus
+- shape-stroke: Phase 12 baseline golden corpus
+- shape-shadow: Phase 12 baseline golden corpus
+- gradient-linear: Phase 12 baseline golden corpus
+- gradient-radial: Phase 12 baseline golden corpus
+- opacity-25: Phase 12 baseline golden corpus
+- opacity-50: Phase 12 baseline golden corpus
+- opacity-100: Phase 12 baseline golden corpus
+- blend-multiply: Phase 12 baseline golden corpus
+- blend-screen: Phase 12 baseline golden corpus
+- blend-overlay: Phase 12 baseline golden corpus
+- alpha-composite: Phase 12 baseline golden corpus
+- group-transformed: Phase 12 baseline golden corpus
+- transition-midpoint: Phase 12 baseline golden corpus
+- circle-ring: Phase 12 baseline golden corpus
+- polygon-star: Phase 12 baseline golden corpus
+- background-gradient: Phase 12 baseline golden corpus
+- layered-scene-multi: Phase 12 baseline golden corpus
+- blur-soft: Phase 12 baseline golden corpus
+- text-latin-heading: Phase 12 baseline golden corpus
+- text-latin-styled: Phase 12 baseline golden corpus
+- image-contained: Phase 12 baseline golden corpus

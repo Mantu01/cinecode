@@ -10,6 +10,7 @@ import { createTextStyle3d } from "../text-3d/material.js";
 import { renderTextMesh } from "../text-3d/render.js";
 import { evictOldest, evictOldestWithDispose } from "./pool.js";
 import { type RenderSession, getFallbackSession } from "./session.js";
+import type { PreviewCameraState } from "./preview-engine.js";
 import type { RenderContext } from "./engine-types.js";
 
 const SKYBOX_CACHE_MAX = 8;
@@ -72,28 +73,61 @@ export async function drawModel3dClip(
   const { composition } = context;
   const { Model3dRenderer } = await import("../model-3d/renderer.js");
   const cache = context.session.model3dRendererCache;
-  const key = model3dCacheKey(clip.src, clip.materialOverrides);
+  const inlineScene = (clip as { scene3d?: import("../model-3d/scene-builder.js").Scene3dDescriptor }).scene3d;
+  const key = model3dCacheKey(inlineScene ? `scene3d:${inlineScene.name}` : clip.src, clip.materialOverrides);
   let renderer = cache.get(key);
   if (!renderer) {
     evictOldestWithDispose(cache, 8);
     renderer = new Model3dRenderer();
-    await renderer.loadModel(clip.src);
+    if (inlineScene) {
+      renderer.loadScene(inlineScene);
+    } else {
+      await renderer.loadModel(clip.src);
+    }
     cache.set(key, renderer);
   }
 
   const camera = clip.camera;
+  const previewCam = (clip as { previewCamera?: PreviewCameraState }).previewCamera;
+  const baseRadius = (camera?.radius ?? 5) * 2;
+  const zoom = Math.max(0.1, previewCam?.zoom ?? 1);
+  const effectiveRadius = baseRadius / zoom;
+  const theta = previewCam?.orbit?.theta ?? 0;
+  const phi = previewCam?.orbit?.phi ?? 0;
+  const panX = previewCam?.pan?.x ?? 0;
+  const panY = previewCam?.pan?.y ?? 0;
+  const resolvedCamera = previewCam
+    ? {
+        position: [
+          effectiveRadius * Math.sin(theta) * Math.cos(phi) + panX,
+          effectiveRadius * Math.sin(phi) + panY,
+          effectiveRadius * Math.cos(theta) * Math.cos(phi),
+        ],
+        target: [panX, panY, 0],
+      }
+    : camera?.orbit === true
+      ? { position: [0, 0, baseRadius], target: [0, 0, 0] }
+      : camera?.position || camera?.target || camera?.fov !== undefined
+        ? {
+            position: camera.position ? [...camera.position] : undefined,
+            target: camera.target ? [...camera.target] : undefined,
+            up: camera.up ? [...camera.up] : undefined,
+            fov: camera.fov,
+            near: camera.near,
+            far: camera.far,
+          }
+        : undefined;
+
   const environment = await resolveSkyboxTexture(composition, context.session);
   const canvas = await renderer.renderFrame(context.frame, composition.fps, {
     src: clip.src,
     width: clip.width ?? bounds.width,
     height: clip.height ?? bounds.height,
     environment: environment ?? undefined,
-    camera:
-      camera?.orbit === true
-        ? { position: [0, 0, (camera.radius ?? 5) * 2], target: [0, 0, 0] }
-        : undefined,
+    camera: resolvedCamera,
+    backend: previewCam?.backend ?? clip.backend ?? "auto",
     animation:
-      camera?.orbit === true
+      !previewCam && camera?.orbit === true
         ? {
             type: "orbit",
             duration: composition.duration !== undefined ? Number(composition.duration) || 1 : 1,
@@ -125,8 +159,12 @@ export async function drawMultiCameraClip(
   params: ShapeDrawParams,
   context: RenderContext,
 ): Promise<void> {
+  const previewCam = (clip as { previewCamera?: PreviewCameraState }).previewCamera;
+  const effectiveClip = previewCam?.presetId && clip.cameras[previewCam.presetId]
+    ? { ...clip, defaultCameraId: previewCam.presetId, switches: [] }
+    : clip;
   const environment = await resolveSkyboxTexture(context.composition, context.session);
-  const canvas = await renderMultiCameraFrame(clip, context.time, {
+  const canvas = await renderMultiCameraFrame(effectiveClip, context.time, {
     frame: context.frame,
     fps: context.conversion.fpsFloat,
     width: Math.max(1, Math.round(clip.width ?? bounds.width)),

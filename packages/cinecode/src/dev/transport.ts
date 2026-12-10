@@ -147,6 +147,10 @@ export class WebSocketHub {
     return this.clients.size;
   }
 
+  hasClient(id: number): boolean {
+    return this.clients.has(id);
+  }
+
   closeAll(): void {
     for (const client of this.clients.values()) this.closeClient(client);
     this.clients.clear();

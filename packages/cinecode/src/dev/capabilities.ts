@@ -1,0 +1,218 @@
+import { existsSync, readFileSync } from "node:fs";
+import type { Clip, Composition } from "../core/types/index.js";
+import type { ManifestProject } from "../manifest/index.js";
+import type { DevNodeKind, StudioWorkspaceMode } from "./types.js";
+
+export interface StudioCapabilities {
+  readonly workspaces: readonly StudioWorkspaceMode[];
+  readonly primaryMode: StudioWorkspaceMode;
+  readonly clipCountsByType: Readonly<Record<string, number>>;
+  readonly totalClips: number;
+  readonly hasAudio: boolean;
+  readonly has3d: boolean;
+  readonly hasVector: boolean;
+  readonly hasPdf: boolean;
+  readonly hasDataViz: boolean;
+  readonly hasCanvas: boolean;
+  readonly hasVideo: boolean;
+  readonly outputFormats: readonly string[];
+}
+
+export interface NodeClassification {
+  readonly kind: DevNodeKind;
+  readonly manifestKind: "image" | "audio" | "scene" | "timeline";
+  readonly primaryMode: StudioWorkspaceMode;
+  readonly capabilities: StudioCapabilities;
+}
+
+const MARKER_SPECS: ReadonlyArray<readonly [string, string]> = [
+  ["video", "video"], ["image", "image"], ["text", "text"],
+  ["shape", "shape|rect|circle|ellipse|line|polygon|path"], ["solid", "solid"],
+  ["group", "group"], ["scene", "sceneRef"], ["component", "component"],
+  ["audio", "audio"], ["sound", "sound"], ["tts", "tts"],
+  ["model3d", "model3d"], ["svg", "svg"], ["particle", "particle"],
+  ["noise", "noise"], ["audioVisualizer", "audioVisualizer"], ["chromakey", "chromakey"],
+  ["subtitle", "subtitle"], ["dataViz", "dataViz"], ["sticker", "sticker"],
+  ["gradient-mesh", "gradientMesh"], ["meshwarp", "meshWarp"], ["text3d", "text3d"],
+  ["multiCamera", "multiCamera"], ["adjustment", "adjustment"], ["canvas", "canvas"],
+];
+
+const STATIC_CLIP_MARKERS = MARKER_SPECS.map(([type, calls]) => [
+  type,
+  new RegExp(`\\b(?:${calls})\\s*\\(|type\\s*:\\s*["']${type}["']`, "g"),
+] as const);
+
+function collectClipsFromComposition(composition: Composition, counts: Record<string, number>): void {
+  const visitClip = (clip: Clip): void => {
+    counts[clip.type] = (counts[clip.type] ?? 0) + 1;
+    if (clip.type === "group") {
+      for (const child of clip.children) visitClip(child);
+    } else if (clip.type === "scene" && clip.timeline) {
+      for (const tr of clip.timeline.tracks) {
+        for (const nested of tr.clips) visitClip(nested as Clip);
+      }
+    }
+  };
+  for (const track of composition.rootTimeline.tracks) {
+    for (const clip of track.clips) visitClip(clip as Clip);
+  }
+}
+
+function collectStaticSourceHints(filePath: string, counts: Record<string, number>): void {
+  if (!existsSync(filePath)) return;
+  try {
+    const source = readFileSync(filePath, "utf8");
+    for (const [clipType, pattern] of STATIC_CLIP_MARKERS) {
+      pattern.lastIndex = 0;
+      const matches = source.match(pattern);
+      if (matches && matches.length > 0) counts[clipType] = (counts[clipType] ?? 0) + matches.length;
+    }
+  // Note: handled: unreadable or binary source file skips static clip inference
+  } catch {
+    // Note: best-effort static fallback
+  }
+}
+
+export interface CapabilityCountOptions {
+  readonly outputFormats?: readonly string[];
+  readonly hasManifestAudio?: boolean;
+  readonly hasImageEntries?: boolean;
+  readonly hasTimelineEntries?: boolean;
+  readonly defaultPrimary?: StudioWorkspaceMode;
+}
+
+export function buildStudioCapabilitiesFromCounts(
+  counts: Record<string, number>,
+  options: CapabilityCountOptions = {},
+): StudioCapabilities {
+  const outputFormats = [...new Set((options.outputFormats ?? []).filter(Boolean))];
+  const totalClips = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  const c = (type: string): number => counts[type] ?? 0;
+
+  const threeDCount = c("model3d") + c("text3d") + c("multiCamera");
+  const vectorCount = c("svg") + c("shape");
+  const dataCount = c("dataViz");
+  const audioCount = c("audio") + c("sound") + c("tts") + c("audioVisualizer");
+  const videoCount = c("video") + c("chromakey") + c("meshwarp");
+  const has3d = threeDCount > 0;
+  const hasVector = vectorCount > 0;
+  const hasPdf = outputFormats.includes("pdf");
+  const hasDataViz = dataCount > 0;
+  const hasAudio = audioCount > 0 || Boolean(options.hasManifestAudio);
+  const hasCanvas = c("canvas") > 0;
+  const hasVideo = videoCount > 0;
+
+  const otherVisual =
+    c("text") + c("image") + c("solid") + c("particle") + c("noise") +
+    c("subtitle") + c("adjustment") + c("canvas") + c("sticker") + c("gradient-mesh");
+
+  const workspaces: StudioWorkspaceMode[] = [];
+  const addWorkspace = (mode: StudioWorkspaceMode): void => {
+    if (!workspaces.includes(mode)) workspaces.push(mode);
+  };
+  if (hasVideo || options.hasTimelineEntries || otherVisual > 0 || totalClips === 0) addWorkspace("timeline");
+  if (has3d) addWorkspace("3d");
+  if (hasVector || options.hasImageEntries || c("gradient-mesh") > 0 || c("sticker") > 0) addWorkspace("graphic");
+  if (hasPdf) addWorkspace("document");
+  if (hasAudio) addWorkspace("audio");
+  if (hasDataViz) addWorkspace("dataviz");
+  if (workspaces.length === 0) addWorkspace("timeline");
+
+  const nonSpecializedVisual = otherVisual + videoCount;
+  let primaryMode: StudioWorkspaceMode = options.defaultPrimary ?? "timeline";
+  if (hasPdf && !has3d && !hasVideo && !hasDataViz) primaryMode = "document";
+  else if (has3d && threeDCount >= nonSpecializedVisual && threeDCount >= dataCount) primaryMode = "3d";
+  else if (hasDataViz && dataCount >= nonSpecializedVisual) primaryMode = "dataviz";
+  else if (hasVector && nonSpecializedVisual === 0 && !has3d && !hasDataViz) primaryMode = "graphic";
+  else if (options.hasImageEntries && !options.hasTimelineEntries && !hasVideo && !has3d) primaryMode = "graphic";
+  else if (hasAudio && totalClips === audioCount && !options.hasTimelineEntries) primaryMode = "audio";
+
+  return {
+    workspaces, primaryMode, clipCountsByType: counts, totalClips,
+    hasAudio, has3d, hasVector, hasPdf, hasDataViz, hasCanvas, hasVideo, outputFormats,
+  };
+}
+
+/** Computes project-wide StudioCapabilities from manifest and resolved compositions. */
+export function computeStudioCapabilities(
+  project: ManifestProject,
+  compositions?: readonly Composition[] | ReadonlyMap<string, Composition>,
+  trackedFilesByNode?: ReadonlyMap<string, readonly string[]>,
+): StudioCapabilities {
+  const counts: Record<string, number> = {};
+  const formats: string[] = [];
+
+  if (project.config?.render?.format) formats.push(project.config.render.format);
+  for (const tl of project.manifest?.timelines ?? []) if (tl.format) formats.push(tl.format);
+  for (const img of project.manifest?.images ?? []) if (img.format) formats.push(img.format);
+
+  const compList = compositions instanceof Map
+    ? [...compositions.values()]
+    : Array.isArray(compositions)
+      ? (compositions as readonly Composition[])
+      : undefined;
+  if (compList && compList.length > 0) {
+    for (const comp of compList) {
+      collectClipsFromComposition(comp, counts);
+      if ((comp.audioPlacements?.length ?? 0) > 0) counts.audio = (counts.audio ?? 0) + comp.audioPlacements!.length;
+    }
+  } else if (trackedFilesByNode) {
+    const visited = new Set<string>();
+    for (const files of trackedFilesByNode.values()) {
+      for (const file of files) {
+        if (!visited.has(file)) {
+          visited.add(file);
+          collectStaticSourceHints(file, counts);
+        }
+      }
+    }
+  }
+
+  return buildStudioCapabilitiesFromCounts(counts, {
+    outputFormats: formats,
+    hasManifestAudio: (project.manifest?.audio?.length ?? 0) > 0,
+    hasImageEntries: (project.manifest?.images?.length ?? 0) > 0,
+    hasTimelineEntries: (project.manifest?.timelines?.length ?? 0) > 0,
+  });
+}
+
+export interface NodeClassificationOptions {
+  readonly composition?: Composition;
+  readonly files?: readonly string[];
+  readonly outputFormats?: readonly string[];
+  readonly hasAudioRef?: boolean;
+}
+
+/** Classifies a single manifest entry into its Studio DevNodeKind and capabilities. */
+export function classifyDevNode(
+  manifestKind: "image" | "audio" | "scene" | "timeline",
+  options: NodeClassificationOptions,
+): NodeClassification {
+  if (manifestKind === "audio") {
+    const capabilities = buildStudioCapabilitiesFromCounts(
+      { audio: 1 },
+      { hasManifestAudio: true, defaultPrimary: "audio", outputFormats: options.outputFormats },
+    );
+    return { kind: "audio", manifestKind, primaryMode: "audio", capabilities };
+  }
+
+  const counts: Record<string, number> = {};
+  if (options.composition) collectClipsFromComposition(options.composition, counts);
+  else for (const file of options.files ?? []) collectStaticSourceHints(file, counts);
+
+  const capabilities = buildStudioCapabilitiesFromCounts(counts, {
+    outputFormats: options.outputFormats,
+    hasManifestAudio: options.hasAudioRef,
+    hasImageEntries: manifestKind === "image",
+    hasTimelineEntries: manifestKind === "timeline",
+    defaultPrimary: manifestKind === "image" ? "graphic" : "timeline",
+  });
+
+  let kind: DevNodeKind = manifestKind;
+  if (capabilities.hasPdf && (manifestKind === "timeline" || (options.outputFormats ?? []).includes("pdf"))) kind = "document";
+  else if (capabilities.primaryMode === "3d") kind = "3d";
+  else if (capabilities.primaryMode === "dataviz") kind = "data";
+  else if (capabilities.primaryMode === "graphic" && capabilities.hasVector) kind = "vector";
+
+  return { kind, manifestKind, primaryMode: capabilities.primaryMode, capabilities };
+}

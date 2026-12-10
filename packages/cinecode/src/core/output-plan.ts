@@ -6,7 +6,7 @@ export { OUTPUT_PLANS, SDR_COLOR_TAGS, SRGB_FULL_COLOR_TAGS, type ColorTags, typ
 export { OUTPUT_FORMATS, ALL_AUDIO_CODECS, ALL_VIDEO_CODECS, GIF_DITHER_MODES, type RenderFormat, type OutputStrategy, type OutputContainer, type MuxContainer, type AudioMuxCodec, type GifDitherMode } from "./output-formats.js";
 
 /** Accepted as media input; never accepted as a render output format. */
-export const INPUT_ONLY_FORMATS = ["wav", "mp3", "flac", "aac", "ogg", "opus", "m4a"] as const;
+export const INPUT_ONLY_FORMATS = ["aac", "ogg", "opus", "m4a"] as const;
 
 /** The one codec that carries an alpha channel for an alpha format. */
 export const ALPHA_CODECS: Readonly<Partial<Record<RenderFormat, VideoCodec>>> = {
@@ -34,7 +34,7 @@ export function codecPixFmt(codec: VideoCodec): string {
 }
 
 export const ALPHA_FORMATS = OUTPUT_FORMATS.filter((format) => OUTPUT_PLANS[format].alpha);
-export const STILL_FORMATS: readonly RenderFormat[] = ["png", "jpg", "webp"];
+export const STILL_FORMATS: readonly RenderFormat[] = ["png", "jpg", "webp", "avif", "svg", "pdf"];
 export const STREAM_FORMATS = OUTPUT_FORMATS.filter((format) => OUTPUT_PLANS[format].strategy === "stream");
 
 /** One validation helper for format capabilities, derived from OUTPUT_PLANS. */

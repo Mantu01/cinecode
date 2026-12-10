@@ -1,0 +1,70 @@
+---
+id: reference-api-ir-1
+title: cinecode/ir (1/2)
+description: API exports shard 1 for cinecode/ir.
+kind: reference
+contract:
+  type: api
+  target: ./ir
+stability: stable
+since: "1.0.0"
+deprecated: false
+replaced_by: null
+token_budget: 1500
+related:
+  - reference/api/ir.md
+---
+
+# `cinecode/ir` (Part 1/2)
+
+Shard 1 of 2 for `cinecode/ir`.
+
+<!-- GENERATED:START id="exports" -->
+| Symbol | Kind | Signature |
+| --- | --- | --- |
+| `AIR_PASS_PIPELINE` | const | `readonly AirCompilerPass[]` |
+| `AirAdjustmentClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"adjustment">; width: z....` |
+| `AirAnchorSchema` | const | `z.ZodEnum<{ "top-left": "top-left"; center: "center"; top...` |
+| `AirAudioClip` | type | `{ type: "audio"; src: string; volume?: number; pan?: numb...` |
+| `AirAudioClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"audio">; src: z.ZodStri...` |
+| `AirAudioConfigSchema` | const | `z.ZodObject<{ sampleRate: z.ZodOptional<z.ZodNumber>; cha...` |
+| `AirAudioDuckSchema` | const | `z.ZodObject<{ source: z.ZodString; by: z.ZodOptional<z.Zo...` |
+| `AirAudioFadeSchema` | const | `z.ZodUnion<readonly [z.ZodUnion<readonly [z.ZodNumber, z....` |
+| `AirAudioTrimSchema` | const | `z.ZodUnion<readonly [z.ZodUnion<readonly [z.ZodNumber, z....` |
+| `AirAudioVisualizerClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"audioVisualizer">; trac...` |
+| `AirBlendModeSchema` | const | `z.ZodEnum<{ normal: "normal"; multiply: "multiply"; scree...` |
+| `AirCanvasClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"canvas">; width: z.ZodO...` |
+| `AirChromaKeyClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"chromakey">; src: z.Zod...` |
+| `AirCompilerPass` | type | `AirCompilerPass` |
+| `AirContainerChild` | type | `{ type: "text"; text: string; fontSize?: number; fontFami...` |
+| `AirContainerChildSchema` | const | `z.ZodUnion<readonly [z.ZodDiscriminatedUnion<[z.ZodObject...` |
+| `AirContainerNode` | type | `{ type: "row" \| "group" \| "scene" \| "sequence" \| "paralle...` |
+| `AirContainerNodeSchema` | const | `z.ZodObject<{ type: z.ZodEnum<{ group: "group"; scene: "s...` |
+| `AirDataVizClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"dataViz">; data: z.ZodA...` |
+| `AirDocument` | type | `{ ir: "1"; name: string; fps: number; tracks: { id: strin...` |
+| `AirDocumentSchema` | const | `z.ZodObject<{ $schema: z.ZodOptional<z.ZodString>; ir: z....` |
+| `AirDuringSchema` | const | `z.ZodUnion<readonly [z.ZodTuple<[z.ZodString, z.ZodString...` |
+| `AirEditOp` | type | `{ op: "trim"; start?: string \| number; end?: string \| num...` |
+| `AirEditOpSchema` | const | `z.ZodDiscriminatedUnion<[z.ZodObject<{ op: z.ZodLiteral<"...` |
+| `AirEffectRefSchema` | const | `z.ZodObject<{ name: z.ZodString; enabled: z.ZodOptional<z...` |
+| `AirGradientMeshClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"gradient-mesh">; gridCo...` |
+| `AirGradientStopSchema` | const | `z.ZodObject<{ color: z.ZodString; offset: z.ZodNumber; },...` |
+| `AirImageClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"image">; src: z.ZodStri...` |
+| `AirLeafNode` | type | `{ type: "text"; text: string; fontSize?: number; fontFami...` |
+| `AirLeafNodeSchema` | const | `z.ZodDiscriminatedUnion<[z.ZodObject<{ type: z.ZodLiteral...` |
+| `AirMaskSchema` | const | `z.ZodObject<{ kind: z.ZodEnum<{ path: "path"; shape: "sha...` |
+| `AirMatteSchema` | const | `z.ZodObject<{ kind: z.ZodEnum<{ alpha: "alpha"; luminance...` |
+| `AirMeshWarpClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"meshwarp">; src: z.ZodS...` |
+| `AirModel3dClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"model3d">; src: z.ZodSt...` |
+| `AirMultiCameraClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"multiCamera">; src: z.Z...` |
+| `AirNode` | type | `{ type: "text"; text: string; fontSize?: number; fontFami...` |
+| `AirNodeSchema` | const | `z.ZodUnion<readonly [z.ZodDiscriminatedUnion<[z.ZodObject...` |
+| `AirNoiseClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"noise">; params: z.ZodO...` |
+| `AirOutputDescriptor` | type | `{ path: string; format?: string; quality?: "draft" \| "pre...` |
+| `AirOutputDescriptorSchema` | const | `z.ZodObject<{ path: z.ZodString; format: z.ZodOptional<z....` |
+| `AirPaintSchema` | const | `z.ZodUnion<readonly [z.ZodString, z.ZodObject<{ type: z.Z...` |
+| `AirParseError` | interface | `AirParseError` |
+| `AirParticleClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"particle">; params: z.Z...` |
+| `AirPositionSchema` | const | `z.ZodObject<{ x: z.ZodUnion<readonly [z.ZodNumber, z.ZodS...` |
+| `AirShapeClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"shape">; shape: z.ZodEn...` |
+<!-- GENERATED:END -->

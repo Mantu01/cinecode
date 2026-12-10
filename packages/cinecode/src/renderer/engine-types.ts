@@ -92,6 +92,7 @@ export const UNBOUNDED_CLIP_TYPES = new Set([
   "svg",
   "group",
   "scene",
+  "canvas",
 ]);
 
 export const REJECTED_CLIP_TYPES = ["component"] as const;
@@ -118,4 +119,5 @@ export const SUPPORTED_VISUAL_CLIP_TYPES = [
   "meshwarp",
   "text3d",
   "adjustment",
+  "canvas",
 ] as const;

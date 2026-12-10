@@ -56,6 +56,7 @@ export class MediaCache {
   private readonly remoteDir: string;
   private readonly maxFrames: number;
   private frameAccessOrder: string[] = [];
+  private readonly frameKeysBySource = new Map<string, Set<string>>();
   private hits = 0;
   private misses = 0;
   private frameBytes = 0;
@@ -143,6 +144,7 @@ export class MediaCache {
     if (!fileStat) return null;
 
     const key = this.getCacheKey(filePath, `frame-${frameIndex}`);
+    this.trackSourceFrameKey(filePath, key);
     const cachePath = join(this.frameDir, `${key}.bin`);
 
     try {
@@ -184,12 +186,40 @@ export class MediaCache {
   async setFrame(filePath: string, frameIndex: number, buffer: Buffer): Promise<void> {
     await stat(filePath);
     const key = this.getCacheKey(filePath, `frame-${frameIndex}`);
+    this.trackSourceFrameKey(filePath, key);
     const cachePath = join(this.frameDir, `${key}.bin`);
 
     await writeFile(cachePath, buffer);
     this.frameBytes += buffer.length;
     this.updateFrameAccess(key);
     await this.evictIfNeeded();
+  }
+
+  private trackSourceFrameKey(filePath: string, key: string): void {
+    const id = canonicalPathIdentity(filePath);
+    let set = this.frameKeysBySource.get(id);
+    if (!set) {
+      set = new Set<string>();
+      this.frameKeysBySource.set(id, set);
+    }
+    set.add(key);
+  }
+
+  async evictSource(filePath: string): Promise<void> {
+    const metaPath = join(this.metadataDir, `${this.getCacheKey(filePath)}.json`);
+    await rm(metaPath, { force: true });
+    const id = canonicalPathIdentity(filePath);
+    const keys = this.frameKeysBySource.get(id);
+    if (!keys) return;
+    this.frameKeysBySource.delete(id);
+    for (const key of keys) {
+      const idx = this.frameAccessOrder.indexOf(key);
+      if (idx !== -1) this.frameAccessOrder.splice(idx, 1);
+      const framePath = join(this.frameDir, `${key}.bin`);
+      const st = await stat(framePath).catch(() => null);
+      if (st) this.frameBytes = Math.max(0, this.frameBytes - st.size);
+      await rm(framePath, { force: true });
+    }
   }
 
   private updateFrameAccess(key: string): void {
@@ -219,6 +249,7 @@ export class MediaCache {
     await mkdir(this.frameDir, { recursive: true });
     await mkdir(this.remoteDir, { recursive: true });
     this.frameAccessOrder = [];
+    this.frameKeysBySource.clear();
     this.hits = 0;
     this.misses = 0;
     this.frameBytes = 0;

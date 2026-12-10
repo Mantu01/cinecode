@@ -3,12 +3,20 @@ export type CommandKind = "read" | "write" | "network" | "destructive";
 export type CommandCategory = "product" | "resource" | "maintenance" | "informational";
 export type OptionType = "string" | "number" | "boolean" | "path" | "enum";
 export type ProjectSelectorRule = "selection" | "scene" | "timeline" | "optional" | "none";
+export type OptionGroup =
+  | "Target"
+  | "Format & Encoding"
+  | "Execution & Cache"
+  | "Audio & Color"
+  | "Server & Studio"
+  | "Global";
 
 export interface CommandOptionSpec {
   readonly name: string;
   readonly flags: string;
   readonly description: string;
   readonly type: OptionType;
+  readonly group?: OptionGroup;
   readonly default?: unknown;
   readonly choices?: readonly string[];
   readonly bounds?: { readonly min?: number; readonly max?: number };
@@ -59,6 +67,7 @@ export interface SerializableCommandOption {
   readonly flags: string;
   readonly description: string;
   readonly type: OptionType;
+  readonly group?: OptionGroup;
   readonly default?: unknown;
   readonly choices?: readonly string[];
   readonly bounds?: { readonly min?: number; readonly max?: number };

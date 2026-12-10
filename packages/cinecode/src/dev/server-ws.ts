@@ -1,70 +1,43 @@
 import { timingSafeEqual } from "node:crypto";
-import { resolve } from "node:path";
 import { writeFileSync } from "node:fs";
-import type { WsClient } from "./transport.js";
+import { resolve } from "node:path";
+import { runReport } from "../cli/output/run-report.js";
+import { compileAir, irHash, parseAir } from "../ir/index.js";
+import type { EffectsPreviewMode } from "../renderer/preview-engine.js";
+import { clampResolutionScale } from "../renderer/scale.js";
+import { applyJsonPatch, computeAffectedFrameRanges, invalidateFrameRanges, resolveSafeSourcePath, type JsonPatchOp } from "./ir-session.js";
 import {
-  encodeFrameBinary,
-  FRAME_FORMAT_PNG,
   MODE_ALLOWLISTS,
   parseClientMessage,
   PROTOCOL_READ_ONLY,
   PROTOCOL_VERSION,
   validateServerMessage,
   type ClientMessage,
-  type ServerFrameMessage,
+  type FramePass,
 } from "./protocol.js";
-import { runReport } from "../cli/output/run-report.js";
-import { compileAir, irHash, parseAir } from "../ir/index.js";
-import { clampResolutionScale, type ResolutionScale } from "../renderer/scale.js";
-import type { PreviewCameraState } from "../renderer/preview-engine.js";
-import { applyJsonPatch, computeAffectedFrameRanges, invalidateFrameRanges, resolveSafeSourcePath, type JsonPatchOp } from "./ir-session.js";
-import type { ClientSession, PreviewServerContext, SessionCachedFrame } from "./server-types.js";
+import {
+  clearSessionTimers,
+  createDefaultLayerState,
+  createDefaultSession,
+  formatFrameCacheKey,
+  invalidateSessionNode,
+  putSessionFrameCache,
+  renderFrameForSession,
+} from "./server-session.js";
+import type { ClientSession, MutableLayerState, PreviewServerContext } from "./server-types.js";
+import { startStudioExportJob } from "./studio-export.js";
+import type { WsClient } from "./transport.js";
 
-export function formatFrameCacheKey(
-  nodeId: string,
-  frame: number,
-  scale: number,
-  camera?: PreviewCameraState,
-): string {
-  if (!camera) return `${nodeId}:${frame}:${scale}:default`;
-  const orbit = camera.orbit ? `${camera.orbit.theta},${camera.orbit.phi}` : "0,0";
-  const pan = camera.pan ? `${camera.pan.x},${camera.pan.y}` : "0,0";
-  const zoom = camera.zoom ?? 1;
-  return `${nodeId}:${frame}:${scale}:${orbit}:${pan}:${zoom}`;
-}
+export {
+  clearSessionTimers,
+  createDefaultLayerState,
+  formatFrameCacheKey,
+  invalidateSessionNode,
+  putSessionFrameCache,
+  renderFrameForSession,
+};
 
-export function putSessionFrameCache(
-  session: ClientSession,
-  key: string,
-  entry: SessionCachedFrame,
-  maxEntries = 64,
-  maxBytes = 32 * 1024 * 1024,
-): void {
-  const existing = session.frameCache.get(key);
-  if (existing) {
-    session.cacheBytes -= existing.buffer.length;
-    session.frameCache.delete(key);
-  }
-  session.frameCache.set(key, entry);
-  session.cacheBytes += entry.buffer.length;
-
-  while (session.frameCache.size > maxEntries || session.cacheBytes > maxBytes) {
-    const oldestKey = session.frameCache.keys().next().value as string | undefined;
-    if (oldestKey === undefined) break;
-    const oldestEntry = session.frameCache.get(oldestKey);
-    if (oldestEntry) session.cacheBytes -= oldestEntry.buffer.length;
-    session.frameCache.delete(oldestKey);
-  }
-}
-
-export function invalidateSessionNode(session: ClientSession, nodeId: string): void {
-  for (const [key, entry] of session.frameCache.entries()) {
-    if (key.startsWith(`${nodeId}:`)) {
-      session.cacheBytes -= entry.buffer.length;
-      session.frameCache.delete(key);
-    }
-  }
-}
+const VALID_EFFECTS_MODES = new Set<string>(["auto", "full", "fast", "off"]);
 
 export function checkValidServerMessage(message: unknown): boolean {
   const issues = validateServerMessage(message);
@@ -73,56 +46,86 @@ export function checkValidServerMessage(message: unknown): boolean {
   return false;
 }
 
+function isTokenAuthorized(provided: unknown, expected: string): boolean {
+  const providedBuf = typeof provided === "string" ? Buffer.from(provided) : null;
+  const expectedBuf = Buffer.from(expected);
+  return Boolean(providedBuf && providedBuf.length === expectedBuf.length && timingSafeEqual(providedBuf, expectedBuf));
+}
+
+function sendTransportState(context: PreviewServerContext, session: ClientSession): void {
+  const t = session.transport ?? { playing: false, fps: 30, loop: true };
+  context.send(session.client, {
+    type: "transport:state",
+    version: PROTOCOL_VERSION,
+    playing: t.playing,
+    frame: session.currentFrame,
+    fps: t.fps,
+    loop: t.loop,
+  });
+}
+
+function sendLayersState(context: PreviewServerContext, session: ClientSession, ls: MutableLayerState): void {
+  context.send(session.client, {
+    type: "layers:state",
+    version: PROTOCOL_VERSION,
+    hiddenTrackIds: [...ls.hiddenTrackIds],
+    soloTrackIds: [...ls.soloTrackIds],
+    mutedTrackIds: [...ls.mutedTrackIds],
+    hiddenClipIds: [...ls.hiddenClipIds],
+  });
+}
+
+function ensureSession(context: PreviewServerContext, client: WsClient): ClientSession {
+  let session = context.sessions.get(client.id);
+  const fps = context.options.config?.video?.fps ?? 30;
+  if (!session) {
+    session = createDefaultSession(client, context.graph, context.effectsMode ?? "auto", fps);
+    context.sessions.set(client.id, session);
+  } else {
+    session.layerState ??= createDefaultLayerState();
+    session.transport ??= { playing: false, fps, loop: true };
+    session.effectsMode ??= context.effectsMode ?? "auto";
+  }
+  return session;
+}
+
 export async function processWsMessage(
   context: PreviewServerContext,
   client: WsClient,
   data: unknown,
 ): Promise<void> {
-  const parsed = parseClientMessage(data);
+  const mode = context.options.mode ?? "preview";
+  const parsed = parseClientMessage(data, mode);
   if (!parsed.ok) {
     context.reject(client, parsed.code, parsed.type, parsed.message);
     return;
   }
   const message: ClientMessage = parsed.message;
-  const allowlist = MODE_ALLOWLISTS[context.options.mode ?? "preview"];
+  const allowlist = MODE_ALLOWLISTS[mode];
   if (!allowlist.includes(message.type)) {
     context.reject(client, PROTOCOL_READ_ONLY, message.type, `Read-only preview rejects '${message.type}'.`);
     return;
   }
 
-  let session = context.sessions.get(client.id);
-  if (!session) {
-    session = {
-      client,
-      selectedNodeId: context.graph.nodes[0]?.id ?? "",
-      isRendering: false,
-      pendingFrame: null,
-      currentFrame: 0,
-      generation: 0,
-      frameCache: new Map(),
-      cacheBytes: 0,
-    };
-    context.sessions.set(client.id, session);
-  }
+  const session = ensureSession(context, client);
 
   switch (message.type) {
     case "hello":
       context.send(client, {
         type: "welcome",
         version: PROTOCOL_VERSION,
-        nodes: context.graph.nodes.map((n) => ({ id: n.id, kind: n.kind, name: n.name })),
+        nodes: context.graph.nodes.map((n) => ({
+          id: n.id, kind: n.kind, name: n.name,
+          ...(n.manifestKind ? { manifestKind: n.manifestKind } : {}),
+          ...(n.primaryMode ? { primaryMode: n.primaryMode } : {}),
+        })),
+        capabilities: context.graph.capabilities,
       });
       context.send(client, context.getStatus(session));
       return;
-    case "status:request":
-      context.send(client, context.getStatus(session));
-      return;
+    case "status:request": context.send(client, context.getStatus(session)); return;
     case "ping":
-      context.send(client, {
-        type: "pong",
-        version: PROTOCOL_VERSION,
-        timestamp: typeof message.timestamp === "number" ? message.timestamp : Date.now(),
-      });
+      context.send(client, { type: "pong", version: PROTOCOL_VERSION, timestamp: typeof message.timestamp === "number" ? message.timestamp : Date.now() });
       return;
     case "select": {
       const nodeId = message.node as string;
@@ -143,33 +146,132 @@ export async function processWsMessage(
       invalidateSessionNode(session, session.selectedNodeId);
       session.camera = { ...session.camera, zoom: message.zoom as number };
       context.send(client, { type: "view:ack", version: PROTOCOL_VERSION, state: { ...session.camera } });
-      context.requestFrame(session, session.currentFrame);
+      context.requestFrame(session, session.currentFrame, undefined, { interactive: message.interactive !== false });
       return;
     case "camera:orbit":
       invalidateSessionNode(session, session.selectedNodeId);
-      session.camera = {
-        ...session.camera,
-        orbit: { theta: message.theta as number, phi: message.phi as number },
-      };
+      session.camera = { ...session.camera, orbit: { theta: message.theta as number, phi: message.phi as number } };
       context.send(client, { type: "view:ack", version: PROTOCOL_VERSION, state: { ...session.camera } });
-      context.requestFrame(session, session.currentFrame);
+      context.requestFrame(session, session.currentFrame, undefined, { interactive: message.interactive !== false });
+      return;
+    case "camera:pan":
+      invalidateSessionNode(session, session.selectedNodeId);
+      session.camera = { ...session.camera, pan: { x: message.x as number, y: message.y as number } };
+      context.send(client, { type: "view:ack", version: PROTOCOL_VERSION, state: { ...session.camera } });
+      context.requestFrame(session, session.currentFrame, undefined, { interactive: true });
+      return;
+    case "camera:preset":
+      invalidateSessionNode(session, session.selectedNodeId);
+      session.camera = { ...session.camera, presetId: message.presetId as string };
+      context.send(client, { type: "view:ack", version: PROTOCOL_VERSION, state: { ...session.camera } });
+      context.requestFrame(session, session.currentFrame, undefined, { interactive: false });
       return;
     case "view:reset":
+    case "camera:reset":
       invalidateSessionNode(session, session.selectedNodeId);
       session.camera = undefined;
       context.send(client, { type: "view:ack", version: PROTOCOL_VERSION, state: { reset: true } });
-      context.requestFrame(session, session.currentFrame);
+      context.requestFrame(session, session.currentFrame, undefined, { interactive: false });
       return;
+    case "play": {
+      session.transport!.playing = true;
+      if (typeof message.fps === "number" && message.fps > 0 && message.fps <= 120) session.transport!.fps = message.fps;
+      if (typeof message.loop === "boolean") session.transport!.loop = message.loop;
+      if (typeof message.frame === "number") session.currentFrame = Math.max(0, Math.round(message.frame));
+      sendTransportState(context, session);
+      if (typeof message.frame === "number") context.requestFrame(session, session.currentFrame, undefined, { interactive: true });
+      return;
+    }
+    case "pause": {
+      session.transport!.playing = false;
+      if (typeof message.frame === "number") session.currentFrame = Math.max(0, Math.round(message.frame));
+      sendTransportState(context, session);
+      return;
+    }
+    case "seek": {
+      const reqFrame = Math.max(0, Math.round(message.frame as number));
+      const reqScale = typeof message.scale === "number" ? clampResolutionScale(message.scale) : undefined;
+      session.currentFrame = reqFrame;
+      sendTransportState(context, session);
+      context.requestFrame(session, reqFrame, reqScale, {
+        interactive: message.interactive !== false,
+        pass: message.pass === "final" ? "final" : message.pass === "draft" ? "draft" : undefined,
+      });
+      return;
+    }
+    case "fps": {
+      const fps = message.fps as number;
+      if (fps <= 0 || fps > 120) {
+        context.reject(client, "CC1012", "fps", "FPS must be between 1 and 120.");
+        return;
+      }
+      session.transport!.fps = fps;
+      sendTransportState(context, session);
+      return;
+    }
+    case "loop":
+      session.transport!.loop = message.loop as boolean;
+      sendTransportState(context, session);
+      return;
+    case "layer:visibility": {
+      const ls = session.layerState!;
+      const id = message.targetId as string;
+      const set = message.targetKind === "clip" ? ls.hiddenClipIds : ls.hiddenTrackIds;
+      if (message.visible === false) set.add(id);
+      else set.delete(id);
+      invalidateSessionNode(session, session.selectedNodeId);
+      sendLayersState(context, session, ls);
+      context.requestFrame(session, session.currentFrame, undefined, { interactive: false });
+      return;
+    }
+    case "layer:solo": {
+      const ls = session.layerState!;
+      const id = message.targetId as string;
+      if (message.solo === true) ls.soloTrackIds.add(id);
+      else ls.soloTrackIds.delete(id);
+      invalidateSessionNode(session, session.selectedNodeId);
+      sendLayersState(context, session, ls);
+      context.requestFrame(session, session.currentFrame, undefined, { interactive: false });
+      return;
+    }
+    case "layer:mute": {
+      const ls = session.layerState!;
+      const id = message.targetId as string;
+      if (message.muted === true) ls.mutedTrackIds.add(id);
+      else ls.mutedTrackIds.delete(id);
+      invalidateSessionNode(session, session.selectedNodeId);
+      sendLayersState(context, session, ls);
+      return;
+    }
+    case "effects:mode": {
+      const requested = message.mode as string;
+      if (!VALID_EFFECTS_MODES.has(requested)) {
+        context.reject(client, "CC1014", "effects:mode", `Invalid effects mode '${requested}'. Expected auto, full, fast, or off.`);
+        return;
+      }
+      const nextMode = requested as EffectsPreviewMode;
+      session.effectsMode = nextMode;
+      context.setEffectsMode?.(nextMode);
+      invalidateSessionNode(session, session.selectedNodeId);
+      context.send(client, { type: "effects:ack", version: PROTOCOL_VERSION, mode: nextMode });
+      context.requestFrame(session, session.currentFrame, undefined, { pass: nextMode === "fast" ? "draft" : "final" });
+      return;
+    }
+    case "preview:frame":
     case "frame/request": {
       const reqFrame = Math.max(0, Math.round(message.frame as number));
       const reqScale = typeof message.scale === "number" ? clampResolutionScale(message.scale) : undefined;
-      context.requestFrame(session, reqFrame, reqScale);
+      const pass = message.pass === "final" || message.pass === "draft" ? (message.pass as FramePass) : undefined;
+      context.requestFrame(session, reqFrame, reqScale, {
+        interactive: typeof message.interactive === "boolean" ? message.interactive : undefined,
+        pass,
+        requestSeq: typeof message.requestSeq === "number" ? Math.round(message.requestSeq) : undefined,
+      });
       return;
     }
     case "ir/get": {
       const air = context.airDocument ?? null;
-      const hash = air ? irHash(air) : "";
-      context.send(client, { type: "ir:state", version: PROTOCOL_VERSION, air, hash });
+      context.send(client, { type: "ir:state", version: PROTOCOL_VERSION, air, hash: air ? irHash(air) : "" });
       return;
     }
     case "ir/patch": {
@@ -182,13 +284,7 @@ export async function processWsMessage(
         const parsedPatch = parseAir(patched);
         if (!parsedPatch.ok) {
           const first = parsedPatch.errors[0]!;
-          context.send(client, {
-            type: "error",
-            code: first.code,
-            message: first.reason,
-            fixHint: first.fixHint,
-            location: { pointer: first.pointer },
-          });
+          context.send(client, { type: "error", code: first.code, message: first.reason, fixHint: first.fixHint, location: { pointer: first.pointer } });
           return;
         }
         const prevComp = context.overrideComposition;
@@ -203,19 +299,12 @@ export async function processWsMessage(
         context.send(client, { type: "ir:patched", version: PROTOCOL_VERSION, hash: irHash(parsedPatch.air) });
       } catch (err: unknown) {
         const e = err as { code?: string; message?: string; fixHint?: string } | null;
-        context.send(client, {
-          type: "error",
-          code: e?.code ?? "CC1301",
-          message: e?.message ?? String(err),
-          fixHint: e?.fixHint,
-        });
+        context.send(client, { type: "error", code: e?.code ?? "CC1301", message: e?.message ?? String(err), fixHint: e?.fixHint });
       }
       return;
     }
     case "ir/save": {
-      const providedToken = typeof message.token === "string" ? Buffer.from(message.token) : null;
-      const expectedToken = Buffer.from(context.writeToken);
-      if (!providedToken || providedToken.length !== expectedToken.length || !timingSafeEqual(providedToken, expectedToken)) {
+      if (!isTokenAuthorized(message.token, context.writeToken)) {
         context.reject(client, "CC6001", "ir/save", "Write operation requires a valid dev server token.");
         return;
       }
@@ -229,132 +318,29 @@ export async function processWsMessage(
         writeFileSync(targetPath, JSON.stringify(context.airDocument, null, 2) + "\n", "utf8");
         context.send(client, { type: "ir:saved", version: PROTOCOL_VERSION, path: targetPath });
       } catch (err: unknown) {
-        const e = err as { code?: string; message?: string; fixHint?: string } | null;
+        const e = err as { code?: string; message?: string } | null;
         context.reject(client, e?.code ?? "CC1012", "ir/save", e?.message ?? String(err));
       }
       return;
     }
-  }
-}
-
-export async function renderFrameForSession(
-  context: PreviewServerContext,
-  session: ClientSession,
-  frame: number,
-  requestedScale?: ResolutionScale,
-  generation = session.generation,
-): Promise<void> {
-  session.isRendering = true;
-  session.currentFrame = frame;
-  const node = context.graph.get(session.selectedNodeId) ?? context.graph.nodes[0];
-  if (!node) {
-    session.isRendering = false;
-    return;
-  }
-
-  const scale = requestedScale ?? context.scale;
-  const started = Date.now();
-
-  try {
-    if (context.sessions.get(session.client.id) !== session) return;
-    const kind: string = node.kind;
-    if (kind === "audio" || (kind !== "image" && kind !== "scene" && kind !== "timeline")) {
-      context.send(session.client, {
-        type: "preview:unavailable",
-        version: PROTOCOL_VERSION,
-        node: node.id,
-        kind,
-        reason: kind === "audio"
-          ? "Audio nodes are not previewable as frames."
-          : `Node kind '${kind}' is not previewable.`,
-        metadata: { name: node.name, file: node.file, contentType: kind === "audio" ? "audio/wav" : undefined },
-      });
-      return;
-    }
-
-    const cacheKey = formatFrameCacheKey(node.id, frame, scale, session.camera);
-    const cachedEntry = session.frameCache.get(cacheKey);
-
-    if (cachedEntry) {
-      session.frameCache.delete(cacheKey);
-      session.frameCache.set(cacheKey, cachedEntry);
-
-      const frameMessage: ServerFrameMessage = {
-        type: "frame",
-        version: PROTOCOL_VERSION,
-        node: node.id,
-        frame: cachedEntry.frame,
-        generation,
-        camera: session.camera ? { ...session.camera } : null,
-        scale: cachedEntry.scale,
-        width: cachedEntry.width,
-        height: cachedEntry.height,
-        cached: true,
-      };
-      context.send(session.client, frameMessage);
-      session.client.sendBinary(encodeFrameBinary(cachedEntry.frame, cachedEntry.width, cachedEntry.height, FRAME_FORMAT_PNG, cachedEntry.buffer));
-
-      const latencyMs = Date.now() - started;
-      runReport.debug(`[preview] frame ${frame} served from cache in ${latencyMs}ms (scale: ${scale})`);
-      return;
-    }
-
-    const preview = await context.producePreview(node, frame, scale, session.camera);
-    if (context.sessions.get(session.client.id) !== session) return;
-    const frameIndex = preview.frame ?? 0;
-    const width = preview.width ?? 0;
-    const height = preview.height ?? 0;
-
-    putSessionFrameCache(session, cacheKey, {
-      buffer: preview.buffer,
-      width,
-      height,
-      frame: frameIndex,
-      scale,
-    });
-
-    const frameMessage: ServerFrameMessage = {
-      type: "frame",
-      version: PROTOCOL_VERSION,
-      node: node.id,
-      frame: frameIndex,
-      generation,
-      camera: session.camera ? { ...session.camera } : null,
-      scale,
-      width,
-      height,
-      cached: false,
-    };
-    context.send(session.client, frameMessage);
-    session.client.sendBinary(encodeFrameBinary(frameIndex, width, height, FRAME_FORMAT_PNG, preview.buffer));
-
-    const elapsed = Date.now() - started;
-    runReport.diagnostic(`[preview] frame ${frameIndex} rendered in ${elapsed}ms (scale: ${scale})`);
-
-    if (elapsed > 100 && context.scale > 0.1) {
-      if (context.scale >= 0.5) context.setScale(0.25);
-      else if (context.scale >= 0.25) context.setScale(0.1);
-      context.send(session.client, context.getStatus(session));
-    }
-  } catch (err: unknown) {
-    const code = (err as { code?: string } | null)?.code ?? "CC4001";
-    context.send(session.client, {
-      type: "error",
-      version: PROTOCOL_VERSION,
-      node: node.id,
-      code,
-      message: err instanceof Error ? err.message : String(err),
-    });
-  } finally {
-    session.isRendering = false;
-    if (context.sessions.get(session.client.id) !== session) {
-      session.pendingFrame = null;
-    } else {
-      const next = session.pendingFrame;
-      session.pendingFrame = null;
-      if (next) {
-        void renderFrameForSession(context, session, next.frame, next.scale, next.generation);
+    case "export/start": {
+      if (!isTokenAuthorized(message.token, context.writeToken)) {
+        context.reject(client, "CC6001", "export/start", "Export operation requires a valid dev server token.");
+        return;
       }
+      try {
+        const job = startStudioExportJob(context, {
+          node: typeof message.node === "string" ? message.node : undefined,
+          format: typeof message.format === "string" ? message.format : undefined,
+          out: typeof message.out === "string" ? message.out : undefined,
+          quality: typeof message.quality === "string" ? message.quality : undefined,
+        });
+        context.send(client, { type: "export:progress", version: PROTOCOL_VERSION, jobId: job.jobId, current: 0, total: 1 });
+      } catch (err: unknown) {
+        const e = err as { code?: string; message?: string } | null;
+        context.reject(client, e?.code ?? "CC1012", "export/start", e?.message ?? String(err));
+      }
+      return;
     }
   }
 }

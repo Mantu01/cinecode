@@ -1,5 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { defineAudio } from "cinecode";
 import {
   applyEq,
   applyTruePeakLimiter,
@@ -8,12 +7,7 @@ import {
   createBandPassFilter,
   createHighPassFilter,
   createLowPassFilter,
-  encodeWavBuffer,
-  extractBandsLogarithmic,
-  fft,
-  magnitude,
   measureLoudness,
-  measureTruePeakDb,
   normalizeLoudness,
   noteToFrequency,
   synthesizeReverbIr,
@@ -866,79 +860,11 @@ function balanceAndLimitPair(music: CineAudioBuffer, sfx: CineAudioBuffer): Cine
   return combined;
 }
 
-const mediaDir = resolve(process.cwd(), "media");
-mkdirSync(mediaDir, { recursive: true });
+export { balanceAndLimitPair, buildMusicBed, buildSfxLayer };
 
-const music = buildMusicBed();
-const sfx = buildSfxLayer();
-const combined = balanceAndLimitPair(music, sfx);
-const combinedData = combined.data;
-
-const musicStats = measureLoudness(music);
-const combinedStats = measureLoudness(combined);
-const combinedPeak = measureTruePeakDb(combined);
-
-writeFileSync(resolve(mediaDir, "music-bed.wav"), encodeWavBuffer(music, 24));
-writeFileSync(resolve(mediaDir, "sfx-hits.wav"), encodeWavBuffer(sfx, 24));
-writeFileSync(resolve(mediaDir, "soundtrack.wav"), encodeWavBuffer(combined, 24));
-
-const fps = 60;
-const frameCount = DURATION * fps;
-const bandCount = 32;
-const fftSize = 2048;
-const hann = new Float32Array(fftSize);
-for (let i = 0; i < fftSize; i += 1) {
-  hann[i] = 0.5 * (1 - Math.cos((TWO_PI * i) / (fftSize - 1)));
-}
-const windowSamples = new Float32Array(fftSize);
-const prevBands = new Float32Array(bandCount);
-const framesData: number[][] = [];
-const rmsData: number[] = [];
-
-for (let f = 0; f < frameCount; f += 1) {
-  const center = Math.floor((f / fps) * SAMPLE_RATE);
-  const start = center - fftSize / 2;
-  let energy = 0;
-  for (let i = 0; i < fftSize; i += 1) {
-    const idx = start + i;
-    const mono =
-      idx >= 0 && idx < TOTAL_FRAMES
-        ? (combinedData[idx * 2]! + combinedData[idx * 2 + 1]!) * 0.5
-        : 0;
-    windowSamples[i] = mono * hann[i]!;
-    energy += mono * mono;
-  }
-  const rms = Math.min(1, Math.sqrt(energy / fftSize) * 2.4);
-  rmsData.push(Math.round(rms * 1000) / 1000);
-  const mags = magnitude(fft(windowSamples));
-  const rawBands = extractBandsLogarithmic(mags, bandCount, SAMPLE_RATE);
-  const quantized: number[] = [];
-  for (let b = 0; b < bandCount; b += 1) {
-    const dbNorm = Math.min(1, Math.max(0, Math.log10(1 + rawBands[b]! * 0.14) / 2.35));
-    const smoothed = prevBands[b]! * 0.45 + dbNorm * 0.55;
-    prevBands[b] = smoothed;
-    quantized.push(Math.round(smoothed * 255));
-  }
-  framesData.push(quantized);
-}
-
-const spectrumModule = [
-  `export const SPECTRUM_BANDS = ${bandCount};`,
-  `export const SPECTRUM_FPS = ${fps};`,
-  `export const AUDIO_RMS: readonly number[] = ${JSON.stringify(rmsData)};`,
-  `export const AUDIO_SPECTRUM: readonly (readonly number[])[] = ${JSON.stringify(framesData)};`,
-  "",
-].join("\n");
-
-writeFileSync(resolve(process.cwd(), "src/audio/spectrum-data.ts"), spectrumModule, "utf8");
-
-console.log(
-  JSON.stringify({
-    durationSec: DURATION,
-    sampleRate: SAMPLE_RATE,
-    musicLufs: Number(musicStats.integratedLufs.toFixed(2)),
-    combinedLufs: Number(combinedStats.integratedLufs.toFixed(2)),
-    combinedTruePeakDb: Number(combinedPeak.toFixed(2)),
-    spectrumFrames: framesData.length,
-  }),
-);
+export default defineAudio({
+  duration: DURATION,
+  sampleRate: SAMPLE_RATE,
+  channels: CHANNELS,
+  build: () => balanceAndLimitPair(buildMusicBed(), buildSfxLayer()),
+});

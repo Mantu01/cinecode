@@ -1,0 +1,25 @@
+{
+  "name": "dog-in-space",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "cinecode dev",
+    "validate": "cinecode validate",
+    "still": "cinecode still",
+    "render": "cinecode render",
+    "export": "cinecode export",
+    "doctor": "cinecode doctor",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "cinecode": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.1",
+    "typescript": "5.9.3"
+  }
+}

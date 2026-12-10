@@ -1,126 +1,32 @@
 import { z } from "zod";
+import {
+  AirEditOpSchema,
+  AirPaintSchema,
+  AirTimeValueSchema,
+  AirTransitionNodeSchema,
+  AirUnitValueSchema,
+  BaseNodeProps,
+} from "./schema-base.js";
+import {
+  AirAudioVisualizerClipSchema,
+  AirCanvasClipSchema,
+  AirChromaKeyClipSchema,
+  AirDataVizClipSchema,
+  AirGradientMeshClipSchema,
+  AirMeshWarpClipSchema,
+  AirModel3dClipSchema,
+  AirMultiCameraClipSchema,
+  AirNoiseClipSchema,
+  AirParticleClipSchema,
+  AirSoundClipSchema,
+  AirStickerClipSchema,
+  AirSvgClipSchema,
+  AirText3dClipSchema,
+  AirTtsClipSchema,
+} from "./schema-advanced.js";
 
-export const AirTimeValueSchema = z.union([z.number().nonnegative().finite(), z.string().min(1)]);
-export const AirUnitValueSchema = z.union([z.number().finite(), z.string().min(1)]);
-
-export const AirPositionSchema = z.object({
-  x: AirUnitValueSchema,
-  y: AirUnitValueSchema,
-}).strict();
-
-export const AirTransitionMarkerSchema = z.object({
-  name: z.string().min(1),
-  duration: AirTimeValueSchema,
-  params: z.record(z.string(), z.unknown()).optional(),
-}).strict();
-
-export const AirTransitionNodeSchema = z.object({
-  type: z.literal("transition"),
-  name: z.string().min(1),
-  duration: AirTimeValueSchema.optional(),
-  for: AirTimeValueSchema.optional(),
-  params: z.record(z.string(), z.unknown()).optional(),
-}).strict();
-
-export const AirAnchorSchema = z.enum([
-  "top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right",
-]);
-
-export const AirDuringSchema = z.union([
-  z.tuple([z.string().min(1), z.string().min(1)]),
-  z.object({ from: z.string().min(1), to: z.string().min(1) }).strict(),
-]);
-
-export const AirBlendModeSchema = z.enum([
-  "normal", "multiply", "screen", "overlay", "add", "darken", "lighten", "soft-light", "difference",
-]);
-
-export const AirEffectRefSchema = z.object({
-  name: z.string().min(1),
-  enabled: z.boolean().optional(),
-  from: AirTimeValueSchema.optional(),
-  to: AirTimeValueSchema.optional(),
-  params: z.record(z.string(), z.unknown()).optional(),
-}).strict();
-
-export const AirMaskSchema = z.object({
-  kind: z.enum(["shape", "path"]),
-  shape: z.union([
-    z.object({
-      kind: z.literal("rectangle"),
-      x: z.number().finite(),
-      y: z.number().finite(),
-      width: z.number().nonnegative(),
-      height: z.number().nonnegative(),
-    }).strict(),
-    z.object({
-      kind: z.literal("ellipse"),
-      cx: z.number().finite(),
-      cy: z.number().finite(),
-      radiusX: z.number().nonnegative(),
-      radiusY: z.number().nonnegative(),
-    }).strict(),
-    z.object({
-      kind: z.literal("path"),
-      segments: z.array(z.object({
-        command: z.enum(["move", "line", "cubic", "quad", "arc", "close"]),
-        points: z.array(z.object({ x: z.number().finite(), y: z.number().finite() }).strict()),
-      }).strict()),
-    }).strict(),
-  ]),
-  invert: z.boolean().optional(),
-}).strict();
-
-export const AirMatteSchema = z.object({
-  kind: z.enum(["alpha", "luminance"]),
-  source: z.string().min(1),
-}).strict();
-
-export const AirEditOpSchema = z.discriminatedUnion("op", [
-  z.object({ op: z.literal("trim"), start: AirTimeValueSchema, end: AirTimeValueSchema }).strict(),
-  z.object({ op: z.literal("split"), at: AirTimeValueSchema }).strict(),
-  z.object({ op: z.literal("remove"), from: AirTimeValueSchema, to: AirTimeValueSchema }).strict(),
-  z.object({
-    op: z.literal("speed"),
-    factor: z.number().positive(),
-    from: AirTimeValueSchema.optional(),
-    to: AirTimeValueSchema.optional(),
-  }).strict(),
-  z.object({
-    op: z.literal("overlay"),
-    src: z.string().min(1),
-    at: AirTimeValueSchema.optional(),
-    for: AirTimeValueSchema.optional(),
-    track: z.string().min(1).optional(),
-    replaceAudio: z.boolean().optional(),
-  }).strict(),
-]);
-
-const BaseNodeProps = {
-  id: z.string().min(1).optional(),
-  at: AirTimeValueSchema.optional(),
-  for: AirTimeValueSchema.optional(),
-  after: z.string().min(1).optional(),
-  during: AirDuringSchema.optional(),
-  start: AirTimeValueSchema.optional(),
-  duration: AirTimeValueSchema.optional(),
-  loop: z.boolean().optional(),
-  hold: z.boolean().optional(),
-  marker: z.string().min(1).optional(),
-  opacity: z.number().min(0).max(1).optional(),
-  position: AirPositionSchema.optional(),
-  anchor: AirAnchorSchema.optional(),
-  margin: AirUnitValueSchema.optional(),
-  flex: z.number().nonnegative().optional(),
-  scale: z.number().positive().optional(),
-  rotation: z.number().finite().optional(),
-  blend: AirBlendModeSchema.optional(),
-  mask: AirMaskSchema.optional(),
-  matte: AirMatteSchema.optional(),
-  effects: z.array(AirEffectRefSchema).optional(),
-  transitionIn: AirTransitionMarkerSchema.optional(),
-  transitionOut: AirTransitionMarkerSchema.optional(),
-};
+export * from "./schema-base.js";
+export * from "./schema-advanced.js";
 
 export const AirTextClipSchema = z.object({
   ...BaseNodeProps,
@@ -130,6 +36,8 @@ export const AirTextClipSchema = z.object({
   fontFamily: z.string().min(1).optional(),
   color: z.string().min(1).optional(),
   textAlign: z.enum(["left", "center", "right"]).optional(),
+  lang: z.string().min(1).optional(),
+  maxWidth: z.number().positive().optional(),
 }).strict();
 
 export const AirShapeClipSchema = z.object({
@@ -139,7 +47,7 @@ export const AirShapeClipSchema = z.object({
   width: AirUnitValueSchema.optional(),
   height: AirUnitValueSchema.optional(),
   radius: z.number().nonnegative().optional(),
-  fill: z.string().min(1).optional(),
+  fill: AirPaintSchema.optional(),
   stroke: z.string().min(1).optional(),
   strokeWidth: z.number().nonnegative().optional(),
 }).strict();
@@ -147,7 +55,7 @@ export const AirShapeClipSchema = z.object({
 export const AirSolidClipSchema = z.object({
   ...BaseNodeProps,
   type: z.literal("solid"),
-  color: z.string().min(1),
+  color: AirPaintSchema,
   width: AirUnitValueSchema.optional(),
   height: AirUnitValueSchema.optional(),
 }).strict();
@@ -225,7 +133,11 @@ export const AirAdjustmentClipSchema = z.object({
 export const AirSubtitleClipSchema = z.object({
   ...BaseNodeProps,
   type: z.literal("subtitle"),
-  text: z.string(),
+  src: z.string().min(1).optional(),
+  text: z.string().optional(),
+  placement: z.enum(["bottom", "top", "custom"]).optional(),
+  customY: z.number().finite().optional(),
+  charReveal: z.boolean().optional(),
 }).strict();
 
 export const AirLeafNodeSchema = z.discriminatedUnion("type", [
@@ -237,6 +149,21 @@ export const AirLeafNodeSchema = z.discriminatedUnion("type", [
   AirAudioClipSchema,
   AirAdjustmentClipSchema,
   AirSubtitleClipSchema,
+  AirCanvasClipSchema,
+  AirModel3dClipSchema,
+  AirMultiCameraClipSchema,
+  AirText3dClipSchema,
+  AirSvgClipSchema,
+  AirParticleClipSchema,
+  AirNoiseClipSchema,
+  AirAudioVisualizerClipSchema,
+  AirDataVizClipSchema,
+  AirGradientMeshClipSchema,
+  AirMeshWarpClipSchema,
+  AirStickerClipSchema,
+  AirChromaKeyClipSchema,
+  AirSoundClipSchema,
+  AirTtsClipSchema,
 ]);
 
 export const AirContainerChildSchema = z.union([AirLeafNodeSchema, AirTransitionNodeSchema]);

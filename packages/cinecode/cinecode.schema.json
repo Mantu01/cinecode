@@ -42,6 +42,9 @@
         "cacheDir": {
           "type": "string",
           "minLength": 1
+        },
+        "unsafeAllowExternalPaths": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false
@@ -96,7 +99,8 @@
           "enum": [
             "png",
             "jpg",
-            "webp"
+            "webp",
+            "avif"
           ]
         },
         "quality": {
@@ -127,6 +131,11 @@
         },
         "hmr": {
           "type": "boolean"
+        },
+        "maxHmrRevisions": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "additionalProperties": false
@@ -141,6 +150,12 @@
         "ffprobePath": {
           "type": "string",
           "minLength": 1
+        },
+        "allowSystemBinaries": {
+          "type": "boolean"
+        },
+        "strictIsolation": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false
@@ -221,9 +236,16 @@
             "gif",
             "apng",
             "png",
+            "png-sequence",
             "jpg",
             "webp",
+            "avif",
+            "svg",
             "pdf",
+            "wav",
+            "mp3",
+            "flac",
+            "html",
             "webm-alpha",
             "prores-alpha"
           ]
@@ -460,6 +482,9 @@
           ]
         },
         "strictFonts": {
+          "type": "boolean"
+        },
+        "useSystemFonts": {
           "type": "boolean"
         },
         "frameErrorPolicy": {
@@ -759,6 +784,9 @@
       "items": {
         "type": "string"
       }
+    },
+    "agentRules": {
+      "type": "boolean"
     }
   },
   "additionalProperties": false,

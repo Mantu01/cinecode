@@ -52,6 +52,7 @@
   "scripts": {
     "build": "node ./scripts/build.mjs",
     "check:templates": "node ./scripts/generate-templates.mjs --check",
+    "test": "node ./scripts/run-tests.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint src"
   },

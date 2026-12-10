@@ -1,36 +1,80 @@
-import { randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { existsSync } from "node:fs";
+import { copyFile, link, symlink, writeFile } from "node:fs/promises";
+import { extname, join, resolve } from "node:path";
 import { createError, ErrorCode } from "../errors/index.js";
+import { isUnsafeWindowsPath } from "../media/paths.js";
+import { createScopedTempDir } from "../pipeline/temp-dir.js";
 
-function commonParentDir(paths: readonly string[]): string {
-  const resolved = paths.map((p) => dirname(resolve(p)));
-  const parts = resolved.map((d) => d.split(/[\\/]+/).filter(Boolean));
-  const minLen = Math.min(...parts.map((p) => p.length));
-  const prefix: string[] = [];
-  for (let i = 0; i < minLen; i += 1) {
-    const seg = parts[0]![i]!;
-    if (parts.every((p) => (process.platform === "win32" ? p[i]!.toLowerCase() === seg.toLowerCase() : p[i] === seg))) {
-      prefix.push(seg);
-    } else {
-      break;
-    }
-  }
-  if (prefix.length === 0) {
-    throw createError(ErrorCode.CC1003, {
-      key: "stitchVideos",
-      path: paths[0] ?? "",
-      reason: "concat inputs must share a common root directory for -safe 1",
-    });
-  }
-  return resolved[0]!.startsWith(sep) ? `${sep}${prefix.join(sep)}` : `${prefix.join(sep)}${sep}`;
+export interface SafeConcatManifestOptions {
+  readonly cacheDir?: string;
+  readonly tempDir?: string;
+  readonly jobId?: string;
 }
 
-export async function createSafeConcatManifest(inputPaths: readonly string[]): Promise<string> {
-  const baseDir = commonParentDir(inputPaths);
-  const relPaths = inputPaths.map((p) => relative(baseDir, resolve(p)).replace(/\\/g, "/"));
-  const listArg = relPaths.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n") + "\n";
-  const manifestPath = join(baseDir, `.cinecode-concat-${randomUUID()}.txt`);
-  await writeFile(manifestPath, listArg, "utf-8");
+async function stageInputSegment(sourcePath: string, linkPath: string): Promise<void> {
+  try {
+    await link(sourcePath, linkPath);
+    return;
+  } catch {
+    // Note: cross-volume hardlink falls back to symlink or copy inside scoped temp dir
+  }
+  try {
+    await symlink(sourcePath, linkPath);
+    return;
+  } catch {
+    // Note: Windows unprivileged symlink fallback copies into scoped temp dir
+  }
+  await copyFile(sourcePath, linkPath);
+}
+
+/** Creates an isolated concat manifest inside `<cacheDir>/tmp/concat-*` so `media/` is never modified. */
+export async function createSafeConcatManifest(
+  inputPaths: readonly string[],
+  options: SafeConcatManifestOptions = {},
+): Promise<string> {
+  if (inputPaths.length === 0) {
+    throw createError(ErrorCode.CC1003, {
+      key: "stitchVideos",
+      path: "",
+      reason: "concat manifest requires at least one input path",
+    });
+  }
+  for (const inputPath of inputPaths) {
+    if (/^[a-zA-Z]+:/.test(inputPath) && !/^[a-zA-Z]:[\\/]/.test(inputPath)) {
+      throw createError(ErrorCode.CC1003, {
+        key: "stitchVideos",
+        path: inputPath,
+        reason: "URL schemes are rejected by concat manifest",
+      });
+    }
+    if (isUnsafeWindowsPath(inputPath)) {
+      throw createError(ErrorCode.CC1003, {
+        key: "stitchVideos",
+        path: inputPath,
+        reason: "unsafe Windows path rejected by concat manifest",
+      });
+    }
+  }
+
+  const scoped = await createScopedTempDir({
+    cacheDir: options.cacheDir ?? options.tempDir,
+    prefix: "concat",
+    jobId: options.jobId,
+  });
+
+  const lines: string[] = [];
+  for (let i = 0; i < inputPaths.length; i += 1) {
+    const resolvedInput = resolve(inputPaths[i]!);
+    const ext = extname(resolvedInput) || ".mp4";
+    const segmentName = `seg-${String(i).padStart(4, "0")}${ext}`;
+    const targetPath = join(scoped.path, segmentName);
+    if (existsSync(resolvedInput)) {
+      await stageInputSegment(resolvedInput, targetPath);
+    }
+    lines.push(`file '${segmentName.replace(/'/g, "'\\''")}'`);
+  }
+
+  const manifestPath = join(scoped.path, "concat-list.txt");
+  await writeFile(manifestPath, `${lines.join("\n")}\n`, "utf8");
   return manifestPath;
 }

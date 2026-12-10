@@ -1,54 +1,23 @@
 import type {
   AudioClip,
+  Clip,
   ComponentClip,
   GroupClip,
   ImageClip,
-  Model3dClip,
   SceneClip,
   ShapeClip,
   ShapeType,
   SolidClip,
   SoundClip,
-  SvgClip,
-  ParticleClip,
-  NoiseClip,
-  AudioVisualizerClip,
-  ChromaKeyClip,
   TextClip,
   VideoClip,
-  Clip,
   VideoEditOptions,
 } from "../types/clips.js";
-import type { AudioLikeProps, MediaProps, TimeRange, TransitionRef, VisualProps, EffectRef, MaskProps, MatteProps } from "../types/clips.js";
-import type { ColorValue, FitMode, Point, Shadow, Stroke, Transform, BlendMode } from "../types/visual.js";
-import type { KeyframeProp, KeyframeMap } from "../types/clips.js";
-import { createError, ErrorCode } from "../../errors/index.js";
-import { listTransitions } from "../../extensions/index.js";
-import { BUILTIN_TRANSITION_NAMES } from "../../transitions/index.js";
+import type { AudioLikeProps, MediaProps, TimeRange, VisualProps } from "../types/clips.js";
+import type { ColorValue, FitMode, Point, Shadow, Stroke } from "../types/visual.js";
+import { COMMON_VISUAL_KEYS, validateClipOptions, type WithVisual } from "./factories-validation.js";
 
-const COMMON_VISUAL_KEYS: readonly string[] = [
-  "start",
-  "end",
-  "duration",
-  "name",
-  "transform",
-  "opacity",
-  "blend",
-  "mask",
-  "matte",
-  "effects",
-  "transitionIn",
-  "transitionOut",
-  "keyframes",
-  "motionBlur",
-  "zIndex",
-  "x",
-  "y",
-  "scale",
-  "rotation",
-  "scaleX",
-  "scaleY",
-];
+export * from "./factories-advanced.js";
 
 const VIDEO_KEYS: readonly string[] = [
   ...COMMON_VISUAL_KEYS,
@@ -60,7 +29,8 @@ const VIDEO_KEYS: readonly string[] = [
   "preprocess",
   "from",
   "to",
-  "trimStart", "trimEnd",
+  "trimStart",
+  "trimEnd",
   "speed",
   "reverse",
   "loop",
@@ -116,13 +86,9 @@ const SHAPE_KEYS: readonly string[] = [
 ];
 
 const SOLID_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height"];
-
 const ADJUSTMENT_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height"];
-
 const GROUP_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "children"];
-
 const SCENE_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height", "timeline"];
-
 const COMPONENT_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS];
 
 const AUDIO_KEYS: readonly string[] = [
@@ -131,99 +97,9 @@ const AUDIO_KEYS: readonly string[] = [
 ];
 
 const SOUND_KEYS: readonly string[] = [
-  "start",
-  "end",
-  "duration",
-  "name",
-  "volume",
-  "gain",
-  "pan",
-  "fadeIn",
-  "fadeOut",
-  "loop",
-  "muted",
-  "speed",
-  "params",
+  "start", "end", "duration", "name", "volume", "gain", "pan", "fadeIn", "fadeOut",
+  "loop", "muted", "speed", "params",
 ];
-
-const MODEL3D_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height", "camera", "lighting"];
-
-const SVG_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "src", "content", "width", "height", "fit", "color"];
-
-const PARTICLE_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "params", "width", "height"];
-
-const NOISE_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "params", "width", "height"];
-
-const VISUALIZER_KEYS: readonly string[] = [
-  ...COMMON_VISUAL_KEYS,
-  "track",
-  "audioSrc",
-  "layout",
-  "bars",
-  "gap",
-  "smoothing",
-  "mirror",
-  "minDb",
-  "maxDb",
-  "color",
-  "gradient",
-];
-
-const CHROMA_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "color", "similarity", "smoothness", "spill"];
-
-function validateTransition(trans: TransitionRef): void {
-  if (typeof trans === "object" && trans && trans.name) {
-    const registered = listTransitions();
-    if (!registered.includes(trans.name) && !BUILTIN_TRANSITION_NAMES.includes(trans.name)) {
-      throw createError(ErrorCode.CC3007, {
-        kind: "transition",
-        id: trans.name,
-        available: registered.join(", "),
-      });
-    }
-  }
-}
-
-function validateClipOptions(options: Record<string, unknown>, validKeys: readonly string[], clipType: string): void {
-  for (const key of Object.keys(options)) {
-    if (!validKeys.includes(key)) {
-      throw createError(ErrorCode.CC1014, {
-        kind: `${clipType} option`,
-        name: key,
-        available: validKeys.join(", "),
-      });
-    }
-  }
-  if ("transitionIn" in options && options.transitionIn) {
-    validateTransition(options.transitionIn as TransitionRef);
-  }
-  if ("transitionOut" in options && options.transitionOut) {
-    validateTransition(options.transitionOut as TransitionRef);
-  }
-  if ("start" in options && options.start !== undefined) {
-    if (typeof options.start === "number" && (options.start < 0 || !Number.isFinite(options.start))) {
-      throw createError(ErrorCode.CC1012, { reason: `start must be non-negative, got ${options.start}` });
-    }
-  }
-  if ("duration" in options && options.duration !== undefined) {
-    if (typeof options.duration === "number" && (options.duration <= 0 || !Number.isFinite(options.duration))) {
-      throw createError(ErrorCode.CC1012, { reason: `duration must be positive, got ${options.duration}` });
-    }
-  }
-}
-
-type WithVisual = VisualProps & {
-  readonly transform?: Transform;
-  readonly opacity?: number;
-  readonly blend?: BlendMode;
-  readonly mask?: MaskProps;
-  readonly matte?: MatteProps;
-  readonly effects?: readonly EffectRef[];
-  readonly transitionIn?: TransitionRef;
-  readonly transitionOut?: TransitionRef;
-  readonly keyframes?: readonly KeyframeProp[] | KeyframeMap;
-  readonly name?: string;
-};
 
 export interface VideoOptions extends WithVisual, MediaProps {
   readonly fit?: FitMode;
@@ -292,20 +168,6 @@ export interface SoundOptions extends TimeRange, AudioLikeProps {
   readonly params?: Record<string, unknown>;
 }
 
-export interface Model3dOptions extends VisualProps {
-  readonly width?: number;
-  readonly height?: number;
-  readonly camera?: {
-    readonly orbit?: boolean;
-    readonly radius?: number;
-    readonly speed?: number;
-  };
-  readonly lighting?: {
-    readonly ambient?: { color?: string; intensity?: number };
-    readonly directional?: { color?: string; intensity?: number; direction?: [number, number, number] };
-  };
-}
-
 export function video(src: string, options: VideoOptions = {}): VideoClip {
   validateClipOptions(options as Record<string, unknown>, VIDEO_KEYS, "video");
   return { type: "video", src, ...options };
@@ -359,36 +221,6 @@ export function audio(src: string, options: AudioOptions = {}): AudioClip {
 export function sound(ref: string, options: SoundOptions = {}): SoundClip {
   validateClipOptions(options as Record<string, unknown>, SOUND_KEYS, "sound");
   return { type: "sound", ref, ...options };
-}
-
-export function model3d(src: string, options: Model3dOptions = {}): Model3dClip {
-  validateClipOptions(options as Record<string, unknown>, MODEL3D_KEYS, "model3d");
-  return { type: "model3d", src, ...options };
-}
-
-export function svgClip(props: Partial<SvgClip> & { src?: string; content?: string } = {}): SvgClip {
-  validateClipOptions(props as Record<string, unknown>, SVG_KEYS, "svg");
-  return { type: "svg", ...props };
-}
-
-export function particleClip(params: ParticleClip["params"], overrides: Partial<ParticleClip> = {}): ParticleClip {
-  validateClipOptions(overrides as Record<string, unknown>, PARTICLE_KEYS, "particle");
-  return { type: "particle", params, ...overrides };
-}
-
-export function noiseClip(params: NoiseClip["params"], overrides: Partial<NoiseClip> = {}): NoiseClip {
-  validateClipOptions(overrides as Record<string, unknown>, NOISE_KEYS, "noise");
-  return { type: "noise", params, ...overrides };
-}
-
-export function audioVisualizerClip(props: Omit<AudioVisualizerClip, "type">): AudioVisualizerClip {
-  validateClipOptions(props as Record<string, unknown>, VISUALIZER_KEYS, "audioVisualizer");
-  return { type: "audioVisualizer", ...props };
-}
-
-export function chromaKeyClip(src: string, props: Omit<ChromaKeyClip, "type" | "src"> = {}): ChromaKeyClip {
-  validateClipOptions(props as Record<string, unknown>, CHROMA_KEYS, "chromakey");
-  return { type: "chromakey", src, ...props };
 }
 
 export function media(name: string): string {

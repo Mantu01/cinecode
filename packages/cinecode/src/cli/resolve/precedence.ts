@@ -1,10 +1,5 @@
 import { resolve } from "node:path";
-import type {
-  HardwareAcceleration,
-  QualitySetting,
-  RenderFormat,
-  VideoCodec,
-} from "../../core/types/index.js";
+import type { HardwareAcceleration, QualitySetting, RenderFormat, VideoCodec } from "../../core/types/index.js";
 import { getPreset, listPresetIds, validatePreset, type FullPlatformPreset } from "../../encoder/platform-presets.js";
 import { DEFAULT_RENDER } from "../../config/defaults.js";
 import { outputPlanFor } from "../../core/output-plan.js";
@@ -15,11 +10,8 @@ import { durationToFrames, createConversion } from "../../core/time/index.js";
 import { parseMemoryBudgetMb } from "../parse/option-parser.js";
 import { createResourcePlan } from "../../pipeline/resource-planner.js";
 import type {
-  ColorManagementInput,
-  ExplainReport,
-  PrecedenceOptions,
-  ResolvedFrameWindow,
-  ResolvedRenderParameters,
+  ColorManagementInput, ExplainReport, PrecedenceOptions,
+  ResolvedFrameWindow, ResolvedRenderParameters,
 } from "./precedence-types.js";
 import { validatePrecedenceConflicts } from "./precedence-validate.js";
 import { field, resolveAuxiliaryParameters } from "./precedence-aux.js";

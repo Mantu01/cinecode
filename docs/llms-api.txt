@@ -1,0 +1,85 @@
+# Cinecode API Reference Shards (v1.0.0)
+
+- [cinecode/api](reference/api/api.md): API exports for cinecode/api.
+- [cinecode/audio (1/6)](reference/api/audio-1.md): API exports shard 1 for cinecode/audio.
+- [cinecode/audio (2/6)](reference/api/audio-2.md): API exports shard 2 for cinecode/audio.
+- [cinecode/audio (3/6)](reference/api/audio-3.md): API exports shard 3 for cinecode/audio.
+- [cinecode/audio (4/6)](reference/api/audio-4.md): API exports shard 4 for cinecode/audio.
+- [cinecode/audio (5/6)](reference/api/audio-5.md): API exports shard 5 for cinecode/audio.
+- [cinecode/audio (6/6)](reference/api/audio-6.md): API exports shard 6 for cinecode/audio.
+- [cinecode/audio](reference/api/audio.md): Shard index for cinecode/audio (326 symbols).
+- [cinecode/authoring (1/2)](reference/api/authoring-1.md): API exports shard 1 for cinecode/authoring.
+- [cinecode/authoring (2/2)](reference/api/authoring-2.md): API exports shard 2 for cinecode/authoring.
+- [cinecode/authoring](reference/api/authoring.md): Shard index for cinecode/authoring (77 symbols).
+- [cinecode/binary](reference/api/binary.md): API exports for cinecode/binary.
+- [cinecode/cli/main.js](reference/api/cli-main.md): API exports for cinecode/cli/main.js.
+- [cinecode/config (1/2)](reference/api/config-1.md): API exports shard 1 for cinecode/config.
+- [cinecode/config (2/2)](reference/api/config-2.md): API exports shard 2 for cinecode/config.
+- [cinecode/config](reference/api/config.md): Shard index for cinecode/config (70 symbols).
+- [cinecode/core (1/7)](reference/api/core-1.md): API exports shard 1 for cinecode/core.
+- [cinecode/core (2/7)](reference/api/core-2.md): API exports shard 2 for cinecode/core.
+- [cinecode/core (3/7)](reference/api/core-3.md): API exports shard 3 for cinecode/core.
+- [cinecode/core (4/7)](reference/api/core-4.md): API exports shard 4 for cinecode/core.
+- [cinecode/core (5/7)](reference/api/core-5.md): API exports shard 5 for cinecode/core.
+- [cinecode/core (6/7)](reference/api/core-6.md): API exports shard 6 for cinecode/core.
+- [cinecode/core (7/7)](reference/api/core-7.md): API exports shard 7 for cinecode/core.
+- [cinecode/core/keyframes](reference/api/core-keyframes.md): API exports for cinecode/core/keyframes.
+- [cinecode/core/random](reference/api/core-random.md): API exports for cinecode/core/random.
+- [cinecode/core](reference/api/core.md): Shard index for cinecode/core (426 symbols).
+- [cinecode/dataviz](reference/api/dataviz.md): API exports for cinecode/dataviz.
+- [cinecode/effects (1/5)](reference/api/effects-1.md): API exports shard 1 for cinecode/effects.
+- [cinecode/effects (2/5)](reference/api/effects-2.md): API exports shard 2 for cinecode/effects.
+- [cinecode/effects (3/5)](reference/api/effects-3.md): API exports shard 3 for cinecode/effects.
+- [cinecode/effects (4/5)](reference/api/effects-4.md): API exports shard 4 for cinecode/effects.
+- [cinecode/effects (5/5)](reference/api/effects-5.md): API exports shard 5 for cinecode/effects.
+- [cinecode/effects](reference/api/effects.md): Shard index for cinecode/effects (249 symbols).
+- [cinecode/encoder (1/2)](reference/api/encoder-1.md): API exports shard 1 for cinecode/encoder.
+- [cinecode/encoder (2/2)](reference/api/encoder-2.md): API exports shard 2 for cinecode/encoder.
+- [cinecode/encoder](reference/api/encoder.md): Shard index for cinecode/encoder (95 symbols).
+- [cinecode/errors](reference/api/errors.md): API exports for cinecode/errors.
+- [cinecode/extensions](reference/api/extensions.md): API exports for cinecode/extensions.
+- [cinecode/gradients](reference/api/gradients.md): API exports for cinecode/gradients.
+- [cinecode/ir (1/2)](reference/api/ir-1.md): API exports shard 1 for cinecode/ir.
+- [cinecode/ir (2/2)](reference/api/ir-2.md): API exports shard 2 for cinecode/ir.
+- [cinecode/ir](reference/api/ir.md): Shard index for cinecode/ir (91 symbols).
+- [cinecode/keyframes](reference/api/keyframes.md): API exports for cinecode/keyframes.
+- [cinecode/loader-preload](reference/api/loader-preload.md): API exports for cinecode/loader-preload.
+- [cinecode/manifest (1/2)](reference/api/manifest-1.md): API exports shard 1 for cinecode/manifest.
+- [cinecode/manifest (2/2)](reference/api/manifest-2.md): API exports shard 2 for cinecode/manifest.
+- [cinecode/manifest](reference/api/manifest.md): Shard index for cinecode/manifest (52 symbols).
+- [cinecode/media (1/2)](reference/api/media-1.md): API exports shard 1 for cinecode/media.
+- [cinecode/media (2/2)](reference/api/media-2.md): API exports shard 2 for cinecode/media.
+- [cinecode/media](reference/api/media.md): Shard index for cinecode/media (98 symbols).
+- [cinecode/midi](reference/api/midi.md): API exports for cinecode/midi.
+- [cinecode/model-3d (1/4)](reference/api/model-3d-1.md): API exports shard 1 for cinecode/model-3d.
+- [cinecode/model-3d (2/4)](reference/api/model-3d-2.md): API exports shard 2 for cinecode/model-3d.
+- [cinecode/model-3d (3/4)](reference/api/model-3d-3.md): API exports shard 3 for cinecode/model-3d.
+- [cinecode/model-3d (4/4)](reference/api/model-3d-4.md): API exports shard 4 for cinecode/model-3d.
+- [cinecode/model-3d](reference/api/model-3d.md): Shard index for cinecode/model-3d (217 symbols).
+- [cinecode/noise](reference/api/noise.md): API exports for cinecode/noise.
+- [cinecode/observability](reference/api/observability.md): API exports for cinecode/observability.
+- [cinecode/particles](reference/api/particles.md): API exports for cinecode/particles.
+- [cinecode/pdf](reference/api/pdf.md): API exports for cinecode/pdf.
+- [cinecode/pipeline (1/3)](reference/api/pipeline-1.md): API exports shard 1 for cinecode/pipeline.
+- [cinecode/pipeline (2/3)](reference/api/pipeline-2.md): API exports shard 2 for cinecode/pipeline.
+- [cinecode/pipeline (3/3)](reference/api/pipeline-3.md): API exports shard 3 for cinecode/pipeline.
+- [cinecode/pipeline](reference/api/pipeline.md): Shard index for cinecode/pipeline (130 symbols).
+- [cinecode/plugin (1/2)](reference/api/plugin-1.md): API exports shard 1 for cinecode/plugin.
+- [cinecode/plugin (2/2)](reference/api/plugin-2.md): API exports shard 2 for cinecode/plugin.
+- [cinecode/plugin](reference/api/plugin.md): Shard index for cinecode/plugin (67 symbols).
+- [cinecode/random](reference/api/random.md): API exports for cinecode/random.
+- [cinecode/renderer (1/3)](reference/api/renderer-1.md): API exports shard 1 for cinecode/renderer.
+- [cinecode/renderer (2/3)](reference/api/renderer-2.md): API exports shard 2 for cinecode/renderer.
+- [cinecode/renderer (3/3)](reference/api/renderer-3.md): API exports shard 3 for cinecode/renderer.
+- [cinecode/renderer](reference/api/renderer.md): Shard index for cinecode/renderer (151 symbols).
+- [cinecode (1/3)](reference/api/root-1.md): API exports shard 1 for cinecode.
+- [cinecode (2/3)](reference/api/root-2.md): API exports shard 2 for cinecode.
+- [cinecode (3/3)](reference/api/root-3.md): API exports shard 3 for cinecode.
+- [cinecode](reference/api/root.md): Shard index for cinecode (145 symbols).
+- [cinecode/stickers](reference/api/stickers.md): API exports for cinecode/stickers.
+- [cinecode/subtitles](reference/api/subtitles.md): API exports for cinecode/subtitles.
+- [cinecode/svg](reference/api/svg.md): API exports for cinecode/svg.
+- [cinecode/text-3d](reference/api/text-3d.md): API exports for cinecode/text-3d.
+- [cinecode/transitions](reference/api/transitions.md): API exports for cinecode/transitions.
+- [cinecode/tts](reference/api/tts.md): API exports for cinecode/tts.
+- [cinecode/warp](reference/api/warp.md): API exports for cinecode/warp.

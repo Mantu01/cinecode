@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { platform } from "node:os";
+import { upsertAgentBootloader } from "../../agent/bootloader.js";
 import { PreviewHost, type DevServerMode } from "../../dev/index.js";
 import { setHotReload } from "../../loader/index.js";
 import { DEFAULT_DEV } from "../../config/defaults.js";
@@ -11,6 +12,11 @@ import type { ProjectResolution } from "../resolve/project-resolver.js";
 export interface DevCliOptions {
   config?: string;
   root?: string;
+  file?: string;
+  composition?: string;
+  timeline?: string;
+  scene?: string;
+  effects?: "auto" | "full" | "fast" | "off";
   port?: number;
   host?: string;
   open?: boolean;
@@ -18,6 +24,7 @@ export interface DevCliOptions {
   noHmr?: boolean;
   allowNetwork?: boolean;
   preview?: boolean;
+  readonly?: boolean;
 }
 
 export interface DevPreflightContext {
@@ -56,7 +63,13 @@ export async function startPreviewHost(
     }, { fixHint: "Run dev/preview through the CLI so the project manifest resolves first." });
   }
   const { config, root, configPath } = resolution;
-  const overrideComposition = resolution.manifest ? undefined : resolution.compositions[0];
+  if (isDev) {
+    upsertAgentBootloader(root, { agentRules: config.agentRules });
+  }
+  const selectedId = resolution.selection.id;
+  const overrideComposition = resolution.manifest
+    ? undefined
+    : (selectedId ? resolution.compositions.find((c) => c.name === selectedId) : undefined) ?? resolution.compositions[0];
   const project = resolution.manifest ?? {
     rootDir: root,
     entryPath: resolution.manifestPath,
@@ -86,6 +99,8 @@ export async function startPreviewHost(
     configPath,
     mode,
     overrideComposition,
+    ...(options.effects !== undefined ? { effectsMode: options.effects } : {}),
+    ...(config.dev?.maxHmrRevisions !== undefined ? { maxHmrRevisions: config.dev.maxHmrRevisions } : {}),
   });
 
   await server.start();

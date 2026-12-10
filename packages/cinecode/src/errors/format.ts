@@ -30,7 +30,7 @@ export function formatError(error: CinecodeError, verbose = false, color = true)
   if (error.fixHint) {
     parts.push(`  ${yellow}hint:${reset} ${error.fixHint}`);
   }
-  parts.push(`  ${gray}docs:${reset} docs/error-codes.md#${error.code.toLowerCase()}`);
+  parts.push(`  ${gray}docs:${reset} messages/${error.code.toLowerCase()}.md`);
 
   if (verbose && error.cause) {
     let current: unknown = error.cause;

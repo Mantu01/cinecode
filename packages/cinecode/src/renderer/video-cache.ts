@@ -1,10 +1,12 @@
 import { Canvas, loadImage } from "@napi-rs/canvas";
+import { resolve } from "node:path";
 import type { Composition } from "../core/types/index.js";
 import type { VideoClip } from "../core/types/clips.js";
 import { extractFramesInMemory, type ExtractedFrame } from "../media/frames.js";
 import { calculateSourceFrame, type ConformParams } from "../media/conform.js";
 import { setVisualizerMediaCache } from "../audio/visualizerSample.js";
 import { createError, ErrorCode } from "../errors/index.js";
+import { canonicalPath } from "../loader/resolve-specifier.js";
 import { type RenderSession, getFallbackSession } from "./session.js";
 import type { VideoFrameRef, RenderContext } from "./engine-types.js";
 
@@ -72,6 +74,28 @@ export function storeRemoteVideoFrame(
 
 export function getMediaCacheForRenderer(session?: RenderSession): import("../media/cache.js").MediaCache | null {
   return (session ?? getFallbackSession()).mediaCache;
+}
+
+export async function evictRenderedMediaForFile(filePath: string, session?: RenderSession): Promise<void> {
+  const s = session ?? getFallbackSession();
+  const targetCanonical = canonicalPath(filePath);
+  const matches = (candidate: string): boolean => {
+    if (candidate === filePath || resolve(candidate) === resolve(filePath)) return true;
+    return canonicalPath(candidate) === targetCanonical;
+  };
+  for (const key of [...s.imageCache.keys()]) {
+    if (matches(key)) s.imageCache.delete(key);
+  }
+  for (const [frameKey, origin] of [...s.videoFrameOrigin.entries()]) {
+    if (matches(origin)) {
+      s.videoFrameOrigin.delete(frameKey);
+      s.videoFrameCache.delete(frameKey);
+    }
+  }
+  for (const key of [...s.skyboxCache.keys()]) {
+    if (matches(key)) s.skyboxCache.delete(key);
+  }
+  await s.mediaCache?.evictSource(filePath);
 }
 
 export function recallVideoFrame(src: string, sourceFrame: number, session?: RenderSession): ExtractedFrame | undefined {

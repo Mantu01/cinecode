@@ -1,10 +1,13 @@
-import { readdir, readFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, extname, join, resolve } from "node:path";
+import { readdir, readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { CinecodePlugin, PluginKind, PluginManifest } from "./types.js";
-import { parsePluginModule } from "./loader.js";
 import { recordDegradation } from "../errors/degradations.js";
+import { ensureUnifiedModuleHook, getModuleVersion } from "../loader/ts-hook.js";
+import { isPathInside, resolveRealPathOrAncestor } from "../media/paths.js";
+import { parsePluginModule } from "./loader.js";
+import type { CinecodePlugin, PluginKind, PluginManifest } from "./types.js";
 
 export interface DiscoveredPlugin {
   readonly packageName: string;
@@ -13,14 +16,23 @@ export interface DiscoveredPlugin {
   readonly kinds: readonly PluginKind[];
 }
 
+export interface DiscoverPluginsOptions {
+  readonly projectRoot?: string;
+  readonly sourceDir?: string;
+  readonly unsafeAllowExternalPaths?: boolean;
+  readonly configPlugins?: readonly { readonly source: string; readonly enabled?: boolean }[];
+}
+
 export interface DiscoveryResult {
   readonly plugins: readonly CinecodePlugin[];
   readonly discovered: readonly DiscoveredPlugin[];
   readonly warnings: readonly string[];
+  readonly blockedParentLeaks: readonly string[];
+  readonly pluginSources?: ReadonlyMap<string, string>;
 }
 
-const SKIP_PACKAGES = new Set([".bin", ".cache", ".modules.yaml", ".pnpm", "@types", "@typescript", "typescript", "esbuild"]);
-const ENTRY_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".ts"]);
+const ENTRY_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
+const INDEX_BASENAMES = ["index.ts", "index.mts", "index.cts", "index.js", "index.mjs", "index.cjs"] as const;
 const VALID_KINDS: readonly PluginKind[] = [
   "effect",
   "transition",
@@ -66,93 +78,24 @@ export function readPackageMarker(raw: unknown): PackageMarker | null {
     entries.push(...normalizeEntries(pluginMarker.entry), ...normalizeEntries(pluginMarker.entries));
     kinds.push(...normalizeKinds(pluginMarker.kind), ...normalizeKinds(pluginMarker.kinds));
   }
-
   if (cinecode) {
     entries.push(...normalizeEntries(cinecode.plugins), ...normalizeEntries(cinecode.entry));
     kinds.push(...normalizeKinds(cinecode.kind), ...normalizeKinds(cinecode.kinds));
   }
-
   if (entries.length === 0 && (pluginMarker || cinecode)) {
     const main = typeof pkg.module === "string" ? pkg.module : typeof pkg.main === "string" ? pkg.main : undefined;
     if (main) entries.push(main);
   }
-
   if (entries.length === 0) return null;
   return { entries: [...new Set(entries)], kinds: [...new Set(kinds)] };
 }
 
 async function readPackageJson(packageDir: string): Promise<Record<string, unknown> | null> {
   try {
-    const raw = await readFile(join(packageDir, "package.json"), "utf-8");
+    const raw = await readFile(join(packageDir, "package.json"), "utf8");
     return JSON.parse(raw) as Record<string, unknown>;
-  // Note: handled: optional value absent; caller handles the fallback
   } catch {
     return null;
-  }
-}
-
-async function scanNodeModules(
-  nodeModulesDir: string,
-  warnings: string[],
-  results: DiscoveredPlugin[],
-): Promise<void> {
-  let entries;
-  try {
-    entries = await readdir(nodeModulesDir, { withFileTypes: true });
-  // Note: handled: item is non-essential and skipped
-  } catch {
-    return;
-  }
-
-  for (const entry of entries) {
-    if (SKIP_PACKAGES.has(entry.name)) continue;
-    const isDirectory = entry.isDirectory() || entry.isSymbolicLink();
-    if (!isDirectory) continue;
-    const fullPath = join(nodeModulesDir, entry.name);
-
-    if (entry.name.startsWith("@")) {
-      let scoped;
-      try {
-        scoped = await readdir(fullPath, { withFileTypes: true });
-      // Note: handled: item is non-essential and skipped
-      } catch {
-        continue;
-      }
-      for (const child of scoped) {
-        if (!(child.isDirectory() || child.isSymbolicLink())) continue;
-        await inspectPackage(join(fullPath, child.name), `${entry.name}/${child.name}`, warnings, results);
-      }
-      continue;
-    }
-
-    await inspectPackage(fullPath, entry.name, warnings, results);
-  }
-}
-
-async function inspectPackage(
-  packageDir: string,
-  packageName: string,
-  warnings: string[],
-  results: DiscoveredPlugin[],
-): Promise<void> {
-  const pkg = await readPackageJson(packageDir);
-  if (!pkg) return;
-  const marker = readPackageMarker(pkg);
-  if (!marker) return;
-
-  for (const relativeEntry of marker.entries) {
-    const entryPoint = resolve(packageDir, relativeEntry);
-    if (!existsSync(entryPoint)) {
-      warnings.push(`Skipped ${packageName}: entry point not found (${relativeEntry})`);
-      continue;
-    }
-    const ext = extname(entryPoint).toLowerCase();
-    if (!ENTRY_EXTENSIONS.has(ext)) {
-      warnings.push(`Skipped ${packageName}: unsupported entry extension ${ext}`);
-      continue;
-    }
-    const kinds = marker.kinds.length > 0 ? marker.kinds : inferKindsFromName(packageName);
-    results.push({ packageName, packagePath: packageDir, entryPoint, kinds });
   }
 }
 
@@ -164,85 +107,205 @@ function inferKindsFromName(packageName: string): PluginKind[] {
   return ["effect"];
 }
 
-export async function discoverPluginsDetailed(baseDir: string): Promise<DiscoveryResult> {
-  const plugins: CinecodePlugin[] = [];
-  const discovered: DiscoveredPlugin[] = [];
-  const warnings: string[] = [];
-  const seenNames = new Set<string>();
-  const seenEntries = new Set<string>();
-
-  let current = resolve(baseDir);
-  for (;;) {
-    const nodeModules = join(current, "node_modules");
-    if (existsSync(nodeModules)) {
-      const found: DiscoveredPlugin[] = [];
-      await scanNodeModules(nodeModules, warnings, found);
-      for (const entry of found) {
-        if (seenEntries.has(entry.entryPoint)) continue;
-        seenEntries.add(entry.entryPoint);
-        discovered.push(entry);
-        try {
-          const mod = await import(pathToFileURL(entry.entryPoint).href);
-          const plugin = parsePluginModule(mod, entry.entryPoint);
-          if (seenNames.has(plugin.manifest.name)) continue;
-          seenNames.add(plugin.manifest.name);
-          plugins.push(plugin);
-        } catch (error) {
-          warnings.push(
-            `Failed to load ${entry.packageName}: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-      }
-    }
-
-    if (existsSync(join(current, ".git"))) break;
-    const parent = dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
-
-  await discoverLocalPlugins(baseDir, plugins, warnings, seenNames, seenEntries);
-
-  return { plugins, discovered, warnings };
+function isLocalPathRef(source: string): boolean {
+  return source.startsWith("./") || source.startsWith("../") || source.startsWith("file:") || isAbsolute(source);
 }
 
-async function discoverLocalPlugins(
-  root: string,
+async function loadPluginEntry(
+  entryPath: string,
+  label: string,
   plugins: CinecodePlugin[],
   warnings: string[],
   seenNames: Set<string>,
   seenEntries: Set<string>,
+  pluginSources: Map<string, string>,
 ): Promise<void> {
-  const localPluginsDir = join(resolve(root), "plugins");
-  if (!existsSync(localPluginsDir)) return;
-  let files;
+  const canonical = resolve(entryPath);
+  if (seenEntries.has(canonical)) return;
+  seenEntries.add(canonical);
   try {
-    files = await readdir(localPluginsDir, { withFileTypes: true });
+    const pluginUrl = pathToFileURL(canonical);
+    const hmrGen = getModuleVersion(canonical);
+    if (hmrGen > 0) pluginUrl.searchParams.set("hmr", String(hmrGen));
+    const mod = await import(pluginUrl.href);
+    const plugin = parsePluginModule(mod, canonical);
+    if (seenNames.has(plugin.manifest.name)) return;
+    seenNames.add(plugin.manifest.name);
+    pluginSources.set(plugin.manifest.name, canonical);
+    plugins.push(plugin);
   } catch (error) {
-    warnings.push(`Failed to scan plugins directory: ${error instanceof Error ? error.message : String(error)}`);
+    warnings.push(`Failed to load plugin ${label}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+async function discoverDirectoryPlugins(
+  dirPath: string,
+  projectRoot: string,
+  unsafeAllowExternal: boolean,
+  plugins: CinecodePlugin[],
+  discovered: DiscoveredPlugin[],
+  warnings: string[],
+  blockedParentLeaks: string[],
+  seenNames: Set<string>,
+  seenEntries: Set<string>,
+  pluginSources: Map<string, string>,
+): Promise<void> {
+  if (!existsSync(dirPath)) return;
+  const realRoot = resolveRealPathOrAncestor(projectRoot);
+  if (!unsafeAllowExternal && !isPathInside(realRoot, resolveRealPathOrAncestor(dirPath))) {
+    blockedParentLeaks.push(dirPath);
+    warnings.push(`Blocked plugin directory outside projectRoot: ${dirPath}`);
     return;
   }
-  for (const entry of files) {
-    if (!entry.isFile()) continue;
-    const ext = extname(entry.name).toLowerCase();
-    if (!ENTRY_EXTENSIONS.has(ext)) continue;
-    const filePath = join(localPluginsDir, entry.name);
-    if (seenEntries.has(filePath)) continue;
-    seenEntries.add(filePath);
-    try {
-      const mod = await import(pathToFileURL(filePath).href);
-      const plugin = parsePluginModule(mod, filePath);
-      if (seenNames.has(plugin.manifest.name)) continue;
-      seenNames.add(plugin.manifest.name);
-      plugins.push(plugin);
-    } catch (error) {
-      warnings.push(`Failed to load plugin ${entry.name}: ${error instanceof Error ? error.message : String(error)}`);
+  let entries;
+  try {
+    entries = await readdir(dirPath, { withFileTypes: true });
+  } catch (error) {
+    warnings.push(`Failed to scan plugins directory ${dirPath}: ${error instanceof Error ? error.message : String(error)}`);
+    return;
+  }
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    const fullPath = join(dirPath, entry.name);
+    let candidatePath: string | null = null;
+    if (entry.isFile() && ENTRY_EXTENSIONS.has(extname(entry.name).toLowerCase())) {
+      candidatePath = fullPath;
+    } else if (entry.isDirectory() || entry.isSymbolicLink()) {
+      for (const indexName of INDEX_BASENAMES) {
+        const idxPath = join(fullPath, indexName);
+        if (existsSync(idxPath)) {
+          candidatePath = idxPath;
+          break;
+        }
+      }
+    }
+    if (!candidatePath) continue;
+    if (!unsafeAllowExternal && !isPathInside(realRoot, resolveRealPathOrAncestor(candidatePath))) {
+      blockedParentLeaks.push(candidatePath);
+      warnings.push(`Blocked plugin file escaping projectRoot: ${candidatePath}`);
+      continue;
+    }
+    discovered.push({ packageName: entry.name, packagePath: dirPath, entryPoint: candidatePath, kinds: inferKindsFromName(entry.name) });
+    await loadPluginEntry(candidatePath, entry.name, plugins, warnings, seenNames, seenEntries, pluginSources);
+  }
+}
+
+async function discoverDeclaredPackagePlugins(
+  projectRoot: string,
+  unsafeAllowExternal: boolean,
+  plugins: CinecodePlugin[],
+  discovered: DiscoveredPlugin[],
+  warnings: string[],
+  blockedParentLeaks: string[],
+  seenNames: Set<string>,
+  seenEntries: Set<string>,
+  pluginSources: Map<string, string>,
+): Promise<void> {
+  const pkgJsonPath = join(projectRoot, "package.json");
+  if (!existsSync(pkgJsonPath)) return;
+  const rawPkg = await readPackageJson(projectRoot);
+  if (!rawPkg) return;
+
+  const deps = {
+    ...(rawPkg.dependencies as Record<string, unknown> | undefined),
+    ...(rawPkg.devDependencies as Record<string, unknown> | undefined),
+  };
+  const depNames = Object.keys(deps).sort();
+  if (depNames.length === 0) return;
+
+  const req = createRequire(pkgJsonPath);
+  const localNodeModules = resolve(projectRoot, "node_modules");
+  const realLocalNodeModules = resolveRealPathOrAncestor(localNodeModules);
+
+  for (const depName of depNames) {
+    const directPkgJson = join(localNodeModules, depName, "package.json");
+    let pkgDir: string;
+    if (existsSync(directPkgJson)) {
+      pkgDir = dirname(directPkgJson);
+    } else {
+      try {
+        const candidatePkgJson = req.resolve(`${depName}/package.json`);
+        if (!unsafeAllowExternal && !isPathInside(realLocalNodeModules, resolveRealPathOrAncestor(candidatePkgJson))) {
+          blockedParentLeaks.push(depName);
+          warnings.push(`Blocked hoisted parent plugin dependency "${depName}" outside ${localNodeModules}`);
+          continue;
+        }
+        pkgDir = dirname(candidatePkgJson);
+      } catch {
+        continue;
+      }
+    }
+
+    const pkgData = await readPackageJson(pkgDir);
+    if (!pkgData) continue;
+    const marker = readPackageMarker(pkgData);
+    if (!marker) continue;
+
+    for (const relEntry of marker.entries) {
+      const entryPoint = resolve(pkgDir, relEntry);
+      if (!existsSync(entryPoint)) {
+        warnings.push(`Skipped ${depName}: entry point not found (${relEntry})`);
+        continue;
+      }
+      if (!ENTRY_EXTENSIONS.has(extname(entryPoint).toLowerCase())) {
+        warnings.push(`Skipped ${depName}: unsupported entry extension ${extname(entryPoint)}`);
+        continue;
+      }
+      const kinds = marker.kinds.length > 0 ? marker.kinds : inferKindsFromName(depName);
+      discovered.push({ packageName: depName, packagePath: pkgDir, entryPoint, kinds });
+      await loadPluginEntry(entryPoint, depName, plugins, warnings, seenNames, seenEntries, pluginSources);
     }
   }
 }
 
-export async function discoverPlugins(baseDir: string): Promise<readonly CinecodePlugin[]> {
-  const { plugins, warnings } = await discoverPluginsDetailed(baseDir);
+/** Discovers project-local and declared dependency plugins strictly within `projectRoot`. */
+export async function discoverPluginsDetailed(
+  baseDir: string,
+  options: DiscoverPluginsOptions = {},
+): Promise<DiscoveryResult> {
+  const projectRoot = resolve(options.projectRoot ?? baseDir);
+  const unsafeAllowExternal = options.unsafeAllowExternalPaths === true;
+  const sourceDir = options.sourceDir
+    ? (isAbsolute(options.sourceDir) ? resolve(options.sourceDir) : resolve(projectRoot, options.sourceDir))
+    : resolve(projectRoot, "src");
+  const realRoot = resolveRealPathOrAncestor(projectRoot);
+
+  ensureUnifiedModuleHook({ rootDir: projectRoot });
+
+  const plugins: CinecodePlugin[] = [];
+  const discovered: DiscoveredPlugin[] = [];
+  const warnings: string[] = [];
+  const blockedParentLeaks: string[] = [];
+  const seenNames = new Set<string>();
+  const seenEntries = new Set<string>();
+  const pluginSources = new Map<string, string>();
+
+  for (const cfg of options.configPlugins ?? []) {
+    if (cfg.enabled === false || !isLocalPathRef(cfg.source)) continue;
+    const resolved = cfg.source.startsWith("file:") ? cfg.source : resolve(projectRoot, cfg.source);
+    if (!cfg.source.startsWith("file:") && !unsafeAllowExternal && !isPathInside(realRoot, resolveRealPathOrAncestor(resolved))) {
+      blockedParentLeaks.push(cfg.source);
+      warnings.push(`[CC1003] Blocked external plugin path "${cfg.source}" outside projectRoot (${projectRoot})`);
+    }
+  }
+
+  const sourcePluginsDir = join(sourceDir, "plugins");
+  await discoverDirectoryPlugins(sourcePluginsDir, projectRoot, unsafeAllowExternal, plugins, discovered, warnings, blockedParentLeaks, seenNames, seenEntries, pluginSources);
+
+  const rootPluginsDir = join(projectRoot, "plugins");
+  if (resolve(rootPluginsDir) !== resolve(sourcePluginsDir)) {
+    await discoverDirectoryPlugins(rootPluginsDir, projectRoot, unsafeAllowExternal, plugins, discovered, warnings, blockedParentLeaks, seenNames, seenEntries, pluginSources);
+  }
+
+  await discoverDeclaredPackagePlugins(projectRoot, unsafeAllowExternal, plugins, discovered, warnings, blockedParentLeaks, seenNames, seenEntries, pluginSources);
+
+  return { plugins, discovered, warnings, blockedParentLeaks, pluginSources };
+}
+
+export async function discoverPlugins(
+  baseDir: string,
+  options: DiscoverPluginsOptions = {},
+): Promise<readonly CinecodePlugin[]> {
+  const { plugins, warnings } = await discoverPluginsDetailed(baseDir, options);
   for (const warning of warnings) {
     recordDegradation({
       code: "CC8006",
@@ -258,7 +321,7 @@ export function manifestFromPackageJson(packageDir: string): PluginManifest | nu
   const jsonPath = join(packageDir, "package.json");
   if (!existsSync(jsonPath)) return null;
   try {
-    const raw = JSON.parse(readFileSync(jsonPath, "utf-8")) as Record<string, unknown>;
+    const raw = JSON.parse(readFileSync(jsonPath, "utf8")) as Record<string, unknown>;
     const marker = readPackageMarker(raw);
     if (!marker) return null;
     return {
@@ -267,7 +330,6 @@ export function manifestFromPackageJson(packageDir: string): PluginManifest | nu
       kind: marker.kinds[0] ?? "effect",
       main: marker.entries[0],
     };
-  // Note: handled: optional value absent; caller handles the fallback
   } catch {
     return null;
   }

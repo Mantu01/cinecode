@@ -12,7 +12,9 @@ import {
   type StillImageFormat,
 } from "../encoder/outputs.js";
 import { withAtomicOutput } from "../encoder/output.js";
-import { PdfDocumentBuilder } from "../pdf/index.js";
+import type { Composition } from "../core/types/index.js";
+import { PdfDocumentBuilder, appendHybridPdfPage } from "../pdf/index.js";
+import { exportCompositionToSvg } from "../svg/exporter.js";
 
 export interface ImageOutputOptions {
   readonly format: RenderFormat;
@@ -26,6 +28,8 @@ export interface ImageOutputOptions {
   readonly gif?: Pick<AnimatedGifOptions, "quality" | "dither" | "maxFrames" | "loops">;
   readonly still?: { readonly quality?: number };
   readonly title?: string;
+  readonly composition?: Composition;
+  readonly frameIndex?: number;
 }
 
 export interface ImageOutputResult {
@@ -70,7 +74,7 @@ export async function writeImageOutput(options: ImageOutputOptions): Promise<Ima
     return { outputPath, fileSize, frames: result.frames, pages: 0, width: result.width, height: result.height };
   }
 
-  if (format === "png") {
+  if (format === "png-sequence") {
     const result = await writeFrameSequence(frames, outputPath, { overwrite });
     if (!result.success) fail(result.error ?? "PNG sequence output failed", outputPath);
     let fileSize = 0;
@@ -81,9 +85,25 @@ export async function writeImageOutput(options: ImageOutputOptions): Promise<Ima
     return { outputPath, fileSize, frames: result.frames, pages: 0, width: result.width, height: result.height };
   }
 
+  if (format === "svg" && options.composition) {
+    const svgOut = await exportCompositionToSvg(options.composition, options.frameIndex ?? 0);
+    await withAtomicOutput(outputPath, async (staged) => {
+      await writeFile(staged, svgOut.svg, "utf8");
+    });
+    return { outputPath, fileSize: svgOut.bytes, frames: 1, pages: 0, width, height };
+  }
+
   if (format === "pdf") {
     const builder = await PdfDocumentBuilder.create({ width, height, title: options.title });
-    for await (const frame of frames as AsyncIterable<Buffer>) await builder.addPngFrame(frame);
+    let pageIdx = 0;
+    for await (const frame of frames as AsyncIterable<Buffer>) {
+      if (options.composition) {
+        await appendHybridPdfPage(builder.document, options.composition, pageIdx, { width, height });
+      } else {
+        await builder.addPngFrame(frame);
+      }
+      pageIdx += 1;
+    }
     const built = await builder.finish();
     await withAtomicOutput(outputPath, async (staged) => {
       await writeFile(staged, built.buffer);

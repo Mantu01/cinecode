@@ -1,0 +1,224 @@
+import type { CubeTexture } from "./environment/cubeMap.js";
+import type { PbrLight, RgbColor } from "./materials/types.js";
+import type { Scene3dMaterial } from "./scene-builder.js";
+import { createDepthShadowMap, POISSON_DISK_32, type DepthShadowMap } from "./shadows/soft-shadows.js";
+import type { Mat4 } from "./skeleton/types.js";
+import { shadeSurfacePixel } from "./software-lighting.js";
+
+export interface SoftwareVertex {
+  readonly worldPos: readonly [number, number, number];
+  readonly normal: readonly [number, number, number];
+  readonly uv: readonly [number, number];
+  readonly clipX: number;
+  readonly clipY: number;
+  readonly clipZ: number;
+  readonly clipW: number;
+}
+
+export interface SoftwareTriangle {
+  readonly v0: SoftwareVertex;
+  readonly v1: SoftwareVertex;
+  readonly v2: SoftwareVertex;
+  readonly material: Scene3dMaterial;
+  readonly avgDepth: number;
+}
+
+export interface RasterPassContext {
+  readonly width: number;
+  readonly height: number;
+  readonly eyePos: readonly [number, number, number];
+  readonly light: PbrLight;
+  readonly ambient?: RgbColor;
+  readonly environment?: CubeTexture;
+  readonly shadowMap?: DepthShadowMap | null;
+  readonly lightViewProj?: Mat4 | null;
+}
+
+function edgeFn(ax: number, ay: number, bx: number, by: number, cx: number, cy: number): number {
+  return (cx - ax) * (by - ay) - (cy - ay) * (bx - ax);
+}
+
+export function projectVertex(
+  worldPos: readonly [number, number, number],
+  normal: readonly [number, number, number],
+  uv: readonly [number, number],
+  viewProj: Mat4,
+): SoftwareVertex {
+  const [x, y, z] = worldPos;
+  const clipX = viewProj[0]! * x + viewProj[4]! * y + viewProj[8]! * z + viewProj[12]!;
+  const clipY = viewProj[1]! * x + viewProj[5]! * y + viewProj[9]! * z + viewProj[13]!;
+  const clipZ = viewProj[2]! * x + viewProj[6]! * y + viewProj[10]! * z + viewProj[14]!;
+  const clipW = viewProj[3]! * x + viewProj[7]! * y + viewProj[11]! * z + viewProj[15]!;
+  return { worldPos, normal, uv, clipX, clipY, clipZ, clipW };
+}
+
+/** Renders shadow depth map from light view-projection matrix. */
+export function renderShadowDepthPass(
+  worldTris: ReadonlyArray<{ readonly positions: readonly [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]] }>,
+  shadowResolution: number,
+  lightViewProj: Mat4,
+): DepthShadowMap {
+  const map = createDepthShadowMap(shadowResolution);
+  const res = map.resolution;
+  for (const tri of worldTris) {
+    const pts = tri.positions.map(([x, y, z]) => {
+      const cx = lightViewProj[0]! * x + lightViewProj[4]! * y + lightViewProj[8]! * z + lightViewProj[12]!;
+      const cy = lightViewProj[1]! * x + lightViewProj[5]! * y + lightViewProj[9]! * z + lightViewProj[13]!;
+      const cz = lightViewProj[2]! * x + lightViewProj[6]! * y + lightViewProj[10]! * z + lightViewProj[14]!;
+      const cw = lightViewProj[3]! * x + lightViewProj[7]! * y + lightViewProj[11]! * z + lightViewProj[15]!;
+      const invW = Math.abs(cw) > 1e-6 ? 1 / cw : 1;
+      const nx = cx * invW, ny = cy * invW, nz = cz * invW;
+      return { sx: (nx * 0.5 + 0.5) * res, sy: (0.5 - ny * 0.5) * res, depth: nz * 0.5 + 0.5 };
+    });
+    const p0 = pts[0]!, p1 = pts[1]!, p2 = pts[2]!;
+    const area = edgeFn(p0.sx, p0.sy, p1.sx, p1.sy, p2.sx, p2.sy);
+    if (Math.abs(area) < 1e-4) continue;
+    const minX = Math.max(0, Math.floor(Math.min(p0.sx, p1.sx, p2.sx)));
+    const maxX = Math.min(res - 1, Math.ceil(Math.max(p0.sx, p1.sx, p2.sx)));
+    const minY = Math.max(0, Math.floor(Math.min(p0.sy, p1.sy, p2.sy)));
+    const maxY = Math.min(res - 1, Math.ceil(Math.max(p0.sy, p1.sy, p2.sy)));
+    for (let y = minY; y <= maxY; y += 1) {
+      for (let x = minX; x <= maxX; x += 1) {
+        const px = x + 0.5, py = y + 0.5;
+        let w0 = edgeFn(p1.sx, p1.sy, p2.sx, p2.sy, px, py);
+        let w1 = edgeFn(p2.sx, p2.sy, p0.sx, p0.sy, px, py);
+        let w2 = edgeFn(p0.sx, p0.sy, p1.sx, p1.sy, px, py);
+        if (area < 0) { w0 = -w0; w1 = -w1; w2 = -w2; }
+        if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+        const absArea = Math.abs(area);
+        const depth = (w0 * p0.depth + w1 * p1.depth + w2 * p2.depth) / absArea;
+        if (depth >= 0 && depth <= 1 && depth < map.depths[y * res + x]!) {
+          map.depths[y * res + x] = depth;
+        }
+      }
+    }
+  }
+  return map;
+}
+
+/** Rasterizes opaque or blended triangles using perspective-correct barycentric attributes. */
+export function rasterizeTriangles(
+  triangles: readonly SoftwareTriangle[],
+  context: RasterPassContext,
+  depthBuffer: Float32Array,
+  colorBuffer: Uint8ClampedArray,
+  depthWrite: boolean,
+): void {
+  const { width, height } = context;
+  for (const tri of triangles) {
+    const { v0, v1, v2, material } = tri;
+    if (v0.clipW <= 0.05 || v1.clipW <= 0.05 || v2.clipW <= 0.05) continue;
+
+    const iw0 = 1 / v0.clipW, iw1 = 1 / v1.clipW, iw2 = 1 / v2.clipW;
+    const x0 = ((v0.clipX * iw0) * 0.5 + 0.5) * width;
+    const y0 = (0.5 - (v0.clipY * iw0) * 0.5) * height;
+    const z0 = (v0.clipZ * iw0) * 0.5 + 0.5;
+    const x1 = ((v1.clipX * iw1) * 0.5 + 0.5) * width;
+    const y1 = (0.5 - (v1.clipY * iw1) * 0.5) * height;
+    const z1 = (v1.clipZ * iw1) * 0.5 + 0.5;
+    const x2 = ((v2.clipX * iw2) * 0.5 + 0.5) * width;
+    const y2 = (0.5 - (v2.clipY * iw2) * 0.5) * height;
+    const z2 = (v2.clipZ * iw2) * 0.5 + 0.5;
+
+    const signedArea = edgeFn(x0, y0, x1, y1, x2, y2);
+    // In screen space (y down), CCW front-facing triangles have negative signedArea
+    if (signedArea > 0 && !material.doubleSided) continue;
+    const area = Math.abs(signedArea);
+    if (area < 1e-4) continue;
+    const flip = signedArea < 0 ? -1 : 1;
+
+    const minX = Math.max(0, Math.floor(Math.min(x0, x1, x2)));
+    const maxX = Math.min(width - 1, Math.ceil(Math.max(x0, x1, x2)));
+    const minY = Math.max(0, Math.floor(Math.min(y0, y1, y2)));
+    const maxY = Math.min(height - 1, Math.ceil(Math.max(y0, y1, y2)));
+
+    for (let py = minY; py <= maxY; py += 1) {
+      for (let px = minX; px <= maxX; px += 1) {
+        const sx = px + 0.5, sy = py + 0.5;
+        const w0 = edgeFn(x1, y1, x2, y2, sx, sy) * flip;
+        const w1 = edgeFn(x2, y2, x0, y0, sx, sy) * flip;
+        const w2 = edgeFn(x0, y0, x1, y1, sx, sy) * flip;
+        if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+
+        const b0 = w0 / area, b1 = w1 / area, b2 = w2 / area;
+        const depth = b0 * z0 + b1 * z1 + b2 * z2;
+        const pIdx = py * width + px;
+        if (depth < 0 || depth > 1 || depth >= depthBuffer[pIdx]!) continue;
+
+        const p0 = b0 * iw0, p1 = b1 * iw1, p2 = b2 * iw2;
+        const invSum = 1 / Math.max(1e-8, p0 + p1 + p2);
+        const c0 = p0 * invSum, c1 = p1 * invSum, c2 = p2 * invSum;
+
+        const wx = c0 * v0.worldPos[0] + c1 * v1.worldPos[0] + c2 * v2.worldPos[0];
+        const wy = c0 * v0.worldPos[1] + c1 * v1.worldPos[1] + c2 * v2.worldPos[1];
+        const wz = c0 * v0.worldPos[2] + c1 * v1.worldPos[2] + c2 * v2.worldPos[2];
+        const nx = c0 * v0.normal[0] + c1 * v1.normal[0] + c2 * v2.normal[0];
+        const ny = c0 * v0.normal[1] + c1 * v1.normal[1] + c2 * v2.normal[1];
+        const nz = c0 * v0.normal[2] + c1 * v1.normal[2] + c2 * v2.normal[2];
+        const uu = c0 * v0.uv[0] + c1 * v1.uv[0] + c2 * v2.uv[0];
+        const vv = c0 * v0.uv[1] + c1 * v1.uv[1] + c2 * v2.uv[1];
+
+        const [r, g, b, aByte] = shadeSurfacePixel({
+          worldPos: [wx, wy, wz],
+          normal: [nx, ny, nz],
+          uv: [uu, vv],
+          eyePos: context.eyePos,
+          light: context.light,
+          material,
+          ambient: context.ambient,
+          environment: context.environment,
+          shadowMap: context.shadowMap,
+          lightViewProj: context.lightViewProj,
+        });
+
+        const outIdx = pIdx * 4;
+        if (depthWrite && aByte >= 250) {
+          depthBuffer[pIdx] = depth;
+          colorBuffer[outIdx] = r;
+          colorBuffer[outIdx + 1] = g;
+          colorBuffer[outIdx + 2] = b;
+          colorBuffer[outIdx + 3] = aByte;
+        } else {
+          const alpha = aByte / 255;
+          const invA = 1 - alpha;
+          colorBuffer[outIdx] = Math.round(r * alpha + colorBuffer[outIdx]! * invA);
+          colorBuffer[outIdx + 1] = Math.round(g * alpha + colorBuffer[outIdx + 1]! * invA);
+          colorBuffer[outIdx + 2] = Math.round(b * alpha + colorBuffer[outIdx + 2]! * invA);
+          colorBuffer[outIdx + 3] = Math.max(colorBuffer[outIdx + 3]!, aByte);
+        }
+      }
+    }
+  }
+}
+
+/** Deterministic Poisson-disk screen-space ambient occlusion pass over depth buffer. */
+export function applyScreenSpaceAO(
+  colorBuffer: Uint8ClampedArray,
+  depthBuffer: Float32Array,
+  width: number,
+  height: number,
+): void {
+  const radiusPx = 4;
+  const sampleCount = 8;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = y * width + x;
+      const d = depthBuffer[idx]!;
+      if (d >= 0.999) continue;
+      let occ = 0;
+      for (let s = 0; s < sampleCount; s += 1) {
+        const tap = POISSON_DISK_32[s * 4]!;
+        const sx = Math.max(0, Math.min(width - 1, Math.round(x + tap[0] * radiusPx)));
+        const sy = Math.max(0, Math.min(height - 1, Math.round(y + tap[1] * radiusPx)));
+        const sd = depthBuffer[sy * width + sx]!;
+        const diff = d - sd;
+        if (diff > 0.0015 && diff < 0.04) occ += 1;
+      }
+      const ao = 1 - (occ / sampleCount) * 0.42;
+      const cIdx = idx * 4;
+      colorBuffer[cIdx] = Math.round(colorBuffer[cIdx]! * ao);
+      colorBuffer[cIdx + 1] = Math.round(colorBuffer[cIdx + 1]! * ao);
+      colorBuffer[cIdx + 2] = Math.round(colorBuffer[cIdx + 2]! * ao);
+    }
+  }
+}

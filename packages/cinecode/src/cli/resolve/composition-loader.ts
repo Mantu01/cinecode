@@ -47,10 +47,13 @@ function assertComposition(value: unknown, path: string): Composition {
 }
 
 /** Loads one composition file or an array of them; a config object is rejected. */
-export async function loadComposition(file: string): Promise<Composition[]> {
+export async function loadComposition(
+  file: string,
+  options: { readonly fresh?: boolean } = {},
+): Promise<Composition[]> {
   const resolvedPath = resolve(file);
   if (isUserModuleFile(resolvedPath)) {
-    const module = await loadUserModuleNamespace<Record<string, unknown>>(resolvedPath, dirname(resolvedPath));
+    const module = await loadUserModuleNamespace<Record<string, unknown>>(resolvedPath, dirname(resolvedPath), { fresh: options.fresh });
     const raw = module.main ?? module.default ?? module;
     const value = typeof raw === "function" ? (raw as () => unknown)() : raw;
     return toCompositions(value, resolvedPath);

@@ -1,0 +1,25 @@
+{
+  "name": "@cinecode-examples/3d-visuals",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "cinecode dev",
+    "export": "cinecode export",
+    "validate": "cinecode validate",
+    "still": "cinecode still",
+    "render": "cinecode render",
+    "doctor": "cinecode doctor",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "cinecode": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.1",
+    "typescript": "5.9.3"
+  }
+}

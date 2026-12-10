@@ -175,4 +175,5 @@ export const DEFAULTS = {
   allowNetwork: false,
   autoDiscoverPlugins: true,
   ignorePatterns: [] as readonly string[],
+  agentRules: true,
 } as const;

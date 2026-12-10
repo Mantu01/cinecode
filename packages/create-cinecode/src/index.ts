@@ -1,2 +1,11 @@
-export { CREATE_CINECODE_VERSION, scaffoldCommand, createScaffoldCommand } from "./scaffold.js";
-export type { ScaffoldOptions, ScaffoldPlan } from "./scaffold.js";
+export {
+  availableTemplates,
+  CREATE_CINECODE_VERSION,
+  createScaffoldCommand,
+  FRAMEWORK_RANGE,
+  generateScaffoldPlan,
+  scaffoldCommand,
+  slugifyPackageName,
+  TEMPLATE_PRESETS,
+} from "./scaffold.js";
+export type { FilePlan, ScaffoldOptions, ScaffoldPlan, TemplatePreset } from "./scaffold.js";

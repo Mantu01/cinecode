@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, statSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 export const MAX_SPOOL_AGE_MS = 24 * 60 * 60 * 1000;
 export const MAX_SPOOL_FILES = 10;
@@ -14,9 +13,8 @@ export interface SpoolSweepResult {
 
 export function sweepSpools(cacheDir?: string): SpoolSweepResult {
   const result: SpoolSweepResult = { sweptCount: 0, sweptBytes: 0, sweptFiles: [] };
-  const dirs = cacheDir
-    ? [join(cacheDir, "spool"), cacheDir].filter((d) => existsSync(d))
-    : [join(tmpdir(), "cinecode")].filter((d) => existsSync(d));
+  const baseCache = cacheDir ? resolve(cacheDir) : join(process.cwd(), ".cinecode", "cache");
+  const dirs = [join(baseCache, "spool"), baseCache].filter((d) => existsSync(d));
 
   const now = Date.now();
   const candidates: Array<{ path: string; size: number; mtimeMs: number }> = [];
@@ -31,23 +29,20 @@ export function sweepSpools(cacheDir?: string): SpoolSweepResult {
           try {
             const stat = statSync(filePath);
             candidates.push({ path: filePath, size: stat.size, mtimeMs: stat.mtimeMs });
-          // Note: handled: best-effort operation; failure is non-fatal
           } catch {
-            // Note: Ignore concurrent removal
+            // Note: ignore concurrent removal
           }
         }
       }
-    // Note: handled: best-effort operation; failure is non-fatal
     } catch {
-      // Note: Ignore directory read error
+      // Note: ignore directory read error
     }
   }
 
-  // Sort newest first
   candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
 
   let cumulativeBytes = 0;
-  for (let i = 0; i < candidates.length; i++) {
+  for (let i = 0; i < candidates.length; i += 1) {
     const item = candidates[i]!;
     cumulativeBytes += item.size;
     const isOld = now - item.mtimeMs > MAX_SPOOL_AGE_MS;
@@ -57,12 +52,11 @@ export function sweepSpools(cacheDir?: string): SpoolSweepResult {
     if (isOld || isOverCount || isOverBytes) {
       try {
         unlinkSync(item.path);
-        result.sweptCount++;
+        result.sweptCount += 1;
         result.sweptBytes += item.size;
         result.sweptFiles.push(item.path);
-      // Note: handled: best-effort operation; failure is non-fatal
       } catch {
-        // Note: Ignore removal error
+        // Note: ignore removal error
       }
     }
   }

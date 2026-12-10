@@ -83,6 +83,7 @@ export interface EffectProcessor {
   /** Device-space margin this effect can touch; absent means unknown. */
   readonly margin?: (params: Record<string, unknown>) => Margin | null;
   readonly cost?: EffectCost;
+  readonly essential?: boolean;
   readonly native?: boolean;
   readonly linear?: boolean;
 }
@@ -94,6 +95,7 @@ export interface EffectDefinition {
   /** Omitted means unknown bounds, so callers must use the full frame. */
   readonly margin?: (params: Record<string, unknown>) => Margin | null;
   readonly cost?: EffectCost;
+  readonly essential?: boolean;
   readonly native?: boolean;
   readonly linear?: boolean;
 }
@@ -115,6 +117,7 @@ export function defineEffect(def: EffectDefinition): EffectProcessor {
     apply: def.process,
     margin: def.margin,
     cost: def.cost,
+    essential: def.essential,
     native: def.native,
     linear: def.linear,
   };

@@ -238,7 +238,7 @@ export function clampCrf(value: number, codec: VideoCodec): number {
 }
 
 export interface ImageEncoding {
-  readonly format: "png" | "jpg" | "webp";
+  readonly format: "png" | "jpg" | "webp" | "avif";
   /** 0-100, only meaningful for lossy formats. */
   readonly quality: number;
   readonly scaleFactor: number;
@@ -246,7 +246,7 @@ export interface ImageEncoding {
 
 export interface ResolveImageEncodingOptions {
   readonly images?: CinecodeConfig["images"];
-  readonly format?: "png" | "jpg" | "webp" | "svg";
+  readonly format?: "png" | "jpg" | "webp" | "avif" | "svg";
   readonly quality?: number;
   readonly scaleFactor?: number;
 }

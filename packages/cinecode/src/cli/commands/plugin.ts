@@ -1,16 +1,21 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
+import { readPackageMarker } from "../../plugin/discover.js";
+import { isPathInside, resolveRealPathOrAncestor } from "../../media/paths.js";
 import { scaffoldPlugin, type TemplateType } from "../../plugin/scaffold/index.js";
 import { runReport } from "../output/run-report.js";
 import { UsageError } from "../shared/usage-error.js";
 
 const SUPPORTED_API_MAJOR = 1;
+const LOCAL_PLUGIN_EXTS = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
+const INDEX_NAMES = ["index.ts", "index.mts", "index.cts", "index.js", "index.mjs", "index.cjs"] as const;
 
 export interface InstalledPluginInfo {
   readonly name: string;
   readonly version: string;
-  readonly source: "dependencies";
+  readonly source: "dependencies" | "source-plugins" | "local-plugins";
   readonly apiVersion: string;
   readonly compatible: boolean;
   readonly enabled: boolean;
@@ -22,48 +27,153 @@ export interface InstalledPluginInfo {
   readonly hash?: string;
 }
 
+export interface ListPluginsOptions {
+  readonly verify?: boolean;
+  readonly sourceDir?: string;
+  readonly unsafeAllowExternalPaths?: boolean;
+}
+
+export interface ProjectPluginsInspection {
+  readonly plugins: readonly InstalledPluginInfo[];
+  readonly blockedParentLeaks: readonly string[];
+}
+
 function hashFileSha256(filePath: string): string | undefined {
   if (!fs.existsSync(filePath)) return undefined;
   return createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");
 }
 
-export function listInstalledPlugins(projectDir = process.cwd(), options: { verify?: boolean } = {}): InstalledPluginInfo[] {
-  const pkgJsonPath = path.join(projectDir, "package.json");
+function scanLocalPluginDir(
+  dirPath: string,
+  projectRoot: string,
+  sourceTag: "source-plugins" | "local-plugins",
+  verify: boolean,
+  unsafeAllowExternal: boolean,
+  out: InstalledPluginInfo[],
+  blockedParentLeaks: string[],
+): void {
+  if (!fs.existsSync(dirPath)) return;
+  const realRoot = resolveRealPathOrAncestor(projectRoot);
+  if (!unsafeAllowExternal && !isPathInside(realRoot, resolveRealPathOrAncestor(dirPath))) {
+    blockedParentLeaks.push(dirPath);
+    return;
+  }
+  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    let targetPath: string | undefined;
+    if (entry.isFile() && LOCAL_PLUGIN_EXTS.has(path.extname(entry.name).toLowerCase())) {
+      targetPath = path.join(dirPath, entry.name);
+    } else if (entry.isDirectory() || entry.isSymbolicLink()) {
+      for (const idx of INDEX_NAMES) {
+        const candidate = path.join(dirPath, entry.name, idx);
+        if (fs.existsSync(candidate)) {
+          targetPath = candidate;
+          break;
+        }
+      }
+    }
+    if (!targetPath) continue;
+    if (!unsafeAllowExternal && !isPathInside(realRoot, resolveRealPathOrAncestor(targetPath))) {
+      blockedParentLeaks.push(targetPath);
+      continue;
+    }
+    out.push({
+      name: entry.name.replace(/\.[^.]+$/, ""),
+      version: "local",
+      source: sourceTag,
+      apiVersion: "1.0.0",
+      compatible: true,
+      enabled: true,
+      active: true,
+      permissions: ["frame:process"],
+      kind: "effect",
+      resolvedSource: targetPath,
+      ...(verify ? { hash: hashFileSha256(targetPath) } : {}),
+    });
+  }
+}
+
+export function inspectProjectPlugins(
+  projectDir = process.cwd(),
+  options: ListPluginsOptions = {},
+): ProjectPluginsInspection {
+  const projectRoot = path.resolve(projectDir);
+  const pkgJsonPath = path.join(projectRoot, "package.json");
   const result: InstalledPluginInfo[] = [];
-  if (!fs.existsSync(pkgJsonPath)) return result;
+  const blockedParentLeaks: string[] = [];
+  const verify = options.verify === true;
+  const unsafeAllowExternal = options.unsafeAllowExternalPaths === true;
+
+  const sourceDir = options.sourceDir
+    ? (path.isAbsolute(options.sourceDir) ? path.resolve(options.sourceDir) : path.resolve(projectRoot, options.sourceDir))
+    : path.resolve(projectRoot, "src");
+  const sourcePluginsDir = path.join(sourceDir, "plugins");
+  scanLocalPluginDir(sourcePluginsDir, projectRoot, "source-plugins", verify, unsafeAllowExternal, result, blockedParentLeaks);
+
+  const rootPluginsDir = path.join(projectRoot, "plugins");
+  if (path.resolve(rootPluginsDir) !== path.resolve(sourcePluginsDir)) {
+    scanLocalPluginDir(rootPluginsDir, projectRoot, "local-plugins", verify, unsafeAllowExternal, result, blockedParentLeaks);
+  }
+
+  if (!fs.existsSync(pkgJsonPath)) return { plugins: result, blockedParentLeaks };
 
   try {
     const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"));
     const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
+    const localNodeModules = path.join(projectRoot, "node_modules");
+    const realLocalNodeModules = resolveRealPathOrAncestor(localNodeModules);
+    const req = createRequire(pkgJsonPath);
+
     for (const [depName, version] of Object.entries(deps)) {
-      if (!depName.startsWith("@cinecode/plugin-") && !depName.includes("cinecode-plugin")) continue;
+      const directPkgPath = path.join(localNodeModules, depName, "package.json");
+      let depPkgPath: string | undefined = fs.existsSync(directPkgPath) ? directPkgPath : undefined;
+      if (!depPkgPath) {
+        try {
+          const hoisted = req.resolve(`${depName}/package.json`);
+          if (!unsafeAllowExternal && !isPathInside(realLocalNodeModules, resolveRealPathOrAncestor(hoisted))) {
+            if (depName.startsWith("@cinecode/plugin-") || depName.includes("cinecode-plugin")) {
+              blockedParentLeaks.push(depName);
+            }
+            continue;
+          }
+          depPkgPath = hoisted;
+        } catch {
+          depPkgPath = undefined;
+        }
+      }
+
+      let depPkg: Record<string, unknown> | undefined;
+      if (depPkgPath) {
+        try {
+          depPkg = JSON.parse(fs.readFileSync(depPkgPath, "utf8")) as Record<string, unknown>;
+        } catch {
+          depPkg = undefined;
+        }
+      }
+      const isNamedPlugin = depName.startsWith("@cinecode/plugin-") || depName.includes("cinecode-plugin");
+      const marker = depPkg ? readPackageMarker(depPkg) : null;
+      if (!isNamedPlugin && !marker) continue;
+
       let permissions: string[] = ["frame:process"];
-      let kind = "effect";
+      let kind: string = marker?.kinds[0] ?? "effect";
       let description = "";
       let apiVersion = "1.0.0";
       let resolvedVersion = String(version);
       let resolvedSource: string | undefined;
       let hash: string | undefined;
-      const depDir = path.join(projectDir, "node_modules", depName);
-      const depPkgPath = path.join(depDir, "package.json");
-      if (fs.existsSync(depPkgPath)) {
-        try {
-          const depPkg = JSON.parse(fs.readFileSync(depPkgPath, "utf8"));
-          if (typeof depPkg.version === "string") resolvedVersion = depPkg.version;
-          if (depPkg.cinecode) {
-            if (Array.isArray(depPkg.cinecode.permissions)) permissions = depPkg.cinecode.permissions;
-            if (depPkg.cinecode.kind) kind = depPkg.cinecode.kind;
-            if (depPkg.cinecode.description) description = depPkg.cinecode.description;
-            if (typeof depPkg.cinecode.apiVersion === "string") apiVersion = depPkg.cinecode.apiVersion;
-          }
-          const entryRel = typeof depPkg.main === "string" ? depPkg.main : "package.json";
-          resolvedSource = path.resolve(depDir, entryRel);
-          if (options.verify) {
-            hash = hashFileSha256(resolvedSource) ?? hashFileSha256(depPkgPath);
-          }
-        // Note: handled: best-effort operation; failure is non-fatal
-        } catch {
-          // Note: ignore corrupt plugin package.json
+      if (depPkg && depPkgPath) {
+        const depDir = path.dirname(depPkgPath);
+        if (typeof depPkg.version === "string") resolvedVersion = depPkg.version;
+        const cinecodeMeta = depPkg.cinecode as Record<string, unknown> | undefined;
+        if (cinecodeMeta) {
+          if (Array.isArray(cinecodeMeta.permissions)) permissions = cinecodeMeta.permissions as string[];
+          if (typeof cinecodeMeta.kind === "string") kind = cinecodeMeta.kind;
+          if (typeof cinecodeMeta.description === "string") description = cinecodeMeta.description;
+          if (typeof cinecodeMeta.apiVersion === "string") apiVersion = cinecodeMeta.apiVersion;
+        }
+        const entryRel = typeof depPkg.main === "string" ? depPkg.main : marker?.entries[0] ?? "package.json";
+        resolvedSource = path.resolve(depDir, entryRel);
+        if (verify) {
+          hash = hashFileSha256(resolvedSource) ?? hashFileSha256(depPkgPath);
         }
       }
       const compatible = Number.parseInt(apiVersion.split(".")[0] ?? "", 10) === SUPPORTED_API_MAJOR;
@@ -82,11 +192,14 @@ export function listInstalledPlugins(projectDir = process.cwd(), options: { veri
         ...(hash ? { hash } : {}),
       });
     }
-  // Note: handled: best-effort operation; failure is non-fatal
   } catch {
-    // Note: ignore missing project package.json
+    // Note: ignore malformed project package.json during listing
   }
-  return result;
+  return { plugins: result, blockedParentLeaks };
+}
+
+export function listInstalledPlugins(projectDir = process.cwd(), options: ListPluginsOptions = {}): InstalledPluginInfo[] {
+  return [...inspectProjectPlugins(projectDir, options).plugins];
 }
 
 interface PluginOptions {
@@ -113,23 +226,41 @@ export async function pluginCommand(
     throw new UsageError(`Unknown plugin action '${action}'. Use 'list' or 'init'.`);
   }
   if (action === "list") {
-    const plugins = listInstalledPlugins(pluginBaseDir(options, context), { verify: options.verify === true });
-    runReport.result({ action: "list", verify: options.verify === true, plugins });
-    if (plugins.length === 0) {
+    const cfg = context?.resolution?.config as
+      | { sourceDir?: string; project?: { sourceDir?: string; unsafeAllowExternalPaths?: boolean } }
+      | undefined;
+    const inspection = inspectProjectPlugins(pluginBaseDir(options, context), {
+      verify: options.verify === true,
+      sourceDir: cfg?.sourceDir ?? cfg?.project?.sourceDir,
+      unsafeAllowExternalPaths: cfg?.project?.unsafeAllowExternalPaths,
+    });
+    const plugins = inspection.plugins;
+    runReport.result({
+      action: "list",
+      verify: options.verify === true,
+      plugins,
+      blockedParentLeaks: inspection.blockedParentLeaks,
+    });
+    if (plugins.length === 0 && inspection.blockedParentLeaks.length === 0) {
       if (!runReport.isMachine()) runReport.diagnostic("No Cinecode plugins installed in project.");
       return;
     }
     if (!runReport.isMachine()) {
-      const header = options.verify
-        ? "NAME".padEnd(35) + "VERSION".padEnd(12) + "STATUS".padEnd(12) + "SHA-256"
-        : "NAME".padEnd(35) + "VERSION".padEnd(12) + "API".padEnd(10) + "STATUS".padEnd(12) + "PERMISSIONS";
-      runReport.diagnostic(header);
-      runReport.diagnostic("-".repeat(90));
-      for (const plugin of plugins) {
-        const line = options.verify
-          ? plugin.name.padEnd(35) + plugin.version.padEnd(12) + (plugin.compatible ? "active" : "incompatible").padEnd(12) + (plugin.hash ?? "unverified")
-          : plugin.name.padEnd(35) + plugin.version.padEnd(12) + plugin.apiVersion.padEnd(10) + (plugin.compatible ? "active" : "incompatible").padEnd(12) + plugin.permissions.join(", ");
-        runReport.diagnostic(line);
+      if (plugins.length > 0) {
+        const header = options.verify
+          ? "NAME".padEnd(35) + "VERSION".padEnd(12) + "STATUS".padEnd(12) + "SHA-256"
+          : "NAME".padEnd(35) + "VERSION".padEnd(12) + "SOURCE".padEnd(16) + "STATUS".padEnd(12) + "PERMISSIONS";
+        runReport.diagnostic(header);
+        runReport.diagnostic("-".repeat(95));
+        for (const plugin of plugins) {
+          const line = options.verify
+            ? plugin.name.padEnd(35) + plugin.version.padEnd(12) + (plugin.compatible ? "active" : "incompatible").padEnd(12) + (plugin.hash ?? "unverified")
+            : plugin.name.padEnd(35) + plugin.version.padEnd(12) + plugin.source.padEnd(16) + (plugin.compatible ? "active" : "incompatible").padEnd(12) + plugin.permissions.join(", ");
+          runReport.diagnostic(line);
+        }
+      }
+      if (inspection.blockedParentLeaks.length > 0) {
+        runReport.diagnostic(`Blocked parent leaks (${inspection.blockedParentLeaks.length}): ${inspection.blockedParentLeaks.join(", ")}`);
       }
     }
     return;
@@ -162,4 +293,3 @@ export async function pluginCommand(
     runReport.diagnostic("  pnpm run dev");
   }
 }
-

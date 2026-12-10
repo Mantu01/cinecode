@@ -1,72 +1,45 @@
-import type { AirContainerChild, AirTimeValue } from "../ir/schema.js";
-import { assertKnownKeys, resolveMediaSrc, unwrapNode, wrapNode } from "./chain.js";
-import type { ChainableNode, MediaInput, TrackBuilderResult, TrackOptions } from "./types.js";
+import type { AirTimeValue } from "../ir/schema.js";
+import { assertKnownKeys, resolveMediaSrc, wrapNode } from "./chain.js";
+import { COMMON_KEYS } from "./nodes-containers.js";
+import type { ChainableNode, MediaInput } from "./types.js";
 
-const COMMON_KEYS = [
-  "id", "at", "for", "after", "during", "start", "duration", "loop", "hold", "marker",
-  "opacity", "position", "anchor", "margin", "flex", "scale", "rotation", "transitionIn", "transitionOut",
-] as const;
+export * from "./nodes-containers.js";
+export * from "./nodes-advanced.js";
 
-const CONTAINER_KEYS = [
-  ...COMMON_KEYS, "width", "height", "gap", "padding", "alignment", "justify", "wrap", "stagger", "columns",
-] as const;
+type GradientStopInput = string | { readonly color: string; readonly offset?: number };
 
-type ChildInput = AirContainerChild | ChainableNode;
-
-function unwrapChildren(children: readonly ChildInput[]): AirContainerChild[] {
-  return children.map((c) => unwrapNode(c) as AirContainerChild);
+export interface GradientSpec {
+  readonly kind?: "linear" | "radial" | "conic";
+  readonly angle?: number;
+  readonly center?: { readonly x: number; readonly y: number };
+  readonly radius?: number;
+  readonly stops: readonly GradientStopInput[];
 }
 
-function makeContainer(
-  type: "sequence" | "parallel" | "scene" | "stack" | "row" | "column" | "grid" | "group",
-  children: readonly ChildInput[],
-  options: Record<string, unknown> = {},
-): ChainableNode {
-  assertKnownKeys(options, CONTAINER_KEYS, type);
-  return wrapNode({ type, ...options, children: unwrapChildren(children) } as never);
-}
-
-export function track(
-  id: string,
-  clips: readonly (AirContainerChild | ChainableNode)[],
-  options: Omit<TrackOptions, "id"> = {},
-): TrackBuilderResult {
-  assertKnownKeys(options as Record<string, unknown>, ["kind", "opacity"], "track");
-  return Object.freeze({
-    kind: "track",
-    id,
-    ...(options.kind !== undefined ? { trackKind: options.kind } : {}),
-    ...(options.opacity !== undefined ? { opacity: options.opacity } : {}),
-    clips: Object.freeze(clips.map((c) => unwrapNode(c))),
+function normalizeGradientStops(
+  rawStops: readonly GradientStopInput[],
+): ReadonlyArray<{ readonly color: string; readonly offset: number }> {
+  if (rawStops.length === 0) {
+    return [{ color: "#000000", offset: 0 }, { color: "#000000", offset: 1 }];
+  }
+  if (rawStops.length === 1) {
+    const item = rawStops[0]!;
+    const col = typeof item === "string" ? item : item.color;
+    return [{ color: col, offset: 0 }, { color: col, offset: 1 }];
+  }
+  return rawStops.map((item, idx) => {
+    if (typeof item === "string") {
+      return { color: item, offset: idx / (rawStops.length - 1) };
+    }
+    return {
+      color: item.color,
+      offset: item.offset ?? idx / (rawStops.length - 1),
+    };
   });
 }
 
-export const sequence = (children: readonly ChildInput[], options: Record<string, unknown> = {}): ChainableNode =>
-  makeContainer("sequence", children, options);
-
-export const parallel = (children: readonly ChildInput[], options: Record<string, unknown> = {}): ChainableNode =>
-  makeContainer("parallel", children, options);
-
-export const scene = (children: readonly ChildInput[], options: Record<string, unknown> = {}): ChainableNode =>
-  makeContainer("scene", children, options);
-
-export const stack = (children: readonly ChildInput[], options: Record<string, unknown> = {}): ChainableNode =>
-  makeContainer("stack", children, options);
-
-export const row = (children: readonly ChildInput[], options: Record<string, unknown> = {}): ChainableNode =>
-  makeContainer("row", children, options);
-
-export const column = (children: readonly ChildInput[], options: Record<string, unknown> = {}): ChainableNode =>
-  makeContainer("column", children, options);
-
-export const grid = (children: readonly ChildInput[], options: Record<string, unknown> = {}): ChainableNode =>
-  makeContainer("grid", children, options);
-
-export const group = (children: readonly ChildInput[], options: Record<string, unknown> = {}): ChainableNode =>
-  makeContainer("group", children, options);
-
 export function text(content: string, options: Record<string, unknown> = {}): ChainableNode {
-  assertKnownKeys(options, [...COMMON_KEYS, "fontSize", "fontFamily", "color", "textAlign"], "text");
+  assertKnownKeys(options, [...COMMON_KEYS, "fontSize", "fontFamily", "color", "textAlign", "lang", "maxWidth"], "text");
   return wrapNode({ type: "text", text: content, ...options } as never);
 }
 
@@ -89,27 +62,76 @@ export function image(src: MediaInput, options: Record<string, unknown> = {}): C
 }
 
 export function clip(src: MediaInput, options: Record<string, unknown> = {}): ChainableNode {
-  assertKnownKeys(options, [...COMMON_KEYS, "width", "height", "volume"], "clip");
+  assertKnownKeys(options, [...COMMON_KEYS, "width", "height", "volume", "trimStart", "trimEnd", "speed"], "clip");
   return wrapNode({ type: "video", src: resolveMediaSrc(src), ...options } as never);
 }
 
 export function audio(src: MediaInput, options: Record<string, unknown> = {}): ChainableNode {
   assertKnownKeys(
     options,
-    [...COMMON_KEYS, "volume", "pan", "muted", "offset", "trim", "fade", "fadeIn", "fadeOut", "duck"],
+    [...COMMON_KEYS, "volume", "pan", "muted", "offset", "trim", "fade", "fadeIn", "fadeOut", "duck", "speed"],
     "audio",
   );
   return wrapNode({ type: "audio", src: resolveMediaSrc(src), ...options } as never);
 }
 
 export function subtitles(content: string, options: Record<string, unknown> = {}): ChainableNode {
-  assertKnownKeys(options, COMMON_KEYS, "subtitles");
+  assertKnownKeys(options, [...COMMON_KEYS, "src", "placement", "customY", "charReveal"], "subtitles");
   return wrapNode({ type: "subtitle", text: content, ...options } as never);
 }
 
-export function gradient(color: string, options: Record<string, unknown> = {}): ChainableNode {
-  assertKnownKeys(options, [...COMMON_KEYS, "width", "height"], "gradient");
-  return wrapNode({ type: "solid", color, ...options } as never);
+/** Renders a linear, radial, or conic gradient shape layer instead of a flat solid color. */
+export function gradient(
+  specOrColor: string | readonly GradientStopInput[] | GradientSpec,
+  colorOrOptions?: string | Record<string, unknown>,
+  extraOptions: Record<string, unknown> = {},
+): ChainableNode {
+  const isTwoColors = typeof specOrColor === "string" && typeof colorOrOptions === "string";
+  const rawOptions = isTwoColors
+    ? extraOptions
+    : typeof colorOrOptions === "object" && colorOrOptions !== null
+      ? colorOrOptions
+      : {};
+  const GRADIENT_KEYS = [...COMMON_KEYS, "width", "height", "radius", "kind", "angle", "center"] as const;
+  assertKnownKeys(rawOptions, GRADIENT_KEYS, "gradient");
+
+  let kind: "linear" | "radial" | "conic" = (rawOptions.kind as "linear" | "radial" | "conic" | undefined) ?? "linear";
+  let angle = typeof rawOptions.angle === "number" ? rawOptions.angle : 0;
+  let center = rawOptions.center as { readonly x: number; readonly y: number } | undefined;
+  let radius = typeof rawOptions.radius === "number" ? rawOptions.radius : undefined;
+  let stops: ReadonlyArray<{ readonly color: string; readonly offset: number }>;
+
+  if (typeof specOrColor === "string") {
+    stops = isTwoColors
+      ? normalizeGradientStops([specOrColor, colorOrOptions as string])
+      : normalizeGradientStops([specOrColor, specOrColor]);
+  } else if (Array.isArray(specOrColor)) {
+    stops = normalizeGradientStops(specOrColor);
+  } else {
+    const spec = specOrColor as GradientSpec;
+    kind = spec.kind ?? kind;
+    angle = spec.angle ?? angle;
+    center = spec.center ?? center;
+    radius = spec.radius ?? radius;
+    stops = normalizeGradientStops(spec.stops);
+  }
+
+  const nodeOptions: Record<string, unknown> = { ...rawOptions };
+  delete nodeOptions.kind;
+  delete nodeOptions.angle;
+  delete nodeOptions.center;
+  if (kind === "radial") {
+    delete nodeOptions.radius;
+  }
+
+  const fill =
+    kind === "radial"
+      ? { type: "radial" as const, ...(center ? { center } : {}), ...(radius !== undefined ? { radius } : {}), stops }
+      : kind === "conic"
+        ? { type: "conic" as const, ...(center ? { center } : {}), angle, stops }
+        : { type: "linear" as const, angle, stops };
+
+  return wrapNode({ type: "shape", shape: "rectangle", fill, ...nodeOptions } as never);
 }
 
 export function adjustment(

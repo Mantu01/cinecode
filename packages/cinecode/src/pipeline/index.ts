@@ -2,7 +2,6 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { RenderFormat } from "../core/types/index.js";
 import { createRenderCache } from "./cache.js";
-import { collectFrameCacheGarbage, formatCacheGcResult } from "./cache-gc.js";
 import {
   createChunks,
   createChunkIdentity,
@@ -18,7 +17,7 @@ import type { SharedDecodeService } from "../media/decode-service.js";
 import { createProgressReporter } from "./progress.js";
 import { cleanupActiveTempFiles } from "../encoder/output.js";
 import { createCancellationController } from "./signals.js";
-import { createStrategySink, type FrameSink } from "./strategy-sinks.js";
+import { type FrameSink } from "./strategy-sinks.js";
 import { createMediaCache } from "../media/cache.js";
 import { canonicalJsonString } from "./cache.js";
 import { createError, ErrorCode } from "../errors/codes.js";
@@ -31,6 +30,7 @@ import { executeFrameProducer } from "./pipeline-producer.js";
 import { preparePipeline } from "./pipeline-prep.js";
 import { preprocessCompositionMedia, setupCheckpointResume } from "./pipeline-preprocess.js";
 import { createVideoSinkFactory, executeStreamPipeline } from "./pipeline-stream.js";
+import { executeNonStreamStrategy } from "./pipeline-nonstream.js";
 
 import { createRenderJob as createPipelineJob } from "./pipeline-job.js";
 
@@ -279,47 +279,34 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
 
   try {
     if (plan.strategy !== "stream") {
-      const strategySink = createStrategySink({
+      return await executeNonStreamStrategy({
         plan,
-        format: (options.format ?? format) as RenderFormat,
+        format,
+        options,
+        processedComposition,
+        composition,
         outputPath,
-        composition: processedComposition,
+        cacheDir,
+        totalFrames,
+        effectiveFromFrame,
         overwrite,
-        gifQuality: options.gifQuality,
-        gifDither: options.gifDither,
-        gifMaxFrames: options.gifMaxFrames,
+        noCache,
+        startTime,
+        renderConversion,
+        mediaCache,
+        renderCache,
+        checkpointManager,
+        registry,
+        reporter,
+        renderSession,
+        cancellation,
+        onAbortSignal,
+        getCacheReuseFrames: () => cacheReuseFrames,
+        getFailedFrames: () => failedFrames,
+        getFinalBudgetStats: () => finalBudgetStats,
+        runProducer,
       });
-      if (!strategySink) throw createError(ErrorCode.CC4002, { details: `Unsupported strategy ${plan.strategy}` });
-      const sinkResult = await runProducer(strategySink);
-      reporter.setStage("encoding");
-      if (!sinkResult.success) throw createError(ErrorCode.CC4002, { details: sinkResult.error ?? "Encoding failed" });
-      const outputDuration = totalFrames / Math.max(1, composition.fps);
-      const resultTimeTaken = Date.now() - startTime;
-      const cacheReuse = totalFrames > 0 ? (cacheReuseFrames / totalFrames) * 100 : 0;
-      reporter.reportDone(outputPath, outputDuration, sinkResult.fileSize, cacheReuse);
-      await renderCache.flushIndexes();
-      if (!noCache) {
-        const quota = await collectFrameCacheGarbage({ cacheDir });
-        if (quota.removedObjects > 0) reporter.reportWarning(`[CC7108] ${formatCacheGcResult(quota)}`);
-      }
-      await checkpointManager.clear();
-      await registry.runHook("afterRender", { composition: processedComposition, outputPath, totalFrames, durationMs: resultTimeTaken });
-      renderSession.dispose();
-      cancellation.dispose();
-      options.signal?.removeEventListener("abort", onAbortSignal);
-      return {
-        outputPath,
-        duration: outputDuration,
-        fileSize: sinkResult.fileSize,
-        timeTaken: resultTimeTaken,
-        cacheReuse,
-      totalFrames,
-      frames: plan.strategy === "still" ? 1 : totalFrames,
-      pages: plan.strategy === "document" ? totalFrames : undefined,
-      budgetStats: finalBudgetStats,
-      failedFrames,
-    };
-  }
+    }
 
   const streamResult = await executeStreamPipeline({
     options,

@@ -1,5 +1,6 @@
 import type {
   AudioVisualizerClip,
+  CanvasClip,
   DataVizClip,
   GradientMeshClip,
   NoiseClip,
@@ -44,6 +45,13 @@ export function measureAudioVisualizerClip(
 
 export function measureGradientMeshClip(
   clip: GradientMeshClip,
+  context: BoundsContext,
+): ContentBox {
+  return sized(clip, context);
+}
+
+export function measureCanvasClip(
+  clip: CanvasClip,
   context: BoundsContext,
 ): ContentBox {
   return sized(clip, context);

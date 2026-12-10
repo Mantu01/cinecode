@@ -1,4 +1,4 @@
-export type DefinitionKind = "image" | "audio" | "scene" | "timeline" | "composition";
+export type DefinitionKind = "main" | "image" | "audio" | "scene" | "timeline" | "composition";
 
 export type EntryKind = "image" | "audio" | "scene" | "timeline";
 
@@ -65,6 +65,7 @@ export interface EntryExportCheck {
 function withArticle(kind: DefinitionKind): string {
   const article = kind === "image" || kind === "audio" ? "an" : "a";
   if (kind === "composition") return "a composition (composition)";
+  if (kind === "main") return "a main manifest (defineMain)";
   return `${article} ${kind} (define${kind.charAt(0).toUpperCase()}${kind.slice(1)})`;
 }
 

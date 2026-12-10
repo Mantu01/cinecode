@@ -6,7 +6,10 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true
   },
-  "include": ["main.ts", ".cinecode/types/*.d.ts"]
+  "include": ["main.ts", "cinecode.config.ts", "src/**/*.ts", ".cinecode/types/*.d.ts"]
 }

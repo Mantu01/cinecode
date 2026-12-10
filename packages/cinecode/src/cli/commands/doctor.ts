@@ -12,6 +12,7 @@ import type { HealthSectionStatus } from "../shared/health/types.js";
 import { colorEnabled } from "../../observability/invocation-context.js";
 import { probeHardwareEncoders, VENDOR_VALIDATION_STATUS, type HwProfile } from "../../encoder/hw-probe.js";
 import { probeGpuAdapters, type GpuProbeReport } from "../../renderer/gpu-probe.js";
+import { installProjectBinaries, type InstallProjectBinariesResult } from "../../binary/installer.js";
 
 
 export interface DoctorFixOutcome {
@@ -24,6 +25,8 @@ export interface DoctorCommandOptions {
   readonly config?: string;
   readonly root?: string;
   readonly fix?: boolean;
+  readonly installBinaries?: boolean;
+  readonly verifyIsolation?: boolean;
   readonly json?: boolean;
   readonly strict?: boolean;
   readonly verbose?: boolean;
@@ -70,6 +73,13 @@ export async function doctorCommand(
     } catch {
       activeProject = null;
     }
+  }
+
+  let installedBinaries: InstallProjectBinariesResult | undefined;
+  if (options.installBinaries) {
+    const targetRoot = activeProject?.root ?? (options.root ? options.root : process.cwd());
+    const targetCache = options.cache ?? activeProject?.context.roots.cache;
+    installedBinaries = await installProjectBinaries({ projectRoot: targetRoot, cacheDir: targetCache });
   }
 
   const before = await collectHealthReport(activeProject, { cacheDir: options.cache });
@@ -134,6 +144,7 @@ export async function doctorCommand(
   runReport.result({
     ...report,
     privacy: "No data leaves your machine.",
+    ...(installedBinaries ? { installedBinaries } : {}),
     ...(fix ? { fix } : {}),
     ...(hardwareProbe ? { hardwareProbe } : {}),
     ...(gpuProbe ? { gpuProbe, gpu: gpuProbe } : {}),
@@ -210,6 +221,12 @@ export async function doctorCommand(
   if (!report.passed) {
     throw createError(ErrorCode.CC7004, {
       reason: report.issues.join("; ") || "One or more health checks failed",
+    });
+  }
+
+  if (options.verifyIsolation && report.isolationStatus && !report.isolationStatus.isolated) {
+    throw createError(ErrorCode.CC7004, {
+      reason: `Project isolation check failed: ${report.isolationStatus.warnings.join("; ") || "non-isolated binary provenance"}`,
     });
   }
 

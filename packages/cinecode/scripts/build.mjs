@@ -3,7 +3,7 @@ import { chmodSync, cpSync, existsSync, readFileSync, rmSync, writeFileSync } fr
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { assertBuildOutput } from "../../../scripts/assert-output.mjs";
+import { assertBuildOutput } from "./assert-output.mjs";
 
 const pkgDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = path.join(pkgDir, "dist");
@@ -34,6 +34,14 @@ if (process.platform !== "win32") {
 const staticSrc = path.join(pkgDir, "src", "dev", "static");
 if (existsSync(staticSrc)) {
   cpSync(staticSrc, path.join(distDir, "viewer"), { recursive: true });
+}
+
+const repoRoot = path.resolve(pkgDir, "../..");
+const docsCompilerPath = path.join(repoRoot, "scripts", "docs", "compiler.mjs");
+const rootDocsDir = path.join(repoRoot, "docs");
+if (existsSync(docsCompilerPath) && existsSync(rootDocsDir)) {
+  const { compileDocsToDist } = await import(pathToFileURL(docsCompilerPath).href);
+  compileDocsToDist({ repoRoot });
 }
 
 // Generate JSON Schemas from Zod schemas at build time

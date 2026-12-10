@@ -29,7 +29,17 @@ export {
 } from "./geometry.js";
 export {
   serializeFrameToSvg,
+  serializeFrameToSvgAsync,
+  unsupportedSvgClips,
+  type CssMode,
+  type FontStrategy,
   type SvgSerializerOptions,
+  type UnsupportedSvgClip,
 } from "./serializer.js";
+export {
+  exportCompositionToSvg,
+  writeCompositionSvgFile,
+  type SvgExportResult,
+} from "./exporter.js";
 
 

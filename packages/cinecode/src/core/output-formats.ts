@@ -8,17 +8,32 @@ export const OUTPUT_FORMATS = [
   "gif",
   "apng",
   "png",
+  "png-sequence",
   "jpg",
   "webp",
+  "avif",
+  "svg",
   "pdf",
+  "wav",
+  "mp3",
+  "flac",
+  "html",
   "webm-alpha",
   "prores-alpha",
 ] as const;
 
 export type RenderFormat = (typeof OUTPUT_FORMATS)[number];
 
-/** How frames reach the writer: live pipe, animation, sequence, still or document. */
-export type OutputStrategy = "stream" | "animation" | "sequence" | "still" | "document";
+/** How frames reach the writer: stream, animation, sequence, still, document, vector, audio or story. */
+export type OutputStrategy =
+  | "stream"
+  | "animation"
+  | "sequence"
+  | "still"
+  | "document"
+  | "svg-vector"
+  | "audio"
+  | "story";
 
 /** GIF dithering algorithms, in CLI order. */
 export const GIF_DITHER_MODES = ["floyd-steinberg", "sierra-2", "atkinson", "none"] as const;
@@ -33,7 +48,12 @@ export type OutputContainer =
   | "avi"
   | "apng"
   | "gif"
-  | "pdf";
+  | "svg"
+  | "pdf"
+  | "wav"
+  | "mp3"
+  | "flac"
+  | "html";
 
 /** Audio mux codec universe: exactly the union of every format's audio codec list. */
 export const ALL_AUDIO_CODECS = [

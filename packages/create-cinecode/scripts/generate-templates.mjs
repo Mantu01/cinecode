@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const pkgRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const templatesRoot = path.join(pkgRoot, "templates");
 const canonicalDir = path.join(templatesRoot, "canonical");
+const presetsRoot = path.join(templatesRoot, "presets");
 
 const CANONICAL_FILES = [
   ".gitignore",
@@ -43,6 +44,7 @@ const EXPECTED = {
 };
 
 const LANGUAGES = ["typescript", "javascript"];
+const PRESET_NAMES = ["starter", "video", "3d", "graphic", "audio", "pdf"];
 
 function filesUnder(dir) {
   const found = [];
@@ -138,7 +140,17 @@ function buildVariants() {
     "output/.gitkeep": shared["output/.gitkeep"],
   };
 
-  return { typescript, javascript };
+  const presets = {};
+  for (const preset of PRESET_NAMES) {
+    const presetDir = path.join(presetsRoot, preset);
+    const tsSource = readFileSync(path.join(presetDir, "main.ts"), "utf8");
+    presets[preset] = {
+      "main.ts": tsSource,
+      "main.js": tsSource,
+    };
+  }
+
+  return { typescript, javascript, presets };
 }
 
 function assertExactSet(label, actual, expected) {
@@ -191,6 +203,13 @@ function assertVariantParity(variants) {
       );
     }
   }
+  for (const preset of PRESET_NAMES) {
+    const tsContent = variants.presets[preset]["main.ts"];
+    const jsContent = variants.presets[preset]["main.js"];
+    if (tsContent !== jsContent) {
+      problems.push(`presets/${preset}/main.js differs from presets/${preset}/main.ts`);
+    }
+  }
   if (problems.length > 0) {
     throw new Error(`template variant parity failed:\n${problems.join("\n")}`);
   }
@@ -201,6 +220,9 @@ export function generateVariants() {
   assertExactSet("canonical", canonicalActual, CANONICAL_FILES);
   const variants = buildVariants();
   for (const language of LANGUAGES) assertExactSet(language, Object.keys(variants[language]).sort(), EXPECTED[language]);
+  for (const preset of PRESET_NAMES) {
+    assertExactSet(`presets/${preset}`, filesUnder(path.join(presetsRoot, preset)), ["main.js", "main.ts"]);
+  }
   assertVariantParity(variants);
   return variants;
 }
@@ -210,6 +232,13 @@ export function writeTemplates(outRoot) {
   for (const language of LANGUAGES) {
     for (const [rel, content] of Object.entries(variants[language])) {
       const target = path.join(outRoot, language, rel);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, content, "utf8");
+    }
+  }
+  for (const preset of PRESET_NAMES) {
+    for (const [rel, content] of Object.entries(variants.presets[preset])) {
+      const target = path.join(outRoot, "presets", preset, rel);
       mkdirSync(path.dirname(target), { recursive: true });
       writeFileSync(target, content, "utf8");
     }
@@ -233,6 +262,22 @@ export function compareTemplates(generatedRoot, referenceRoot = templatesRoot) {
       const expected = readFileSync(path.join(referenceDir, rel), "utf8");
       const actual = readFileSync(path.join(generatedDir, rel), "utf8");
       if (expected !== actual) problems.push(unifiedDiff(`${language}/${rel}`, expected, actual));
+    }
+  }
+  for (const preset of PRESET_NAMES) {
+    const referenceDir = path.join(referenceRoot, "presets", preset);
+    const generatedDir = path.join(generatedRoot, "presets", preset);
+    const reference = filesUnder(referenceDir);
+    const generated = filesUnder(generatedDir);
+    const missing = setDifference(reference, generated);
+    const extra = setDifference(generated, reference);
+    for (const rel of missing) problems.push(`missing from build output: presets/${preset}/${rel}`);
+    for (const rel of extra) problems.push(`unexpected in build output: presets/${preset}/${rel}`);
+    for (const rel of reference) {
+      if (!generated.includes(rel)) continue;
+      const expected = readFileSync(path.join(referenceDir, rel), "utf8");
+      const actual = readFileSync(path.join(generatedDir, rel), "utf8");
+      if (expected !== actual) problems.push(unifiedDiff(`presets/${preset}/${rel}`, expected, actual));
     }
   }
   return problems;

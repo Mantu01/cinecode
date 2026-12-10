@@ -61,9 +61,22 @@ export interface SystemHealthReport {
   readonly issues: readonly string[];
 }
 
+export interface IsolationHealthStatus {
+  readonly isolated: boolean;
+  readonly strictIsolation: boolean;
+  readonly allowSystemBinaries: boolean;
+  readonly unsafeAllowExternalPaths: boolean;
+  readonly ffmpegProvenance: string;
+  readonly ffprobeProvenance: string;
+  readonly projectBinDir: string;
+  readonly checksumsPresent: boolean;
+  readonly warnings: readonly string[];
+}
+
 export interface HealthReport extends SystemHealthReport {
   readonly passed: boolean;
   readonly isProject: boolean;
+  readonly isolationStatus?: IsolationHealthStatus;
   readonly sections: {
     readonly runtime: HealthSection;
     readonly binaries: HealthSection;

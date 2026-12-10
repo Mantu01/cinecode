@@ -54,7 +54,7 @@ export function assertRenderableFormat(input: FormatPreflightInput): void {
     return;
   }
 
-  if (plan.strategy === "still" && frames > 1) {
+  if ((plan.strategy === "still" || plan.strategy === "svg-vector") && frames > 1) {
     throw new UsageError(
       `Format '${input.format}' writes a single frame, but the requested window is ${frames} frames (${input.fromFrame}..${input.toFrame}). Use \`cinecode still --frame ${input.fromFrame}\` for one frame, or \`cinecode render --format gif\` for an animation.`,
     );

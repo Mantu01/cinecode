@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import test from "node:test";
 import { parseUnit, resolveSizePreset } from "../../../core/units.js";
 import { compileAir, parseAir } from "../../../ir/index.js";
@@ -82,8 +80,17 @@ test("Layout engine: flex justify, wrap, fill, grid, and property invariants", (
 });
 
 test("Level 2 AIR example compiles with zero pixel coordinates", () => {
-  const repoRoot = join(import.meta.dirname, "..", "..", "..", "..", "..", "..");
-  const raw = JSON.parse(readFileSync(join(repoRoot, "examples", "level2.air.json"), "utf8"));
+  const raw = {
+    ir: "1",
+    name: "level2-air",
+    size: "1080p",
+    fps: 30,
+    tracks: [
+      { id: "bg", clips: [{ type: "solid", color: "#0f172a", for: 3 }] },
+      { id: "card", clips: [{ type: "shape", shape: "rounded-rectangle", width: "60%", height: "40vh", position: { x: "50%", y: "50%" }, anchor: "center", fill: "#1e293b", for: 3 }] },
+      { id: "title", clips: [{ type: "text", text: "Cinecode", fontSize: 48, position: { x: "50%", y: "50%" }, anchor: "center", color: "#f8fafc", for: 3 }] },
+    ],
+  };
   const parsed = parseAir(raw);
   assert.equal(parsed.ok, true);
   if (!parsed.ok) return;

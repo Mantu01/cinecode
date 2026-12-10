@@ -144,26 +144,24 @@ export default compose({ name: "intro", size: "1080p", fps: 30, duration: "6s" }
 | `cinecode clean` | Delete render cache and intermediate chunks | `cinecode clean --cache` |
 | `cinecode inspect` | Print resolved timeline tracks and clips | `cinecode inspect --config ./cinecode.config.ts` |
 
-For all 14 canonical commands and detailed flag options, see the [CLI Command Reference](docs/command-reference.md).
+For all 17 canonical commands and detailed flag options, see the [CLI Command Reference](docs/reference/cli/index.md).
 
 ## Documentation
 
-- [Documentation Hub](docs/README.md) — Complete documentation directory, quick-reference tables, and agent navigation.
-- [CLI Command Reference](docs/command-reference.md) — Exhaustive reference of all 14 commands, flags, and exit codes.
-- [Machine Output Envelope](docs/machine-output.md) — Single-document JSON envelope (`schemaVersion: 1`) and exit code mapping (`0`, `1`, `2`, `3`, `4`, `78`, `130`).
-- [Error Code Catalog](docs/error-codes.md) — Actionable `CCxxxx` error codes, exit codes, and fix hints.
-- [Architecture Rules & Contracts](docs/rules.md) — Single source of truth for filesystem shape, four roots, determinism, and CLI/preview contracts.
-- [Configuration Reference](docs/config-reference.md) — Field-by-field reference for `cinecode.config.ts` and `main.ts`.
-- [Support Matrix & Limits](docs/support-matrix.md) — Supported Node versions, OS platforms, video/audio formats, and limitations.
-- [Architecture & Invariants](docs/architecture.md) — Design contracts, precedence order, zero-copy pipeline, and determinism.
-- [Output Formats](docs/output-formats.md) — Specifications for MP4, WebM, ProRes, APNG, GIF, and PDF output.
-- [Performance Benchmarks](docs/performance.md) — Shipped size baselines, frame transport timings, and decode benchmarks.
-- [Performance Dashboard](docs/performance-dashboard.md) — Inline SVG wall-time and RSS budget charts.
-- [Example Gallery](docs/gallery.md) — Reference TypeScript, AIR, audio, and plugin examples.
-- [Cross-Platform Certification](docs/certification.md) — OS/arch/Node matrix and golden SSIM contract.
-- [Support Policy](docs/support-policy.md) — Supported Node versions, SemVer, and bug/security reporting.
-- [Contributing](CONTRIBUTING.md) — Local setup, verification gates, and PR checklist.
-- [Migration Guide](docs/migration.md) — Upgrading from Schema v1 to Schema v2.
+- [Documentation Router](docs/index.md) — Progressive 3-hop documentation index and agent lookup entry.
+- [LLM Catalog](docs/llms.txt) — Flat semantic catalog for AI coding agents (`llms.txt`).
+- [Getting Started](docs/getting-started/index.md) — Conceptual model, prerequisites, project layout, and verification loop.
+- [Guides](docs/guides/index.md) — Authoring timelines, media/audio mixing, plugins, and `v1` -> `v2` migration.
+- [API Reference](docs/reference/api/index.md) — Every package export subpath and `.d.ts` signature.
+- [CLI Command Reference](docs/reference/cli/index.md) — All 17 commands, global flags, exit codes, and `--json` result shapes.
+- [Configuration Reference](docs/reference/config/index.md) — Sharded `cinecode.config.ts` schema and AST consumer map.
+- [Schemas Reference](docs/reference/schemas/index.md) — Draft-07 config schema, AIR v1 schema, and manifest contract.
+- [Architecture & Isolation](docs/architecture/index.md) — Four Roots, per-project isolation, determinism, and precedence.
+- [Output Formats](docs/architecture/output-formats.md) — Authoritative container, codec, alpha, and colour tag matrix.
+- [Platform Presets](docs/architecture/platform-presets.md) — Platform delivery presets shared across config and CLI.
+- [Support Matrix & Limits](docs/architecture/support-matrix.md) — Supported runtimes, hardware backends, and media safety limits.
+- [Error Code Catalog](docs/messages/index.md) — Actionable `CCxxxx` error micro-pages (`cinecode explain <CCxxxx>`).
+- [Migration Guide](docs/guides/upgrading/v1-to-v2.md) — Upgrading from Schema v1 to Schema v2.
 
 ## License
 

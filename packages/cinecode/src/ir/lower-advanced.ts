@@ -1,0 +1,221 @@
+import {
+  audioVisualizerClip,
+  canvasClip,
+  chromaKeyClip,
+  dataVizClip,
+  gradientMeshClip,
+  meshWarpClip,
+  model3d,
+  multiCameraClip,
+  noiseClip,
+  particleClip,
+  sound,
+  stickerClip,
+  subtitleClip,
+  svgClip,
+  text3dClip,
+  ttsClip,
+} from "../core/index.js";
+import type { CanvasDrawContext, Clip, EffectRef, TransitionRef, VisualProps } from "../core/types/index.js";
+import type { AirLeafNode } from "./schema.js";
+
+export type LeafCommon = VisualProps & {
+  readonly start: number;
+  readonly duration: number;
+  readonly opacity?: number;
+  readonly x?: number;
+  readonly y?: number;
+  readonly scale?: number;
+  readonly rotation?: number;
+  readonly blend?: VisualProps["blend"];
+  readonly mask?: VisualProps["mask"];
+  readonly matte?: VisualProps["matte"];
+  readonly effects?: readonly EffectRef[];
+  readonly transitionIn?: TransitionRef;
+  readonly transitionOut?: TransitionRef;
+};
+
+/** Lowers advanced procedural, 3D, vector, and audio AIR leaf nodes into Core clips. */
+export function lowerAdvancedLeaf(
+  node: AirLeafNode,
+  common: LeafCommon,
+  timing: { readonly start: number; readonly duration: number },
+): Clip | null {
+  switch (node.type) {
+    case "canvas":
+      return canvasClip({
+        ...common,
+        ...(node.id ? { id: node.id } : {}),
+        ...(typeof node.width === "number" ? { width: node.width } : {}),
+        ...(typeof node.height === "number" ? { height: node.height } : {}),
+        ...(node.seed !== undefined ? { seed: node.seed } : {}),
+        ...(typeof node.draw === "function" ? { draw: node.draw as (ctx: CanvasDrawContext) => void | Promise<void> } : {}),
+        ...(node.module ? { module: node.module } : {}),
+        ...(node.exportName ? { exportName: node.exportName } : {}),
+        ...(node.params ? { params: node.params } : {}),
+      });
+    case "model3d":
+      return model3d(node.src, {
+        ...common,
+        ...(typeof node.width === "number" ? { width: node.width } : {}),
+        ...(typeof node.height === "number" ? { height: node.height } : {}),
+        ...(node.camera ? { camera: node.camera } : {}),
+        ...(node.lighting ? { lighting: node.lighting } : {}),
+        ...(node.materialOverrides ? { materialOverrides: node.materialOverrides } : {}),
+        ...(node.animation ? { animation: node.animation } : {}),
+      });
+    case "multiCamera":
+      return multiCameraClip({
+        ...common,
+        src: node.src,
+        cameras: node.cameras as never,
+        ...(node.switches ? { switches: node.switches } : {}),
+        ...(node.defaultCameraId ? { defaultCameraId: node.defaultCameraId } : {}),
+        ...(typeof node.width === "number" ? { width: node.width } : {}),
+        ...(typeof node.height === "number" ? { height: node.height } : {}),
+        ...(node.background ? { background: node.background } : {}),
+        ...(node.lighting ? { lighting: node.lighting } : {}),
+        ...(node.materialOverrides ? { materialOverrides: node.materialOverrides } : {}),
+        ...(node.animation ? { animation: node.animation } : {}),
+        ...(node.wipeDirection ? { wipeDirection: node.wipeDirection } : {}),
+      });
+    case "text3d":
+      return text3dClip({
+        ...common,
+        content: node.content ?? node.text ?? "",
+        fontSize: node.fontSize ?? 64,
+        ...(node.fontFamily ? { fontFamily: node.fontFamily } : {}),
+        ...(node.fontWeight !== undefined ? { fontWeight: node.fontWeight } : {}),
+        ...(node.fontStyle ? { fontStyle: node.fontStyle } : {}),
+        ...(node.extrusionDepth !== undefined ? { extrusionDepth: node.extrusionDepth } : {}),
+        ...(node.bevel !== undefined ? { bevel: node.bevel } : {}),
+        ...(node.bevelDepth !== undefined ? { bevelDepth: node.bevelDepth } : {}),
+        ...(node.frontColor ? { frontColor: node.frontColor } : {}),
+        ...(node.sideColor ? { sideColor: node.sideColor } : {}),
+        ...(node.backColor ? { backColor: node.backColor } : {}),
+        ...(node.rotationY !== undefined ? { rotationY: node.rotationY } : {}),
+        ...(node.rotationX !== undefined ? { rotationX: node.rotationX } : {}),
+        ...(typeof node.width === "number" ? { width: node.width } : {}),
+        ...(typeof node.height === "number" ? { height: node.height } : {}),
+      });
+    case "svg":
+      return svgClip({
+        ...common,
+        ...(node.src ? { src: node.src } : {}),
+        ...(node.content ? { content: node.content } : {}),
+        ...(typeof node.width === "number" ? { width: node.width } : {}),
+        ...(typeof node.height === "number" ? { height: node.height } : {}),
+      });
+    case "particle":
+      return particleClip(node.params, {
+        ...common,
+        ...(node.seed !== undefined ? { seed: node.seed } : {}),
+        ...(typeof node.width === "number" ? { width: node.width } : {}),
+        ...(typeof node.height === "number" ? { height: node.height } : {}),
+      });
+    case "noise":
+      return noiseClip(node.params, {
+        ...common,
+        ...(typeof node.width === "number" ? { width: node.width } : {}),
+        ...(typeof node.height === "number" ? { height: node.height } : {}),
+      });
+    case "audioVisualizer":
+      return audioVisualizerClip({
+        ...common,
+        trackRef: node.trackRef,
+        vizType: node.vizType,
+        ...(node.barCount !== undefined ? { barCount: node.barCount } : {}),
+        ...(node.barWidth !== undefined ? { barWidth: node.barWidth } : {}),
+        ...(node.barGap !== undefined ? { barGap: node.barGap } : {}),
+        ...(node.frequencyScale ? { frequencyScale: node.frequencyScale } : {}),
+        ...(node.smoothing !== undefined ? { smoothing: node.smoothing } : {}),
+        ...(node.fill ? { fill: node.fill } : {}),
+        ...(node.mirror !== undefined ? { mirror: node.mirror } : {}),
+        ...(typeof node.width === "number" ? { width: node.width } : {}),
+        ...(typeof node.height === "number" ? { height: node.height } : {}),
+      });
+    case "dataViz":
+      return dataVizClip({
+        ...common,
+        data: node.data as never,
+        chartType: node.chartType,
+        ...(node.xAxisLabel ? { xAxisLabel: node.xAxisLabel } : {}),
+        ...(node.yAxisLabel ? { yAxisLabel: node.yAxisLabel } : {}),
+        ...(node.colors ? { colors: node.colors } : {}),
+        ...(node.showValues !== undefined ? { showValues: node.showValues } : {}),
+        ...(node.animDuration !== undefined ? { animDuration: node.animDuration } : {}),
+      });
+    case "gradient-mesh":
+      return gradientMeshClip(
+        { gridCols: node.gridCols, gridRows: node.gridRows, anchors: node.anchors },
+        {
+          ...common,
+          ...(typeof node.width === "number" ? { width: node.width } : {}),
+          ...(typeof node.height === "number" ? { height: node.height } : {}),
+        },
+      );
+    case "meshwarp":
+      return meshWarpClip(
+        node.src,
+        { cols: node.cols, rows: node.rows },
+        {
+          ...common,
+          ...(node.warpPoints ? { warpPoints: node.warpPoints } : {}),
+          ...(node.animated !== undefined ? { animated: node.animated } : {}),
+          ...(typeof node.width === "number" ? { width: node.width } : {}),
+          ...(typeof node.height === "number" ? { height: node.height } : {}),
+        },
+      );
+    case "sticker":
+      return stickerClip(node.emoji, node.size, {
+        ...common,
+        ...(node.font ? { font: node.font } : {}),
+      });
+    case "chromakey":
+      return chromaKeyClip(node.src, {
+        ...common,
+        ...(node.keyColor ? { keyColor: node.keyColor } : {}),
+        ...(node.similarity !== undefined ? { similarity: node.similarity } : {}),
+        ...(node.spillSuppress !== undefined ? { spillSuppress: node.spillSuppress } : {}),
+        ...(node.softness !== undefined ? { softness: node.softness } : {}),
+        ...(node.fit ? { fit: node.fit } : {}),
+        ...(typeof node.width === "number" ? { width: node.width } : {}),
+        ...(typeof node.height === "number" ? { height: node.height } : {}),
+      });
+    case "sound":
+      return sound(node.ref, {
+        start: timing.start,
+        duration: timing.duration,
+        ...(node.id ? { name: node.id } : {}),
+        ...(node.volume !== undefined ? { volume: node.volume } : {}),
+        ...(node.pan !== undefined ? { pan: node.pan } : {}),
+        ...(node.muted !== undefined ? { muted: node.muted } : {}),
+        ...(node.loop !== undefined ? { loop: node.loop } : {}),
+        ...(node.speed !== undefined ? { speed: node.speed } : {}),
+        ...(node.params ? { params: node.params } : {}),
+      });
+    case "tts":
+      return ttsClip(node.text, {
+        start: timing.start,
+        duration: timing.duration,
+        ...(node.id ? { name: node.id } : {}),
+        ...(node.voice ? { voice: node.voice } : {}),
+        ...(node.speed !== undefined ? { speed: node.speed } : {}),
+        ...(node.pitch !== undefined ? { pitch: node.pitch } : {}),
+        ...(node.language ? { language: node.language } : {}),
+        ...(node.engine ? { engine: node.engine } : {}),
+        ...(node.volume !== undefined ? { volume: node.volume } : {}),
+        ...(node.pan !== undefined ? { pan: node.pan } : {}),
+        ...(node.muted !== undefined ? { muted: node.muted } : {}),
+      });
+    case "subtitle":
+      return subtitleClip(node.src ?? node.text ?? "", {
+        ...common,
+        ...(node.placement ? { position: node.placement } : {}),
+        ...(node.customY !== undefined ? { customY: node.customY } : {}),
+        ...(node.charReveal !== undefined ? { charReveal: node.charReveal } : {}),
+      });
+    default:
+      return null;
+  }
+}

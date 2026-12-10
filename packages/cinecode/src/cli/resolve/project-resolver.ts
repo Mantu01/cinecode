@@ -9,6 +9,7 @@ import { createError, ErrorCode, isCinecodeError } from "../../errors/index.js";
 import { recordDegradation } from "../../errors/degradations.js";
 import {
   assembleTimelineComposition,
+  composeAudioComposition,
   composeSceneComposition,
   loadManifestProject,
   resolveEntryFile,
@@ -197,6 +198,7 @@ export class ProjectResolver {
       return Promise.all(selection.ids.map((id) => assembleTimelineComposition(resolution.manifest!, id)));
     }
     if (selection.kind === "scene") return [await composeSceneComposition(resolution.manifest!, selection.id!)];
+    if (selection.kind === "audio") return [await composeAudioComposition(resolution.manifest!, selection.id!)];
     if (selection.kind === "timeline") return [await assembleTimelineComposition(resolution.manifest!, selection.id!)];
     if (selection.kind === "none") return [];
     invalid("No timeline or scene selected", resolution.manifestPath);
@@ -230,7 +232,7 @@ export class ProjectResolver {
       if (!existsSync(filePath)) {
         throw createError(ErrorCode.CC1009, { path: filePath }, { location: { file: filePath } });
       }
-      const compositions = await loadComposition(filePath);
+      const compositions = await loadComposition(filePath, { fresh: options.fresh });
       const pluginRegistry = new PluginRegistry();
       setPluginRegistry(pluginRegistry);
       await loadProjectPlugins(base.config, pluginRegistry, base.root);
@@ -301,7 +303,7 @@ export class ProjectResolver {
 
     let project: ManifestProject;
     try {
-      project = await loadManifestProject(config, context.root);
+      project = await loadManifestProject(config, context.root, { fresh: options.fresh });
     } catch (error) {
       if (!options.forValidation) {
         manifestFailure(error, resolveEntryFile(config.project?.entry ?? "./main.ts", context.root));

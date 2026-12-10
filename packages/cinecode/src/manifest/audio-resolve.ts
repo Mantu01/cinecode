@@ -1,7 +1,16 @@
 import { resolve } from "node:path";
 import type { AudioBuffer } from "../audio/types.js";
 import type { SoundContext } from "../core/define/definitions.js";
-interface AudioDef { readonly kind: "audio"; readonly build: (ctx: unknown) => AudioBuffer | Promise<AudioBuffer>; }
+interface AudioDef {
+  readonly kind: "audio";
+  readonly src?: string;
+  readonly sampleRate?: number;
+  readonly channels?: 1 | 2;
+  readonly duration?: number;
+  readonly gain?: number;
+  readonly build?: (ctx: unknown) => AudioBuffer | Promise<AudioBuffer>;
+  readonly generate?: (ctx: SoundContext, params: unknown) => void;
+}
 import { createError, ErrorCode } from "../errors/index.js";
 import { loadModuleFile } from "./loader.js";
 import { resolveMediaFilePath } from "../media/paths.js";
@@ -57,7 +66,26 @@ export async function evaluateAudio(
 ): Promise<AudioBuffer | null> {
   if (!raw) return null;
   if (isAudioBuffer(raw)) return raw;
-  if (typeof raw === "object" && (raw as AudioDef).kind === "audio") return await (raw as AudioDef).build(context);
+  if (typeof raw === "object" && (raw as AudioDef).kind === "audio") {
+    const def = raw as AudioDef;
+    if (typeof def.build === "function") return await def.build(context);
+    if (typeof def.generate === "function") {
+      return renderSoundDef(
+        {
+          name: context.id,
+          duration: def.duration,
+          generate: def.generate,
+        },
+        {
+          ...context,
+          sampleRate: def.sampleRate ?? context.sampleRate,
+          channels: def.channels ?? context.channels,
+          gain: def.gain ?? context.gain,
+        },
+      );
+    }
+    return null;
+  }
   if (typeof raw === "function") return (await (raw as (ctx: unknown) => unknown)(context)) as AudioBuffer;
   if (typeof raw === "object" && (raw as { kind?: string }).kind === "sound") {
     return renderSoundDef(raw as { name?: string; duration?: number; generate: (ctx: SoundContext, params: unknown) => void }, context);
@@ -82,6 +110,20 @@ export async function resolveAudioBuffer(
     const raw = project.moduleCache?.get(resolved) ?? project.moduleCache?.get(entry.file) ?? (await loadModuleFile<unknown>(resolved, manifestDir, {}));
     const built = await evaluateAudio(raw, { sampleRate, channels, duration, gain, seed: 0, id: entry.id });
     if (built) return built;
+    if (raw && typeof raw === "object" && (raw as AudioDef).kind === "audio" && typeof (raw as AudioDef).src === "string") {
+      const def = raw as AudioDef;
+      const { decodeAudioFile } = await import("../audio/decode.js");
+      const { createMediaCache } = await import("../media/cache.js");
+      const cache = createMediaCache(resolve(project.rootDir, project.config.cacheDir ?? ".cinecode/cache", "media"));
+      await cache.initialize();
+      const mediaPath = resolveMediaFilePath(def.src!, project.rootDir, project.config);
+      const decoded = await decodeAudioFile(mediaPath, {
+        cache,
+        targetSampleRate: def.sampleRate ?? sampleRate,
+        targetChannels: def.channels ?? channels,
+      });
+      return decoded.buffer;
+    }
   }
 
   if (entry.src) {

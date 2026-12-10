@@ -96,17 +96,61 @@ test("an unknown timeline id lists what is registered", async () => {
   });
 });
 
-test("a missing selector lists the available ids instead of choosing one", async () => {
-  const root = project({
-    "main.ts": "export default { timelines: [{ id: 't1', file: './src/timeline.ts' }], scenes: [{ id: 's1', file: './src/timeline.ts' }] };\n",
+test("a single timeline with scenes auto-selects the primary timeline, while multiple timelines require selection", async () => {
+  const oneTimelineManyScenes = project({
+    "main.ts": [
+      "export default {",
+      "  timelines: [{ id: 't1', file: './src/timeline.ts' }],",
+      "  scenes: [1, 2, 3, 4, 5].map((i) => ({ id: `s${i}`, file: './src/timeline.ts' })),",
+      "};",
+    ].join("\n"),
     "src/timeline.ts": TIMELINE,
   });
-  await assert.rejects(createProjectResolver({ root, requireSelection: true }).resolve(), (error: any) => {
+  const autoResolved = await createProjectResolver({ root: oneTimelineManyScenes, requireSelection: true }).resolve();
+  assert.equal(autoResolved.selection.kind, "timeline");
+  assert.equal(autoResolved.selection.id, "t1");
+
+  const multiTimelineRoot = project({
+    "main.ts": [
+      "export default {",
+      "  timelines: [{ id: 't1', file: './src/timeline.ts' }, { id: 't2', file: './src/timeline.ts' }],",
+      "  scenes: [{ id: 's1', file: './src/timeline.ts' }],",
+      "};",
+    ].join("\n"),
+    "src/timeline.ts": TIMELINE,
+  });
+  await assert.rejects(createProjectResolver({ root: multiTimelineRoot, requireSelection: true }).resolve(), (error: any) => {
     assert.equal(error.code, ErrorCode.CC1012);
-    assert.match(error.message, /timelines: t1/);
+    assert.match(error.message, /timelines: t1, t2/);
     assert.match(error.message, /scenes: s1/);
     return true;
   });
+});
+
+test("main.ts resolves compose(), composition(), and defineMain() uniformly", async () => {
+  const pkgIndexUrl = new URL("../../index.js", import.meta.url).href;
+  const coreUrl = new URL("../../core/index.js", import.meta.url).href;
+  const composeRoot = project({
+    "main.ts": `import { compose, solid, text } from "${pkgIndexUrl}";\nexport default compose({ name: "hero-air", size: [320, 180], fps: 30 }, [solid("#111").for(1), text("Hi", { fontSize: 24 }).for(1)]);\n`,
+  });
+  const compRes = await createProjectResolver({ root: composeRoot, requireSelection: true }).resolve();
+  assert.equal(compRes.selection.id, "hero-air");
+  assert.equal((await compRes.selected()).length, 1);
+
+  const l2Root = project({
+    "main.ts": `import { composition, timeline } from "${pkgIndexUrl}";\nimport { track, solid } from "${coreUrl}";\nexport default composition({ name: "hero-l2", width: 320, height: 180, fps: 30, rootTimeline: timeline(track("v", [solid("#222", { start: 0, duration: 1 })])) });\n`,
+  });
+  const l2Res = await createProjectResolver({ root: l2Root, requireSelection: true }).resolve();
+  assert.equal(l2Res.selection.id, "hero-l2");
+  assert.equal((await l2Res.selected()).length, 1);
+
+  const manifestRoot = project({
+    "main.ts": `import { defineMain } from "${pkgIndexUrl}";\nexport default defineMain({ timelines: [{ id: "main", file: "./src/timeline.ts" }] });\n`,
+    "src/timeline.ts": TIMELINE,
+  });
+  const mRes = await createProjectResolver({ root: manifestRoot, requireSelection: true }).resolve();
+  assert.equal(mRes.selection.id, "main");
+  assert.equal((await mRes.selected()).length, 1);
 });
 
 test("root and nested invocation resolve the same record", async () => {

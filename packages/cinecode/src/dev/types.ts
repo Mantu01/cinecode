@@ -1,13 +1,40 @@
 import type { CinecodeConfig, Composition } from "../core/types/index.js";
+import type { EffectsPreviewMode } from "../renderer/preview-engine.js";
 import type { ManifestProject } from "../manifest/index.js";
+import type { StudioCapabilities } from "./capabilities.js";
 
 export type DevServerMode = "dev" | "preview";
 
+export type DevNodeKind =
+  | "image"
+  | "audio"
+  | "video"
+  | "text"
+  | "shape"
+  | "3d"
+  | "vector"
+  | "document"
+  | "data"
+  | "scene"
+  | "timeline";
+
+export type StudioWorkspaceMode = "timeline" | "3d" | "graphic" | "document" | "audio" | "dataviz";
+
 export interface DevNode {
   readonly id: string;
-  readonly kind: "image" | "audio" | "video" | "text" | "shape" | "3d" | "scene" | "timeline";
+  readonly kind: DevNodeKind;
+  readonly manifestKind?: "image" | "audio" | "scene" | "timeline";
+  readonly primaryMode?: StudioWorkspaceMode;
+  readonly capabilities?: StudioCapabilities;
   readonly file: string;
   readonly name: string;
+}
+
+export interface HmrRecycleInfo {
+  readonly swapCount: number;
+  readonly maxHmrRevisions: number;
+  readonly recycledAt: number;
+  readonly rssBytes: number;
 }
 
 export interface DevServerOptions {
@@ -21,6 +48,9 @@ export interface DevServerOptions {
   readonly configPath: string;
   readonly mode?: DevServerMode;
   readonly overrideComposition?: Composition;
+  readonly effectsMode?: EffectsPreviewMode;
+  readonly maxHmrRevisions?: number;
+  readonly onHmrRecycle?: (info: HmrRecycleInfo) => void;
 }
 
 export interface PreviewFrame {
@@ -29,5 +59,8 @@ export interface PreviewFrame {
   readonly width?: number;
   readonly height?: number;
   readonly frame?: number;
+  readonly pass?: "draft" | "final";
+  readonly effectsMode?: EffectsPreviewMode;
+  readonly renderTimeMs?: number;
   version?: number;
 }

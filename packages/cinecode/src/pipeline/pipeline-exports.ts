@@ -140,3 +140,11 @@ export {
   type MemoryBudgetOptions,
   type ReservationOutcome,
 } from "./memory.js";
+export {
+  renderAudioOnly,
+  exportAudioBufferToFile,
+  type AudioOnlyFormat,
+  type AudioOnlyRenderOptions,
+  type AudioBufferExportOptions,
+  type AudioBufferExportResult,
+} from "./pipeline-audio-only.js";

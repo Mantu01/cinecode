@@ -1,124 +1,189 @@
 import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
+import type { Composition } from "../core/types/index.js";
 import type { ManifestEntryBase } from "../core/types/manifest.js";
+import { getTrackedReverseDeps, normalizeHmrTarget } from "../loader/hmr-state.js";
+import { isInsideDir, resolveProjectRelativePath } from "../loader/resolve-specifier.js";
 import type { ManifestProject } from "../manifest/index.js";
-import type { DevNode } from "./types.js";
+import { classifyDevNode, computeStudioCapabilities, type StudioCapabilities } from "./capabilities.js";
+import type { DevNode, DevNodeKind } from "./types.js";
 
 const IMPORT_REGEX = /(?:import|export)\s+(?:.*?from\s+)?['"](\.[^'"]+)['"]|require\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g;
 const MEDIA_REGEX = /['"`]([^'"`]+\.(?:png|jpg|jpeg|webp|avif|mp4|mov|webm|wav|mp3|aac|svg|gif))['"`]/gi;
-const RESOLVE_EXTENSIONS = [".ts", ".js", ".mjs", ".cjs", ".mts", ".cts", ".json"];
 
-function resolveRelativeImport(fromFile: string, specifier: string): string | null {
-  const dir = dirname(fromFile);
-  const target = resolve(dir, specifier);
-  if (existsSync(target)) return target;
-
-  // TypeScript ESM extension substitution: .js -> .ts / .tsx, .mjs -> .mts
-  if (target.endsWith(".js")) {
-    const tsFile = target.slice(0, -3) + ".ts";
-    if (existsSync(tsFile)) return tsFile;
-    const tsxFile = target.slice(0, -3) + ".tsx";
-    if (existsSync(tsxFile)) return tsxFile;
-  }
-  if (target.endsWith(".mjs")) {
-    const mtsFile = target.slice(0, -4) + ".mts";
-    if (existsSync(mtsFile)) return mtsFile;
-  }
-  if (target.endsWith(".cjs")) {
-    const ctsFile = target.slice(0, -4) + ".cts";
-    if (existsSync(ctsFile)) return ctsFile;
-  }
-
-  for (const ext of RESOLVE_EXTENSIONS) {
-    const withExt = target + ext;
-    if (existsSync(withExt)) return withExt;
-  }
-  for (const ext of RESOLVE_EXTENSIONS) {
-    const indexWithExt = join(target, `index${ext}`);
-    if (existsSync(indexWithExt)) return indexWithExt;
-  }
-
-  return null;
-}
-
-// Transitive module graph tracking direct and indirect dependencies for incremental updates
 export class ModuleGraph {
   readonly nodes: DevNode[];
+  readonly capabilities: StudioCapabilities;
   private readonly directByFile = new Map<string, DevNode[]>();
   private readonly reverseDeps = new Map<string, Set<string>>();
   private readonly mediaByFile = new Map<string, Set<string>>();
+  private readonly filesByNode = new Map<string, string[]>();
+  private readonly rootDir: string;
   private readonly maxTrackedFiles = 500;
 
-  constructor(project: ManifestProject, rootDir: string) {
-    const nodes: DevNode[] = [];
-    const add = (kind: DevNode["kind"], entries: readonly ManifestEntryBase[] | undefined): void => {
+  constructor(
+    project: ManifestProject,
+    rootDir: string,
+    compositionsById?: ReadonlyMap<string, Composition>,
+  ) {
+    this.rootDir = rootDir;
+    const manifestDir = project.entryPath ? dirname(project.entryPath) : rootDir;
+    const rawEntries: Array<{
+      readonly id: string;
+      readonly manifestKind: "image" | "audio" | "scene" | "timeline";
+      readonly file: string;
+      readonly name: string;
+      readonly outputFormats: string[];
+      readonly hasAudioRef: boolean;
+      readonly sceneRefs?: readonly string[];
+    }> = [];
+
+    const collect = (
+      manifestKind: "image" | "audio" | "scene" | "timeline",
+      entries: readonly ManifestEntryBase[] | undefined,
+    ): void => {
       for (const entry of entries ?? []) {
-        if (!entry.file) continue;
-        const file = resolve(rootDir, entry.file);
-        nodes.push({ id: entry.id, kind, file, name: entry.name ?? entry.id });
+        const rec = entry as ManifestEntryBase & {
+          format?: string;
+          audioRef?: readonly string[];
+          sceneRefs?: readonly string[];
+          src?: string;
+        };
+        const filePath = rec.file
+          ? resolve(manifestDir, rec.file)
+          : manifestKind === "timeline" && rec.sceneRefs?.length && project.entryPath
+            ? resolve(project.entryPath)
+            : manifestKind === "audio" && rec.src
+              ? resolve(rootDir, project.config?.mediaDir ?? "./media", rec.src)
+              : null;
+        if (!filePath) continue;
+        const formats: string[] = [];
+        if (rec.format) formats.push(rec.format);
+        else if (manifestKind === "timeline" && project.config?.render?.format) {
+          formats.push(project.config.render.format);
+        }
+        rawEntries.push({
+          id: entry.id,
+          manifestKind,
+          file: filePath,
+          name: entry.name ?? entry.id,
+          outputFormats: formats,
+          hasAudioRef: Boolean(rec.audioRef?.length),
+          sceneRefs: rec.sceneRefs,
+        });
       }
     };
-    add("image", project.manifest.images);
-    add("audio", project.manifest.audio);
-    add("scene", project.manifest.scenes);
-    add("timeline", project.manifest.timelines);
-    this.nodes = nodes;
 
-    for (const node of nodes) {
+    collect("image", project.manifest?.images);
+    collect("audio", project.manifest?.audio);
+    collect("scene", project.manifest?.scenes);
+    collect("timeline", project.manifest?.timelines);
+
+    const tempNodes: DevNode[] = rawEntries.map((e) => ({
+      id: e.id,
+      kind: e.manifestKind,
+      manifestKind: e.manifestKind,
+      file: e.file,
+      name: e.name,
+    }));
+
+    this.nodes = tempNodes;
+    for (const node of tempNodes) {
       const list = this.directByFile.get(node.file) ?? [];
       list.push(node);
       this.directByFile.set(node.file, list);
     }
 
-    this.buildTransitiveGraph(rootDir);
-  }
+    this.buildTransitiveGraph(rootDir, rawEntries);
 
-  private buildTransitiveGraph(rootDir: string): void {
-    const visited = new Set<string>();
-    const queue: string[] = [];
+    const classified: DevNode[] = rawEntries.map((e) => {
+      const comp = compositionsById?.get(e.id);
+      const tracked = this.filesByNode.get(e.id) ?? [e.file];
+      const info = classifyDevNode(e.manifestKind, {
+        composition: comp,
+        files: tracked,
+        outputFormats: e.outputFormats,
+        hasAudioRef: e.hasAudioRef,
+      });
+      return {
+        id: e.id,
+        kind: info.kind,
+        manifestKind: info.manifestKind,
+        primaryMode: info.primaryMode,
+        capabilities: info.capabilities,
+        file: e.file,
+        name: e.name,
+      };
+    });
 
-    for (const node of this.nodes) {
-      if (existsSync(node.file)) queue.push(node.file);
+    this.nodes = classified;
+    this.directByFile.clear();
+    for (const node of classified) {
+      const list = this.directByFile.get(node.file) ?? [];
+      list.push(node);
+      this.directByFile.set(node.file, list);
     }
 
-    while (queue.length > 0 && visited.size < this.maxTrackedFiles) {
-      const current = queue.shift()!;
-      if (visited.has(current)) continue;
-      visited.add(current);
+    this.capabilities = computeStudioCapabilities(project, compositionsById, this.filesByNode);
+  }
 
-      try {
-        const source = readFileSync(current, "utf-8");
-        let match: RegExpExecArray | null;
-        while ((match = IMPORT_REGEX.exec(source)) !== null) {
-          const specifier = match[1] ?? match[2];
-          if (!specifier) continue;
-          const resolvedPath = resolveRelativeImport(current, specifier);
-          if (resolvedPath && resolvedPath.startsWith(rootDir)) {
-            let dependents = this.reverseDeps.get(resolvedPath);
-            if (!dependents) {
-              dependents = new Set<string>();
-              this.reverseDeps.set(resolvedPath, dependents);
-            }
-            dependents.add(current);
-            if (!visited.has(resolvedPath)) queue.push(resolvedPath);
-          }
-        }
-        let mediaMatch: RegExpExecArray | null;
-        MEDIA_REGEX.lastIndex = 0;
-        while ((mediaMatch = MEDIA_REGEX.exec(source)) !== null) {
-          const raw = mediaMatch[1];
-          if (raw) {
-            for (const node of this.nodes) {
-              if (node.file === current) {
-                this.registerMediaReference(raw, node.id);
-              }
-            }
-          }
-        }
-      // Note: handled: best-effort operation; failure is non-fatal
-      } catch {
-        // Note: Unreadable or binary file
+  private addReverseEdge(targetFile: string, parentFile: string): void {
+    let dependents = this.reverseDeps.get(targetFile);
+    if (!dependents) {
+      dependents = new Set<string>();
+      this.reverseDeps.set(targetFile, dependents);
+    }
+    dependents.add(parentFile);
+  }
+
+  private buildTransitiveGraph(
+    rootDir: string,
+    rawEntries: ReadonlyArray<{ readonly id: string; readonly file: string; readonly sceneRefs?: readonly string[] }>,
+  ): void {
+    const entryById = new Map(rawEntries.map((e) => [e.id.toLowerCase(), e]));
+    for (const e of rawEntries) {
+      for (const ref of e.sceneRefs ?? []) {
+        const scene = entryById.get(ref.toLowerCase());
+        if (scene && scene.file !== e.file) this.addReverseEdge(scene.file, e.file);
       }
+    }
+
+    for (const node of this.nodes) {
+      const visited = new Set<string>();
+      const queue: string[] = existsSync(node.file) ? [node.file] : [];
+      const nodeFiles: string[] = [node.file];
+
+      while (queue.length > 0 && visited.size < this.maxTrackedFiles) {
+        const current = queue.shift()!;
+        if (visited.has(current)) continue;
+        visited.add(current);
+        if (!nodeFiles.includes(current)) nodeFiles.push(current);
+
+        try {
+          const source = readFileSync(current, "utf-8");
+          let match: RegExpExecArray | null;
+          IMPORT_REGEX.lastIndex = 0;
+          while ((match = IMPORT_REGEX.exec(source)) !== null) {
+            const specifier = match[1] ?? match[2];
+            if (!specifier) continue;
+            const resolvedPath = resolveProjectRelativePath(current, specifier);
+            if (resolvedPath && isInsideDir(rootDir, resolvedPath)) {
+              this.addReverseEdge(resolvedPath, current);
+              if (!visited.has(resolvedPath)) queue.push(resolvedPath);
+            }
+          }
+          let mediaMatch: RegExpExecArray | null;
+          MEDIA_REGEX.lastIndex = 0;
+          while ((mediaMatch = MEDIA_REGEX.exec(source)) !== null) {
+            const raw = mediaMatch[1];
+            if (raw) this.registerMediaReference(raw, node.id);
+          }
+        // Note: handled: best-effort operation; failure is non-fatal
+        } catch {
+          // Note: unreadable or binary file
+        }
+      }
+      this.filesByNode.set(node.id, nodeFiles);
     }
   }
 
@@ -144,20 +209,26 @@ export class ModuleGraph {
     return [...set];
   }
 
-  // Returns all DevNodes transitively affected by changes to `file`
+  getStaticReverseDeps(): ReadonlyMap<string, ReadonlySet<string>> {
+    return this.reverseDeps;
+  }
+
+  /** Returns all DevNodes transitively affected by changes to `file`. */
   affected(file: string): DevNode[] {
-    const target = resolve(file);
-    const affectedFiles = new Set<string>([target]);
+    const target = normalizeHmrTarget(file);
+    const affectedFiles = new Set<string>([target, resolve(file)]);
     const queue = [target];
 
     while (queue.length > 0) {
       const curr = queue.shift()!;
-      const dependents = this.reverseDeps.get(curr);
-      if (dependents) {
+      for (const dependents of [this.reverseDeps.get(curr), getTrackedReverseDeps(curr)]) {
+        if (!dependents) continue;
         for (const dep of dependents) {
-          if (!affectedFiles.has(dep)) {
-            affectedFiles.add(dep);
-            queue.push(dep);
+          const normDep = normalizeHmrTarget(dep);
+          if (!affectedFiles.has(normDep)) {
+            affectedFiles.add(normDep);
+            affectedFiles.add(resolve(dep));
+            queue.push(normDep);
           }
         }
       }
@@ -165,19 +236,14 @@ export class ModuleGraph {
 
     const resultNodes: DevNode[] = [];
     const seenNodeIds = new Set<string>();
-
     for (const f of affectedFiles) {
-      const direct = this.directByFile.get(f);
-      if (direct) {
-        for (const node of direct) {
-          if (!seenNodeIds.has(node.id)) {
-            seenNodeIds.add(node.id);
-            resultNodes.push(node);
-          }
+      for (const node of this.directByFile.get(f) ?? []) {
+        if (!seenNodeIds.has(node.id)) {
+          seenNodeIds.add(node.id);
+          resultNodes.push(node);
         }
       }
     }
-
     return resultNodes;
   }
 
@@ -185,10 +251,20 @@ export class ModuleGraph {
     return this.nodes.find((node) => node.id === id);
   }
 
+  getByKind(kind: DevNodeKind): DevNode[] {
+    return this.nodes.filter((node) => node.kind === kind || node.manifestKind === kind);
+  }
+
   allTrackedFiles(): readonly string[] {
     const all = new Set<string>();
     for (const node of this.nodes) all.add(node.file);
     for (const f of this.reverseDeps.keys()) all.add(f);
+    for (const [child, parents] of getTrackedReverseDeps()) {
+      if (!child.startsWith("cinecode-media://") && isInsideDir(this.rootDir, child)) all.add(child);
+      for (const p of parents) {
+        if (!p.startsWith("cinecode-media://") && isInsideDir(this.rootDir, p)) all.add(p);
+      }
+    }
     return [...all];
   }
 }

@@ -23,6 +23,9 @@ export interface RenderCliOptions {
   preview: boolean;
   fps?: number;
   resolution?: string;
+  width?: number;
+  height?: number;
+  range?: string;
   out?: string;
   from?: string;
   to?: string;
@@ -80,6 +83,7 @@ export interface RenderCliOptions {
   /** Encoder backend: auto, nvenc, videotoolbox, qsv or off. */
   hardwareAcceleration?: import("../../core/types/index.js").HardwareAcceleration;
   listPresets?: boolean;
+  encoderPreset?: string;
 }
 
 import {

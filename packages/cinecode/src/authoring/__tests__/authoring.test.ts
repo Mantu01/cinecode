@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
 import { createProjectResolver } from "../../cli/resolve/project-resolver.js";
 import { compileAir } from "../../ir/compile.js";
@@ -193,13 +193,53 @@ test("Project discovery works with main.ts only (no cinecode.config.ts)", async 
 });
 
 test("Level 1, 2, and 3 examples load, compile, and render frames", async () => {
-  const repoRoot = resolve(import.meta.dirname, "..", "..", "..", "..", "..");
-  for (const name of ["level1.ts", "level2.ts", "level3.ts"]) {
-    const file = join(repoRoot, "examples", name);
-    const ns = await loadUserModuleNamespace<{ default: Parameters<typeof compileAir>[0] }>(file, repoRoot, { fresh: true });
-    const comp = compileAir(ns.default);
-    const frame = await renderFrame(comp, 0, 0.5);
-    assert.equal(frame.canvas.width, 1920);
-    assert.equal(frame.canvas.height, 1080);
+  const dir = mkdtempSync(join(tmpdir(), "cinecode-levels-"));
+  try {
+    writeFileSync(
+      join(dir, "level1.ts"),
+      [
+        "export default {",
+        '  ir: "1",',
+        '  name: "level1-example",',
+        '  size: "1080p",',
+        "  fps: 30,",
+        "  tracks: [{ id: 'main', clips: [{ type: 'solid', color: '#0f172a', for: 2 }] }],",
+        "};",
+      ].join("\n"),
+    );
+    writeFileSync(
+      join(dir, "level2.ts"),
+      [
+        "export default {",
+        '  ir: "1",',
+        '  name: "level2-example",',
+        '  size: "1080p",',
+        "  fps: 30,",
+        "  tracks: [{ id: 'bg', clips: [{ type: 'solid', color: '#1e293b', for: 2 }] }, { id: 'fg', clips: [{ type: 'text', text: 'Level 2', fontSize: 48, for: 2 }] }],",
+        "};",
+      ].join("\n"),
+    );
+    writeFileSync(
+      join(dir, "level3.ts"),
+      [
+        "export default {",
+        '  ir: "1",',
+        '  name: "level3-example",',
+        '  size: "1080p",',
+        "  fps: 30,",
+        "  tracks: [{ id: 'main', clips: [{ type: 'shape', shape: 'ellipse', width: '25vw', height: '25vh', fill: '#38bdf8', for: 2 }] }],",
+        "};",
+      ].join("\n"),
+    );
+    for (const name of ["level1.ts", "level2.ts", "level3.ts"]) {
+      const file = join(dir, name);
+      const ns = await loadUserModuleNamespace<{ default: Parameters<typeof compileAir>[0] }>(file, dir, { fresh: true });
+      const comp = compileAir(ns.default);
+      const frame = await renderFrame(comp, 0, 0.5);
+      assert.equal(frame.canvas.width, 1920);
+      assert.equal(frame.canvas.height, 1080);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

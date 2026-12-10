@@ -11,7 +11,7 @@ import { runReport } from "../output/run-report.js";
 import type { ProjectResolution } from "./project-resolver-types.js";
 
 export type ProjectMode = "project" | "file";
-export type SelectionKind = "timeline" | "scene" | "composition" | "all" | "none";
+export type SelectionKind = "timeline" | "scene" | "audio" | "composition" | "all" | "none";
 
 export interface ProjectSelection {
   readonly kind: SelectionKind;
@@ -79,6 +79,7 @@ export function selectFromProject(
 ): ProjectSelection {
   const timelines = project.manifest.timelines ?? [];
   const scenes = project.manifest.scenes ?? [];
+  const audio = project.manifest.audio ?? [];
   if (options.all) {
     if (!options.allowAll) {
       invalid("--all rerenders every timeline and is not valid for this command; pass one selector");
@@ -100,18 +101,27 @@ export function selectFromProject(
     return { kind: "scene", id: options.scene, ids: [options.scene] };
   }
   if (options.requireSelection) {
-    if (timelines.length === 0) {
+    const fmt = options.format as string | undefined;
+    const isAudioOnlyFormat = fmt === "wav" || fmt === "mp3" || fmt === "flac";
+    if (isAudioOnlyFormat && audio.length === 1) {
+      return { kind: "audio", id: audio[0]!.id, ids: [audio[0]!.id] };
+    }
+    if (timelines.length === 1) {
+      return { kind: "timeline", id: timelines[0]!.id, ids: [timelines[0]!.id] };
+    }
+    if (timelines.length === 0 && scenes.length === 1) {
+      return { kind: "scene", id: scenes[0]!.id, ids: [scenes[0]!.id] };
+    }
+    if (timelines.length === 0 && scenes.length === 0) {
       throw createError(ErrorCode.CC1010, {
         path: project.entryPath,
         reason: `manifest at ${project.entryPath} (read from config at ${configPath}) registers no timelines`,
       }, { location: { file: project.entryPath } });
     }
-    if (timelines.length === 1 && scenes.length === 0) {
-      return { kind: "timeline", id: timelines[0]!.id, ids: [timelines[0]!.id] };
-    }
     const available = [
       `timelines: ${timelines.map((entry) => entry.id).join(", ") || "none"}`,
       `scenes: ${scenes.map((entry) => entry.id).join(", ") || "none"}`,
+      ...(audio.length > 0 ? [`audio: ${audio.map((entry) => entry.id).join(", ")}`] : []),
     ].join("; ");
     throw createError(ErrorCode.CC1012, {
       reason: `No selection. Pass --timeline <id>, --scene <id>${options.allowAll ? ", or --all" : ""}. Available ${available}`,

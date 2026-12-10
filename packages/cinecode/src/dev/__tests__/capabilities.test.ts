@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { getDefaultConfig } from "../../config/schema.js";
+import type { Composition } from "../../core/types/index.js";
+import type { ManifestProject } from "../../manifest/index.js";
+import { computeStudioCapabilities } from "../capabilities.js";
+import { ModuleGraph } from "../module-graph.js";
+
+function makeComp(name: string, clips: readonly Record<string, unknown>[]): Composition {
+  return {
+    name,
+    width: 1280,
+    height: 720,
+    fps: 30,
+    duration: 2,
+    background: "#000000",
+    audio: { sampleRate: 48000, channels: 2, masterVolume: 1 },
+    rootTimeline: {
+      tracks: [{ name: "main", kind: "visual", clips: clips as never[] }],
+    },
+  };
+}
+
+test("6.T2 ModuleGraph & StudioCapabilities classify 3d, vector, dataViz, audio, canvas & pdf", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "cinecode-caps-")));
+  mkdirSync(join(dir, "src"), { recursive: true });
+  mkdirSync(join(dir, "media"), { recursive: true });
+
+  try {
+    writeFileSync(join(dir, "src", "scene3d.ts"), 'export default { model3d: () => {} };\n');
+    writeFileSync(join(dir, "src", "vector.ts"), 'export default { svg: () => {} };\n');
+    writeFileSync(join(dir, "src", "chart.ts"), 'export default { dataViz: () => {} };\n');
+    writeFileSync(join(dir, "src", "procedural.ts"), 'export default { canvas: () => {} };\n');
+    writeFileSync(join(dir, "src", "soundtrack.ts"), 'export default { audio: () => {} };\n');
+
+    const config = getDefaultConfig();
+    const project: ManifestProject = {
+      rootDir: dir,
+      entryPath: join(dir, "main.ts"),
+      config,
+      hasManifest: true,
+      manifest: {
+        audio: [{ id: "bgm", name: "BGM", file: "./src/soundtrack.ts" }],
+        scenes: [
+          { id: "hero3d", name: "Hero 3D", file: "./src/scene3d.ts" },
+          { id: "logoSvg", name: "Logo Vector", file: "./src/vector.ts" },
+          { id: "metrics", name: "Metrics Chart", file: "./src/chart.ts" },
+          { id: "procCanvas", name: "Procedural", file: "./src/procedural.ts" },
+        ],
+        timelines: [
+          { id: "deck", name: "Deck PDF", format: "pdf", sceneRefs: ["hero3d", "logoSvg"] },
+        ],
+      },
+    };
+
+    const comps = new Map<string, Composition>([
+      ["hero3d", makeComp("hero3d", [{ type: "model3d", src: "hero.glb", start: 0, duration: 2 }])],
+      ["logoSvg", makeComp("logoSvg", [{ type: "svg", content: "<svg/>", start: 0, duration: 2 }])],
+      ["metrics", makeComp("metrics", [{ type: "dataViz", chartType: "bar", data: [1, 2, 3], start: 0, duration: 2 }])],
+      ["procCanvas", makeComp("procCanvas", [{ type: "canvas", id: "gen", start: 0, duration: 2 }])],
+      [
+        "deck",
+        makeComp("deck", [
+          { type: "model3d", src: "hero.glb", start: 0, duration: 1 },
+          { type: "svg", content: "<svg/>", start: 1, duration: 1 },
+          { type: "dataViz", chartType: "bar", data: [4, 5], start: 0, duration: 1 },
+          { type: "canvas", id: "gen", start: 0, duration: 1 },
+        ]),
+      ],
+    ]);
+
+    const graph = new ModuleGraph(project, dir, comps);
+    assert.equal(graph.get("hero3d")?.kind, "3d");
+    assert.equal(graph.get("hero3d")?.manifestKind, "scene");
+    assert.equal(graph.get("logoSvg")?.kind, "vector");
+    assert.equal(graph.get("metrics")?.kind, "data");
+    assert.equal(graph.get("procCanvas")?.kind, "scene");
+    assert.equal(graph.get("deck")?.kind, "document");
+    assert.equal(graph.get("deck")?.manifestKind, "timeline");
+    assert.equal(graph.get("bgm")?.kind, "audio");
+
+    // Backward-compatible manifestKind queries still return all scenes/timelines/audio
+    assert.equal(graph.getByKind("scene").length, 4);
+    assert.equal(graph.getByKind("timeline").length, 1);
+    assert.equal(graph.getByKind("audio").length, 1);
+
+    const caps = computeStudioCapabilities(project, comps);
+    assert.equal(caps.has3d, true);
+    assert.equal(caps.hasVector, true);
+    assert.equal(caps.hasDataViz, true);
+    assert.equal(caps.hasAudio, true);
+    assert.equal(caps.hasCanvas, true);
+    assert.equal(caps.hasPdf, true);
+    assert.ok(caps.workspaces.includes("3d"));
+    assert.ok(caps.workspaces.includes("graphic"));
+    assert.ok(caps.workspaces.includes("dataviz"));
+    assert.ok(caps.workspaces.includes("audio"));
+    assert.ok(caps.workspaces.includes("document"));
+    assert.ok(caps.outputFormats.includes("pdf"));
+    assert.ok((caps.clipCountsByType.model3d ?? 0) >= 1);
+    assert.ok((caps.clipCountsByType.svg ?? 0) >= 1);
+    assert.ok((caps.clipCountsByType.dataViz ?? 0) >= 1);
+    assert.ok((caps.clipCountsByType.canvas ?? 0) >= 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

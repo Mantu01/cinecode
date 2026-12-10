@@ -1,6 +1,7 @@
 import { Canvas, GlobalFonts } from "@napi-rs/canvas";
-import { registerBundledFonts } from "./bundled-fonts.js";
+import { BUNDLED_FONT_FAMILIES, getRegisteredBundledFonts, registerBundledFonts } from "./bundled-fonts.js";
 import type { TextStyle } from "./engine.js";
+import { getRegisteredProjectFonts } from "./fonts.js";
 import { graphemes } from "./segment.js";
 
 export interface FontRun {
@@ -66,10 +67,19 @@ const LATIN_GREEK_CYRILLIC_RE = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=G
 
 const BUNDLED_SCRIPT_MAP: Readonly<Record<string, ReadonlySet<DetectedScript>>> = {
   "cinecode sans": new Set<DetectedScript>(["Latin", "Other"]),
+  "space grotesk": new Set<DetectedScript>(["Latin", "Other"]),
+  "cinecode mono": new Set<DetectedScript>(["Latin", "Other"]),
+  "jetbrains mono": new Set<DetectedScript>(["Latin", "Other"]),
   "cinecode sans devanagari": new Set<DetectedScript>(["Devanagari"]),
   "cinecode sans arabic": new Set<DetectedScript>(["Arabic"]),
   "cinecode emoji": new Set<DetectedScript>(["Emoji"]),
   "cinecode sans cjk": new Set<DetectedScript>(["CJK"]),
+};
+
+const GENERIC_CSS_ALIASES: Readonly<Record<string, string>> = {
+  "sans-serif": "Cinecode Sans",
+  serif: "Cinecode Sans",
+  monospace: "Cinecode Mono",
 };
 
 const PUA_RE = /\p{Private_Use}/u;
@@ -85,6 +95,18 @@ function detectClusterScript(cluster: string): DetectedScript {
 
 let measureCanvas: Canvas | null = null;
 let measureCtx: ReturnType<Canvas["getContext"]> | null = null;
+let systemFontsEnabled = false;
+
+export function setUseSystemFonts(enabled: boolean): void {
+  if (systemFontsEnabled !== enabled) {
+    systemFontsEnabled = enabled;
+    defaultResolver = null;
+  }
+}
+
+export function getUseSystemFonts(): boolean {
+  return systemFontsEnabled;
+}
 
 function getMeasureContext(): ReturnType<Canvas["getContext"]> {
   if (!measureCanvas) measureCanvas = new Canvas(8, 8);
@@ -92,11 +114,17 @@ function getMeasureContext(): ReturnType<Canvas["getContext"]> {
   return measureCtx;
 }
 
-function availableFamilySet(): Set<string> {
+function availableFamilySet(useSystemFonts: boolean): Set<string> {
   const available = new Set<string>();
-  for (const family of GlobalFonts.families) {
-    available.add(family.family.toLowerCase());
+  if (useSystemFonts) {
+    for (const family of GlobalFonts.families) {
+      available.add(family.family.toLowerCase());
+    }
+    return available;
   }
+  for (const rec of getRegisteredBundledFonts()) available.add(rec.family.toLowerCase());
+  for (const name of BUNDLED_FONT_FAMILIES) available.add(name.toLowerCase());
+  for (const rec of getRegisteredProjectFonts()) available.add(rec.family.toLowerCase());
   return available;
 }
 
@@ -116,15 +144,26 @@ export class FontFallbackResolver {
   private readonly familyCache = new Map<string, string>();
   private readonly events: FontFallbackEvent[] = [];
   private readonly warnOnFallback: boolean;
+  private readonly useSystemFonts: boolean;
   private warnedFamilies = new Set<string>();
 
-  constructor(options: { fallbackFamilies?: readonly string[]; emojiFamilies?: readonly string[]; warnOnFallback?: boolean } = {}) {
+  constructor(
+    options: {
+      fallbackFamilies?: readonly string[];
+      emojiFamilies?: readonly string[];
+      warnOnFallback?: boolean;
+      useSystemFonts?: boolean;
+    } = {},
+  ) {
     registerBundledFonts();
-    this.fallbackFamilies = [
-      ...(options.fallbackFamilies ?? ["Cinecode Sans", ...SYSTEM_CJK_FONTS, ...SYSTEM_GENERIC_FONTS]),
-    ];
-    this.emojiFamilies = [...(options.emojiFamilies ?? ["Cinecode Emoji", ...SYSTEM_EMOJI_FONTS])];
-    this.availability = availableFamilySet();
+    this.useSystemFonts = options.useSystemFonts ?? systemFontsEnabled;
+    const projectFamilies = getRegisteredProjectFonts().map((f) => f.family);
+    const defaultFallbacks = this.useSystemFonts
+      ? ["Cinecode Sans", "Space Grotesk", "Cinecode Mono", "JetBrains Mono", ...projectFamilies, ...SYSTEM_CJK_FONTS, ...SYSTEM_GENERIC_FONTS]
+      : ["Cinecode Sans", "Space Grotesk", "Cinecode Mono", "JetBrains Mono", ...projectFamilies];
+    this.fallbackFamilies = [...(options.fallbackFamilies ?? defaultFallbacks)];
+    this.emojiFamilies = [...(options.emojiFamilies ?? (this.useSystemFonts ? ["Cinecode Emoji", ...SYSTEM_EMOJI_FONTS] : ["Cinecode Emoji"]))];
+    this.availability = availableFamilySet(this.useSystemFonts);
     this.warnOnFallback = options.warnOnFallback !== false;
   }
 
@@ -144,11 +183,12 @@ export class FontFallbackResolver {
       return false;
     }
 
+    const measureFamily = !this.useSystemFonts && GENERIC_CSS_ALIASES[normalized] ? GENERIC_CSS_ALIASES[normalized]! : family;
     const key = `${normalized}|${style.fontWeight}|${style.fontStyle}|${cluster}`;
     const cached = this.glyphCache.get(key);
     if (cached !== undefined) return cached;
     const ctx = getMeasureContext();
-    ctx.font = fontSpec(style, family);
+    ctx.font = fontSpec(style, measureFamily);
     const width = ctx.measureText(cluster).width;
     const result = Number.isFinite(width) && width > 0;
     this.glyphCache.set(key, result);
@@ -160,14 +200,14 @@ export class FontFallbackResolver {
     const chain: string[] = [primary];
     if (script === "Emoji") {
       chain.push(...this.emojiFamilies);
-    } else if (script === "Devanagari") {
+    } else if (script === "Devanagari" && this.useSystemFonts) {
       chain.push("Cinecode Sans Devanagari", ...SYSTEM_DEVANAGARI_FONTS);
-    } else if (script === "Arabic") {
+    } else if (script === "Arabic" && this.useSystemFonts) {
       chain.push("Cinecode Sans Arabic", ...SYSTEM_ARABIC_FONTS);
-    } else if (script === "CJK") {
+    } else if (script === "CJK" && this.useSystemFonts) {
       chain.push("Cinecode Sans CJK", ...SYSTEM_CJK_FONTS);
     } else {
-      chain.push("Cinecode Sans");
+      chain.push("Cinecode Sans", "Space Grotesk");
     }
     chain.push(...this.fallbackFamilies);
     return chain;
@@ -211,11 +251,19 @@ export class FontFallbackResolver {
     return runs;
   }
 
+  private renderFamily(family: string): string {
+    if (!this.useSystemFonts) {
+      const alias = GENERIC_CSS_ALIASES[family.toLowerCase().trim()];
+      if (alias) return alias;
+    }
+    return family;
+  }
+
   measure(style: Pick<TextStyle, "fontFamily" | "fontStyle" | "fontWeight" | "fontSize" | "lang">, text: string): number {
     const ctx = getMeasureContext();
     let width = 0;
     for (const run of this.segment(text, style)) {
-      ctx.font = fontSpec(style, run.fontFamily);
+      ctx.font = fontSpec(style, this.renderFamily(run.fontFamily));
       width += ctx.measureText(run.text).width;
     }
     return width;

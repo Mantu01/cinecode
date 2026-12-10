@@ -47,6 +47,7 @@ export {
   readPackageMarker,
   manifestFromPackageJson,
   type DiscoveredPlugin,
+  type DiscoverPluginsOptions,
   type DiscoveryResult,
 } from "./discover.js";
 export {

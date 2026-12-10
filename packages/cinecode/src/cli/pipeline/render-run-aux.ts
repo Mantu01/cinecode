@@ -74,7 +74,10 @@ export function assertFormatFlags(
       reason: `Conflicting parameters: --two-pass needs a streamed video format, but the resolved format is '${format}'`,
     });
   }
-  if ((options.withAudio === true || options.audioCodec !== undefined) && !outputPlanFor(format).audio) {
+  if (
+    (options.withAudio === true && !outputPlanFor(format).audio && outputPlanFor(format).strategy !== "audio") ||
+    (options.audioCodec !== undefined && !outputPlanFor(format).audio)
+  ) {
     throw createError(ErrorCode.CC1008, {
       format,
       supported: STREAM_FORMATS.filter((f) => OUTPUT_PLANS[f].audio !== undefined).join(", "),

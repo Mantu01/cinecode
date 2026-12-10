@@ -1,0 +1,65 @@
+# Cinecode Documentation Catalog (v1.0.0)
+
+> Progressive 3-hop lookup: index.md/llms.txt -> domain shard/index -> single leaf (<=1,500 tokens).
+
+## Sharded Domain Catalogs
+
+- [Cinecode Error Code Micro-Pages](llms-messages.txt): 107 entries
+- [Cinecode API Reference Shards](llms-api.txt): 83 entries
+
+## Core, CLI, Config, Schemas & Guides
+
+- [Determinism & Parameter Precedence](architecture/determinism-and-precedence.md): Parameter resolution order, seeded randomness, and reproducible multi-worker rendering.
+- [Four Roots & Per-Project Isolation](architecture/four-roots-and-isolation.md): Non-overlapping project root boundaries and per-project isolation for plugins, binaries...
+- [Architecture & Invariants](architecture/index.md): Core isolation boundaries, deterministic precedence, output matrix, and runtime support.
+- [Output Formats & Containers](architecture/output-formats.md): Authoritative OUTPUT_PLANS matrix for video, still, vector, PDF, audio, and story targets.
+- [Platform Delivery Presets](architecture/platform-presets.md): Platform preset definitions shared across config, CLI, and encoder.
+- [Support Matrix & Limits](architecture/support-matrix.md): Supported operating systems, Node.js versions, colour spaces, hardware encoders, and me...
+- [Conceptual Model](getting-started/conceptual-model.md): How Cinecode evaluates declarative compositions, tracks, and keyframes into determinist...
+- [Getting Started](getting-started/index.md): Conceptual model, prerequisites, project layout, and verification loop.
+- [Prerequisites & Environment](getting-started/prerequisites.md): Runtime requirements, native ESM TypeScript stripping, and isolated project binaries.
+- [Project Layout](getting-started/project-layout.md): Single-file compose entries, multi-file manifests, and the Four Roots contract.
+- [Authoring & Verification Loop](getting-started/verify-loop.md): Fast edit-validate-preview-diff workflow using Cinecode CLI and machine JSON output.
+- [Authoring Timelines & Animation](guides/authoring-timelines.md): Authoring declarative tracks, sequences, layout containers, and keyframed animations.
+- [Extensions & Plugins](guides/extensions-and-plugins.md): Authoring project-scoped effects, transitions, and lifecycle plugins with isolation bou...
+- [Guides](guides/index.md): Task-focused authoring guides for timelines, media, audio, plugins, and config migration.
+- [Media & Audio Mixing](guides/media-and-audio.md): Referencing read-only media assets, audio ducking, loudness normalization, and sound sy...
+- [Upgrading Config v1 to v2](guides/upgrading/v1-to-v2.md): Migrating schemaVersion 1 configuration files to schemaVersion 2 atomically.
+- [Cinecode Documentation](index.md): Progressive 3-hop documentation router for Cinecode v1.
+- [Error Code Catalog](messages/index.md): CCxxxx error code index and offline diagnostic lookup.
+- [API Reference](reference/api/index.md): Package subpaths and TypeScript exports for cinecode.
+- [cinecode clean](reference/cli/clean.md): Delete cache and output directories
+- [cinecode compare](reference/cli/compare.md): Pixel-diff or semantic-diff two compositions
+- [cinecode completion](reference/cli/completion.md): Generate shell completion script (bash, zsh, fish, powershell)
+- [cinecode dev](reference/cli/dev.md): Start the dev server with HMR and live preview
+- [cinecode doctor](reference/cli/doctor.md): Run environment and project health checks
+- [CLI Exit Codes](reference/cli/exit-codes.md): Deterministic exit code table and CCxxxx mapping rules.
+- [cinecode explain](reference/cli/explain.md): Explain a Cinecode CCxxxx error code or documentation topic
+- [cinecode export](reference/cli/export.md): Export a composition to 3D, vector, PDF, audio, HTML, or JSON
+- [CLI Global Options](reference/cli/global-options.md): Global flags shared across all cinecode CLI commands.
+- [CLI Reference](reference/cli/index.md): All canonical cinecode CLI commands, global flags, and exit codes.
+- [cinecode init](reference/cli/init.md): Scaffold a new Cinecode project
+- [cinecode inspect](reference/cli/inspect.md): Print the resolved timeline for a composition
+- [cinecode media](reference/cli/media.md): List, search, download, or inspect project media assets
+- [cinecode plugin](reference/cli/plugin.md): Manage installed plugins
+- [cinecode preview](reference/cli/preview.md): Start the read-only live preview server
+- [cinecode render options (1/2)](reference/cli/render-options-1.md): Render timelines or a composition to a video
+- [cinecode render options (2/2)](reference/cli/render-options-2.md): Render timelines or a composition to a video
+- [cinecode render](reference/cli/render.md): Render timelines or a composition to a video
+- [cinecode schema](reference/cli/schema.md): Print the Cinecode JSON Schema (config or AIR)
+- [cinecode still](reference/cli/still.md): Render a single frame to PNG, JPEG, or WebP
+- [cinecode upgrade](reference/cli/upgrade.md): Migrate config schema and check for Cinecode upgrades
+- [cinecode validate](reference/cli/validate.md): Validate configuration, compositions, media, fonts, and ignore rules
+- [Audio, Plugins & Media Config](reference/config/audio-plugins-media.md): Audio loudness, plugin loading, binary overrides, and media limits.
+- [Configuration Reference](reference/config/index.md): Sharded schema reference for cinecode.config.ts and runtime consumers.
+- [Project & Roots Config](reference/config/project.md): Entry, Four Roots, inheritance, and agent bootloader settings.
+- [Render Encoding Config](reference/config/render-encoding.md): Format, codec, CRF, bitrate, alpha, two-pass, and platform presets.
+- [Render Pipeline & Cache Config (1/1)](reference/config/render-pipeline-1.md): Concurrency, chunk size, memory budget, color, motion blur, and cache.
+- [Render Pipeline & Cache Config](reference/config/render-pipeline.md): Concurrency, chunk size, memory budget, color, motion blur, and cache.
+- [Video, Images, Fonts & Dev Config](reference/config/video-dev.md): Composition defaults, still settings, fonts, and HMR dev server.
+- [Reference Index](reference/index.md): Complete contract-driven API, CLI, configuration, and schema reference.
+- [AIR Clip Types](reference/schemas/air-clips.md): All 23 AIR v1 discriminated leaf clip schemas.
+- [AIR v1 Schema](reference/schemas/air-schema.md): Authoring Intermediate Representation v1 top-level contract.
+- [Config JSON Schema](reference/schemas/config-schema.md): Draft-07 JSON Schema contract for cinecode.config.ts.
+- [Schemas Reference](reference/schemas/index.md): Config JSON schema, AIR v1 schema, clip types, and manifest structure.
+- [Manifest Schema (main.ts)](reference/schemas/manifest-reference.md): Multi-file manifest fields for images, audio, scenes, and timelines.

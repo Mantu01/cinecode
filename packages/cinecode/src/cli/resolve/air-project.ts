@@ -24,7 +24,30 @@ export async function tryLoadAirEntry(
   if (!existsSync(entryPath)) return null;
   const ns = await loadUserModuleNamespace<Record<string, unknown>>(entryPath, context.root, { fresh });
   const rawExport = ns.default ?? ns.main;
-  if (!rawExport || typeof rawExport !== "object" || !("ir" in rawExport)) return null;
+  if (!rawExport || typeof rawExport !== "object") return null;
+
+  if ("rootTimeline" in rawExport) {
+    const candidate = rawExport as Partial<Composition> & { rootTimeline?: Composition["rootTimeline"] };
+    if (candidate.rootTimeline && typeof candidate.rootTimeline === "object" && Array.isArray(candidate.rootTimeline.tracks)) {
+      const normalized: Composition = {
+        ...candidate,
+        rootTimeline: candidate.rootTimeline,
+        name: candidate.name || "main",
+        width: candidate.width ?? context.config.video?.width ?? 1920,
+        height: candidate.height ?? context.config.video?.height ?? 1080,
+        fps: candidate.fps ?? context.config.video?.fps ?? 30,
+        background: candidate.background ?? context.config.video?.background ?? "#000000",
+        audio: candidate.audio ?? {
+          sampleRate: context.config.audio?.sampleRate ?? 48000,
+          channels: context.config.audio?.channels ?? 2,
+          masterVolume: context.config.audio?.masterVolume ?? 1,
+        },
+      };
+      return { entryPath, composition: normalized };
+    }
+  }
+
+  if (!("ir" in rawExport)) return null;
 
   const parsed = parseAir(rawExport);
   if (!parsed.ok) {

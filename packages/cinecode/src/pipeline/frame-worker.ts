@@ -1,5 +1,7 @@
 import "../renderer/canvas-init.js";
+import { resolve } from "node:path";
 import { parentPort } from "node:worker_threads";
+import { ensureUnifiedModuleHook, setHookProjectContext } from "../loader/ts-hook.js";
 import type { Composition, FontEntry } from "../core/types/index.js";
 import {
   primeVideoFramesForRange,
@@ -31,6 +33,8 @@ import {
   resolveFrameErrorPolicy,
 } from "./frame-policy.js";
 import { renderFrameBatch } from "./frame-batch.js";
+
+ensureUnifiedModuleHook();
 
 export type { FrameErrorPolicy, FrameFailure };
 
@@ -183,6 +187,10 @@ let workerSlotView: WorkerSlotView | null = null;
 
 async function initialize(startup: WorkerStartup): Promise<void> {
   const started = Date.now();
+  const rootDir = startup.projectRoot ?? process.cwd();
+  const mediaDir = startup.mediaDir ? resolve(rootDir, startup.mediaDir) : resolve(rootDir, "media");
+  ensureUnifiedModuleHook({ rootDir, mediaDir });
+  setHookProjectContext({ rootDir, mediaDir });
   if (startup.verbose !== undefined) setInvocationState({ verbose: startup.verbose });
   if (startup.binaries) {
     setBinaryConfig({

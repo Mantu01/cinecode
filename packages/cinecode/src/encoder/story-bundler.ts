@@ -1,141 +1,241 @@
-import type { Composition } from "../core/types/index.js";
-import { compositionTotalFrames } from "../core/time/index.js";
+import type { Clip, Composition } from "../core/types/index.js";
+import { allClips } from "../core/types/tracks.js";
+import { compositionConversion, compositionTotalFrames } from "../core/time/index.js";
+import { createRenderSession, renderFrame } from "../renderer/engine.js";
+import { createMediaCache } from "../media/cache.js";
+import { prepareAudioTracks } from "../audio/prepare.js";
+import { mixAudioTracks } from "../audio/mixer.js";
+import { encodeWavBuffer } from "../audio/muxer.js";
+import { extractCompositionScene3d } from "../model-3d/export-scene-extract.js";
+import { exportSceneToGlb } from "../model-3d/exporters/glb.js";
+import {
+  renderStoryDocument,
+  type StoryClipSummary,
+  type StoryFramePoster,
+  type StoryTrackSummary,
+} from "./story-template.js";
 
 export interface StoryBundleOptions {
-  title?: string;
-  author?: string;
-  watermark?: boolean;
+  readonly title?: string;
+  readonly author?: string;
+  readonly watermark?: boolean;
+  readonly embedAssets?: boolean;
+  readonly optimize?: boolean;
+  readonly maxPreviewFrames?: number;
+  readonly rootDir?: string;
+  readonly mediaDir?: string;
+  readonly cacheDir?: string;
+  readonly includeAudio?: boolean;
+  readonly include3d?: boolean;
+  readonly seed?: number;
 }
 
+export interface StoryBundleBuildResult {
+  readonly html: string;
+  readonly bytes: number;
+  readonly frameCount: number;
+  readonly hasAudio: boolean;
+  readonly has3d: boolean;
+}
+
+function toSeconds(value: number | string | undefined, fallback: number): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string") {
+    const parsed = parseFloat(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+}
+
+function resolveBackground(composition: Composition): string {
+  const bg = composition.background;
+  if (typeof bg === "string") return bg;
+  if (bg && typeof bg === "object" && "color" in bg && typeof (bg as { color?: unknown }).color === "string") {
+    return (bg as { color: string }).color;
+  }
+  return "#0f172a";
+}
+
+function summarizeClip(clip: Clip, fps: number, compDuration: number): StoryClipSummary {
+  const startSec = toSeconds("start" in clip ? clip.start : 0, 0);
+  const rawDur = "duration" in clip ? toSeconds(clip.duration, compDuration - startSec) : compDuration - startSec;
+  const endSec = "end" in clip && clip.end !== undefined ? toSeconds(clip.end, startSec + rawDur) : startSec + rawDur;
+  const color = "fill" in clip && typeof clip.fill === "string"
+    ? clip.fill
+    : "color" in clip && typeof clip.color === "string"
+      ? clip.color
+      : undefined;
+  const label = clip.type === "text"
+    ? ("content" in clip && typeof clip.content === "string"
+        ? clip.content
+        : "text" in clip && typeof clip.text === "string"
+          ? clip.text
+          : undefined)
+    : undefined;
+  const xform = "transform" in clip ? clip.transform : undefined;
+  return {
+    type: clip.type,
+    name: "name" in clip && typeof clip.name === "string" ? clip.name : undefined,
+    startSec: Math.round(startSec * fps) / fps,
+    endSec: Math.round(endSec * fps) / fps,
+    opacity: "opacity" in clip && typeof clip.opacity === "number" ? clip.opacity : undefined,
+    color,
+    label,
+    x: typeof xform?.x === "number" ? xform.x : undefined,
+    y: typeof xform?.y === "number" ? xform.y : undefined,
+    width: "width" in clip && typeof clip.width === "number" ? clip.width : undefined,
+    height: "height" in clip && typeof clip.height === "number" ? clip.height : undefined,
+  };
+}
+
+function summarizeTracks(composition: Composition): StoryTrackSummary[] {
+  const fps = composition.fps || 30;
+  const duration = compositionTotalFrames(composition) / Math.max(1, fps);
+  return composition.rootTimeline.tracks.map((track, idx) => ({
+    name: track.name ?? `${track.kind ?? "visual"}-${idx + 1}`,
+    kind: track.kind ?? "visual",
+    clips: track.clips.map((clip) => summarizeClip(clip, fps, duration)),
+  }));
+}
+
+function selectSampleFrameIndices(totalFrames: number, maxSamples: number): number[] {
+  if (totalFrames <= 0) return [0];
+  if (totalFrames <= maxSamples) {
+    return Array.from({ length: totalFrames }, (_, i) => i);
+  }
+  const indices: number[] = [];
+  for (let i = 0; i < maxSamples; i += 1) {
+    indices.push(Math.min(totalFrames - 1, Math.round((i * (totalFrames - 1)) / (maxSamples - 1))));
+  }
+  return Array.from(new Set(indices));
+}
+
+function has3dClips(composition: Composition): boolean {
+  return allClips(composition.rootTimeline).some(
+    (clip) => clip.type === "model3d" || clip.type === "text3d" || clip.type === "multiCamera",
+  );
+}
+
+/** Synchronous self-contained HTML5 story builder using interactive layer rendering. */
 export function bundleStoryHtml(composition: Composition, options: StoryBundleOptions = {}): string {
-  const title = options.title || "Cinecode Interactive Story";
-  const compJson = JSON.stringify(composition);
+  const totalFrames = Math.max(1, compositionTotalFrames(composition));
+  const title = options.title || composition.name || "Cinecode Interactive Story";
+  return renderStoryDocument({
+    title,
+    width: composition.width,
+    height: composition.height,
+    fps: composition.fps || 30,
+    totalFrames,
+    background: resolveBackground(composition),
+    author: options.author,
+    watermarkText: options.watermark ? "Cinecode Review" : undefined,
+    tracks: summarizeTracks(composition),
+    frames: [],
+  });
+}
 
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${title}</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { background: #0f1117; color: #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-    header { height: 48px; background: #1a202c; border-bottom: 1px solid #2d3748; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; font-size: 14px; font-weight: 600; }
-    .badge { background: #3182ce; color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 11px; }
-    main { flex: 1; display: flex; overflow: hidden; position: relative; }
-    .stage { flex: 1; display: flex; align-items: center; justify-content: center; background: #0a0c10; position: relative; }
-    canvas { max-width: 90%; max-height: 85%; box-shadow: 0 10px 30px rgba(0,0,0,0.7); border: 1px solid #2d3748; border-radius: 4px; }
-    .sidebar { width: 320px; background: #141824; border-left: 1px solid #2d3748; display: flex; flex-direction: column; overflow-y: auto; }
-    .sidebar h3 { padding: 12px 16px; font-size: 12px; text-transform: uppercase; color: #718096; border-bottom: 1px solid #2d3748; }
-    .track-list, .comment-list { list-style: none; padding: 8px 16px; }
-    .track-item { display: flex; align-items: center; justify-content: space-between; padding: 6px 0; font-size: 13px; }
-    .controls { height: 80px; background: #1a202c; border-top: 1px solid #2d3748; display: flex; flex-direction: column; padding: 8px 16px; justify-content: center; gap: 8px; }
-    .timeline { width: 100%; -webkit-appearance: none; appearance: none; height: 6px; background: #4a5568; border-radius: 3px; outline: none; }
-    .timeline::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #63b3ed; cursor: pointer; }
-    .playback-bar { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: #a0aec0; }
-    .btn { background: #2b6cb0; color: white; border: none; padding: 4px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; }
-    .btn:hover { background: #3182ce; }
-  </style>
-</head>
-<body>
-  <header>
-    <div><span>${title}</span> <span class="badge">Interactive Review</span></div>
-    <div>Cinecode Story Player</div>
-  </header>
-  <main>
-    <div class="stage" id="stage">
-      <canvas id="viewCanvas" width="${composition.width}" height="${composition.height}"></canvas>
-    </div>
-    <div class="sidebar">
-      <h3>Tracks & Layers</h3>
-      <div class="track-list" id="trackList"></div>
-      <h3>Reviewer Comments</h3>
-      <div class="comment-list" id="commentList">
-        <p style="font-size: 12px; color: #718096;">Click on the video canvas to leave a timestamped feedback pin.</p>
-      </div>
-    </div>
-  </main>
-  <div class="controls">
-    <input type="range" class="timeline" id="scrubber" min="0" max="${compositionTotalFrames(composition)}" value="0">
-    <div class="playback-bar">
-      <div>
-        <button class="btn" id="playBtn">▶ Play</button>
-        <span id="timecode" style="margin-left: 12px; font-family: monospace;">00:00.00 (Frame 0)</span>
-      </div>
-      <div>${composition.width}x${composition.height} @ ${composition.fps}fps</div>
-    </div>
-  </div>
-  <script>
-    const comp = ${compJson};
-    const canvas = document.getElementById("viewCanvas");
-    const ctx = canvas.getContext("2d");
-    const scrubber = document.getElementById("scrubber");
-    const playBtn = document.getElementById("playBtn");
-    const timecode = document.getElementById("timecode");
-    const trackList = document.getElementById("trackList");
-    const commentList = document.getElementById("commentList");
+/** Async interactive HTML5 story builder embedding rendered PNG keyframes, mixed WAV audio, and GLB 3D scene data. */
+export async function buildInteractiveStoryBundle(
+  composition: Composition,
+  options: StoryBundleOptions = {},
+): Promise<StoryBundleBuildResult> {
+  const fps = composition.fps || 30;
+  const totalFrames = Math.max(1, compositionTotalFrames(composition));
+  const embedAssets = options.embedAssets !== false;
+  const maxFrames = options.optimize ? Math.min(options.maxPreviewFrames ?? 12, 12) : (options.maxPreviewFrames ?? 24);
+  const frames: StoryFramePoster[] = [];
 
-    let isPlaying = false;
-    let currentFrame = 0;
-    const totalFrames = parseInt(scrubber.max, 10);
-    const fps = comp.fps || 30;
-
-    const tracks = new Set((comp.clips || []).map(c => c.track || "default"));
-    tracks.forEach(t => {
-      const row = document.createElement("div");
-      row.className = "track-item";
-      row.innerHTML = '<span>' + t + '</span><input type="checkbox" checked>';
-      trackList.appendChild(row);
-    });
-
-    function renderFrame(frame) {
-      ctx.fillStyle = comp.background || "#000000";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "24px sans-serif";
-      ctx.fillText("Frame " + frame + " / " + totalFrames, 40, 60);
-
-      const sec = (frame / fps).toFixed(2);
-      timecode.textContent = sec + "s (Frame " + frame + ")";
-      scrubber.value = frame;
-    }
-
-    scrubber.addEventListener("input", (e) => {
-      currentFrame = parseInt(e.target.value, 10);
-      renderFrame(currentFrame);
-    });
-
-    playBtn.addEventListener("click", () => {
-      isPlaying = !isPlaying;
-      playBtn.textContent = isPlaying ? "⏸ Pause" : "▶ Play";
-      if (isPlaying) loop();
-    });
-
-    function loop() {
-      if (!isPlaying) return;
-      currentFrame = (currentFrame + 1) % totalFrames;
-      renderFrame(currentFrame);
-      setTimeout(() => requestAnimationFrame(loop), 1000 / fps);
-    }
-
-    canvas.addEventListener("click", (e) => {
-      const rect = canvas.getBoundingClientRect();
-      const x = Math.round((e.clientX - rect.left) * (canvas.width / rect.width));
-      const y = Math.round((e.clientY - rect.top) * (canvas.height / rect.height));
-      const text = prompt("Add review comment at " + (currentFrame / fps).toFixed(2) + "s (x:" + x + ", y:" + y + "):");
-      if (text) {
-        const item = document.createElement("div");
-        item.style.padding = "6px 0";
-        item.style.fontSize = "12px";
-        item.style.borderBottom = "1px solid #2d3748";
-        item.innerHTML = "<strong>[" + (currentFrame / fps).toFixed(2) + "s]</strong> " + text;
-        commentList.appendChild(item);
+  if (embedAssets) {
+    const sampleIndices = selectSampleFrameIndices(totalFrames, Math.max(1, maxFrames));
+    const session = createRenderSession();
+    try {
+      for (const frameIdx of sampleIndices) {
+        const rendered = await renderFrame(composition, frameIdx, options.seed ?? 0, { session });
+        const png = (rendered.canvas as { toBuffer(mime: "image/png"): Buffer }).toBuffer("image/png");
+        frames.push({ index: frameIdx, pngDataUrl: `data:image/png;base64,${png.toString("base64")}` });
       }
-    });
+    } finally {
+      session.dispose();
+    }
+  }
 
-    renderFrame(0);
-  </script>
-</body>
-</html>`;
+  let audioWavDataUrl: string | undefined;
+  const audioTracks = composition.rootTimeline.tracks.filter((track) => track.kind === "audio");
+  if (embedAssets && options.includeAudio !== false && audioTracks.length > 0 && options.cacheDir) {
+    try {
+      const sampleRate = composition.audio?.sampleRate ?? 22050;
+      const channels = composition.audio?.channels ?? 1;
+      const duration = Math.min(30, totalFrames / Math.max(1, fps));
+      const mediaCache = createMediaCache(`${options.cacheDir}/media`);
+      await mediaCache.initialize();
+      const conversion = compositionConversion(composition);
+      const tracks = [];
+      for (const track of audioTracks) {
+        const prepared = await prepareAudioTracks(track.clips, {
+          cache: mediaCache,
+          sampleRate,
+          channels,
+          duration,
+          stemCacheDir: options.cacheDir,
+          conversion,
+          trackNames: [track.name ?? "audio"],
+          trackMuted: track.muted ?? false,
+        });
+        tracks.push(...prepared);
+      }
+      if (tracks.length > 0) {
+        const mixed = mixAudioTracks(tracks, {
+          sampleRate,
+          channels,
+          masterVolume: composition.audio?.masterVolume ?? 1,
+          duration,
+        });
+        if (!mixed.report.silent && mixed.buffer.length > 0) {
+          const wav = encodeWavBuffer(mixed.buffer, 16);
+          audioWavDataUrl = `data:audio/wav;base64,${wav.toString("base64")}`;
+        }
+      }
+    // Note: handled: best-effort story audio embed falls back cleanly when decode deps unavailable
+    } catch {
+      audioWavDataUrl = undefined;
+    }
+  }
+
+  let scene3dGlbBase64: string | undefined;
+  if (embedAssets && options.include3d !== false && has3dClips(composition)) {
+    try {
+      const scene = await extractCompositionScene3d(
+        composition,
+        options.rootDir ?? process.cwd(),
+        options.mediaDir ?? "media",
+      );
+      scene3dGlbBase64 = exportSceneToGlb(scene).toString("base64");
+    // Note: handled: best-effort 3D embed leaves 2D poster player intact if scene extraction fails
+    } catch {
+      scene3dGlbBase64 = undefined;
+    }
+  }
+
+  const html = renderStoryDocument({
+    title: options.title || composition.name || "Cinecode Interactive Story",
+    width: composition.width,
+    height: composition.height,
+    fps,
+    totalFrames,
+    background: resolveBackground(composition),
+    author: options.author,
+    watermarkText: options.watermark ? "Cinecode Review" : undefined,
+    tracks: summarizeTracks(composition),
+    frames,
+    audioWavDataUrl,
+    scene3dGlbBase64,
+  });
+
+  return {
+    html,
+    bytes: Buffer.byteLength(html, "utf8"),
+    frameCount: frames.length,
+    hasAudio: audioWavDataUrl !== undefined,
+    has3d: scene3dGlbBase64 !== undefined,
+  };
 }

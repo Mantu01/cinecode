@@ -1,6 +1,8 @@
 import { pathToFileURL } from "node:url";
-import { resolve, isAbsolute } from "node:path";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
+import { ensureUnifiedModuleHook, getModuleVersion, isPathInsideHookRoot } from "../loader/ts-hook.js";
+import { isPathInside, resolveRealPathOrAncestor } from "../media/paths.js";
 import { createError, ErrorCode } from "../errors/codes.js";
 import { degradationCode, recordDegradation } from "../errors/degradations.js";
 import type { CinecodeConfig } from "../core/types/index.js";
@@ -11,6 +13,8 @@ export interface LoadPluginOptions {
   readonly options?: Record<string, unknown>;
   readonly registry?: PluginRegistry;
   readonly rootDir?: string;
+  readonly enforceBoundary?: boolean;
+  readonly unsafeAllowExternalPaths?: boolean;
 }
 
 export interface PackagePluginInfo {
@@ -168,12 +172,34 @@ export function parsePluginModule(mod: unknown, source: string): CinecodePlugin 
 export async function loadPluginFromFile(filePath: string, options: LoadPluginOptions = {}): Promise<CinecodePlugin> {
   const base = options.rootDir ?? process.cwd();
   const resolved = isAbsolute(filePath) ? filePath : resolve(base, filePath);
+  if (options.enforceBoundary && options.rootDir && options.unsafeAllowExternalPaths !== true) {
+    const realRoot = resolveRealPathOrAncestor(options.rootDir);
+    const realTarget = resolveRealPathOrAncestor(resolved);
+    if (!isPathInside(realRoot, realTarget)) {
+      throw createError(ErrorCode.CC1003, {
+        key: "plugins",
+        path: filePath,
+        reason: `plugin path escapes projectRoot (${options.rootDir}); set project.unsafeAllowExternalPaths: true to allow external plugins`,
+      });
+    }
+  }
   if (!existsSync(resolved)) {
     throw createError(ErrorCode.CC8001, { plugin: filePath, reason: `file not found: ${resolved}` });
   }
+  // Note: preserve wider active project root when already containing resolved plugin; otherwise scope to plugin dir
+  if (options.rootDir) {
+    ensureUnifiedModuleHook({ rootDir: options.rootDir });
+  } else if (!isPathInsideHookRoot(resolved)) {
+    ensureUnifiedModuleHook({ rootDir: dirname(resolved) });
+  } else {
+    ensureUnifiedModuleHook();
+  }
   let mod: unknown;
   try {
-    mod = await import(pathToFileURL(resolved).href);
+    const pluginUrl = pathToFileURL(resolved);
+    const hmrGen = getModuleVersion(resolved);
+    if (hmrGen > 0) pluginUrl.searchParams.set("hmr", String(hmrGen));
+    mod = await import(pluginUrl.href);
   } catch (error) {
     throw createError(ErrorCode.CC8001, { plugin: filePath, reason: error instanceof Error ? error.message : String(error) });
   }
@@ -200,7 +226,7 @@ export async function loadPlugin(spec: string, options: LoadPluginOptions = {}):
     spec.startsWith("../") ||
     spec.startsWith("file:") ||
     isAbsolute(spec) ||
-    /\.(m?js|c?js)$/.test(spec);
+    /\.(m?js|c?js|m?ts|c?ts)$/.test(spec);
   return looksLikePath ? loadPluginFromFile(spec, options) : loadPluginFromPackage(spec, options);
 }
 
@@ -255,9 +281,17 @@ export interface PluginConfigEntryLike {
 export async function loadPluginsFromConfig(
   entries: readonly PluginConfigEntryLike[] | undefined,
   registry: PluginRegistry,
-  options: { readonly rootDir?: string; readonly autoDiscover?: boolean; readonly allowlist?: readonly string[] } = {},
+  options: {
+    readonly rootDir?: string;
+    readonly sourceDir?: string;
+    readonly autoDiscover?: boolean;
+    readonly allowlist?: readonly string[];
+    readonly enforceBoundary?: boolean;
+    readonly unsafeAllowExternalPaths?: boolean;
+  } = {},
 ): Promise<readonly CinecodePlugin[]> {
   const allowlist = options.allowlist ? new Set(options.allowlist) : null;
+  const enforceBoundary = options.enforceBoundary ?? Boolean(options.rootDir);
   const loaded: CinecodePlugin[] = [];
   for (const entry of entries ?? []) {
     if (entry.enabled === false) continue;
@@ -268,7 +302,13 @@ export async function loadPluginsFromConfig(
           reason: "plugin is not in config.pluginAllowlist",
         });
       }
-      const plugin = await loadPlugin(entry.source, { options: entry.options ?? {}, registry, rootDir: options.rootDir });
+      const plugin = await loadPlugin(entry.source, {
+        options: entry.options ?? {},
+        registry,
+        rootDir: options.rootDir,
+        enforceBoundary,
+        unsafeAllowExternalPaths: options.unsafeAllowExternalPaths,
+      });
       if (allowlist && !allowlist.has(entry.source) && !allowlist.has(plugin.manifest.name)) {
         throw createError(ErrorCode.CC8001, {
           plugin: plugin.manifest.name,
@@ -296,11 +336,24 @@ export async function loadPluginsFromConfig(
 
   if (options.autoDiscover !== false) {
     const { discoverPluginsDetailed } = await import("./discover.js");
-    const result = await discoverPluginsDetailed(options.rootDir ?? process.cwd());
+    const result = await discoverPluginsDetailed(options.rootDir ?? process.cwd(), {
+      projectRoot: options.rootDir ?? process.cwd(),
+      sourceDir: options.sourceDir,
+      unsafeAllowExternalPaths: options.unsafeAllowExternalPaths,
+      configPlugins: entries,
+    });
+    for (const warning of result.warnings) {
+      recordDegradation({ code: ErrorCode.CC8006, what: "plugin discovery warning", reason: warning, instead: "plugin skipped" });
+    }
+    const sourceByName = new Map<string, string>();
+    for (const item of result.discovered) {
+      if (item.entryPoint) sourceByName.set(item.packageName, item.entryPoint);
+    }
     for (const plugin of result.plugins) {
       if (registry.has(plugin.manifest.name)) continue;
       if (allowlist && !allowlist.has(plugin.manifest.name)) continue;
-      registry.register(plugin);
+      const entryPoint = result.pluginSources?.get(plugin.manifest.name) ?? sourceByName.get(plugin.manifest.name);
+      registry.register(plugin, {}, entryPoint);
       loaded.push(plugin);
     }
   }
@@ -319,9 +372,13 @@ export async function loadProjectPlugins(
 ): Promise<readonly CinecodePlugin[]> {
   registry.setAutoDiscovery(config.autoDiscoverPlugins !== false);
   registry.setPrecedence(config.pluginPrecedence ?? []);
+  const projectBlock = (config as { project?: { unsafeAllowExternalPaths?: boolean; sourceDir?: string } }).project;
   return loadPluginsFromConfig(config.plugins, registry, {
     rootDir,
+    sourceDir: config.sourceDir ?? projectBlock?.sourceDir,
     autoDiscover: config.autoDiscoverPlugins !== false,
     allowlist: config.pluginAllowlist,
+    enforceBoundary: true,
+    unsafeAllowExternalPaths: projectBlock?.unsafeAllowExternalPaths === true,
   });
 }

@@ -1,6 +1,6 @@
-import type { EffectInput } from "cinecode/effects";
+import type { CanvasDrawContext } from "cinecode";
 
-export type CanvasCtx = EffectInput["ctx"];
+export type CanvasCtx = CanvasDrawContext["ctx"];
 
 export const VIDEO_WIDTH = 1920;
 export const VIDEO_HEIGHT = 1080;

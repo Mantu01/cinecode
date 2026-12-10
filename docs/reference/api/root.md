@@ -1,0 +1,26 @@
+---
+id: reference-api-root
+title: cinecode
+description: Shard index for cinecode (145 symbols).
+kind: index
+contract:
+  type: api
+  target: .
+stability: stable
+since: "1.0.0"
+deprecated: false
+replaced_by: null
+token_budget: 800
+related:
+  - reference/api/index.md
+---
+
+# `cinecode`
+
+145 exported symbols sharded across 3 leaf docs (`<=1500` tokens each).
+
+<!-- GENERATED:START id="shards" -->
+- [Part 1](./root-1.md) (58 symbols)
+- [Part 2](./root-2.md) (59 symbols)
+- [Part 3](./root-3.md) (28 symbols)
+<!-- GENERATED:END -->

@@ -43,11 +43,12 @@ const SEQUENCE_OPTION_KEYS: readonly string[] = ["trackName", "start", "muted", 
 const TIMELINE_OPTION_KEYS: readonly string[] = ["name", "speed", "offset", "duration"];
 const DATAVIZ_KEYS: readonly string[] = [
   "start", "end", "duration", "name", "transform", "opacity", "blend",
-  "chartType", "data", "color", "width", "height", "title",
+  "chartType", "data", "xAxisLabel", "yAxisLabel", "colors", "showValues", "animDuration",
+  "color", "width", "height", "title",
 ];
 const STICKER_KEYS: readonly string[] = [
   "start", "end", "duration", "name", "transform", "opacity", "blend",
-  "emoji", "size", "fit",
+  "emoji", "size", "font", "fit",
 ];
 const GRADIENT_MESH_KEYS: readonly string[] = [
   "start", "end", "duration", "name", "transform", "opacity", "blend",
@@ -55,11 +56,13 @@ const GRADIENT_MESH_KEYS: readonly string[] = [
 ];
 const TEXT3D_KEYS: readonly string[] = [
   "start", "end", "duration", "name", "transform", "opacity", "blend",
-  "text", "fontSize", "depth", "bevel", "color", "material",
+  "content", "fontFamily", "fontWeight", "fontStyle", "fontSize", "extrusionDepth", "bevel",
+  "bevelDepth", "frontColor", "sideColor", "backColor", "rotationY", "rotationX", "width", "height",
+  "text", "depth", "color", "material",
 ];
 const MESHWARP_KEYS: readonly string[] = [
   "start", "end", "duration", "name", "transform", "opacity", "blend",
-  "src", "cols", "rows", "displacements", "width", "height",
+  "src", "cols", "rows", "warpPoints", "animated", "displacements", "width", "height",
 ];
 
 export function track(

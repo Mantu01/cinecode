@@ -1,0 +1,109 @@
+# Cinecode Error Code Micro-Pages (v1.0.0)
+
+- [CC0001](messages/cc0001.md): Invalid command usage: {reason}
+- [CC1001](messages/cc1001.md): Configuration missing required key: {key}
+- [CC1002](messages/cc1002.md): Unknown configuration key: {key}. {suggestion}
+- [CC1003](messages/cc1003.md): Invalid path for {key}: {path}. {reason}
+- [CC1004](messages/cc1004.md): Unsupported schema version: {version}. Expected: {expected}
+- [CC1005](messages/cc1005.md): Configuration could not be loaded: {path}. {reason}
+- [CC1006](messages/cc1006.md): Configuration could not be parsed: {path}. {reason}
+- [CC1007](messages/cc1007.md): Unsupported configuration format: {path}. Expected .ts, .js, .mjs, .cjs, .mts, .c...
+- [CC1008](messages/cc1008.md): Unsupported output format: {format}. Supported: {supported}
+- [CC1009](messages/cc1009.md): Project entry file not found: {path}
+- [CC1010](messages/cc1010.md): Invalid project manifest: {path}. {reason}
+- [CC1011](messages/cc1011.md): Unknown platform preset: {name}
+- [CC1012](messages/cc1012.md): Invalid option value: {reason}
+- [CC1013](messages/cc1013.md): Validation failed with {count} error(s)
+- [CC1014](messages/cc1014.md): Unknown {kind}: {name}. Expected one of: {available}
+- [CC1301](messages/cc1301.md): Invalid AIR document at {pointer}: {reason}
+- [CC1302](messages/cc1302.md): Unsupported AIR version {version} at {pointer}. Expected: \"1\"
+- [CC1303](messages/cc1303.md): Unknown AIR property {key} at {pointer}
+- [CC1304](messages/cc1304.md): AIR compiler pass '{pass}' feature not supported in v1 skeleton at {pointer}: {re...
+- [CC1305](messages/cc1305.md): AIR lowering failed at {pointer}: {reason}
+- [CC2001](messages/cc2001.md): Media file not found: {path}
+- [CC2002](messages/cc2002.md): Unsupported media type: {type} for file: {path}
+- [CC2003](messages/cc2003.md): Media file unreadable: {path}. {reason}
+- [CC2004](messages/cc2004.md): Media cache entry unreadable: {path}. {reason}
+- [CC2101](messages/cc2101.md): Multi-camera clip has no resolvable camera: {camera}
+- [CC2201](messages/cc2201.md): Streaming encoder frameBytes must be positive, got {bytes}
+- [CC2202](messages/cc2202.md): Failed to open ffmpeg stdin for streaming encode
+- [CC2203](messages/cc2203.md): Streaming encode failed: {reason}
+- [CC2204](messages/cc2204.md): Streaming encoder is not accepting frames: {reason}
+- [CC2205](messages/cc2205.md): Frame buffer size mismatch: expected {expected} bytes, got {actual}
+- [CC2206](messages/cc2206.md): Frame encode write failed: {reason}
+- [CC2301](messages/cc2301.md): Pixel buffer dimensions must be positive, got {dimensions}
+- [CC2501](messages/cc2501.md): Singular color transform matrix
+- [CC2502](messages/cc2502.md): Unsupported color transform {from} -> {to}
+- [CC2601](messages/cc2601.md): Frame extraction failed: {reason}
+- [CC2602](messages/cc2602.md): Frame extraction produced no data at timestamp {time}
+- [CC3001](messages/cc3001.md): Overlapping clips detected on track {track}: {clip1} and {clip2}
+- [CC3002](messages/cc3002.md): Invalid duration for clip {clip}: {duration}. Duration must be positive
+- [CC3003](messages/cc3003.md): Clip {clip} extends outside composition bounds
+- [CC3004](messages/cc3004.md): Keyframes for {property} are not sorted by time
+- [CC3005](messages/cc3005.md): Non-deterministic API detected in {context}: {function}
+- [CC3006](messages/cc3006.md): Font {family} is missing glyphs for characters: {missing}
+- [CC3007](messages/cc3007.md): Unknown {kind} \"{id}\". Registered: {available}
+- [CC3008](messages/cc3008.md): Module \"{path}\" does not export {expected}
+- [CC3009](messages/cc3009.md): Unreferenced {kind} \"{id}\": no timeline or scene references it
+- [CC3010](messages/cc3010.md): Timeline \"{timeline}\" references scene \"{scene}\" but its file replaces the refere...
+- [CC3011](messages/cc3011.md): Unregistered font family \"{family}\". Available: {available}. Bundled: {bundled}
+- [CC4001](messages/cc4001.md): Frame {frame} from clip '{source}' failed to decode: {reason}
+- [CC4002](messages/cc4002.md): FFmpeg encoder error: {details}
+- [CC4003](messages/cc4003.md): Render cancelled
+- [CC4004](messages/cc4004.md): Requested output artifact was not produced: {path}
+- [CC4005](messages/cc4005.md): Mux failed: {reason}
+- [CC4006](messages/cc4006.md): Render checkpoint unreadable: {path}. {reason}
+- [CC4007](messages/cc4007.md): Render cache entry unreadable: {path}. {reason}
+- [CC4008](messages/cc4008.md): Output write failed: {path}. {reason}
+- [CC4009](messages/cc4009.md): Render failed for {count} output variant(s): {reason}
+- [CC4010](messages/cc4010.md): Frame {frame} failed to render: {reason}
+- [CC4011](messages/cc4011.md): Render chunk {chunk} failed: {reason}
+- [CC4012](messages/cc4012.md): Path is ignored: {path}
+- [CC4013](messages/cc4013.md): Render aborted by frame failure policy {policy} at frame {frame}: {reason}
+- [CC5001](messages/cc5001.md): Audio track '{name}' could not be mixed: {reason}
+- [CC5002](messages/cc5002.md): Audio synthesis failed for sound '{name}': {reason}
+- [CC5101](messages/cc5101.md): Sample rate must be positive for K-weighting: {sampleRate}
+- [CC5201](messages/cc5201.md): Demucs stem separation is unavailable: {reason}
+- [CC5202](messages/cc5202.md): Demucs separation failed: {reason}
+- [CC5203](messages/cc5203.md): Demucs produced no recognised stems in {path}
+- [CC5204](messages/cc5204.md): Stem '{stem}' was not produced for {path}
+- [CC5205](messages/cc5205.md): Channel-split fallback produced no stems
+- [CC5301](messages/cc5301.md): Audio EQ supports at most {max} bands, got {count}
+- [CC5401](messages/cc5401.md): Text-to-speech engine '{engine}' is unavailable or unsupported offline: {reason}
+- [CC5501](messages/cc5501.md): Not a valid MIDI file: missing MThd header in {path}
+- [CC5601](messages/cc5601.md): Audio encode validation failed: {reason}
+- [CC6001](messages/cc6001.md): Unsupported URL scheme for cloud media: {url}
+- [CC6002](messages/cc6002.md): Download failed for {url}: {reason}
+- [CC6003](messages/cc6003.md): Checksum mismatch for {url}: expected {expected}, got {actual}
+- [CC6004](messages/cc6004.md): LUT file '{source}' is missing LUT_1D_SIZE or LUT_3D_SIZE
+- [CC6005](messages/cc6005.md): DOMAIN_MAX must be greater than DOMAIN_MIN in '{source}'
+- [CC6006](messages/cc6006.md): LUT size mismatch in '{source}': expected {expected} entries, found {actual}
+- [CC6007](messages/cc6007.md): LUT file '{source}' contains no data
+- [CC6008](messages/cc6008.md): Operation requires a 3D LUT, but '{path}' is a 1D LUT
+- [CC6009](messages/cc6009.md): Publish failed for target '{target}': {reason}
+- [CC6101](messages/cc6101.md): Overlay application failed: {reason}
+- [CC6201](messages/cc6201.md): Unknown procedural texture type: {type}
+- [CC6301](messages/cc6301.md): Unknown typography preset: {preset}
+- [CC7001](messages/cc7001.md): Node.js version {version} is not supported. Minimum required: 22.18.0
+- [CC7002](messages/cc7002.md): Encoder unavailable: {reason}
+- [CC7003](messages/cc7003.md): Folder not writable: {path}
+- [CC7004](messages/cc7004.md): Environment health check failed: {reason}
+- [CC7005](messages/cc7005.md): Memory allocation or byte budget error: {reason}
+- [CC7006](messages/cc7006.md): Worker concurrency recommendation: {reason}
+- [CC7100](messages/cc7100.md): Render memory budget: {details}
+- [CC7101](messages/cc7101.md): Frame transport: {details}
+- [CC7102](messages/cc7102.md): Renderer caches: {details}
+- [CC7103](messages/cc7103.md): Worker startup: {details}
+- [CC7104](messages/cc7104.md): Shared decode: {details}
+- [CC7105](messages/cc7105.md): Streaming pipeline: {details}
+- [CC7106](messages/cc7106.md): Cache identity: {details}
+- [CC7107](messages/cc7107.md): Cache identity inputs: {details}
+- [CC7108](messages/cc7108.md): Render cache GC warning: {details}
+- [CC8001](messages/cc8001.md): Plugin load failed: {plugin}. {reason}
+- [CC8002](messages/cc8002.md): Plugin validation failed: {plugin}. {reason}
+- [CC8003](messages/cc8003.md): Plugin hook '{hook}' threw in {plugin}: {reason}. Other plugins continued.
+- [CC8004](messages/cc8004.md): Plugin dependency not satisfied: {plugin} requires {dependency} ({requirement}). ...
+- [CC8005](messages/cc8005.md): Plugin operation failed: {plugin}. {reason}
+- [CC8006](messages/cc8006.md): Plugin warning or degradation: {reason}
+- [CC9001](messages/cc9001.md): Unexpected failure: {reason}
+- [CC9002](messages/cc9002.md): Threshold exceeded: {reason}

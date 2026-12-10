@@ -20,9 +20,24 @@ export {
   shape,
   solid,
   gradient,
+  gradientMesh,
   adjustment,
   audio,
+  sound,
+  tts,
   subtitles,
+  canvas,
+  model3d,
+  multiCamera,
+  text3d,
+  svg,
+  particle,
+  noise,
+  audioVisualizer,
+  dataViz,
+  meshWarp,
+  sticker,
+  chromakey,
   crossfade,
   wipe,
   push,
@@ -34,10 +49,12 @@ export {
   irisOpen,
   irisClose,
   zoom,
+  spin,
   wipeDiagonal,
   wipeCurve,
   makeTransition,
 } from "./authoring/index.js";
+export type { CanvasBuilderOptions } from "./authoring/index.js";
 export type {
   ComposeOptions,
   ComposeChild,
@@ -54,6 +71,8 @@ export type {
   Composition,
   Timeline,
   Clip,
+  CanvasClip,
+  CanvasDrawContext,
   RenderFormat,
   CinecodeConfig,
 } from "./core/types/index.js";
@@ -61,7 +80,32 @@ export { cubicBezier } from "./core/easing/index.js";
 export { seconds, frames, timeInputToFrames, durationToFrames, framesToSeconds } from "./core/time/index.js";
 
 // Definition helpers
-export { defineConfig } from "./core/define/definitions.js";
+export {
+  defineMain,
+  defineTimeline,
+  defineScene,
+  defineImage,
+  defineAudio,
+  defineConfig,
+  defineComponent,
+  defineSound,
+  trackKind,
+} from "./core/define/definitions.js";
+export { composition, timeline, audioTrack, subtitleTrack } from "./core/clips/builders.js";
+export type {
+  ComponentDef,
+  SoundDef,
+  SoundContext,
+  SceneDef,
+  SceneDefOptions,
+  ImageBuildContext,
+  ImageDef,
+  ImageDefOptions,
+  AudioBuildContext,
+  AudioDef,
+  AudioDefInput,
+  TimelineDefInput,
+} from "./core/define/definitions.js";
 export { defineEffect } from "./effects/engine.js";
 export type { EffectDefinition } from "./effects/engine.js";
 export { defineTransition, BUILTIN_TRANSITION_NAMES } from "./transitions/index.js";

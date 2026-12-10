@@ -31,6 +31,7 @@ const NON_STATIC_CLIP_TYPES = new Set([
   "dataViz",
   "meshwarp",
   "text3d",
+  "canvas",
 ]);
 
 const STATIC_SAFE_EFFECTS = new Set([

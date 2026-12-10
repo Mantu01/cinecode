@@ -53,6 +53,7 @@ import {
   drawGradientMeshClip,
   drawMeshWarpClip,
 } from "./clip-generators.js";
+import { drawCanvasClip } from "./clip-canvas.js";
 import { applyEffects, evaluateClipVisual } from "./clip-effects.js";
 
 export function isAudioClip(clip: { type: string }): clip is AudioClip | SoundClip | TtsClip {
@@ -329,6 +330,9 @@ export async function drawClip(
       break;
     case "text3d":
       drawText3dClip(ctx, clip as Text3dClip, bounds, params);
+      break;
+    case "canvas":
+      await drawCanvasClip(ctx, clip, bounds, params, context, seed);
       break;
     case "adjustment":
       break;

@@ -215,3 +215,6 @@ async function renderPdfContent(
     }
   }
 }
+
+export * from "./hybrid.js";
+export * from "./vector.js";

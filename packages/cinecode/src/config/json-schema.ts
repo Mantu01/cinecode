@@ -232,7 +232,7 @@ export function generateReferenceMarkdown(): string {
     "Generated from the runtime schema in `packages/cinecode/src/config/zod-schema.ts` and `defaults.ts`.",
     "Unknown keys are rejected at every level. Array item fields use `[]`.",
     "`video.background` is painted behind all clips for formats without alpha; it is ignored when the output keeps alpha.",
-    "For manifest documentation, see [manifest-reference.md](./manifest-reference.md).",
+    "For manifest documentation, see [manifest-reference.md](./reference/schemas/manifest-reference.md).",
     "",
     "## Project roots and media policy",
     "",

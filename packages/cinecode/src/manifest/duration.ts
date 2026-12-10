@@ -208,8 +208,11 @@ export function validateEntryDuration(
   const isTime = !!raw && typeof raw === "object" && Array.isArray((raw as { tracks?: unknown }).tracks);
   const isComp = !!raw && typeof raw === "object" && "rootTimeline" in (raw as object);
   const isScene = !!raw && typeof raw === "object" && (raw as { kind?: string }).kind === "scene";
-  const timeline = isTime ? (raw as Timeline) : isComp ? (raw as { rootTimeline: Timeline }).rootTimeline : isScene ? (raw as { build: (p: never) => Timeline }).build(undefined as never) : undefined;
-  if (!timeline) return [];
+  const built = isTime ? (raw as Timeline) : isComp ? (raw as { rootTimeline: Timeline }).rootTimeline : isScene ? (raw as { build: (p: never) => unknown }).build(undefined as never) : undefined;
+  const timeline = built && typeof built === "object" && "rootTimeline" in built
+    ? (built as { rootTimeline: Timeline }).rootTimeline
+    : (built as Timeline | undefined);
+  if (!timeline || !Array.isArray(timeline.tracks)) return [];
   const rawDecl = entry.duration ?? (isScene ? (raw as { duration?: number | string }).duration : undefined);
   if (rawDecl === undefined) return [];
   const parsed = parseDurationInput(rawDecl, fps);

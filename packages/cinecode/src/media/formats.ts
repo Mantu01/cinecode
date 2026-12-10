@@ -42,7 +42,7 @@ const INPUT_SUPPORT: readonly FormatSupport[] = [
   { format: "svg", kind: "image", status: "implemented", direction: "input", note: "SVG vector clip input" },
   { format: "bmp", kind: "image", status: "planned", direction: "input" },
   { format: "tiff", kind: "image", status: "planned", direction: "input" },
-  { format: "wav", kind: "audio", status: "implemented", direction: "both", producer: "src/cli/generate.ts", command: "generate audio", note: "generated beds are always WAV" },
+  { format: "wav", kind: "audio", status: "implemented", direction: "both", producer: "src/pipeline/pipeline-audio-only.ts", command: "export", note: "standalone uncompressed WAV audio mix" },
   { format: "mp3", kind: "audio", status: "implemented", direction: "input" },
   { format: "flac", kind: "audio", status: "implemented", direction: "input" },
   { format: "aac", kind: "audio", status: "implemented", direction: "input" },
@@ -58,16 +58,20 @@ const INPUT_SUPPORT: readonly FormatSupport[] = [
 function kindForOutput(format: (typeof OUTPUT_FORMATS)[number]): FormatKind {
   if (STILL_FORMATS.includes(format)) return "image";
   const plan = OUTPUT_PLANS[format];
-  if (plan.strategy === "document") return "document";
+  if (plan.strategy === "document" || plan.strategy === "story") return "document";
+  if (plan.strategy === "audio") return "audio";
   if (plan.strategy === "stream") return "video";
   return "image";
 }
 
-/** Module that writes a render output: the encoder for streams, the image writer otherwise. */
+/** Module that writes a render output: the encoder for streams, dedicated writers otherwise. */
 function producerFor(format: (typeof OUTPUT_FORMATS)[number]): string {
-  return OUTPUT_PLANS[format].strategy === "stream"
-    ? "src/encoder/index.ts"
-    : "src/pipeline/image-output.ts";
+  const strategy = OUTPUT_PLANS[format].strategy;
+  if (strategy === "stream") return "src/encoder/index.ts";
+  if (strategy === "audio") return "src/pipeline/pipeline-audio-only.ts";
+  if (strategy === "story") return "src/encoder/story-bundler.ts";
+  if (strategy === "svg-vector") return "src/svg/exporter.ts";
+  return "src/pipeline/image-output.ts";
 }
 
 /** Output formats come from the output plan table, never from a second list. */

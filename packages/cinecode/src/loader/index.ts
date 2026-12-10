@@ -3,11 +3,29 @@ import { createHash } from "node:crypto";
 import { extname, isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { assertSupportedRuntime } from "./runtime.js";
-import { ensureMediaVirtualModuleHook, setActiveMediaDir } from "../authoring/media.js";
+import { ensureUnifiedModuleHook, getModuleVersion } from "./ts-hook.js";
 import { isCinecodeError } from "../errors/index.js";
 import { isVerbose } from "../observability/invocation-context.js";
 
 export * from "./runtime.js";
+export {
+  bumpModuleVersion,
+  clearTrackedModuleState,
+  ensureUnifiedModuleHook,
+  getHmrSwapCount,
+  getModuleHookStats,
+  getModuleVersion,
+  getTrackedReverseDeps,
+  invalidateModuleTransitive,
+  recordReverseDep,
+  resetHmrSwapCount,
+  resolveProjectRelativePath,
+  setHookProjectContext,
+  VIRTUAL_MEDIA_URL,
+  type HookProjectContext,
+  type ModuleHookStats,
+  type TransitiveInvalidationResult,
+} from "./ts-hook.js";
 
 const MODULE_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
 
@@ -106,7 +124,7 @@ function toUserModuleError(error: unknown, file: string): UserModuleError {
     return new UserModuleError(
       "USER_MODULE_IMPORT_NOT_FOUND",
       file,
-      `Cannot import from ${file}: ${detail}. Relative imports in user modules must name the file extension, e.g. "./theme.ts".`,
+      `Cannot import from ${file}: ${detail}. Verify the target module exists inside the project or installed packages.`,
       error,
     );
   }
@@ -132,8 +150,7 @@ function userModuleFailure(error: unknown, file: string): Error {
 
 /** User modules read their own assets relative to the project root, never the caller's cwd. */
 async function importFromRoot(url: URL, rootDir: string): Promise<unknown> {
-  ensureMediaVirtualModuleHook();
-  setActiveMediaDir(resolve(rootDir, "media"));
+  ensureUnifiedModuleHook({ rootDir, mediaDir: resolve(rootDir, "media") });
   const previous = process.cwd();
   const target = resolve(rootDir);
   const changed = target !== resolve(previous);
@@ -145,35 +162,47 @@ async function importFromRoot(url: URL, rootDir: string): Promise<unknown> {
   }
 }
 
-export async function loadUserModule<T = unknown>(
+async function loadUserModuleRecord(
   file: string,
-  rootDir: string = process.cwd(),
-  options: LoadUserModuleOptions = {},
-): Promise<T> {
+  rootDir: string,
+  options: LoadUserModuleOptions,
+): Promise<Record<string, unknown>> {
   assertSupportedRuntime();
   const resolved = resolveUserModule(file, rootDir);
   if (!existsSync(resolved)) {
     throw new UserModuleError("USER_MODULE_NOT_FOUND", resolved, `Module not found: ${resolved}`);
   }
   const digest = fileDigest(resolved);
+  const hmrGen = getModuleVersion(resolved);
+  const cacheDigest = hmrGen > 0 ? `${digest}:hmr${hmrGen}` : digest;
   if (!options.fresh) {
     const cached = moduleCache.get(resolved);
-    if (cached && cached.digest === digest) {
+    if (cached && cached.digest === cacheDigest) {
       cacheHits += 1;
-      return (cached.namespace.default ?? cached.namespace) as T;
+      return cached.namespace;
     }
   }
   const url = pathToFileURL(resolved);
   url.searchParams.set("v", digest);
+  if (hmrGen > 0) url.searchParams.set("hmr", String(hmrGen));
   try {
     const module = (await importFromRoot(url, rootDir)) as Record<string, unknown>;
     cacheMisses += 1;
-    cacheNamespace(resolved, digest, module);
-    if (isVerbose()) process.stderr.write(`[loader] import ${resolved} (v=${digest})\n`);
-    return (module.default ?? module) as T;
+    cacheNamespace(resolved, cacheDigest, module);
+    if (isVerbose()) process.stderr.write(`[loader] import ${resolved} (v=${cacheDigest})\n`);
+    return module;
   } catch (error) {
     throw userModuleFailure(error, resolved);
   }
+}
+
+export async function loadUserModule<T = unknown>(
+  file: string,
+  rootDir: string = process.cwd(),
+  options: LoadUserModuleOptions = {},
+): Promise<T> {
+  const module = await loadUserModuleRecord(file, rootDir, options);
+  return (module.default ?? module) as T;
 }
 
 export async function loadUserModuleNamespace<T = Record<string, unknown>>(
@@ -181,28 +210,5 @@ export async function loadUserModuleNamespace<T = Record<string, unknown>>(
   rootDir: string = process.cwd(),
   options: LoadUserModuleOptions = {},
 ): Promise<T> {
-  assertSupportedRuntime();
-  const resolved = resolveUserModule(file, rootDir);
-  if (!existsSync(resolved)) {
-    throw new UserModuleError("USER_MODULE_NOT_FOUND", resolved, `Module not found: ${resolved}`);
-  }
-  const digest = fileDigest(resolved);
-  if (!options.fresh) {
-    const cached = moduleCache.get(resolved);
-    if (cached && cached.digest === digest) {
-      cacheHits += 1;
-      return cached.namespace as T;
-    }
-  }
-  const url = pathToFileURL(resolved);
-  url.searchParams.set("v", digest);
-  try {
-    const module = (await importFromRoot(url, rootDir)) as Record<string, unknown>;
-    cacheMisses += 1;
-    cacheNamespace(resolved, digest, module);
-    if (isVerbose()) process.stderr.write(`[loader] import ${resolved} (v=${digest})\n`);
-    return module as T;
-  } catch (error) {
-    throw userModuleFailure(error, resolved);
-  }
+  return (await loadUserModuleRecord(file, rootDir, options)) as T;
 }

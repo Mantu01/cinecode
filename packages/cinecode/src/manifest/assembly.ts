@@ -1,17 +1,26 @@
 import { resolve } from "node:path";
 import type {
   AnyTrack,
-  AudioClip,
   Clip,
   VisualClip,
   Composition,
   Timeline,
   AudioPlacement,
 } from "../core/types/index.js";
-interface ImageDef { readonly kind: "image"; readonly build: (ctx: unknown) => Clip | readonly Clip[]; }
-interface SceneDef<P> { readonly kind: "scene"; readonly name: string; readonly duration: number | string; readonly build: (props: P) => Timeline; }
+interface ImageDef {
+  readonly kind: "image";
+  readonly width?: number;
+  readonly height?: number;
+  readonly background?: string;
+  readonly build: (ctx: unknown) => Clip | readonly Clip[];
+}
+interface SceneDef<P> {
+  readonly kind: "scene";
+  readonly name: string;
+  readonly duration?: number | string;
+  readonly build: (props: P) => Timeline | Composition | Clip | readonly Clip[];
+}
 import {
-  audioTrack as makeAudioTrack,
   composition as makeComposition,
   timeline as makeTimeline,
   track as makeTrack,
@@ -19,10 +28,10 @@ import {
 import { loadModuleFile } from "./loader.js";
 import { checkDeclaredDuration, computeTimelineContentDuration } from "./duration.js";
 import { createError, ErrorCode } from "../errors/index.js";
-import { resolveMediaFilePath } from "../media/paths.js";
 import { resolveCompositionGeometry } from "./target.js";
-import { resolveAudioBuffer } from "./audio-resolve.js";
 export { resolveAudioBuffer } from "./audio-resolve.js";
+export { composeAudioComposition, assembleAudioTracks } from "./assembly-audio.js";
+import { assembleAudioTracks } from "./assembly-audio.js";
 import {
   toSeconds,
   shiftTimeline,
@@ -44,18 +53,36 @@ export function isSceneDef(value: unknown): value is SceneDef<unknown> {
   return !!value && typeof value === "object" && (value as SceneDef<unknown>).kind === "scene";
 }
 
+function coerceTimelineResult(value: unknown, label: string): Timeline | null {
+  if (isComposition(value)) return value.rootTimeline;
+  if (isTimeline(value)) return value;
+  if (Array.isArray(value)) {
+    const clips = value.filter((item): item is VisualClip => !!item && typeof item === "object");
+    return makeTimeline([makeTrack("default", clips)], { name: label });
+  }
+  if (value && typeof value === "object" && "type" in value) {
+    return makeTimeline([makeTrack("default", [value as VisualClip])], { name: label });
+  }
+  return null;
+}
+
 export async function resolveTimelineValue(raw: unknown, file: string, _baseDir?: string): Promise<Timeline> {
-  if (isComposition(raw)) return raw.rootTimeline;
-  if (isTimeline(raw)) return raw;
-  if (isSceneDef(raw)) return raw.build(undefined as never);
+  const direct = coerceTimelineResult(raw, `scene-${file}`);
+  if (direct) return direct;
+  if (isSceneDef(raw)) {
+    const built = raw.build(undefined as never);
+    const coerced = coerceTimelineResult(built, raw.name || `scene-${file}`);
+    if (coerced) return coerced;
+  }
+  if (raw && typeof raw === "object" && (raw as { kind?: unknown }).kind === "timeline" && typeof (raw as { build?: unknown }).build === "function") {
+    const built = ((raw as { build: (props: unknown) => unknown }).build)(undefined);
+    const coerced = coerceTimelineResult(built, `timeline-${file}`);
+    if (coerced) return coerced;
+  }
   if (typeof raw === "function") {
     const result = (raw as (props: unknown) => unknown)(undefined);
-    if (isTimeline(result)) return result;
-    if (isComposition(result)) return result.rootTimeline;
-    if (Array.isArray(result)) {
-      const clips = result.filter((item): item is object => !!item && typeof item === "object") as readonly object[];
-      return makeTimeline(clips.map((clip, i) => makeTrack(`default-${i}`, clip as never)), { name: `scene-${file}`, duration: 1 });
-    }
+    const coerced = coerceTimelineResult(result, `scene-${file}`);
+    if (coerced) return coerced;
   }
   throw createError(ErrorCode.CC3008, { path: file, expected: "a timeline (defineTimeline/defineScene)" }, { location: { file } });
 }
@@ -246,8 +273,6 @@ export async function resolveImageClip(
 ): Promise<ResolvedImage> {
   const entry = findEntry(project.manifest.images, imageId, "image");
   const scaleFactor = (entry as { scaleFactor?: number }).scaleFactor ?? project.config.images?.scaleFactor ?? 1;
-  const width = entry.width ?? project.config.video?.width ?? 1920;
-  const height = entry.height ?? project.config.video?.height ?? 1080;
 
   if (!entry.file) {
     throw createError(ErrorCode.CC3008, { path: `image:${imageId}`, expected: 'a "file" to load' });
@@ -255,6 +280,9 @@ export async function resolveImageClip(
   const manifestDir = resolve(project.entryPath, "..");
   const resolved = resolve(manifestDir, entry.file);
   const raw = project.moduleCache?.get(resolved) ?? project.moduleCache?.get(entry.file) ?? (await loadModuleFile<unknown>(resolved, manifestDir, {}));
+  const rawDef = typeof raw === "object" && raw !== null && (raw as ImageDef).kind === "image" ? (raw as ImageDef) : undefined;
+  const width = entry.width ?? rawDef?.width ?? project.config.video?.width ?? 1920;
+  const height = entry.height ?? rawDef?.height ?? project.config.video?.height ?? 1080;
   const scaledWidth = Math.round(width * scaleFactor);
   const scaledHeight = Math.round(height * scaleFactor);
 
@@ -267,8 +295,8 @@ export async function resolveImageClip(
     name: entry.name,
     seed: (entry as { seed?: number }).seed ?? 0,
   };
-  if (typeof raw === "object" && raw !== null && (raw as ImageDef).kind === "image") {
-    build = (raw as ImageDef).build(context);
+  if (rawDef) {
+    build = rawDef.build(context);
   } else if (typeof raw === "function") {
     build = (raw as (ctx: unknown) => Clip | readonly Clip[])(context);
   } else if (raw && typeof raw === "object") {
@@ -281,7 +309,7 @@ export async function resolveImageClip(
     width: scaledWidth,
     height: scaledHeight,
     clips: Array.isArray(build) ? build : [build as Clip],
-    background: (entry as { background?: string }).background ?? project.config.video?.background ?? "#000000",
+    background: (entry as { background?: string }).background ?? rawDef?.background ?? project.config.video?.background ?? "#000000",
   };
 }
 
@@ -303,7 +331,12 @@ export async function composeImageComposition(
     })) as VisualClip[],
   );
   const geometry = resolveCompositionGeometry({
-    entry,
+    entry: {
+      ...entry,
+      width: entry.width ?? resolved.width,
+      height: entry.height ?? resolved.height,
+      background: entry.background ?? resolved.background,
+    },
     config,
     contentDuration: duration,
     manifestPath: project.entryPath,
@@ -322,68 +355,4 @@ export async function composeImageComposition(
   });
 }
 
-export async function composeAudioComposition(
-  project: ManifestProject,
-  audioId: string,
-): Promise<Composition> {
-  const { config, manifest } = project;
-  const entry = findEntry(manifest.audio, audioId, "audio");
-  const fps = config.video?.fps ?? 30;
-  const duration = toSeconds(entry.duration, fps) ?? 1;
-  const audio = await assembleAudioTracks(project, [entry.id], duration);
-  const geometry = resolveCompositionGeometry({
-    entry,
-    config,
-    contentDuration: duration,
-    manifestPath: project.entryPath,
-    kind: "audio",
-  });
-  const sampleRate = (entry.sampleRate ?? config.audio?.sampleRate ?? 48000) as 22050 | 44100 | 48000 | 96000;
-  return makeComposition({
-    name: entry.id,
-    width: 0,
-    height: 0,
-    fps: geometry.fps,
-    background: "#000000",
-    duration: geometry.duration,
-    contentDuration: duration,
-    audioPlacements: audio.placements,
-    audio: {
-      sampleRate,
-      channels: (entry.channels as 1 | 2) ?? config.audio?.channels ?? 2,
-      masterVolume: entry.gain ?? config.audio?.masterVolume ?? 1,
-    },
-    rootTimeline: makeTimeline(audio.tracks, { name: entry.id, duration: geometry.duration }),
-  });
-}
-
-export async function assembleAudioTracks(
-  project: ManifestProject,
-  audioRef: readonly string[] | undefined,
-  duration: number,
-): Promise<{ tracks: AnyTrack[]; placements: AudioPlacement[] }> {
-  if (!audioRef || audioRef.length === 0) return { tracks: [], placements: [] };
-  const { manifest } = project;
-  const clips: AudioClip[] = [];
-  const placements: AudioPlacement[] = [];
-
-  for (const audioId of audioRef) {
-    const entry = findEntry(manifest.audio, audioId, "audio");
-    const gain = entry.gain ?? 1;
-    if (typeof gain !== "number" || !Number.isFinite(gain) || gain < 0 || gain > 4) {
-      throw createError(ErrorCode.CC1012, { reason: `Audio entry "${audioId}" gain must be between 0 and 4, got ${gain}` });
-    }
-    placements.push({ id: audioId, start: 0, duration, gain });
-    if (entry.src && !entry.file) {
-      clips.push({ type: "audio", src: resolveMediaFilePath(entry.src, project.rootDir, project.config), start: 0, duration, volume: gain });
-      continue;
-    }
-    const buffer = await resolveAudioBuffer(project, audioId);
-    clips.push({ type: "audio", src: "", buffer, start: 0, duration, volume: gain });
-  }
-
-  return {
-    tracks: clips.length > 0 ? [makeAudioTrack("timeline-audio", clips)] : [],
-    placements,
-  };
-}
+// Audio assembly helpers re-exported above from ./assembly-audio.js

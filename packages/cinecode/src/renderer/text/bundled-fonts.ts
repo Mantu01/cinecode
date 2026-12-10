@@ -1,60 +1,96 @@
 import { GlobalFonts } from "@napi-rs/canvas";
-import { existsSync } from "node:fs";
-import { createRequire } from "node:module";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export interface BundledFontRecord {
   readonly family: string;
   readonly path: string;
+  readonly weight?: number;
+  readonly style?: string;
   readonly scripts: readonly string[];
   readonly pack: string;
 }
 
+interface FontManifestEntry {
+  readonly family: string;
+  readonly file: string;
+  readonly weight?: number;
+  readonly style?: string;
+  readonly scripts?: readonly string[];
+}
+
+interface FontManifest {
+  readonly version: number;
+  readonly fonts: readonly FontManifestEntry[];
+}
+
 export const BUNDLED_FONT_FAMILIES: readonly string[] = [
+  "Space Grotesk",
+  "JetBrains Mono",
   "Cinecode Sans",
-  "Cinecode Sans Devanagari",
-  "Cinecode Sans Arabic",
-  "Cinecode Emoji",
+  "Cinecode Mono",
 ];
 
-const PACK_NAMES = ["@cinecode/fonts-core", "@cinecode/fonts-cjk"] as const;
+const FAMILY_ALIASES: Readonly<Record<string, string>> = {
+  "Space Grotesk": "Cinecode Sans",
+  "JetBrains Mono": "Cinecode Mono",
+};
 
 let initialized = false;
 const bundledRecords: BundledFontRecord[] = [];
 const familyToPath = new Map<string, string>();
+const bundledFamiliesLower = new Set<string>(BUNDLED_FONT_FAMILIES.map((f) => f.toLowerCase()));
 
-function loadPackFaces(pack: string): readonly { family: string; path: string; scripts: readonly string[] }[] {
-  const require = createRequire(import.meta.url);
-  try {
-    const mod = require(pack) as {
-      BUNDLED_FONT_FACES?: readonly { family: string; path: string; scripts: readonly string[] }[];
-    };
-    return Array.isArray(mod.BUNDLED_FONT_FACES) ? mod.BUNDLED_FONT_FACES : [];
-  } catch (error) {
-    const code = (error as { code?: string }).code;
-    if (code === "MODULE_NOT_FOUND" || code === "ERR_MODULE_NOT_FOUND") {
-      return [];
-    }
-    throw error;
+function findFontsDir(): string | null {
+  let dir = dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 6; i += 1) {
+    const candidate = join(dir, "assets", "fonts", "manifest.json");
+    if (existsSync(candidate)) return join(dir, "assets", "fonts");
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
   }
+  return null;
+}
+
+function registerFace(family: string, fontPath: string, entry: FontManifestEntry): void {
+  GlobalFonts.registerFromPath(fontPath, family);
+  const record: BundledFontRecord = {
+    family,
+    path: fontPath,
+    weight: entry.weight,
+    style: entry.style,
+    scripts: entry.scripts ?? ["Latin", "Other"],
+    pack: "cinecode/assets/fonts",
+  };
+  bundledRecords.push(record);
+  const key = family.toLowerCase();
+  bundledFamiliesLower.add(key);
+  if (!familyToPath.has(key)) familyToPath.set(key, fontPath);
 }
 
 export function registerBundledFonts(): readonly BundledFontRecord[] {
   if (initialized) return bundledRecords;
   initialized = true;
 
-  for (const pack of PACK_NAMES) {
-    for (const face of loadPackFaces(pack)) {
-      if (!existsSync(face.path)) continue;
-      GlobalFonts.registerFromPath(face.path, face.family);
-      const record: BundledFontRecord = {
-        family: face.family,
-        path: face.path,
-        scripts: face.scripts ?? [],
-        pack,
-      };
-      bundledRecords.push(record);
-      familyToPath.set(face.family.toLowerCase(), face.path);
-    }
+  const fontsDir = findFontsDir();
+  if (!fontsDir) return bundledRecords;
+
+  const manifestPath = join(fontsDir, "manifest.json");
+  let manifest: FontManifest;
+  try {
+    manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as FontManifest;
+  } catch {
+    return bundledRecords;
+  }
+
+  for (const entry of manifest.fonts ?? []) {
+    const fontPath = join(fontsDir, entry.file);
+    if (!existsSync(fontPath)) continue;
+    registerFace(entry.family, fontPath, entry);
+    const alias = FAMILY_ALIASES[entry.family];
+    if (alias) registerFace(alias, fontPath, entry);
   }
   return bundledRecords;
 }
@@ -67,4 +103,9 @@ export function getBundledFontPath(family: string): string | undefined {
 export function getRegisteredBundledFonts(): readonly BundledFontRecord[] {
   registerBundledFonts();
   return bundledRecords;
+}
+
+export function isBundledFontFamily(family: string): boolean {
+  registerBundledFonts();
+  return bundledFamiliesLower.has(family.toLowerCase().trim());
 }

@@ -29,6 +29,7 @@ const ALL_CLIP_TYPES = [
   "meshwarp",
   "text3d",
   "multiCamera",
+  "canvas",
 ] as const;
 
 function makeComposition(clips: readonly VisualClip[], extra: Partial<Composition> = {}): Composition {
@@ -172,6 +173,7 @@ test("clip coverage test verifies all clip types are either renderable or reject
     "gradient-mesh",
     "meshwarp",
     "text3d",
+    "canvas",
   ]);
 
   const nonVisualOrRejectedTypes = new Set([

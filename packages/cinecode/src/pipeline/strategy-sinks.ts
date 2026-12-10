@@ -10,8 +10,7 @@ import {
   type StillImageFormat,
 } from "../encoder/outputs.js";
 import { withAtomicOutput } from "../encoder/output.js";
-import { PdfDocumentBuilder } from "../pdf/index.js";
-import { appendVectorPage, isVectorOnly } from "../pdf/vector.js";
+import { PdfDocumentBuilder, appendHybridPdfPage } from "../pdf/index.js";
 import type { Composition } from "../core/types/index.js";
 import type { EncoderResult } from "../encoder/index.js";
 import type { OutputPlan, RenderFormat } from "../core/output-plan.js";
@@ -237,8 +236,8 @@ export class DocumentSink implements FrameSink {
   async addFrame(buffer: Buffer, index?: number): Promise<void> {
     const builder = await this.builderPromise;
     const frameIdx = index ?? this.frameCount;
-    if (this.vectorComposition && isVectorOnly(this.vectorComposition)) {
-      await appendVectorPage(builder.document, this.vectorComposition, frameIdx, {
+    if (this.vectorComposition) {
+      await appendHybridPdfPage(builder.document, this.vectorComposition, frameIdx, {
         width: this.width,
         height: this.height,
       });
@@ -387,7 +386,7 @@ export function createStrategySink(options: {
   if (plan.strategy === "still") {
     return new StillSink({
       outputPath,
-      format: format === "jpg" ? "jpg" : format === "webp" ? "webp" : "png",
+      format: format === "jpg" || format === "webp" || format === "avif" ? format : "png",
       width: composition.width,
       height: composition.height,
       overwrite,

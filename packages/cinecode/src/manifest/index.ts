@@ -52,13 +52,14 @@ export function normalizeManifest(raw: unknown, _manifestPath = "main.ts"): Main
 export async function loadManifestProject(
   config: CinecodeConfig,
   rootDir = process.cwd(),
+  options: { readonly fresh?: boolean } = {},
 ): Promise<ManifestProject> {
   const entry = config.project?.entry ?? "./main.ts";
   const entryPath = resolveEntryFile(entry, rootDir);
   if (!existsSync(entryPath)) {
     return { rootDir, entryPath, config, manifest: normalizeManifest({}, entryPath), hasManifest: false };
   }
-  const mod = await loadUserModuleNamespace<Record<string, unknown>>(entry, rootDir, {});
+  const mod = await loadUserModuleNamespace<Record<string, unknown>>(entry, rootDir, { fresh: options.fresh });
   if (!("default" in mod) || mod.default === undefined) {
     throw createError(
       ErrorCode.CC1010,

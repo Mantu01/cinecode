@@ -7,11 +7,12 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "audio": "node src/audio/build-soundtrack.ts",
-    "validate": "node ../../packages/cinecode/dist/esm/cli/main.js validate",
-    "still": "node ../../packages/cinecode/dist/esm/cli/main.js still",
-    "render": "node ../../packages/cinecode/dist/esm/cli/main.js render",
-    "doctor": "node ../../packages/cinecode/dist/esm/cli/main.js doctor",
+    "dev": "cinecode dev",
+    "validate": "cinecode validate",
+    "still": "cinecode still",
+    "render": "cinecode render",
+    "export": "cinecode export",
+    "doctor": "cinecode doctor",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

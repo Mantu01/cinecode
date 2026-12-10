@@ -24,6 +24,7 @@ import { ChunkReservations } from "./worker-reservations.js";
 import { bindWorkerEvents } from "./worker-events.js";
 import { shutdownWorkerPool } from "./worker-shutdown.js";
 import { executeWorkQueue } from "./worker-runner.js";
+import { buildWorkerSpawnOptions } from "./worker-exec.js";
 
 export * from "./chunk-identity.js";
 export * from "./worker-types.js";
@@ -191,7 +192,7 @@ export class WorkerManager {
     const slotCount = Math.max(4, Math.min(32, Math.floor((this.maxChunkBytes ?? 128 * 1024 * 1024) / frameBytes)));
     const bootstraps: Promise<void>[] = [];
     for (let i = 0; i < this.concurrency; i++) {
-      const worker = new Worker(getWorkerPath());
+      const worker = new Worker(getWorkerPath(), buildWorkerSpawnOptions(this.projectRoot, this.mediaDir));
       const slotPool = new SharedSlotPool({ width: this.frameWidth, height: this.frameHeight, slotCount, shared: true, bytesPerPixel: this.bitDepth === 10 ? 8 : 4 });
       this.slotPools.set(worker, slotPool);
       const detach = attachCacheChannel(worker, { single: this.cacheProvider, batch: this.batchCacheProvider });

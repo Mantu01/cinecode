@@ -33,6 +33,7 @@ export const CLIP_TYPES = new Set([
   "text3d",
   "multiCamera",
   "adjustment",
+  "canvas",
 ]);
 
 export interface ClipSpan {

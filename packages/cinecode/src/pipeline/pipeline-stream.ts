@@ -1,6 +1,7 @@
 import { rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { createScopedTempDir } from "./temp-dir.js";
 import type { Composition } from "../core/types/index.js";
 import type { compositionConversion } from "../core/time/index.js";
 import { resolveRenderContent, resolveVideoEncoding, type VideoEncoding } from "../core/quality.js";
@@ -120,65 +121,70 @@ export async function executeStreamPipeline(params: {
     resolvedEncoding,
   } = params;
 
-  const passLogFile = twoPass ? join(cacheDir, `cinecode-pass-${randomUUID().slice(0, 8)}`) : undefined;
+  const passTemp = twoPass ? await createScopedTempDir({ cacheDir, prefix: "twopass", jobId: randomUUID().slice(0, 8) }) : null;
+  const passLogFile = passTemp ? join(passTemp.path, "pass") : undefined;
   try {
-    await executeTwoPassEncoding({
-      twoPass,
-      passLogFile,
-      cacheDir,
-      planExtension,
-      tempVideoPath,
-      outputPath,
-      createVideoSink,
-      runFrameProducer: runProducer,
-      reporter,
-    });
-  } catch (err) {
-    if (!resolvedEncoding || resolvedEncoding.backend === "software") {
-      throw err;
+    try {
+      await executeTwoPassEncoding({
+        twoPass,
+        passLogFile,
+        cacheDir: passTemp ? passTemp.path : cacheDir,
+        planExtension,
+        tempVideoPath,
+        outputPath,
+        createVideoSink,
+        runFrameProducer: runProducer,
+        reporter,
+      });
+    } catch (err) {
+      if (!resolvedEncoding || resolvedEncoding.backend === "software") {
+        throw err;
+      }
+      const reason = err instanceof Error ? err.message : String(err);
+      if (options.strict === true || resolvedEncoding.profile === "final") {
+        throw createError(
+          ErrorCode.CC4002,
+          { details: reason },
+          { fixHint: "Hardware encoding failed. Rerun with `--hardware-acceleration off` to use software encoding.", cause: err },
+        );
+      }
+      reporter.reportDegradation(`Hardware encoder "${resolvedEncoding.backend}" failed (${reason}); retrying with software encoder`, {
+        code: ErrorCode.CC4002,
+        what: "hardware encoder fallback",
+        input: processedComposition.name,
+        instead: "retrying render from the start with software encoder",
+      });
+      const softwareEncoding: VideoEncoding = {
+        ...resolveVideoEncoding({
+          render: { codec: resolvedEncoding.codec, hardwareAcceleration: "off" } as never,
+          quality: resolvedEncoding.profile,
+        }),
+        pixFmt: resolvedEncoding.pixFmt,
+      };
+      const softwareSink = createVideoSinkFactory({
+        composition,
+        resolvedEncoding: softwareEncoding,
+        options,
+        alpha: options.alpha === true,
+        cacheDir,
+        overwrite: options.overwrite,
+        reporter,
+        processedComposition,
+      });
+      await executeTwoPassEncoding({
+        twoPass,
+        passLogFile,
+        cacheDir: passTemp ? passTemp.path : cacheDir,
+        planExtension,
+        tempVideoPath,
+        outputPath,
+        createVideoSink: softwareSink,
+        runFrameProducer: runProducer,
+        reporter,
+      });
     }
-    const reason = err instanceof Error ? err.message : String(err);
-    if (options.strict === true || resolvedEncoding.profile === "final") {
-      throw createError(
-        ErrorCode.CC4002,
-        { details: reason },
-        { fixHint: "Hardware encoding failed. Rerun with `--hardware-acceleration off` to use software encoding.", cause: err },
-      );
-    }
-    reporter.reportDegradation(`Hardware encoder "${resolvedEncoding.backend}" failed (${reason}); retrying with software encoder`, {
-      code: ErrorCode.CC4002,
-      what: "hardware encoder fallback",
-      input: processedComposition.name,
-      instead: "retrying render from the start with software encoder",
-    });
-    const softwareEncoding: VideoEncoding = {
-      ...resolveVideoEncoding({
-        render: { codec: resolvedEncoding.codec, hardwareAcceleration: "off" } as never,
-        quality: resolvedEncoding.profile,
-      }),
-      pixFmt: resolvedEncoding.pixFmt,
-    };
-    const softwareSink = createVideoSinkFactory({
-      composition,
-      resolvedEncoding: softwareEncoding,
-      options,
-      alpha: options.alpha === true,
-      cacheDir,
-      overwrite: options.overwrite,
-      reporter,
-      processedComposition,
-    });
-    await executeTwoPassEncoding({
-      twoPass,
-      passLogFile,
-      cacheDir,
-      planExtension,
-      tempVideoPath,
-      outputPath,
-      createVideoSink: softwareSink,
-      runFrameProducer: runProducer,
-      reporter,
-    });
+  } finally {
+    if (passTemp) await passTemp.cleanup();
   }
 
   try {

@@ -1,0 +1,218 @@
+import { existsSync, readFileSync } from "node:fs";
+import { extname, isAbsolute, resolve } from "node:path";
+import { PDFDocument } from "pdf-lib";
+import { createAudioStreamMixer } from "../audio/mixer.js";
+import { prepareAudioTracks } from "../audio/prepare.js";
+import { createSilentBuffer } from "../audio/synth/index.js";
+import type { AudioBuffer } from "../audio/types.js";
+import { compositionConversion, compositionTotalFrames } from "../core/time/index.js";
+import type { AudioClip, Clip, Composition, SoundClip, TtsClip } from "../core/types/index.js";
+import { resolveAudioBuffer } from "../manifest/index.js";
+import { createMediaCache } from "../media/cache.js";
+import { isPathInside, resolveRealPathOrAncestor } from "../media/paths.js";
+import { appendVectorPage, compositionToVectorPdf } from "../pdf/vector.js";
+import { extractCompositionScene3d } from "../model-3d/export-scene-extract.js";
+import { exportSceneToGlb } from "../model-3d/exporters/glb.js";
+import type { PreviewServerContext } from "./server-types.js";
+import type { DevNode } from "./types.js";
+
+export type StudioGlbSerializer = (composition: Composition, node: DevNode) => Promise<Buffer | null>;
+
+let customGlbSerializer: StudioGlbSerializer | null = null;
+
+export function registerStudioGlbSerializer(serializer: StudioGlbSerializer | null): void {
+  customGlbSerializer = serializer;
+}
+
+export function sliceAudioBuffer(buffer: AudioBuffer, startSec?: number, durationSec?: number): AudioBuffer {
+  const start = startSec !== undefined && Number.isFinite(startSec) && startSec > 0
+    ? Math.min(buffer.length, Math.round(startSec * buffer.sampleRate))
+    : 0;
+  const maxAvail = Math.max(0, buffer.length - start);
+  const length = durationSec !== undefined && Number.isFinite(durationSec) && durationSec > 0
+    ? Math.min(maxAvail, Math.round(durationSec * buffer.sampleRate))
+    : maxAvail;
+  if (start === 0 && length === buffer.length) return buffer;
+  const data = new Float32Array(length * buffer.channels);
+  data.set(buffer.data.subarray(start * buffer.channels, (start + length) * buffer.channels));
+  return { sampleRate: buffer.sampleRate, channels: buffer.channels, length, data };
+}
+
+export async function resolveNodeAudioBuffer(context: PreviewServerContext, node: DevNode): Promise<AudioBuffer> {
+  if (node.kind === "audio" || node.manifestKind === "audio") {
+    return resolveAudioBuffer(context.projectSnapshot, node.id);
+  }
+  const comp = await context.resolveComposition(node);
+  const sampleRate = comp?.audio?.sampleRate ?? context.options.config.audio?.sampleRate ?? 48000;
+  const channels = (comp?.audio?.channels ?? context.options.config.audio?.channels ?? 2) as 1 | 2;
+  const rawDur = comp?.duration !== undefined ? Number(comp.duration) : comp?.contentDuration ?? 1;
+  const duration = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 1;
+
+  if (!comp) return createSilentBuffer(sampleRate, channels, 1);
+  const audioTracks = comp.rootTimeline.tracks.filter((t) => t.kind === "audio" && t.clips.length > 0);
+  if (audioTracks.length === 0) return createSilentBuffer(sampleRate, channels, duration);
+
+  const cache = createMediaCache(resolve(context.options.rootDir, context.options.config.cacheDir ?? ".cinecode/cache", "media"));
+  await cache.initialize();
+  const conversion = compositionConversion(comp);
+  const trackNames = audioTracks.map((t, i) => t.name ?? `audio-${i}`);
+  const prepared = [];
+  for (const track of audioTracks) {
+    const audioClips = track.clips as readonly (AudioClip | SoundClip | TtsClip)[];
+    prepared.push(...await prepareAudioTracks(audioClips, {
+      cache,
+      sampleRate,
+      channels,
+      duration,
+      trackMuted: track.muted,
+      conversion,
+      trackNames,
+    }));
+  }
+  if (prepared.length === 0) return createSilentBuffer(sampleRate, channels, duration);
+
+  const mixer = createAudioStreamMixer(prepared, {
+    sampleRate,
+    channels,
+    masterVolume: comp.audio?.masterVolume ?? 1,
+    duration,
+    sidechains: comp.audio?.sidechains,
+  });
+  const totalFrames = Math.max(1, Math.round(duration * sampleRate));
+  const data = new Float32Array(totalFrames * channels);
+  let cursor = 0;
+  mixer.streamBlocksSync((block, frames) => {
+    const count = Math.min(frames * channels, data.length - cursor);
+    if (count > 0) {
+      data.set(block.subarray(0, count), cursor);
+      cursor += count;
+    }
+  });
+  return { sampleRate, channels, length: totalFrames, data };
+}
+
+function collectClipsRecursive(clips: readonly Clip[], out: Clip[]): void {
+  for (const clip of clips) {
+    out.push(clip);
+    if (clip.type === "group") collectClipsRecursive(clip.children, out);
+  }
+}
+
+export async function buildNodeMeta(context: PreviewServerContext, node: DevNode): Promise<Record<string, unknown>> {
+  const comp = await context.resolveComposition(node);
+  if (!comp) {
+    return { node, composition: null, tracks: [], cameras: [], materials: [], lights: [], audioBuses: null };
+  }
+  const cameras: unknown[] = [];
+  const materials: unknown[] = [];
+  const lights: unknown[] = [];
+  const tracks = comp.rootTimeline.tracks.map((track, index) => {
+    const flatClips: Clip[] = [];
+    collectClipsRecursive(track.clips as readonly Clip[], flatClips);
+    for (const clip of flatClips) {
+      const rec = clip as unknown as Record<string, unknown>;
+      const clipLabel = typeof rec.name === "string" ? rec.name : clip.type;
+      if (rec.camera) cameras.push({ clip: clipLabel, camera: rec.camera });
+      if (rec.cameras) cameras.push({ clip: clipLabel, cameras: rec.cameras, defaultCameraId: rec.defaultCameraId });
+      if (rec.lighting) lights.push({ clip: clipLabel, lighting: rec.lighting });
+      if (Array.isArray(rec.materialOverrides)) materials.push(...rec.materialOverrides);
+    }
+    return {
+      index,
+      id: track.name ?? `track-${index}`,
+      name: track.name ?? `track-${index}`,
+      kind: track.kind ?? "visual",
+      muted: track.muted === true,
+      volume: track.volume,
+      opacity: track.opacity,
+      blend: track.blend,
+      clips: track.clips.map((c, clipIdx) => {
+        const rec = c as unknown as Record<string, unknown>;
+        const clipName = typeof rec.name === "string" ? rec.name : c.type;
+        return {
+          id: (typeof rec.id === "string" ? rec.id : undefined) ?? clipName ?? `${c.type}-${clipIdx}`,
+          name: clipName,
+          type: c.type,
+          start: c.start ?? 0,
+          duration: c.duration,
+          end: c.end,
+          effects: "effects" in c ? c.effects : undefined,
+        };
+      }),
+    };
+  });
+
+  return {
+    node,
+    composition: {
+      name: comp.name,
+      width: comp.width,
+      height: comp.height,
+      fps: comp.fps,
+      duration: comp.duration ?? comp.contentDuration ?? 0,
+      frames: Math.max(1, compositionTotalFrames(comp)),
+      background: comp.background,
+    },
+    tracks,
+    cameras,
+    materials,
+    lights,
+    audioBuses: {
+      sampleRate: comp.audio?.sampleRate ?? 48000,
+      channels: comp.audio?.channels ?? 2,
+      masterVolume: comp.audio?.masterVolume ?? 1,
+      placements: comp.audioPlacements ?? [],
+      sidechains: comp.audio?.sidechains ?? [],
+    },
+  };
+}
+
+export async function resolveNodeGlb(context: PreviewServerContext, node: DevNode): Promise<Buffer | null> {
+  const comp = await context.resolveComposition(node);
+  if (!comp) return null;
+  if (customGlbSerializer) {
+    const exported = await customGlbSerializer(comp, node);
+    if (exported) return exported;
+  }
+
+  const all: Clip[] = [];
+  for (const track of comp.rootTimeline.tracks) collectClipsRecursive(track.clips as readonly Clip[], all);
+  const threeDClips = all.filter((c) => c.type === "model3d" || c.type === "text3d" || c.type === "multiCamera");
+  if (threeDClips.length === 0 && node.kind !== "3d") return null;
+
+  const mediaRoot = resolve(context.options.rootDir, context.options.config.mediaDir ?? "./media");
+  const realRoot = resolveRealPathOrAncestor(context.options.rootDir);
+  for (const c of threeDClips) {
+    if ((c.type === "model3d" || c.type === "multiCamera") && extname(c.src).toLowerCase() === ".glb") {
+      const candidate = isAbsolute(c.src) ? c.src : resolve(mediaRoot, c.src);
+      const fromRoot = isAbsolute(c.src) ? candidate : resolve(context.options.rootDir, c.src);
+      const target = existsSync(candidate) ? candidate : fromRoot;
+      if (existsSync(target) && isPathInside(realRoot, resolveRealPathOrAncestor(target))) {
+        return readFileSync(target);
+      }
+    }
+  }
+
+  const scene = await extractCompositionScene3d(comp, context.options.rootDir, context.options.config.mediaDir ?? "./media");
+  return exportSceneToGlb(scene);
+}
+
+export async function renderNodePdfBuffer(context: PreviewServerContext, node: DevNode, frame: number): Promise<Buffer | null> {
+  const comp = await context.resolveComposition(node);
+  if (!comp) return null;
+  const vec = await compositionToVectorPdf(comp, frame, { width: comp.width, height: comp.height });
+  if (vec) return vec;
+  const doc = await PDFDocument.create();
+  try {
+    const preview = await context.producePreview(node, frame, { scale: 1, effectsMode: "full", format: "png", overrideComposition: context.overrideComposition });
+    const page = doc.addPage([preview.width ?? comp.width, preview.height ?? comp.height]);
+    const img = await doc.embedPng(preview.buffer);
+    page.drawImage(img, { x: 0, y: 0, width: page.getWidth(), height: page.getHeight() });
+    return Buffer.from(await doc.save());
+  // Note: handled: incomplete studio composition falls back to vector PDF layers
+  } catch {
+    await appendVectorPage(doc, comp, frame, { width: comp.width, height: comp.height });
+    return Buffer.from(await doc.save());
+  }
+}
+

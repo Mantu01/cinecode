@@ -10,6 +10,7 @@ import { resolveEditsPass } from "./passes/edits.js";
 import { resolveTimePass } from "./passes/time.js";
 import { resolveTransitionsPass } from "./passes/transitions.js";
 import type { AirDocument, AirLeafNode, AirNode, AirTimeValue } from "./schema.js";
+import { lowerAdvancedLeaf } from "./lower-advanced.js";
 
 export type AirCompilerPass = (air: AirDocument) => AirDocument;
 
@@ -92,16 +93,20 @@ function lowerLeaf(node: AirLeafNode, fps: number, compSize: { width: number; he
         ...(node.fontFamily ? { fontFamily: node.fontFamily } : {}),
         ...(node.color ? { fill: node.color } : {}),
         ...(node.textAlign ? { align: node.textAlign } : {}),
+        ...(node.lang ? { lang: node.lang } : {}),
+        ...(node.maxWidth !== undefined ? { maxWidth: node.maxWidth } : {}),
       });
-    case "shape":
+    case "shape": {
+      const isGradientFill = typeof node.fill === "object";
       return shape(node.shape, {
         ...common,
-        ...(typeof node.width === "number" ? { width: node.width } : {}),
-        ...(typeof node.height === "number" ? { height: node.height } : {}),
+        ...(typeof node.width === "number" ? { width: node.width } : isGradientFill ? { width: compSize.width } : {}),
+        ...(typeof node.height === "number" ? { height: node.height } : isGradientFill ? { height: compSize.height } : {}),
         ...(node.radius !== undefined ? { radius: node.radius } : {}),
         ...(node.fill ? { fill: node.fill } : {}),
         ...(node.stroke ? { stroke: { color: node.stroke, width: node.strokeWidth ?? 1 } } : {}),
       });
+    }
     case "image":
       return image(node.src, {
         ...common,
@@ -146,8 +151,11 @@ function lowerLeaf(node: AirLeafNode, fps: number, compSize: { width: number; he
         ...(fadeOutVal !== undefined ? { fadeOut: resolveSeconds(fadeOutVal, fps, 0) } : {}),
       });
     }
-    case "subtitle":
-      throw createError(ErrorCode.CC1305, { pointer: "/", reason: "subtitle leaf lowering not yet supported" });
+    default: {
+      const advanced = lowerAdvancedLeaf(node, common, { start, duration });
+      if (advanced) return advanced;
+      throw createError(ErrorCode.CC1305, { pointer: "/", reason: `unsupported AIR node type "${(node as { type: string }).type}"` });
+    }
   }
 }
 

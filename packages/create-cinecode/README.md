@@ -28,8 +28,8 @@ The generated project pins the framework on a registry range and ships a starter
 
 ## Documentation
 
-- [Documentation Hub](../../docs/README.md)
-- [Architecture Rules & Contracts](../../docs/rules.md)
+- [Documentation Portal](https://github.com/Mantu01/cinecode/tree/main/docs)
+- Run `npx cinecode explain --list` inside a scaffolded project for offline package documentation.
 
 ## License
 

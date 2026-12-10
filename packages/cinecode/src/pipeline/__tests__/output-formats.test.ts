@@ -13,11 +13,14 @@ import {
   ALPHA_FORMATS,
   OUTPUT_FORMATS,
   OUTPUT_PLANS,
+  STILL_FORMATS,
   resolveOutputPlan,
   type RenderFormat,
 } from "../../core/output-plan.js";
 import { encodeAnimatedGif } from "../../encoder/outputs.js";
+import { encodeWavBuffer } from "../../audio/muxer.js";
 import { assertFormatFlags } from "../../cli/pipeline/render-run.js";
+import { parse as parseSvg } from "svg-parser";
 
 const WIDTH = 64;
 const HEIGHT = 48;
@@ -59,7 +62,9 @@ interface RenderInput {
 
 async function render(input: RenderInput, dir: string): Promise<{ outputPath: string; result: Awaited<ReturnType<typeof renderVideo>> }> {
   const frames = input.frames ?? FRAMES;
-  const outputPath = join(dir, `out.${input.format}`);
+  const outputPath = input.format === "png-sequence"
+    ? join(dir, "out-png-sequence")
+    : join(dir, `out.${input.format}`);
   const options: RenderOptions = {
     composition: input.comp ?? composition("formats", frames / FPS),
     outputPath,
@@ -159,7 +164,19 @@ test("one table defines every format and rejects impossible requests", () => {
     assert.ok(plan.alpha || plan.alphaPixFmt === undefined, format);
     if (plan.strategy === "stream") assert.ok(plan.muxer, format);
   }
-  assert.deepEqual([...ALPHA_FORMATS].sort(), ["apng", "png", "prores-alpha", "webm-alpha", "webp"].sort());
+  assert.deepEqual(
+    [...ALPHA_FORMATS].sort(),
+    ["apng", "avif", "png", "png-sequence", "prores-alpha", "svg", "webm-alpha", "webp"].sort(),
+  );
+  assert.ok(STILL_FORMATS.includes("png"));
+  assert.ok(STILL_FORMATS.includes("svg"));
+  assert.ok(STILL_FORMATS.includes("avif"));
+  assert.equal(OUTPUT_PLANS.png.strategy, "still");
+  assert.equal(OUTPUT_PLANS["png-sequence"].strategy, "sequence");
+  assert.equal(OUTPUT_PLANS.wav.strategy, "audio");
+  assert.equal(OUTPUT_PLANS.mp3.strategy, "audio");
+  assert.equal(OUTPUT_PLANS.flac.strategy, "audio");
+  assert.equal(OUTPUT_PLANS.html.strategy, "story");
 
   assert.throws(() => resolveOutputPlan({ format: "mp4", alpha: true }), (error: { code?: string }) => error.code === "CC1008");
   assert.throws(() => resolveOutputPlan({ format: "gif", codec: "h264" }), (error: { code?: string }) => error.code === "CC1008");
@@ -208,14 +225,19 @@ test("gif and apng carry the planned frame count and stay decodable", async (t) 
   });
 });
 
-test("png sequence is a directory of zero-based indexed frames", async () => {
+test("png-sequence is a directory of zero-based indexed frames while png is a single still file", async () => {
   await withTemp(async (dir) => {
-    const { outputPath, result } = await render({ format: "png" }, dir);
-    const files = (await readdir(outputPath)).sort();
+    const seq = await render({ format: "png-sequence" }, dir);
+    const files = (await readdir(seq.outputPath)).sort();
     assert.deepEqual(files, ["frame-00000.png", "frame-00001.png", "frame-00002.png", "frame-00003.png"]);
-    assert.equal(result.frames, FRAMES);
-    const first = await readFile(join(outputPath, "frame-00000.png"));
+    assert.equal(seq.result.frames, FRAMES);
+    const first = await readFile(join(seq.outputPath, "frame-00000.png"));
     assert.ok(magic(first, [0x89, 0x50, 0x4e, 0x47]));
+
+    const stillPng = await render({ format: "png", frames: 1 }, dir);
+    const singleBuf = await readFile(stillPng.outputPath);
+    assert.ok(magic(singleBuf, [0x89, 0x50, 0x4e, 0x47]));
+    assert.equal(stillPng.result.frames, 1);
   });
 });
 
@@ -236,14 +258,24 @@ test("pdf output is one page per frame with document metadata and real duration"
 });
 
 test("still formats write their planned extension, not a video container", async (t) => {
-  if (!requireFfmpeg(t)) return;
   await withTemp(async (dir) => {
+    const pngRes = await render({ format: "png", frames: 1 }, dir);
+    assert.ok(magic(await readFile(pngRes.outputPath), [0x89, 0x50, 0x4e, 0x47]), "png");
+    assert.equal(pngRes.result.frames, 1, "png");
+
+    const svgRes = await render({ format: "svg", frames: 1 }, dir);
+    const svgXml = await readFile(svgRes.outputPath, "utf8");
+    assert.match(svgXml, /<svg\b/);
+    assert.ok((parseSvg(svgXml)?.children?.length ?? 0) > 0, "svg AST");
+    assert.equal(svgRes.result.frames, 1, "svg");
+
+    if (!requireFfmpeg(t)) return;
     const checks: Record<string, number[]> = {
       jpg: [0xff, 0xd8, 0xff],
       webp: [0x52, 0x49, 0x46, 0x46],
     };
     for (const [format, prefix] of Object.entries(checks)) {
-      const { outputPath, result } = await render({ format: format as RenderFormat }, dir);
+      const { outputPath, result } = await render({ format: format as RenderFormat, frames: 1 }, dir);
       const buffer = await readFile(outputPath);
       assert.ok(magic(buffer, prefix), format);
       assert.equal(result.frames, 1, format);
@@ -257,13 +289,14 @@ test("alpha survives to a decoded frame for every alpha format", async (t) => {
   await withTemp(async (dir) => {
     const cases = [
       { format: "png" as const, decoder: undefined },
+      { format: "png-sequence" as const, decoder: undefined },
       { format: "apng" as const, decoder: undefined },
       { format: "prores-alpha" as const, decoder: undefined },
       { format: "webm-alpha" as const, decoder: "libvpx-vp9" },
     ];
     for (const { format, decoder } of cases) {
       const { outputPath } = await render({ format }, dir);
-      const file = format === "png" ? join(outputPath, "frame-00000.png") : outputPath;
+      const file = format === "png-sequence" ? join(outputPath, "frame-00000.png") : outputPath;
       const range = await alphaRange(file, dir, decoder);
       assert.ok(range.transparent, `${format} should keep transparent pixels`);
       assert.ok(range.opaque, `${format} should keep an opaque clip`);
@@ -323,6 +356,13 @@ test("gif flags reach the encoder", async (t) => {
     assert.notDeepEqual(await readFile(none), await readFile(floyd));
     assert.notDeepEqual(await readFile(low), await readFile(high));
   });
+});
+
+test("wav encoding writes a valid PCM RIFF header", () => {
+  const wav = encodeWavBuffer({ sampleRate: 48000, channels: 2, length: 480, data: new Float32Array(960) });
+  assert.equal(wav.subarray(0, 4).toString("ascii"), "RIFF");
+  assert.equal(wav.subarray(8, 12).toString("ascii"), "WAVE");
+  assert.equal(wav.length, 44 + 960 * 4);
 });
 
 function noiseFrames(count: number, size: number): Buffer[] {

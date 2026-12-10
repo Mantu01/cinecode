@@ -67,7 +67,7 @@ function levenshtein(a: string, b: string): number {
 
 const KNOWN_CONFIG_KEYS: readonly string[] = [
   "$schema", "extends", "schemaVersion",
-  "project", "project.entry", "project.sourceDir", "project.mediaDir", "project.outputDir", "project.cacheDir",
+  "project", "project.entry", "project.sourceDir", "project.mediaDir", "project.outputDir", "project.cacheDir", "project.unsafeAllowExternalPaths",
   "video", "video.width", "video.height", "video.fps", "video.defaultDuration", "video.background", "video.lang",
   "images", "images.defaultFormat", "images.quality", "images.scaleFactor",
   "dev", "dev.port", "dev.host", "dev.open", "dev.hmr",
@@ -75,12 +75,12 @@ const KNOWN_CONFIG_KEYS: readonly string[] = [
   "render.preset", "render.hardwareAcceleration", "render.content", "render.concurrency", "render.chunkSize", "render.memoryBudget", "render.memoryBudgetMb",
   "render.overwrite", "render.alpha", "render.twoPass", "render.platformPreset", "render.bitrate", "render.colorManagement",
   "render.audioCodec", "render.audioBitrate", "render.gifQuality", "render.gifDither", "render.gifMaxFrames",
-  "render.seed", "render.effects", "render.noEffects", "render.strictFonts",
+  "render.seed", "render.effects", "render.noEffects", "render.strictFonts", "render.useSystemFonts",
   "audio", "audio.sampleRate", "audio.channels", "audio.masterVolume",
-  "binaries", "binaries.ffmpegPath", "binaries.ffprobePath",
+  "binaries", "binaries.ffmpegPath", "binaries.ffprobePath", "binaries.allowSystemBinaries", "binaries.strictIsolation",
   "mediaLimits", "mediaLimits.maxImagePixels", "mediaLimits.maxSvgBytes", "mediaLimits.maxSvgNodes", "mediaLimits.decodeTimeoutMs",
   "allowCoLocatedMedia", "allowNetwork", "cloudMedia", "fonts", "concurrency", "overwrite", "gitignore",
-  "plugins", "pluginAllowlist", "pluginPrecedence", "autoDiscoverPlugins", "ignorePatterns",
+  "plugins", "pluginAllowlist", "pluginPrecedence", "autoDiscoverPlugins", "ignorePatterns", "agentRules",
   "entry", "sourceDir", "mediaDir", "outputDir", "cacheDir", "width", "height", "fps", "background", "duration", "defaultDuration",
 ];
 

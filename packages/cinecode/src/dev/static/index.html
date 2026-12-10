@@ -3,30 +3,41 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Cinecode Preview</title>
-<link rel="stylesheet" href="/assets/viewer.css" nonce="{{NONCE}}" />
+<title>Cinecode Creative Studio</title>
+<link rel="stylesheet" href="/assets/styles.css" nonce="{{NONCE}}" />
 </head>
 <body>
-<header id="app-header">
-  <div class="logo"><b>CINECODE</b> <span id="mode-label">preview</span></div>
-  <div id="status">
-    <span id="dot"></span>
-    <span id="statusText">connecting…</span>
-    <button id="retry" type="button" hidden>Retry</button>
-  </div>
-</header>
-<main id="app-main">
-  <aside id="list" aria-label="Project assets"></aside>
-  <section id="stage" aria-label="Preview viewport">
-    <div id="empty-state" class="empty">Select an asset</div>
-    <img id="frame" alt="" hidden />
-    <div id="view-controls">
-      <button id="fitView" type="button" title="Fit">Fit</button>
-      <button id="resetView" type="button" title="Reset (R)">Reset</button>
+<header id="studio-chrome"></header>
+<div id="error-banner" class="error-banner" hidden>
+  <span id="error-banner-text"></span>
+  <button id="error-dismiss" type="button">Dismiss</button>
+</div>
+<main id="studio-main">
+  <aside id="studio-sidebar" aria-label="Project and Scene Outliner">
+    <div class="pane-title">Targets</div>
+    <div id="node-list" class="node-list"></div>
+    <section id="outliner-section" hidden>
+      <div class="pane-title">Scene Outliner</div>
+      <div id="outliner-tree" class="outliner-tree"></div>
+    </section>
+  </aside>
+  <section id="studio-viewport" aria-label="Studio Viewport">
+    <div id="viewport-toolbar" class="viewport-toolbar"></div>
+    <div id="viewport-stage" class="viewport-stage">
+      <div id="empty-state" class="empty">Select a target to preview</div>
+      <img id="frame" alt="Cinecode frame output" hidden />
+      <canvas id="gl-canvas" hidden></canvas>
+      <canvas id="loupe-canvas" hidden></canvas>
+      <div id="subtitle-overlay" class="subtitle-overlay" hidden></div>
+      <div id="hud-readout" class="hud-readout" hidden></div>
+      <aside id="diagnostics-drawer" class="diagnostics-drawer" hidden></aside>
     </div>
-    <div id="view-help">Wheel: zoom &nbsp;|&nbsp; Drag: orbit 3D &nbsp;|&nbsp; R: reset</div>
+    <section id="mode-subpanel" class="mode-subpanel" hidden></section>
   </section>
+  <aside id="studio-inspector" aria-label="Property Inspector"></aside>
 </main>
-<script src="/assets/viewer.js" nonce="{{NONCE}}" type="module"></script>
+<footer id="studio-dock" class="studio-dock"></footer>
+<div id="modal-root" class="modal-backdrop" hidden></div>
+<script src="/assets/studio-shell.js" nonce="{{NONCE}}" type="module"></script>
 </body>
 </html>

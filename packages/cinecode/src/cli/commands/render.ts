@@ -9,7 +9,13 @@ import { isCancellation } from "../shared/exit-codes.js";
 import { runReport } from "../output/run-report.js";
 import { orchestrateRender, type RenderCliOptions, type RenderTargetItem } from "../pipeline/render-run.js";
 
-export async function renderCommand(options: RenderCliOptions): Promise<void> {
+export async function renderCommand(rawOptions: RenderCliOptions): Promise<void> {
+  const aliasBag = rawOptions as RenderCliOptions & { time?: string; rangeFlag?: string };
+  const options: RenderCliOptions = {
+    ...rawOptions,
+    from: rawOptions.from ?? aliasBag.time,
+    range: rawOptions.range ?? aliasBag.rangeFlag,
+  };
   if (options.resume && (options.noCache || options.cache === false)) {
     throw new UsageError("--resume requires the frame cache. Remove --no-cache or use --fresh.");
   }

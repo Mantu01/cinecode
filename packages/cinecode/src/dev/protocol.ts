@@ -1,6 +1,20 @@
+import {
+  CLIENT_SCHEMAS,
+  DEV_STUDIO_ALLOWLIST,
+  FORBIDDEN_CLIENT_TYPES,
+  matchesFieldKind,
+  MODE_ALLOWLISTS,
+  READ_ONLY_ALLOWLIST,
+  SERVER_REQUIRED,
+  type ClientMessage,
+  type ClientMessageType,
+  type ServerMessageType,
+} from "./protocol-schemas.js";
+
+export * from "./protocol-schemas.js";
+
 // Versioned preview protocol definitions and binary frame transport
 export const PROTOCOL_VERSION = 1;
-
 export const PROTOCOL_ERROR = "CC1014";
 export const PROTOCOL_READ_ONLY = "CC1014";
 
@@ -10,6 +24,17 @@ export const FRAME_HEADER_SIZE = 20;
 export const FRAME_FORMAT_PNG = 0x01;
 export const FRAME_FORMAT_JPEG = 0x02;
 export const FRAME_FORMAT_RAW = 0x03;
+export const FRAME_FORMAT_WEBP = 0x04;
+
+export const FRAME_PASS_FINAL = 0x00;
+export const FRAME_PASS_DRAFT = 0x01;
+
+export type FramePass = "draft" | "final";
+
+export interface EncodeFrameOptions {
+  readonly pass?: FramePass;
+  readonly requestSeq?: number;
+}
 
 export interface DecodedFrame {
   readonly magic: string;
@@ -17,6 +42,8 @@ export interface DecodedFrame {
   readonly width: number;
   readonly height: number;
   readonly format: number;
+  readonly pass: FramePass;
+  readonly requestSeqLo: number;
   readonly payload: Buffer;
 }
 
@@ -26,6 +53,7 @@ export function encodeFrameBinary(
   height: number,
   format: number,
   payload: Buffer,
+  options: EncodeFrameOptions = {},
 ): Buffer {
   const header = Buffer.alloc(FRAME_HEADER_SIZE);
   header.set(FRAME_MAGIC, 0);
@@ -33,6 +61,8 @@ export function encodeFrameBinary(
   header.writeUInt32BE(width, 8);
   header.writeUInt32BE(height, 12);
   header.writeUInt8(format, 16);
+  header.writeUInt8(options.pass === "draft" ? FRAME_PASS_DRAFT : FRAME_PASS_FINAL, 17);
+  header.writeUInt16BE((options.requestSeq ?? 0) & 0xffff, 18);
   return Buffer.concat([header, payload]);
 }
 
@@ -48,88 +78,20 @@ export function decodeFrameBinary(buffer: Buffer): DecodedFrame {
   const width = buffer.readUInt32BE(8);
   const height = buffer.readUInt32BE(12);
   const format = buffer.readUInt8(16);
+  const pass: FramePass = buffer.readUInt8(17) === FRAME_PASS_DRAFT ? "draft" : "final";
+  const requestSeqLo = buffer.readUInt16BE(18);
   const payload = buffer.subarray(FRAME_HEADER_SIZE);
-  return { magic, frameIndex, width, height, format, payload };
+  return { magic, frameIndex, width, height, format, pass, requestSeqLo, payload };
 }
-
-// Read-only allowlist: selection, view zoom/reset, camera orbit/zoom, read-only queries
-export const READ_ONLY_ALLOWLIST = [
-  "hello",
-  "ping",
-  "status:request",
-  "select",
-  "view:set",
-  "view:reset",
-  "camera:orbit",
-  "camera:zoom",
-  "ir/get",
-  "frame/request",
-] as const;
-
-export const DEV_ALLOWLIST = [
-  ...READ_ONLY_ALLOWLIST,
-  "ir/patch",
-  "ir/save",
-] as const;
-
-export type ClientMessageType = (typeof DEV_ALLOWLIST)[number];
-
-export const MODE_ALLOWLISTS: Readonly<Record<"dev" | "preview", readonly ClientMessageType[]>> = {
-  dev: DEV_ALLOWLIST,
-  preview: READ_ONLY_ALLOWLIST,
-};
-
-export const FORBIDDEN_CLIENT_TYPES = [
-  "play",
-  "pause",
-  "seek",
-  "preview:frame",
-  "preview:layers",
-  "layer:update",
-  "layer:reorder",
-  "clip:update",
-  "camera:pan",
-  "view:state",
-] as const;
-
-export interface ClientMessage {
-  readonly type: ClientMessageType;
-  readonly [field: string]: unknown;
-}
-
-type FieldKind = "string" | "number" | "array";
-
-interface MessageSchema {
-  readonly required: Readonly<Record<string, FieldKind>>;
-  readonly optional?: Readonly<Record<string, FieldKind>>;
-}
-
-const CLIENT_SCHEMAS: Readonly<Record<ClientMessageType, MessageSchema>> = {
-  hello: { required: {}, optional: { version: "number" } },
-  ping: { required: {}, optional: { timestamp: "number" } },
-  "status:request": { required: {} },
-  select: { required: { node: "string" } },
-  "view:set": { required: { zoom: "number" } },
-  "view:reset": { required: {} },
-  "camera:orbit": { required: { theta: "number", phi: "number" } },
-  "camera:zoom": { required: { zoom: "number" } },
-  "ir/get": { required: {} },
-  "ir/patch": { required: { patch: "array" } },
-  "ir/save": { required: {}, optional: { path: "string", token: "string" } },
-  "frame/request": { required: { frame: "number" }, optional: { scale: "number" } },
-};
 
 export type ClientMessageResult =
   | { readonly ok: true; readonly message: ClientMessage }
   | { readonly ok: false; readonly code: string; readonly type: string; readonly message: string };
 
-function matchesKind(value: unknown, kind: FieldKind): boolean {
-  if (kind === "string") return typeof value === "string" && value.length > 0;
-  if (kind === "array") return Array.isArray(value);
-  return typeof value === "number" && Number.isFinite(value);
-}
-
-export function parseClientMessage(value: unknown): ClientMessageResult {
+export function parseClientMessage(
+  value: unknown,
+  mode: "dev" | "preview" = "preview",
+): ClientMessageResult {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return { ok: false, code: PROTOCOL_ERROR, type: "", message: "Malformed payload: expected a JSON object." };
   }
@@ -138,17 +100,31 @@ export function parseClientMessage(value: unknown): ClientMessageResult {
   if (typeof type !== "string" || type.length === 0) {
     return { ok: false, code: PROTOCOL_ERROR, type: "", message: "Malformed payload: missing message type." };
   }
-  if ((FORBIDDEN_CLIENT_TYPES as readonly string[]).includes(type)) {
-    return {
-      ok: false,
-      code: PROTOCOL_READ_ONLY,
-      type,
-      message: `Read-only preview rejects '${type}': transport, scrubbing, and layer changes are forbidden.`,
-    };
+
+  const allowlist = MODE_ALLOWLISTS[mode];
+  if (mode === "preview") {
+    if ((FORBIDDEN_CLIENT_TYPES as readonly string[]).includes(type) ||
+      (!(READ_ONLY_ALLOWLIST as readonly string[]).includes(type) && (DEV_STUDIO_ALLOWLIST as readonly string[]).includes(type))) {
+      return {
+        ok: false,
+        code: PROTOCOL_READ_ONLY,
+        type,
+        message: `Read-only preview rejects '${type}': transport, scrubbing, and layer changes are forbidden.`,
+      };
+    }
   }
-  if (!(DEV_ALLOWLIST as readonly string[]).includes(type)) {
+  if (!(allowlist as readonly string[]).includes(type)) {
+    if ((FORBIDDEN_CLIENT_TYPES as readonly string[]).includes(type)) {
+      return {
+        ok: false,
+        code: PROTOCOL_ERROR,
+        type,
+        message: `Unsupported client message type '${type}'.`,
+      };
+    }
     return { ok: false, code: PROTOCOL_ERROR, type, message: `Unknown message type '${type}'.` };
   }
+
   const messageType = type as ClientMessageType;
   const schema = CLIENT_SCHEMAS[messageType];
   const allowed = new Set(["type", ...Object.keys(schema.required), ...Object.keys(schema.optional ?? {})]);
@@ -158,12 +134,12 @@ export function parseClientMessage(value: unknown): ClientMessageResult {
     }
   }
   for (const [field, kind] of Object.entries(schema.required)) {
-    if (!matchesKind(record[field], kind)) {
+    if (!matchesFieldKind(record[field], kind)) {
       return { ok: false, code: PROTOCOL_ERROR, type, message: `Malformed payload: '${field}' must be a finite ${kind}.` };
     }
   }
   for (const [field, kind] of Object.entries(schema.optional ?? {})) {
-    if (record[field] !== undefined && !matchesKind(record[field], kind)) {
+    if (record[field] !== undefined && !matchesFieldKind(record[field], kind)) {
       return { ok: false, code: PROTOCOL_ERROR, type, message: `Malformed payload: '${field}' must be a finite ${kind}.` };
     }
   }
@@ -172,24 +148,10 @@ export function parseClientMessage(value: unknown): ClientMessageResult {
 
 export interface PreviewCameraWire {
   readonly orbit?: { readonly theta: number; readonly phi: number };
+  readonly pan?: { readonly x: number; readonly y: number };
   readonly zoom?: number;
+  readonly presetId?: string;
 }
-
-export type ServerMessageType =
-  | "welcome"
-  | "validation"
-  | "progress"
-  | "error"
-  | "pong"
-  | "status"
-  | "frame"
-  | "preview:unavailable"
-  | "view:ack"
-  | "update"
-  | "warning"
-  | "ir:state"
-  | "ir:patched"
-  | "ir:saved";
 
 export interface ServerStatusMessage {
   readonly type: "status";
@@ -198,6 +160,10 @@ export interface ServerStatusMessage {
   readonly cachedFrames: number;
   readonly scale: number;
   readonly reducedEffects: boolean;
+  readonly effectsMode?: "auto" | "full" | "fast" | "off";
+  readonly playing?: boolean;
+  readonly fps?: number;
+  readonly loop?: boolean;
 }
 
 export interface ServerFrameMessage {
@@ -211,6 +177,11 @@ export interface ServerFrameMessage {
   readonly width: number;
   readonly height: number;
   readonly cached: boolean;
+  readonly pass?: FramePass;
+  readonly requestSeq?: number;
+  readonly effectsMode?: "auto" | "full" | "fast" | "off";
+  readonly format?: "png" | "jpeg" | "webp" | "raw";
+  readonly renderTimeMs?: number;
 }
 
 export interface ServerUnavailableMessage {
@@ -221,23 +192,6 @@ export interface ServerUnavailableMessage {
   readonly reason: string;
   readonly metadata?: Readonly<Record<string, unknown>>;
 }
-
-const SERVER_REQUIRED: Readonly<Record<ServerMessageType, readonly string[]>> = {
-  welcome: ["version", "nodes"],
-  validation: ["version", "report"],
-  progress: ["current", "total"],
-  error: ["message"],
-  pong: ["version", "timestamp"],
-  status: ["version", "ready", "cachedFrames", "scale", "reducedEffects"],
-  frame: ["version", "node", "frame", "generation", "camera", "scale", "width", "height", "cached"],
-  "preview:unavailable": ["version", "node", "kind", "reason"],
-  "view:ack": ["version", "state"],
-  update: ["node", "url", "at"],
-  warning: ["message"],
-  "ir:state": ["version", "hash"],
-  "ir:patched": ["version", "hash"],
-  "ir:saved": ["version", "path"],
-};
 
 export function validateServerMessage(value: unknown): string[] {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return ["server message must be an object"];

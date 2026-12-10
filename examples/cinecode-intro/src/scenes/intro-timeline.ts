@@ -1,16 +1,12 @@
 import {
   adjustment,
-  audio,
-  audioTrack,
+  canvasClip,
   composition,
   particleClip,
-  solid,
   timeline,
   track,
 } from "cinecode/core";
 import { PALETTE, VIDEO_DURATION, VIDEO_FPS, VIDEO_HEIGHT, VIDEO_WIDTH } from "./palette.ts";
-
-const TRANSPARENT_LAYER = "rgba(0, 0, 0, 0.004)";
 
 export default composition({
   name: "Cinecode Studio Intro",
@@ -32,17 +28,15 @@ export default composition({
   ],
   rootTimeline: timeline([
     track("Background Atmosphere", [
-      solid(PALETTE.bg, {
+      canvasClip({
         name: "bg-aurora-base",
+        module: "./src/scenes/canvas-acts.ts",
+        exportName: "drawAurora",
+        width: VIDEO_WIDTH,
+        height: VIDEO_HEIGHT,
         start: 0,
         duration: VIDEO_DURATION,
-        effects: [
-          {
-            name: "studio-aurora",
-            enabled: true,
-            params: { intensity: 1.0 },
-          },
-        ],
+        params: { intensity: 1.0 },
       }),
     ]),
     track(
@@ -75,79 +69,109 @@ export default composition({
       { opacity: 0.48 },
     ),
     track("Editorial Acts", [
-      solid(TRANSPARENT_LAYER, {
+      canvasClip({
         name: "act-1-cold-open",
+        module: "./src/scenes/canvas-acts.ts",
+        exportName: "drawColdOpen",
+        width: VIDEO_WIDTH,
+        height: VIDEO_HEIGHT,
         start: 0,
         duration: 8,
-        effects: [{ name: "studio-cold-open", enabled: true, params: {} }],
       }),
-      solid(TRANSPARENT_LAYER, {
+      canvasClip({
         name: "act-2-hero-reveal",
+        module: "./src/scenes/canvas-acts.ts",
+        exportName: "drawHeroReveal",
+        width: VIDEO_WIDTH,
+        height: VIDEO_HEIGHT,
         start: 8,
         duration: 8,
-        effects: [{ name: "studio-hero-reveal", enabled: true, params: {} }],
         transitionOut: { name: "slide", duration: 0.45, params: { direction: "left" } },
       }),
-      solid(TRANSPARENT_LAYER, {
+      canvasClip({
         name: "act-3-code-cinema",
+        module: "./src/scenes/canvas-acts.ts",
+        exportName: "drawCodeCinema",
+        width: VIDEO_WIDTH,
+        height: VIDEO_HEIGHT,
         start: 16,
         duration: 10,
-        effects: [{ name: "studio-code-cinema", enabled: true, params: {} }],
         transitionIn: { name: "slide", duration: 0.45, params: { direction: "left" } },
         transitionOut: { name: "zoom", duration: 0.4 },
       }),
-      solid(TRANSPARENT_LAYER, {
+      canvasClip({
         name: "act-4a-procedural",
+        module: "./src/scenes/canvas-acts.ts",
+        exportName: "drawProceduralWave",
+        width: VIDEO_WIDTH,
+        height: VIDEO_HEIGHT,
         start: 26,
         duration: 4,
-        effects: [{ name: "studio-procedural-wave", enabled: true, params: {} }],
         transitionIn: { name: "zoom", duration: 0.4 },
         transitionOut: { name: "iris-open", duration: 0.4 },
       }),
-      solid(TRANSPARENT_LAYER, {
+      canvasClip({
         name: "act-4b-geometry-3d",
+        module: "./src/scenes/canvas-acts.ts",
+        exportName: "draw3dShowcase",
+        width: VIDEO_WIDTH,
+        height: VIDEO_HEIGHT,
         start: 30,
         duration: 4,
-        effects: [{ name: "studio-3d-showcase", enabled: true, params: {} }],
         transitionIn: { name: "iris-open", duration: 0.4 },
         transitionOut: { name: "wipe-diagonal", duration: 0.4 },
       }),
-      solid(TRANSPARENT_LAYER, {
+      canvasClip({
         name: "act-4c-dataviz",
+        module: "./src/scenes/canvas-acts.ts",
+        exportName: "drawDatavizShowcase",
+        width: VIDEO_WIDTH,
+        height: VIDEO_HEIGHT,
         start: 34,
         duration: 4,
-        effects: [{ name: "studio-dataviz-showcase", enabled: true, params: {} }],
         transitionIn: { name: "wipe-diagonal", duration: 0.4 },
         transitionOut: { name: "crossfade", duration: 0.45 },
       }),
-      solid(TRANSPARENT_LAYER, {
+      canvasClip({
         name: "act-5-audio-engine",
+        module: "./src/scenes/canvas-acts.ts",
+        exportName: "drawAudioSpectrum",
+        width: VIDEO_WIDTH,
+        height: VIDEO_HEIGHT,
         start: 38,
         duration: 10,
-        effects: [{ name: "studio-audio-spectrum", enabled: true, params: {} }],
         transitionIn: { name: "crossfade", duration: 0.45 },
         transitionOut: { name: "slide", duration: 0.45, params: { direction: "up" } },
       }),
-      solid(TRANSPARENT_LAYER, {
+      canvasClip({
         name: "act-6a-cli-finale",
+        module: "./src/scenes/canvas-acts.ts",
+        exportName: "drawTerminalFinale",
+        width: VIDEO_WIDTH,
+        height: VIDEO_HEIGHT,
         start: 48,
         duration: 6,
-        effects: [{ name: "studio-terminal-finale", enabled: true, params: {} }],
         transitionIn: { name: "slide", duration: 0.45, params: { direction: "up" } },
       }),
-      solid(TRANSPARENT_LAYER, {
+      canvasClip({
         name: "act-6b-brand-lockup",
+        module: "./src/scenes/canvas-acts.ts",
+        exportName: "drawBrandLockup",
+        width: VIDEO_WIDTH,
+        height: VIDEO_HEIGHT,
         start: 54,
         duration: 6,
-        effects: [{ name: "studio-brand-lockup", enabled: true, params: {} }],
       }),
     ]),
     track("HUD Overlay", [
-      solid(TRANSPARENT_LAYER, {
+      canvasClip({
         name: "studio-hud-clip",
+        module: "./src/scenes/canvas-acts.ts",
+        exportName: "drawHud",
+        width: VIDEO_WIDTH,
+        height: VIDEO_HEIGHT,
         start: 8,
         duration: 46,
-        effects: [{ name: "studio-hud", enabled: true, params: {} }],
       }),
     ]),
     track("Optical Impact Bursts", [
@@ -212,22 +236,6 @@ export default composition({
             params: { intensity: 3.8, power: 1.5 },
           },
         ],
-      }),
-    ]),
-    audioTrack("Master Music Stem", [
-      audio("./media/music-bed.wav", {
-        name: "music-bed-stem",
-        start: 0,
-        duration: VIDEO_DURATION,
-        volume: 1.0,
-      }),
-    ]),
-    audioTrack("Master SFX Stem", [
-      audio("./media/sfx-hits.wav", {
-        name: "sfx-hits-stem",
-        start: 0,
-        duration: VIDEO_DURATION,
-        volume: 1.0,
       }),
     ]),
   ]),

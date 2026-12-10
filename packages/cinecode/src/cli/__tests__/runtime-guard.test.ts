@@ -7,21 +7,31 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
-const cli = path.resolve(process.cwd(), "packages/cinecode/dist/esm/cli/main.js").replace(/^\\\\/, "").replace(/^\\.\\./, process.cwd());
-const cliUsed = cli;
-if (!cliUsed.startsWith(process.cwd())) throw new Error(`runtime-guard test CLI path is not under cwd: ${cliUsed}`);
-if (!import.meta.dirname) throw new Error(`runtime-guard test must import from a real file url; run from scripts/test.mjs`);
-if (!(await import("node:os")).platform().startsWith("win")) throw new Error(`runtime-guard test only runs on Windows in this tree; guard is wired but not validated elsewhere yet`);
-if (!(await import("node:fs")).existsSync(cliUsed)) throw new Error(`runtime-guard test CLI missing: ${path.relative(process.cwd(), cliUsed)}; run build first`);
-if (!(await import("node:fs")).existsSync(cliUsed.replace(/^\\\\/, ""))) throw new Error(`runtime-guard test CLI missing normalized: ${path.relative(process.cwd(), cliUsed.replace(/^\\\\/, ""))}; run build first`);
-if (!(await import("node:fs")).existsSync(cliUsed.replace(/^\\\\/, "").replace(/^\\.\\./, process.cwd()))) throw new Error(`runtime-guard test CLI missing relative fixed: ${path.relative(process.cwd(), cliUsed.replace(/^\\\\/, "").replace(/^\\.\\./, process.cwd()))}; run build first`);
+const pkgRoot = path.resolve(import.meta.dirname, "../../..");
+const cliUsed = path.join(pkgRoot, "dist/esm/cli/main.js");
+if (!(await import("node:fs")).existsSync(cliUsed)) {
+  throw new Error(`runtime-guard test CLI missing: ${path.relative(pkgRoot, cliUsed)}; run build first`);
+}
 {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevOverride = process.env.CINECODE_TEST_NODE_VERSION;
   process.env.NODE_ENV = "test";
   process.env.CINECODE_TEST_NODE_VERSION = "v20.11.0";
-  const runtimeModule = await import(pathToFileURL(path.resolve(process.cwd(), "packages/cinecode/dist/esm/loader/runtime.js")).href);
-  if (typeof runtimeModule.runtimeVersion !== "function") throw new Error(`runtime-guard test cannot find runtimeVersion in dist/esm/loader/runtime.js`);
-  const version = runtimeModule.runtimeVersion();
-  if (version !== "v20.11.0") throw new Error(`runtime-guard test cannot override runtimeVersion via CINECODE_TEST_NODE_VERSION on this build; got ${version}`);
+  try {
+    const runtimeModule = await import(pathToFileURL(path.join(pkgRoot, "dist/esm/loader/runtime.js")).href);
+    if (typeof runtimeModule.runtimeVersion !== "function") {
+      throw new Error(`runtime-guard test cannot find runtimeVersion in dist/esm/loader/runtime.js`);
+    }
+    const version = runtimeModule.runtimeVersion();
+    if (version !== "v20.11.0") {
+      throw new Error(`runtime-guard test cannot override runtimeVersion via CINECODE_TEST_NODE_VERSION on this build; got ${version}`);
+    }
+  } finally {
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+    if (prevOverride === undefined) delete process.env.CINECODE_TEST_NODE_VERSION;
+    else process.env.CINECODE_TEST_NODE_VERSION = prevOverride;
+  }
 }
 
 function run(env: Record<string, string>) {
@@ -30,7 +40,7 @@ function run(env: Record<string, string>) {
     const result = spawnSync(process.execPath, [cliUsed, "--version"], {
       cwd: work,
       encoding: "utf8",
-      env: { ...process.env, ...env },
+      env: { ...process.env, NODE_ENV: "test", ...env },
     });
     return { ...result, created: readdirSync(work) };
   } finally {

@@ -1,10 +1,10 @@
 import type { Canvas } from "@napi-rs/canvas";
-import type { Composition } from "../core/types/index.js";
+import type { Composition, VisualClip } from "../core/types/index.js";
 import { createRenderSession, renderFrame, type RenderSessionState } from "./engine.js";
-import { createRenderRuntime, type RenderRuntime } from "./runtime.js";
+import { createRenderRuntime, getDefaultRenderRuntime, type RenderRuntime } from "./runtime.js";
 import { clampResolutionScale, qualityFromScale, type QualityLevel, type ResolutionScale } from "./scale.js";
 
-// Effects with no cheaper preview variant are bypassed in fast preview
+// Built-in effects with no cheaper preview variant when effectsMode === "fast"
 export const EXPENSIVE_EFFECTS: readonly string[] = [
   "optical-flow",
   "volumetric-lighting",
@@ -13,18 +13,40 @@ export const EXPENSIVE_EFFECTS: readonly string[] = [
   "raytrace",
 ];
 
+export type EffectsPreviewMode = "auto" | "full" | "fast" | "off";
+
 export interface PreviewCameraState {
   readonly orbit?: { readonly theta: number; readonly phi: number };
   readonly pan?: { readonly x: number; readonly y: number };
   readonly zoom?: number;
+  readonly presetId?: string;
+  readonly backend?: "auto" | "software" | "webgl";
+}
+
+export interface PreviewLayerState {
+  readonly hiddenTrackIds?: ReadonlySet<string> | readonly string[];
+  readonly soloTrackIds?: ReadonlySet<string> | readonly string[];
+  readonly mutedTrackIds?: ReadonlySet<string> | readonly string[];
+  readonly hiddenClipIds?: ReadonlySet<string> | readonly string[];
 }
 
 export interface FastPreviewOptions {
   readonly seed?: number;
   readonly scale?: ResolutionScale | number;
   readonly bypassEffects?: boolean;
+  readonly effectsMode?: EffectsPreviewMode;
   readonly nearestNeighbor?: boolean;
   readonly camera?: PreviewCameraState;
+  readonly layerState?: PreviewLayerState;
+  readonly runtime?: RenderRuntime;
+}
+
+export interface FastPreviewBuildOptions {
+  readonly effectsMode?: EffectsPreviewMode;
+  readonly bypassEffects?: boolean;
+  readonly camera?: PreviewCameraState;
+  readonly layerState?: PreviewLayerState;
+  readonly runtime?: RenderRuntime;
 }
 
 export interface PreviewRenderResult {
@@ -33,64 +55,123 @@ export interface PreviewRenderResult {
   readonly time: number;
   readonly scale: ResolutionScale;
   readonly quality: QualityLevel;
+  readonly effectsMode: EffectsPreviewMode;
   readonly renderTimeMs: number;
 }
 
-function isExpensive(name: string): boolean {
+function isExpensiveName(name: string): boolean {
   const normalized = name.toLowerCase();
   return EXPENSIVE_EFFECTS.some((effect) => normalized === effect || normalized.includes(effect));
 }
 
-/**
- * Text and layout strategy at preview scale:
- * We render at full layout dimensions and downscale the rasterized surface to target resolution scale.
- * This guarantees 100% faithful typographic metrics, font kerning, word-wrapping and vector layout
- * identical to final export, while reducing canvas allocations and memory footprint to preview scale.
- */
+export function resolveEffectsMode(options: { readonly effectsMode?: EffectsPreviewMode; readonly bypassEffects?: boolean }): EffectsPreviewMode {
+  if (options.effectsMode) return options.effectsMode;
+  return options.bypassEffects === false ? "full" : "fast";
+}
+
+/** Honors effect cost ("light"|"medium"|"heavy") and essential flag per effectsMode. */
+export function shouldSkipPreviewEffect(
+  name: string,
+  mode: EffectsPreviewMode,
+  runtime: RenderRuntime = getDefaultRenderRuntime(),
+): boolean {
+  if (mode === "off") return true;
+  if (mode === "full" || mode === "auto") return false;
+  const proc = runtime.resolveEffect(name);
+  if (proc) {
+    if (proc.essential === true) return false;
+    return proc.cost === "heavy";
+  }
+  return isExpensiveName(name);
+}
+
+function toIdSet(values?: ReadonlySet<string> | readonly string[]): ReadonlySet<string> {
+  if (!values) return new Set();
+  return values instanceof Set ? values : new Set(values);
+}
+
+function clipIdentifier(clip: unknown, index: number): string {
+  const rec = clip as { id?: string; name?: string };
+  return rec.id ?? rec.name ?? `clip-${index}`;
+}
+
+function patchClipForPreview<T>(
+  clip: T,
+  mode: EffectsPreviewMode,
+  runtime: RenderRuntime,
+  camera?: PreviewCameraState,
+  hiddenClips?: ReadonlySet<string>,
+): T | null {
+  const rec = clip as { id?: string; name?: string; type?: string; effects?: readonly { name: string }[]; children?: readonly unknown[] };
+  if (hiddenClips && ((rec.id && hiddenClips.has(rec.id)) || (rec.name && hiddenClips.has(rec.name)))) {
+    return null;
+  }
+  let current: T = clip;
+  if (rec.effects && rec.effects.length > 0 && mode !== "full" && mode !== "auto") {
+    current = {
+      ...current,
+      effects: rec.effects.filter((effect) => !shouldSkipPreviewEffect(effect.name, mode, runtime)),
+    } as T;
+  }
+  if (rec.type === "group" && Array.isArray(rec.children)) {
+    const nextChildren = rec.children
+      .map((child) => patchClipForPreview(child, mode, runtime, camera, hiddenClips))
+      .filter((child): child is NonNullable<typeof child> => child !== null);
+    current = { ...current, children: nextChildren } as T;
+  }
+  if (camera && (rec.type === "model3d" || rec.type === "multiCamera")) {
+    current = { ...current, previewCamera: camera } as unknown as T;
+  }
+  return current;
+}
+
+/** Filters preview composition effects/layers while preserving full layout metrics. */
 export function buildFastPreviewComposition(
   composition: Composition,
   scale = 1,
-  bypassEffects = true,
-  camera?: PreviewCameraState,
+  bypassOrOptions: boolean | FastPreviewBuildOptions = true,
+  legacyCamera?: PreviewCameraState,
 ): Composition {
-  const scaled = composition;
-  const tracks = scaled.rootTimeline.tracks.map((track) => ({
-    ...track,
-    clips: track.clips.map((clip) => {
-      let currentClip = clip;
-      if (bypassEffects) {
-        const effects = (currentClip as { effects?: readonly { name: string }[] }).effects;
-        if (effects && effects.length > 0) {
-          currentClip = {
-            ...currentClip,
-            effects: effects.filter((effect) => !isExpensive(effect.name)),
-          } as typeof clip;
-        }
-      }
-      if (camera && (currentClip as { type?: string }).type === "model3d") {
-        currentClip = {
-          ...currentClip,
-          previewCamera: camera,
-        } as unknown as typeof clip;
-      }
-      return currentClip;
-    }),
-  }) as typeof track);
+  const opts: FastPreviewBuildOptions = typeof bypassOrOptions === "boolean"
+    ? { bypassEffects: bypassOrOptions, camera: legacyCamera }
+    : bypassOrOptions;
+  const mode = resolveEffectsMode(opts);
+  const runtime = opts.runtime ?? getDefaultRenderRuntime();
+  const camera = opts.camera ?? legacyCamera;
+  const hiddenTracks = toIdSet(opts.layerState?.hiddenTrackIds);
+  const soloTracks = toIdSet(opts.layerState?.soloTrackIds);
+  const mutedTracks = toIdSet(opts.layerState?.mutedTrackIds);
+  const hiddenClips = toIdSet(opts.layerState?.hiddenClipIds);
+  const hasSolo = soloTracks.size > 0;
 
-  const postProcessing = scaled.postProcessing;
+  const tracks = composition.rootTimeline.tracks.map((track, trackIdx) => {
+    const trackId = track.name ?? `track-${trackIdx}`;
+    const hidden = hiddenTracks.has(trackId) || (hasSolo && !soloTracks.has(trackId));
+    const muted = track.muted === true || mutedTracks.has(trackId);
+    if (hidden) {
+      return { ...track, muted: true, clips: [] as VisualClip[] } as typeof track;
+    }
+    const nextClips = track.clips
+      .filter((clip, idx) => !hiddenClips.has(clipIdentifier(clip, idx)))
+      .map((clip) => patchClipForPreview(clip, mode, runtime, camera, hiddenClips))
+      .filter((clip): clip is NonNullable<typeof clip> => clip !== null);
+    return { ...track, ...(muted ? { muted: true } : {}), clips: nextClips } as typeof track;
+  });
+
+  const postProcessing = composition.postProcessing;
   return {
-    ...scaled,
+    ...composition,
     previewScale: scale,
-    rootTimeline: { ...scaled.rootTimeline, tracks },
+    rootTimeline: { ...composition.rootTimeline, tracks },
     ...(postProcessing
       ? {
           postProcessing: {
             ...postProcessing,
             previewMode: true,
             resolutionScale: scale,
-            effects: bypassEffects
-              ? (postProcessing.effects ?? []).filter((effect) => !isExpensive(effect.name))
-              : postProcessing.effects,
+            effects: mode === "full" || mode === "auto"
+              ? postProcessing.effects
+              : (postProcessing.effects ?? []).filter((effect) => !shouldSkipPreviewEffect(effect.name, mode, runtime)),
           },
         }
       : {}),
@@ -101,56 +182,59 @@ export class PreviewEngine {
   private readonly composition: Composition;
   private scale: ResolutionScale;
   private readonly seed: number;
-  private readonly bypassEffects: boolean;
+  private effectsMode: EffectsPreviewMode;
   private camera?: PreviewCameraState;
+  private layerState?: PreviewLayerState;
   private cachedFast?: { readonly key: string; readonly comp: Composition };
-  private readonly runtime: RenderRuntime = createRenderRuntime(undefined, "preview");
+  private readonly runtime: RenderRuntime;
   private readonly session: RenderSessionState = createRenderSession();
 
   constructor(composition: Composition, options: FastPreviewOptions = {}) {
     this.composition = composition;
     this.scale = clampResolutionScale(options.scale ?? 0.5);
     this.seed = options.seed ?? 0;
-    this.bypassEffects = options.bypassEffects !== false;
+    this.effectsMode = resolveEffectsMode(options);
     this.camera = options.camera;
+    this.layerState = options.layerState;
+    this.runtime = options.runtime ?? createRenderRuntime(undefined, "preview");
   }
 
-  setScale(scale: ResolutionScale | number): void {
-    this.scale = clampResolutionScale(scale);
-  }
+  setScale(scale: ResolutionScale | number): void { this.scale = clampResolutionScale(scale); }
+  setCamera(camera?: PreviewCameraState): void { this.camera = camera; }
+  getCamera(): PreviewCameraState | undefined { return this.camera; }
+  setEffectsMode(mode: EffectsPreviewMode): void { this.effectsMode = mode; }
+  getEffectsMode(): EffectsPreviewMode { return this.effectsMode; }
+  setLayerState(layerState?: PreviewLayerState): void { this.layerState = layerState; }
+  getLayerState(): PreviewLayerState | undefined { return this.layerState; }
+  getReducedEffects(): boolean { return this.effectsMode === "fast" || this.effectsMode === "off"; }
+  dispose(): void { this.session.dispose(); }
+  getScale(): ResolutionScale { return this.scale; }
+  getQuality(): QualityLevel { return qualityFromScale(this.scale); }
 
-  setCamera(camera?: PreviewCameraState): void {
-    this.camera = camera;
-  }
-
-  getCamera(): PreviewCameraState | undefined {
-    return this.camera;
-  }
-
-  getReducedEffects(): boolean {
-    return this.bypassEffects;
-  }
-
-  dispose(): void {
-    this.session.dispose();
-  }
-
-  getScale(): ResolutionScale {
-    return this.scale;
-  }
-
-  getQuality(): QualityLevel {
-    return qualityFromScale(this.scale);
+  private cacheKey(): string {
+    const ls = this.layerState;
+    const layers = ls ? JSON.stringify({
+      h: [...toIdSet(ls.hiddenTrackIds)].sort(),
+      s: [...toIdSet(ls.soloTrackIds)].sort(),
+      m: [...toIdSet(ls.mutedTrackIds)].sort(),
+      c: [...toIdSet(ls.hiddenClipIds)].sort(),
+    }) : "none";
+    return `${this.scale}:${this.effectsMode}:${JSON.stringify(this.camera ?? null)}:${layers}`;
   }
 
   async render(frame: number): Promise<PreviewRenderResult> {
     // Note: nondeterminism-allowed: preview frame timing telemetry only
     const started = Date.now();
-    const key = `${this.scale}:${this.bypassEffects}:${JSON.stringify(this.camera ?? null)}`;
+    const key = this.cacheKey();
     if (!this.cachedFast || this.cachedFast.key !== key) {
       this.cachedFast = {
         key,
-        comp: buildFastPreviewComposition(this.composition, this.scale, this.bypassEffects, this.camera),
+        comp: buildFastPreviewComposition(this.composition, this.scale, {
+          effectsMode: this.effectsMode,
+          camera: this.camera,
+          layerState: this.layerState,
+          runtime: this.runtime,
+        }),
       };
     }
     const result = await renderFrame(this.cachedFast.comp, frame, this.seed, {
@@ -165,6 +249,7 @@ export class PreviewEngine {
       time: result.time,
       scale: this.scale,
       quality: qualityFromScale(this.scale),
+      effectsMode: this.effectsMode,
       // Note: nondeterminism-allowed: preview frame timing telemetry only
       renderTimeMs: Date.now() - started,
     };

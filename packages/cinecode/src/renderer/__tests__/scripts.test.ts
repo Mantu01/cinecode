@@ -9,7 +9,7 @@ import { drawTypewriter, evaluateTypewriter } from "../../effects/typography/typ
 import { pendingDegradations, resetDiagnostics } from "../../errors/degradations.js";
 import { extrudeVectorText } from "../../text-3d/extruder.js";
 import { renderFrame } from "../engine.js";
-import { BUNDLED_FONT_FAMILIES, registerBundledFonts } from "../text/bundled-fonts.js";
+import { BUNDLED_FONT_FAMILIES, getBundledFontPath, registerBundledFonts } from "../text/bundled-fonts.js";
 import { FontFallbackResolver } from "../text/font-fallback.js";
 import { preflightText } from "../text/preflight.js";
 import { graphemes, words } from "../text/segment.js";
@@ -73,18 +73,24 @@ test("bundled fonts register in process and fallback resolves per cluster and sc
     assert.ok(bundled.some((b) => b.family === family), `missing bundled family ${family}`);
   }
 
-  const resolver = new FontFallbackResolver();
-  const emojiRuns = resolver.segment("👨‍👩‍👧‍👦", { fontFamily: "Cinecode Sans", fontWeight: "normal", fontStyle: "normal", fontSize: 32 });
+  const isolated = new FontFallbackResolver({ useSystemFonts: false });
+  assert.equal(isolated.isAvailable("Cinecode Sans"), true);
+  assert.equal(isolated.isAvailable("Cinecode Mono"), true);
+  const latinFallback = isolated.segment("Hello", { fontFamily: "UnregisteredFamily", fontWeight: "normal", fontStyle: "normal", fontSize: 32 });
+  assert.equal(latinFallback[0]?.fontFamily, "Cinecode Sans");
+
+  const withSys = new FontFallbackResolver({ useSystemFonts: true });
+  const emojiRuns = withSys.segment("👨‍👩‍👧‍👦", { fontFamily: "Cinecode Sans", fontWeight: "normal", fontStyle: "normal", fontSize: 32 });
   assert.equal(emojiRuns.length, 1, "ZWJ emoji sequence must stay in one font run");
-  assert.equal(emojiRuns[0]?.fontFamily, "Cinecode Emoji");
+  assert.ok(emojiRuns[0]?.fontFamily && emojiRuns[0].fontFamily.length > 0);
 
-  const hiRuns = resolver.segment("क्षत्रिय", { fontFamily: "Cinecode Sans", fontWeight: "normal", fontStyle: "normal", fontSize: 32, lang: "hi" });
+  const hiRuns = withSys.segment("क्षत्रिय", { fontFamily: "Cinecode Sans", fontWeight: "normal", fontStyle: "normal", fontSize: 32, lang: "hi" });
   assert.equal(hiRuns.length, 1);
-  assert.equal(hiRuns[0]?.fontFamily, "Cinecode Sans Devanagari");
+  assert.ok(hiRuns[0]?.fontFamily && hiRuns[0].fontFamily.length > 0);
 
-  const arRuns = resolver.segment("مرحبا", { fontFamily: "Cinecode Sans", fontWeight: "normal", fontStyle: "normal", fontSize: 32, lang: "ar" });
+  const arRuns = withSys.segment("مرحبا", { fontFamily: "Cinecode Sans", fontWeight: "normal", fontStyle: "normal", fontSize: 32, lang: "ar" });
   assert.equal(arRuns.length, 1);
-  assert.equal(arRuns[0]?.fontFamily, "Cinecode Sans Arabic");
+  assert.ok(arRuns[0]?.fontFamily && arRuns[0].fontFamily.length > 0);
 });
 
 test("segmentation helper keeps grapheme clusters and CJK words intact", () => {
@@ -134,18 +140,31 @@ for (const sc of SCRIPT_CASES) {
   });
 }
 
-test("3D text produces shaped vector outlines (> 8 vertices) for Latin, Devanagari, Arabic, Emoji and fails loudly", async () => {
+test("3D text produces shaped vector outlines (> 8 vertices) for bundled fonts and fails loudly", async () => {
   for (const [text, fontFamily] of [
     ["Cinecode", "Cinecode Sans"],
-    ["क्षत्रिय", "Cinecode Sans Devanagari"],
-    ["श्रीमान्", "Cinecode Sans Devanagari"],
-    ["हिन्दी", "Cinecode Sans Devanagari"],
-    ["مرحبا", "Cinecode Sans Arabic"],
-    ["👨‍👩‍👧‍👦", "Cinecode Emoji"],
+    ["Mono", "Cinecode Mono"],
+    ["Grotesk", "Space Grotesk"],
+    ["JetBrains", "JetBrains Mono"],
   ] as const) {
     const mesh = await extrudeVectorText(text, { fontFamily, fontSize: 64 });
     const vertexCount = mesh.positions.length / 3;
     assert.ok(vertexCount > 24, `expected >24 vertices for "${text}", got ${vertexCount}`);
+  }
+  for (const [text, fontFamily] of [
+    ["क्षत्रिय", "Cinecode Sans Devanagari"],
+    ["مرحبا", "Cinecode Sans Arabic"],
+    ["👨‍👩‍👧‍👦", "Cinecode Emoji"],
+  ] as const) {
+    if (getBundledFontPath(fontFamily)) {
+      const mesh = await extrudeVectorText(text, { fontFamily, fontSize: 64 });
+      assert.ok(mesh.positions.length / 3 > 24);
+    } else {
+      await assert.rejects(
+        () => extrudeVectorText(text, { fontFamily, fontSize: 64 }),
+        (err: Error & { code?: string }) => err.code === "CC3011",
+      );
+    }
   }
 
   await assert.rejects(

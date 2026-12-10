@@ -1,6 +1,9 @@
 import { existsSync, statSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { resolve, extname } from "node:path";
 import { renderStill, setMediaCacheForRenderer } from "../../renderer/engine.js";
+import { exportCompositionToSvg } from "../../svg/exporter.js";
+import { renderCompositionToHybridPdf } from "../../pdf/index.js";
 import { runReport } from "../output/run-report.js";
 import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
 import { registerProjectFonts } from "../../renderer/text/fonts.js";
@@ -28,6 +31,10 @@ export interface StillOptions {
   dryRun?: boolean;
   explain?: boolean;
   resolution?: string;
+  width?: number;
+  height?: number;
+  transparent?: boolean;
+  quality?: number;
 }
 
 /** Narrows the resolved format to a still image; the preflight already rejected others. */
@@ -87,9 +94,13 @@ export async function stillCommand(options: StillOptions, context?: import("../g
   const { parameters, explain } = resolveRenderParameters({
     flags: {
       resolution: options.resolution,
+      width: options.width,
+      height: options.height,
+      alpha: options.transparent === true ? true : undefined,
       format: options.format as import("../../core/types/index.js").RenderFormat | undefined,
       out: options.out,
       from: options.frame !== undefined ? options.frame : options.time,
+      seed: options.seed,
     },
     selection: {
       id: project.selection.id,
@@ -168,28 +179,52 @@ export async function stillCommand(options: StillOptions, context?: import("../g
     }
   }
 
+  const keepAlpha = options.transparent === true || plan.alpha;
+  const resolvedComp = {
+    ...composition,
+    width: parameters.width.value,
+    height: parameters.height.value,
+    fps: parameters.fps.value,
+  };
   runReport.expectArtifact("image");
-  const canvas = await renderStill(
-    {
-      ...composition,
-      width: parameters.width.value,
-      height: parameters.height.value,
-      fps: parameters.fps.value,
-    },
-    frame,
-    options.seed,
-    { alpha: plan.alpha },
-  );
 
+  if (format === "svg") {
+    const svgOut = await exportCompositionToSvg(resolvedComp, frame, { optimize: true });
+    await withAtomicOutput(out, async (staged) => {
+      await writeFile(staged, svgOut.svg, "utf8");
+    });
+    runReport.artifact({ kind: "image", path: resolve(out), units: 1, unit: "frame" });
+    runReport.result({ composition: composition.name, frame, output: resolve(out), format });
+    if (!runReport.isMachine()) {
+      runReport.diagnostic(`Rendered vector SVG frame ${frame} (${parameters.width.value}x${parameters.height.value}) to ${out}`);
+    }
+    return;
+  }
+
+  if (format === "pdf") {
+    const pdfOut = await renderCompositionToHybridPdf(resolvedComp, { frames: [frame] });
+    await withAtomicOutput(out, async (staged) => {
+      await writeFile(staged, pdfOut.buffer);
+    });
+    runReport.artifact({ kind: "image", path: resolve(out), units: pdfOut.pages, unit: "page" });
+    runReport.result({ composition: composition.name, frame, output: resolve(out), format });
+    if (!runReport.isMachine()) {
+      runReport.diagnostic(`Rendered hybrid PDF frame ${frame} (${parameters.width.value}x${parameters.height.value}) to ${out}`);
+    }
+    return;
+  }
+
+  const canvas = await renderStill(resolvedComp, frame, options.seed, { alpha: keepAlpha });
   const png = (canvas as { toBuffer(mime: "image/png"): Buffer }).toBuffer("image/png");
   await withAtomicOutput(out, async (staged) => {
     if (format === "png") {
-      await (await import("node:fs/promises")).writeFile(staged, png);
+      await writeFile(staged, png);
       return;
     }
     const encoded = await encodeStillImage(png, staged, format as StillImageFormat, {
       overwrite: true,
-      alpha: plan.alpha,
+      alpha: keepAlpha,
+      quality: options.quality,
     });
     if (!encoded.success) {
       throw createError(ErrorCode.CC4002, { details: encoded.error ?? "still encoding failed" }, { location: { file: out } });

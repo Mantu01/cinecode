@@ -44,15 +44,5 @@ export default defineConfig({
     masterVolume: 1,
     loudness: "off",
   },
-  binaries: {
-    ffmpegPath: "../../node_modules/.pnpm/@ffmpeg-installer+win32-x64@4.1.0/node_modules/@ffmpeg-installer/win32-x64/ffmpeg.exe",
-    ffprobePath: "../../node_modules/.pnpm/@ffprobe-installer+win32-x64@5.1.0/node_modules/@ffprobe-installer/win32-x64/ffprobe.exe",
-  },
-  plugins: [
-    {
-      source: "./src/plugins/studio-fx.ts",
-      enabled: true,
-    },
-  ],
   autoDiscoverPlugins: false,
 });

@@ -5,6 +5,7 @@ import { computeClipSpan } from "../../core/validation/timeline.js";
 import { resolveEffectMargin } from "../../effects/engine.js";
 import {
   measureAudioVisualizerClip,
+  measureCanvasClip,
   measureDataVizClip,
   measureGradientMeshClip,
   measureNoiseClip,
@@ -137,6 +138,8 @@ function measureLocal(
       return measureAudioVisualizerClip(clip, context);
     case "gradient-mesh":
       return measureGradientMeshClip(clip, context);
+    case "canvas":
+      return measureCanvasClip(clip, context);
     case "dataViz":
       return measureDataVizClip(clip, context);
     case "sticker":

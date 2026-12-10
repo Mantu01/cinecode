@@ -30,4 +30,4 @@ npx cinecode render --file main.ts --out output/hello.mp4
 
 - **Runtime**: Node.js `>=22.18.0` (native ESM and TypeScript type stripping). Older Node versions exit with code `78`.
 - **Privacy**: No telemetry; no data leaves your machine except the two explicit network actions (`upgrade --confirm` and `media download --confirm` / `--allow-network`).
-- **Docs**: [Getting Started](../../docs/getting-started.md) · [Command Reference](../../docs/command-reference.md) · [Stability & Support Policy](../../docs/stability.md) · [Error Codes](../../docs/error-codes.md)
+- **Docs (Embedded Offline):** [Documentation Index](./dist/docs/index.md) · [LLM Catalog](./dist/docs/llms.txt) · [CLI Reference](./dist/docs/reference/cli/index.md) · [Error Codes](./dist/docs/messages/index.md)

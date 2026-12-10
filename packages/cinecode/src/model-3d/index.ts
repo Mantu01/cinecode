@@ -173,7 +173,56 @@ export {
   type RaymarchHit,
 } from "./raymarch/index.js";
 
-export { Model3dRenderer } from "./renderer.js";
+export { Model3dRenderer, type Render3dBackend } from "./renderer.js";
+export { WebGl2Backend, tryAcquireWebGl2 } from "./webgl-backend.js";
+export { renderScene3dSoftware } from "./software-pbr.js";
+export { shadeSurfacePixel, type SurfaceShadingInput } from "./software-lighting.js";
+export {
+  rasterizeTriangles,
+  renderShadowDepthPass,
+  applyScreenSpaceAO,
+  type SoftwareTriangle,
+  type SoftwareVertex,
+  type RasterPassContext,
+} from "./software-raster.js";
+export {
+  parseHexColorRgb,
+  identityMatrix4,
+  multiplyMatrices4,
+  perspectiveMatrix4,
+  lookAtMatrix4,
+  trsMatrix4,
+  eulerToQuat,
+  transformPointMat4,
+  transformDirectionMat4,
+  resolveCameraEye,
+} from "./camera-math.js";
+export {
+  createMaterial3d,
+  createScene3d,
+  Scene3dBuilder,
+  glbToScene3d,
+  box3d,
+  sphere3d,
+  cylinder3d,
+  cone3d,
+  torus3d,
+  plane3d,
+  extrude3d,
+  type GeneratedGeometry,
+  type Scene3dDescriptor,
+  type Scene3dMesh,
+  type Scene3dMaterial,
+  type Scene3dNode,
+  type Scene3dCamera,
+  type Scene3dLight,
+  type Scene3dTexture,
+} from "./scene-builder.js";
+export { extractCompositionScene3d } from "./export-scene-extract.js";
+export { exportSceneToGlb, buildGltfDocument, type GltfExportStats, type GltfDocumentResult } from "./exporters/glb.js";
+export { exportSceneToGltf, type GltfExportOptions, type GltfExportResult } from "./exporters/gltf.js";
+export { exportSceneToObj, type ObjExportOptions, type ObjExportResult, type ObjExportStats } from "./exporters/obj.js";
+export { encodeRgbaToPng } from "./exporters/png-pack.js";
 export type {
   Model3dOptions,
   CameraConfig,
