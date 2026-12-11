@@ -73,10 +73,9 @@ Shard 1 of 6 for `cinecode/audio`.
 | `AudioReactiveBinding` | interface | `AudioReactiveBinding` |
 | `AudioReactiveState` | interface | `AudioReactiveState` |
 | `AudioStreamSource` | interface | `AudioStreamSource` |
+| `AudioTrackBlockSource` | interface | `AudioTrackBlockSource` |
 | `AudioTrackState` | interface | `AudioTrackState` |
 | `AutomationPolicy` | interface | `AutomationPolicy` |
 | `AutomationReport` | interface | `AutomationReport` |
 | `bandLimitSignal` | function | `(signal: Float32Array, sampleRate: number, band?: Ducking...` |
-| `BeatEvent` | interface | `BeatEvent` |
-| `BeatInfo` | interface | `BeatInfo` |
 <!-- GENERATED:END -->

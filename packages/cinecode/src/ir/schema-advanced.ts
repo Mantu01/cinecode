@@ -245,6 +245,14 @@ export const AirSoundClipSchema = z.object({
   params: z.record(z.string(), z.unknown()).optional(),
 }).strict();
 
+export const AirComponentClipSchema = z.object({
+  ...BaseNodeProps,
+  type: z.literal("component"),
+  ref: z.string().min(1),
+  props: z.record(z.string(), z.unknown()).optional(),
+  timeline: z.unknown().optional(),
+}).strict();
+
 export const AirTtsClipSchema = z.object({
   ...BaseNodeProps,
   type: z.literal("tts"),

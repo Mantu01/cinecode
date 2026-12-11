@@ -1,4 +1,5 @@
 import { createError, ErrorCode } from "../../errors/index.js";
+import { fastTransformBuffer, getCachedColorLut } from "./lut-cache.js";
 
 export { inspectIccProfile, type IccProfileInfo } from "./icc.js";
 
@@ -236,6 +237,9 @@ export function createColorTransform(from: ColorSpace, to: ColorSpace): ColorTra
         [0, 0, 1],
       ];
   const identity = !needsMatrix && source.transfer === target.transfer;
+  const cachedLut = identity
+    ? null
+    : getCachedColorLut(from, to, source.transfer, target.transfer, needsMatrix);
 
   return {
     from,
@@ -248,36 +252,16 @@ export function createColorTransform(from: ColorSpace, to: ColorSpace): ColorTra
         decode(clamp01(rgb[1]), source.transfer),
         decode(clamp01(rgb[2]), source.transfer),
       ];
-      const linearTarget = multiplyMatrix(matrix, linearSource);
+      const converted = needsMatrix ? multiplyMatrix(matrix, linearSource) : linearSource;
       return [
-        clamp01(encode(clamp01(linearTarget[0]), target.transfer)),
-        clamp01(encode(clamp01(linearTarget[1]), target.transfer)),
-        clamp01(encode(clamp01(linearTarget[2]), target.transfer)),
+        clamp01(encode(clamp01(converted[0]), target.transfer)),
+        clamp01(encode(clamp01(converted[1]), target.transfer)),
+        clamp01(encode(clamp01(converted[2]), target.transfer)),
       ];
     },
-    transformBuffer(data, options = {}) {
-      if (identity) return;
-      const layout = options.layout ?? "rgba";
-      const offsetR = layout === "rgba" ? 0 : 2;
-      const offsetB = layout === "rgba" ? 2 : 0;
-      for (let index = 0; index + 3 < data.length; index += 4) {
-        const alpha = data[index + 3]!;
-        if (alpha === 0) continue;
-        const sourcePixel: RgbTriplet = [
-          (data[index + offsetR] ?? 0) / 255,
-          (data[index + 1] ?? 0) / 255,
-          (data[index + offsetB] ?? 0) / 255,
-        ];
-        const linearSource: RgbTriplet = [
-          decode(sourcePixel[0], source.transfer),
-          decode(sourcePixel[1], source.transfer),
-          decode(sourcePixel[2], source.transfer),
-        ];
-        const linearTarget = multiplyMatrix(matrix, linearSource);
-        data[index + offsetR] = Math.round(clamp01(encode(clamp01(linearTarget[0]), target.transfer)) * 255);
-        data[index + 1] = Math.round(clamp01(encode(clamp01(linearTarget[1]), target.transfer)) * 255);
-        data[index + offsetB] = Math.round(clamp01(encode(clamp01(linearTarget[2]), target.transfer)) * 255);
-      }
+    transformBuffer(data, options) {
+      if (identity || !cachedLut) return;
+      fastTransformBuffer(data, cachedLut, matrix, options?.layout === "bgra" ? "bgra" : "rgba");
     },
   };
 }

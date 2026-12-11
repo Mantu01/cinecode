@@ -1,5 +1,5 @@
 import { isAbsolute, resolve } from "node:path";
-import type { Composition, VisualClip } from "../core/types/index.js";
+import type { Clip, Composition } from "../core/types/index.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { assertPathInsideRoot } from "../media/paths.js";
 import type { ClientSession } from "./server-types.js";
@@ -99,42 +99,70 @@ export function applyJsonPatch(doc: unknown, ops: readonly JsonPatchOp[]): unkno
   return root;
 }
 
+function resolveTimingSeconds(value: unknown, fps: number, fallback: number): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    const numeric = Number(trimmed);
+    if (Number.isFinite(numeric)) return numeric;
+    const msMatch = /^(\d+(?:\.\d+)?)ms$/i.exec(trimmed);
+    if (msMatch) return Number(msMatch[1]) / 1000;
+    const secMatch = /^(\d+(?:\.\d+)?)s$/i.exec(trimmed);
+    if (secMatch) return Number(secMatch[1]);
+    const tcMatch = /^(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$/.exec(trimmed);
+    if (tcMatch) {
+      const h = tcMatch[1] ? Number(tcMatch[1]) : 0;
+      const m = Number(tcMatch[2]);
+      const s = Number(tcMatch[3]);
+      return h * 3600 + m * 60 + s;
+    }
+    const frameMatch = /^(\d+)f$/i.exec(trimmed);
+    if (frameMatch) return Number(frameMatch[1]) / fps;
+  }
+  return fallback;
+}
+
 export function computeAffectedFrameRanges(prev: Composition, next: Composition): readonly [number, number][] | "all" {
-  if (prev.width !== next.width || prev.height !== next.height || prev.fps !== next.fps || prev.background !== next.background) {
+  if (
+    prev.width !== next.width ||
+    prev.height !== next.height ||
+    prev.fps !== next.fps ||
+    prev.background !== next.background ||
+    JSON.stringify(prev.postProcessing ?? null) !== JSON.stringify(next.postProcessing ?? null) ||
+    JSON.stringify(prev.skybox ?? null) !== JSON.stringify(next.skybox ?? null)
+  ) {
     return "all";
   }
   const fps = next.fps || 30;
   const ranges: [number, number][] = [];
-  const prevClips = new Map<string, VisualClip>();
+  const prevClips = new Map<string, Clip>();
   for (const tr of prev.rootTimeline.tracks) {
-    if (tr.kind !== "visual") continue;
-    tr.clips.forEach((c, idx) => prevClips.set(`${tr.name}:${c.name ?? idx}`, c));
+    tr.clips.forEach((c, idx) => prevClips.set(`${tr.kind}:${tr.name ?? ""}:${(c as { name?: string }).name ?? idx}`, c));
   }
+  const pushClipRange = (c: Clip): void => {
+    const rec = c as { start?: unknown; duration?: unknown; end?: unknown; transitionIn?: { duration?: unknown }; transitionOut?: { duration?: unknown } };
+    const s = resolveTimingSeconds(rec.start, fps, 0);
+    const explicitEnd = rec.end !== undefined ? resolveTimingSeconds(rec.end, fps, s + 5) : undefined;
+    const d = explicitEnd !== undefined ? Math.max(0, explicitEnd - s) : resolveTimingSeconds(rec.duration, fps, 5);
+    const padIn = resolveTimingSeconds(rec.transitionIn?.duration, fps, 0);
+    const padOut = resolveTimingSeconds(rec.transitionOut?.duration, fps, 0);
+    ranges.push([Math.max(0, Math.floor((s - padIn) * fps)), Math.ceil((s + d + padOut) * fps)]);
+  };
+
   const seen = new Set<string>();
   for (const tr of next.rootTimeline.tracks) {
-    if (tr.kind !== "visual") continue;
     tr.clips.forEach((c, idx) => {
-      const key = `${tr.name}:${c.name ?? idx}`;
+      const key = `${tr.kind}:${tr.name ?? ""}:${(c as { name?: string }).name ?? idx}`;
       seen.add(key);
       const old = prevClips.get(key);
       if (!old || JSON.stringify(old) !== JSON.stringify(c)) {
-        const s = typeof c.start === "number" ? c.start : 0;
-        const d = typeof c.duration === "number" ? c.duration : 5;
-        ranges.push([Math.max(0, Math.floor(s * fps)), Math.ceil((s + d) * fps)]);
-        if (old) {
-          const os = typeof old.start === "number" ? old.start : 0;
-          const od = typeof old.duration === "number" ? old.duration : 5;
-          ranges.push([Math.max(0, Math.floor(os * fps)), Math.ceil((os + od) * fps)]);
-        }
+        pushClipRange(c);
+        if (old) pushClipRange(old);
       }
     });
   }
   for (const [key, old] of prevClips) {
-    if (!seen.has(key)) {
-      const os = typeof old.start === "number" ? old.start : 0;
-      const od = typeof old.duration === "number" ? old.duration : 5;
-      ranges.push([Math.max(0, Math.floor(os * fps)), Math.ceil((os + od) * fps)]);
-    }
+    if (!seen.has(key)) pushClipRange(old);
   }
   return ranges;
 }

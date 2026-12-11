@@ -5,10 +5,9 @@ import type { FrameSink } from "./strategy-sinks.js";
 import type { EncoderResult } from "../encoder/index.js";
 
 /**
- * Byte-budgeted queue between rendered frames and the encoder. Capacity is a
- * byte allowance, so a 4K render buffers a handful of frames while a 720p one
- * buffers many. Frames enter and leave in order; when the allowance is spent
- * the producer waits instead of dropping or reordering frames.
+ * Byte-budgeted queue between rendered frames and the encoder. Reservations and
+ * writes serialize along monotonic chains so pipelined callers overlap without
+ * ever reordering frames entering encoder stdin.
  */
 export class FrameQueue {
   private readonly encoder: FrameSink;
@@ -18,6 +17,8 @@ export class FrameQueue {
   private pendingWrites = 0;
   private pendingBytes = 0;
   private drained = false;
+  private reserveChain: Promise<void> = Promise.resolve();
+  private writeChain: Promise<void> = Promise.resolve();
   private resolveDrain!: () => void;
   private drainPromise = new Promise<void>((r) => {
     this.resolveDrain = r;
@@ -50,20 +51,28 @@ export class FrameQueue {
       });
     }
     const bytes = frame.buffer.byteLength;
-    const reservation = await this.budget.reserve(bytes);
-    if (!reservation.ok) {
-      throw createError(ErrorCode.CC2206, {
-        required: formatBytes(bytes),
-        budget: formatBytes(this.budget.limitBytes),
-      });
-    }
+    const reserveStep = this.reserveChain.then(async () => {
+      const reservation = await this.budget.reserve(bytes);
+      if (!reservation.ok) {
+        throw createError(ErrorCode.CC2206, {
+          reason: `frame memory budget exceeded (required ${formatBytes(bytes)}, budget ${formatBytes(this.budget.limitBytes)})`,
+        });
+      }
+    });
+    this.reserveChain = reserveStep.catch(() => undefined);
+    await reserveStep;
+
     this.pendingWrites += 1;
     this.pendingBytes += bytes;
-    try {
+    const writeStep = this.writeChain.then(async () => {
       if (this.delayMs > 0) {
         await new Promise((r) => setTimeout(r, this.delayMs));
       }
       await this.encoder.addFrame(frame.buffer, frame.index);
+    });
+    this.writeChain = writeStep.catch(() => undefined);
+    try {
+      await writeStep;
     } catch (err) {
       this.pendingWrites -= 1;
       this.pendingBytes -= bytes;
@@ -92,7 +101,7 @@ export class FrameQueue {
       throw err;
     }
     if (!result.success) {
-      throw createError(ErrorCode.CC4002, { details: result.error ?? "Encoding failed" });
+      throw result.errorObject ?? createError(ErrorCode.CC4002, { details: result.error ?? "Encoding failed" });
     }
     return result;
   }

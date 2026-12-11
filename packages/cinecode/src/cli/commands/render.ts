@@ -3,13 +3,14 @@ import type { QualitySetting, RenderFormat, VideoCodec } from "../../core/types/
 import type { ManifestEntryBase } from "../../core/types/manifest.js";
 import { assembleTimelineComposition, findEntry } from "../../manifest/index.js";
 import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
+import type { PreflightContext } from "../gate/preflight.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { UsageError } from "../shared/usage-error.js";
 import { isCancellation } from "../shared/exit-codes.js";
 import { runReport } from "../output/run-report.js";
 import { orchestrateRender, type RenderCliOptions, type RenderTargetItem } from "../pipeline/render-run.js";
 
-export async function renderCommand(rawOptions: RenderCliOptions): Promise<void> {
+export async function renderCommand(rawOptions: RenderCliOptions, context?: PreflightContext): Promise<void> {
   const aliasBag = rawOptions as RenderCliOptions & { time?: string; rangeFlag?: string };
   const options: RenderCliOptions = {
     ...rawOptions,
@@ -18,6 +19,12 @@ export async function renderCommand(rawOptions: RenderCliOptions): Promise<void>
   };
   if (options.resume && (options.noCache || options.cache === false)) {
     throw new UsageError("--resume requires the frame cache. Remove --no-cache or use --fresh.");
+  }
+  if (options.fresh && options.resume) {
+    throw new UsageError("Conflicting flags: --fresh and --resume cannot be used together.");
+  }
+  if (options.noEffects === true && options.effects !== undefined && options.effects !== "") {
+    throw new UsageError("Conflicting flags: --no-effects and --effects cannot be used together.");
   }
   if (options.listPresets) {
     const presets = listPresets();
@@ -30,7 +37,7 @@ export async function renderCommand(rawOptions: RenderCliOptions): Promise<void>
     runReport.note(`${presets.length} preset(s) listed`);
     return;
   }
-  const resolver = createProjectResolver({
+  const resolved = context?.resolution ?? await createProjectResolver({
     root: options.root,
     config: options.config,
     file: options.file,
@@ -40,16 +47,17 @@ export async function renderCommand(rawOptions: RenderCliOptions): Promise<void>
     all: options.all,
     requireSelection: true,
     allowAll: true,
-  });
-  const resolved = await resolver.resolve();
-  reportResolution(resolved, (options as { verbose?: boolean }).verbose === true);
+  }).resolve();
+  if (!context?.resolution) {
+    reportResolution(resolved, (options as { verbose?: boolean }).verbose === true);
+  }
 
   if (!options.dryRun && !options.explain) runReport.expectArtifact("video");
 
   try {
     const targets: RenderTargetItem[] = [];
     if (resolved.mode === "file" || !resolved.manifest) {
-      const comps = await resolver.selected();
+      const comps = await resolved.selected();
       for (const comp of comps) {
         targets.push({
           id: comp.name,
@@ -65,7 +73,7 @@ export async function renderCommand(rawOptions: RenderCliOptions): Promise<void>
     } else if (resolved.selection.kind === "scene") {
       const scenes = resolved.manifest!.manifest.scenes ?? [];
       const entry = findEntry(scenes, resolved.selection.id!, "scene");
-      const comp = (await resolver.selected())[0]!;
+      const comp = (await resolved.selected())[0]!;
       const sceneRecord = entry as ManifestEntryBase & { width?: number; height?: number; fps?: number; format?: RenderFormat; codec?: VideoCodec; quality?: QualitySetting; duration?: number };
       targets.push({
         id: entry.id,

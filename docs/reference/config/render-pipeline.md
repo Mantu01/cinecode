@@ -20,5 +20,6 @@ related:
 Concurrency, chunk size, memory budget, color, motion blur, and cache.
 
 <!-- GENERATED:START id="fields" -->
-- [Part 1](./render-pipeline-1.md) (37 keys)
+- [Part 1](./render-pipeline-1.md) (35 keys)
+- [Part 2](./render-pipeline-2.md) (2 keys)
 <!-- GENERATED:END -->

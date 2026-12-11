@@ -3,12 +3,16 @@ import { resolve } from "node:path";
 import type { Composition } from "../core/types/index.js";
 import type { VideoClip } from "../core/types/clips.js";
 import { extractFramesInMemory, type ExtractedFrame } from "../media/frames.js";
-import { calculateSourceFrame, type ConformParams } from "../media/conform.js";
-import { setVisualizerMediaCache } from "../audio/visualizerSample.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { canonicalPath } from "../loader/resolve-specifier.js";
 import { type RenderSession, getFallbackSession } from "./session.js";
 import type { VideoFrameRef, RenderContext } from "./engine-types.js";
+import {
+  buildClipConformParams,
+  computeClipSourceFrame,
+  resolveClipStartFrames,
+  resolveClipWindowFrames,
+} from "./video-frame-math.js";
 
 export function canvasBytes(canvas: Canvas): number {
   return canvas.width * canvas.height * 4;
@@ -16,6 +20,27 @@ export function canvasBytes(canvas: Canvas): number {
 
 export function rememberImage(src: string, canvas: Canvas, session?: RenderSession): void {
   (session ?? getFallbackSession()).imageCache.set(src, canvas);
+}
+
+export function hasImageCached(src: string, session?: RenderSession): boolean {
+  return (session ?? getFallbackSession()).imageCache.has(src);
+}
+
+export function rememberImageRgba(
+  src: string,
+  rgba: Buffer,
+  width: number,
+  height: number,
+  session?: RenderSession,
+): Canvas {
+  const canvas = new Canvas(width, height);
+  const ctx = canvas.getContext("2d");
+  const imgData = ctx.createImageData(width, height);
+  const copyLen = Math.min(imgData.data.length, rgba.byteLength);
+  imgData.data.set(rgba.subarray(0, copyLen));
+  ctx.putImageData(imgData, 0, 0);
+  rememberImage(src, canvas, session);
+  return canvas;
 }
 
 export async function loadCachedImage(src: string, session?: RenderSession): Promise<Canvas> {
@@ -43,9 +68,8 @@ export function setDisableLocalVideoDecode(disable: boolean, session?: RenderSes
   (session ?? getFallbackSession()).disableLocalVideoDecode = disable;
 }
 
-export function setMediaCacheForRenderer(cache: import("../media/cache.js").MediaCache, session?: RenderSession): void {
+export function setMediaCacheForRenderer(cache: import("../media/cache.js").MediaCache | null, session?: RenderSession): void {
   (session ?? getFallbackSession()).mediaCache = cache;
-  setVisualizerMediaCache(cache);
 }
 
 export function videoFrameKey(src: string, sourceFrame: number): string {
@@ -141,51 +165,35 @@ export async function videoFrameRefsFor(
 ): Promise<readonly VideoFrameRef[]> {
   if (frames.length === 0) return [];
   const mediaCache = (session ?? getFallbackSession()).mediaCache;
+  if (!mediaCache) return [];
   const refs: VideoFrameRef[] = [];
-  const seen = new Set<string>();
+  const seenRefs = new Set<string>();
+  const metadataBySrc = new Map<string, Awaited<ReturnType<typeof getVideoMetadata>>>();
   for (const track of composition.rootTimeline.tracks) {
     if (track.kind === "audio" || track.kind === "subtitle") continue;
     for (const clip of track.clips) {
       if (clip.type !== "video") continue;
       const src = clip.src;
-      if (!src || seen.has(src)) continue;
-      seen.add(src);
-      if (!mediaCache) continue;
-      const metadata = await getVideoMetadata(src, mediaCache);
+      if (!src) continue;
+      if (!metadataBySrc.has(src)) {
+        metadataBySrc.set(src, await getVideoMetadata(src, mediaCache));
+      }
+      const metadata = metadataBySrc.get(src);
       if (!metadata) continue;
-      const clampedMax = maxSourceFrameOf(metadata);
-
       const media = clip as VideoClip;
-      const trimStart =
-        typeof media.trimStart === "number"
-          ? media.trimStart
-          : parseFloat(media.trimStart as string);
-      const trimEnd =
-        typeof media.trimEnd === "number" ? media.trimEnd : parseFloat(media.trimEnd as string);
-      const conformParams: ConformParams = {
-        trim:
-          !isNaN(trimStart) || !isNaN(trimEnd)
-            ? { trimStart: isNaN(trimStart) ? 0 : trimStart, trimEnd: isNaN(trimEnd) ? 0 : trimEnd }
-            : undefined,
-        speed:
-          media.speed !== undefined || media.reverse !== undefined
-            ? { speed: media.speed ?? 1, reverse: media.reverse ?? false }
-            : undefined,
-      };
+      const window = resolveClipWindowFrames(media, composition.fps);
+      const conformParams = buildClipConformParams(media);
+      const compInfo = { fps: composition.fps, width: composition.width, height: composition.height };
 
       for (const frame of frames) {
-        refs.push({
-          src,
-          sourceFrame: Math.min(
-            clampedMax,
-            calculateSourceFrame(
-              frame,
-              metadata,
-              { fps: composition.fps, width: composition.width, height: composition.height },
-              conformParams,
-            ),
-          ),
-        });
+        if (frame < window.startFrames || (window.endFrames !== undefined && frame >= window.endFrames)) {
+          continue;
+        }
+        const sourceFrame = computeClipSourceFrame(frame, window.startFrames, metadata, compInfo, conformParams);
+        const key = `${src}\0${sourceFrame}`;
+        if (seenRefs.has(key)) continue;
+        seenRefs.add(key);
+        refs.push({ src, sourceFrame });
       }
     }
   }
@@ -200,78 +208,63 @@ export async function primeVideoFramesForRange(
   const s = session ?? getFallbackSession();
   if (s.disableLocalVideoDecode || !s.mediaCache || frames.length === 0) return;
 
-  const seen = new Set<string>();
+  const rangesBySrc = new Map<
+    string,
+    { metadata: NonNullable<Awaited<ReturnType<typeof getVideoMetadata>>>; first: number; last: number }
+  >();
   for (const track of composition.rootTimeline.tracks) {
     if (track.kind === "audio" || track.kind === "subtitle") continue;
     for (const clip of track.clips) {
       if (clip.type !== "video") continue;
       const src = clip.src;
-      if (!src || seen.has(src)) continue;
-      seen.add(src);
+      if (!src) continue;
 
-      const metadata = await getVideoMetadata(src, s.mediaCache);
+      const metadata = rangesBySrc.get(src)?.metadata ?? (await getVideoMetadata(src, s.mediaCache));
       if (!metadata) continue;
-      const clampedMax = maxSourceFrameOf(metadata);
-
       const media = clip as VideoClip;
-      const trimStart =
-        typeof media.trimStart === "number"
-          ? media.trimStart
-          : parseFloat(media.trimStart as string);
-      const trimEnd =
-        typeof media.trimEnd === "number" ? media.trimEnd : parseFloat(media.trimEnd as string);
-      const conformParams: ConformParams = {
-        trim:
-          !isNaN(trimStart) || !isNaN(trimEnd)
-            ? { trimStart: isNaN(trimStart) ? 0 : trimStart, trimEnd: isNaN(trimEnd) ? 0 : trimEnd }
-            : undefined,
-        speed:
-          media.speed !== undefined || media.reverse !== undefined
-            ? { speed: media.speed ?? 1, reverse: media.reverse ?? false }
-            : undefined,
-      };
+      const window = resolveClipWindowFrames(media, composition.fps);
+      const conformParams = buildClipConformParams(media);
+      const compInfo = { fps: composition.fps, width: composition.width, height: composition.height };
 
-      const sourceFrames = frames.map((frame) =>
-        Math.min(
-          clampedMax,
-          calculateSourceFrame(
-            frame,
-            metadata,
-            { fps: composition.fps, width: composition.width, height: composition.height },
-            conformParams,
-          ),
-        ),
-      );
-      let first = Infinity;
-      let last = -Infinity;
-      for (const sf of sourceFrames) {
-        if (sf < first) first = sf;
-        if (sf > last) last = sf;
+      let range = rangesBySrc.get(src);
+      if (!range) {
+        range = { metadata, first: Infinity, last: -Infinity };
+        rangesBySrc.set(src, range);
       }
-      if (first > last) continue;
-
-      if (last - first + 1 > frames.length * 5) continue;
-      if (
-        s.videoFrameCache.has(videoFrameKey(src, first)) &&
-        s.videoFrameCache.has(videoFrameKey(src, last))
-      )
-        continue;
-
-      try {
-        const extracted = await extractFramesInMemory(
-          src,
-          first,
-          last - first + 1,
-          undefined,
-          metadata.fps,
-        );
-        for (let i = 0; i < extracted.length; i++) {
-          rememberVideoFrame(src, first + i, extracted[i]!, s);
+      for (const frame of frames) {
+        if (frame < window.startFrames || (window.endFrames !== undefined && frame >= window.endFrames)) {
+          continue;
         }
-      // Note: handled: best-effort operation; failure is non-fatal
-      } catch {
-        // Note: Priming is an optimization — per-frame extraction still works.
+        const sf = computeClipSourceFrame(frame, window.startFrames, metadata, compInfo, conformParams);
+        if (sf < range.first) range.first = sf;
+        if (sf > range.last) range.last = sf;
       }
+    }
+  }
+
+  for (const [src, range] of rangesBySrc) {
+    if (range.first > range.last) continue;
+    if (range.last - range.first + 1 > frames.length * 5) continue;
+    if (
+      s.videoFrameCache.has(videoFrameKey(src, range.first)) &&
+      s.videoFrameCache.has(videoFrameKey(src, range.last))
+    ) {
+      continue;
+    }
+    try {
+      const extracted = await extractFramesInMemory(
+        src,
+        range.first,
+        range.last - range.first + 1,
+        undefined,
+        range.metadata.fps,
+      );
+      for (let i = 0; i < extracted.length; i++) {
+        rememberVideoFrame(src, range.first + i, extracted[i]!, s);
+      }
+    // Note: handled: best-effort operation; failure is non-fatal
+    } catch {
+      // Note: Priming is an optimization — per-frame extraction still works.
     }
   }
 }
@@ -291,6 +284,8 @@ export async function extractVideoFrameCanvas(
   src: string,
   context: RenderContext,
   mediaProps: {
+    readonly start?: number | string;
+    readonly startFrames?: number;
     readonly trimStart?: number | string;
     readonly trimEnd?: number | string;
     readonly speed?: number;
@@ -305,33 +300,14 @@ export async function extractVideoFrameCanvas(
     );
   }
 
-  const trimStart =
-    typeof mediaProps.trimStart === "number"
-      ? mediaProps.trimStart
-      : parseFloat(mediaProps.trimStart as string);
-  const trimEnd =
-    typeof mediaProps.trimEnd === "number"
-      ? mediaProps.trimEnd
-      : parseFloat(mediaProps.trimEnd as string);
-  const conformParams: ConformParams = {
-    trim:
-      !isNaN(trimStart) || !isNaN(trimEnd)
-        ? { trimStart: isNaN(trimStart) ? 0 : trimStart, trimEnd: isNaN(trimEnd) ? 0 : trimEnd }
-        : undefined,
-    speed:
-      mediaProps.speed !== undefined || mediaProps.reverse !== undefined
-        ? { speed: mediaProps.speed ?? 1, reverse: mediaProps.reverse ?? false }
-        : undefined,
-  };
-
-  const sourceFrame = Math.min(
-    maxSourceFrameOf(metadata),
-    calculateSourceFrame(
-      frame,
-      metadata,
-      { fps: composition.fps, width: composition.width, height: composition.height },
-      conformParams,
-    ),
+  const startFrames = resolveClipStartFrames(mediaProps, composition.fps);
+  const conformParams = buildClipConformParams(mediaProps);
+  const sourceFrame = computeClipSourceFrame(
+    frame,
+    startFrames,
+    metadata,
+    { fps: composition.fps, width: composition.width, height: composition.height },
+    conformParams,
   );
 
   let extractedFrame = recallVideoFrame(src, sourceFrame, context.session);

@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Canvas, ImageData } from "@napi-rs/canvas";
 import type { Composition } from "../../core/types/index.js";
+import { createError, ErrorCode } from "../../errors/index.js";
 import { UsageError } from "../shared/usage-error.js";
 import { runReport } from "../output/run-report.js";
 import { selectComposition } from "../resolve/composition-loader.js";
@@ -94,6 +95,11 @@ export async function compareCompositions(
   const resB = await createProjectResolver({ root: options.root, config: options.config, file: pathB }).resolve();
   const compositionA = selectComposition([...resA.compositions], options.compositionA);
   const compositionB = selectComposition([...resB.compositions], options.compositionB);
+  if (compositionA.width !== compositionB.width || compositionA.height !== compositionB.height) {
+    throw createError(ErrorCode.CC1012, {
+      reason: `Cannot compare compositions with different dimensions: ${compositionA.width}x${compositionA.height} vs ${compositionB.width}x${compositionB.height}`,
+    });
+  }
   const frameCount = Math.max(1, options.frames ?? 10);
   const seed = options.seed ?? 42;
   const concurrency = options.concurrency ?? 4;
@@ -162,7 +168,9 @@ export async function compareCommand(
   });
   if (options.diff) runReport.artifact({ kind: "diff", path: options.diff, units: 1, unit: "image" });
   if (options.failOnDifference === true && result.maxDifference > 0) {
-    throw new UsageError(`Compositions differ (max pixel difference ${result.maxDifference.toFixed(2)}).`);
+    throw createError(ErrorCode.CC9002, {
+      reason: `Compositions differ (max pixel difference ${result.maxDifference.toFixed(2)}).`,
+    });
   }
 }
 

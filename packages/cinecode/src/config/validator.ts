@@ -40,10 +40,10 @@ export const REMOVED_CONFIG_KEYS: Readonly<Record<string, string>> = {
   composition: "Removed; select a composition with --composition or render the file directly.",
   telemetry: "Removed; telemetry is not supported.",
   pluginPermissions: "Removed; sandbox permissions are configured per plugin.",
-  sourceDir: "Top-level sourceDir is legacy (schemaVersion 1). Move to project.sourceDir or run `cinecode migrate`.",
-  mediaDir: "Top-level mediaDir is legacy (schemaVersion 1). Move to project.mediaDir or run `cinecode migrate`.",
-  outputDir: "Top-level outputDir is legacy (schemaVersion 1). Move to project.outputDir or run `cinecode migrate`.",
-  cacheDir: "Top-level cacheDir is legacy (schemaVersion 1). Move to project.cacheDir or run `cinecode migrate`.",
+  sourceDir: "Top-level sourceDir is legacy (schemaVersion 1). Move to project.sourceDir or run `cinecode upgrade --write`.",
+  mediaDir: "Top-level mediaDir is legacy (schemaVersion 1). Move to project.mediaDir or run `cinecode upgrade --write`.",
+  outputDir: "Top-level outputDir is legacy (schemaVersion 1). Move to project.outputDir or run `cinecode upgrade --write`.",
+  cacheDir: "Top-level cacheDir is legacy (schemaVersion 1). Move to project.cacheDir or run `cinecode upgrade --write`.",
 };
 
 const SUPPORTED_KEYS_HINT = "Supported keys are listed in docs/config-reference.md.";
@@ -65,18 +65,24 @@ function levenshtein(a: string, b: string): number {
   return prev[b.length]!;
 }
 
-const KNOWN_CONFIG_KEYS: readonly string[] = [
+export const KNOWN_CONFIG_KEYS: readonly string[] = [
   "$schema", "extends", "schemaVersion",
   "project", "project.entry", "project.sourceDir", "project.mediaDir", "project.outputDir", "project.cacheDir", "project.unsafeAllowExternalPaths",
   "video", "video.width", "video.height", "video.fps", "video.defaultDuration", "video.background", "video.lang",
   "images", "images.defaultFormat", "images.quality", "images.scaleFactor",
-  "dev", "dev.port", "dev.host", "dev.open", "dev.hmr",
+  "dev", "dev.port", "dev.host", "dev.open", "dev.hmr", "dev.maxHmrRevisions", "dev.memoryBudgetMb",
   "render", "render.fps", "render.resolution", "render.format", "render.quality", "render.codec", "render.crf",
   "render.preset", "render.hardwareAcceleration", "render.content", "render.concurrency", "render.chunkSize", "render.memoryBudget", "render.memoryBudgetMb",
-  "render.overwrite", "render.alpha", "render.twoPass", "render.platformPreset", "render.bitrate", "render.colorManagement",
+  "render.overwrite", "render.alpha", "render.twoPass", "render.platformPreset", "render.bitrate",
+  "render.colorManagement", "render.colorManagement.workingColorSpace", "render.colorManagement.outputColorSpace", "render.colorManagement.enabled",
   "render.audioCodec", "render.audioBitrate", "render.gifQuality", "render.gifDither", "render.gifMaxFrames",
-  "render.seed", "render.effects", "render.noEffects", "render.strictFonts", "render.useSystemFonts",
-  "audio", "audio.sampleRate", "audio.channels", "audio.masterVolume",
+  "render.seed", "render.effects", "render.noEffects", "render.fonts", "render.strictFonts", "render.useSystemFonts",
+  "render.frameErrorPolicy", "render.planner",
+  "render.motionBlur", "render.motionBlur.shutter", "render.motionBlur.samples", "render.motionBlur.maxSamples", "render.motionBlur.phase",
+  "render.precision", "render.dither", "render.bitDepth",
+  "render.cache", "render.cache.boundedLayers", "render.cache.staticLayers", "render.cache.frameReuse", "render.cache.frames",
+  "audio", "audio.sampleRate", "audio.channels", "audio.masterVolume", "audio.dither",
+  "audio.loudness", "audio.loudness.targetLufs", "audio.loudness.maxTruePeakDb",
   "binaries", "binaries.ffmpegPath", "binaries.ffprobePath", "binaries.allowSystemBinaries", "binaries.strictIsolation",
   "mediaLimits", "mediaLimits.maxImagePixels", "mediaLimits.maxSvgBytes", "mediaLimits.maxSvgNodes", "mediaLimits.decodeTimeoutMs",
   "allowCoLocatedMedia", "allowNetwork", "cloudMedia", "fonts", "concurrency", "overwrite", "gitignore",
@@ -165,8 +171,8 @@ function schemaError(issue: ZodValidationIssue, configPath: string | undefined):
     let fixHint: string | undefined;
     if (removedHint) {
       suggestion = removedHint;
-      if (removedHint.includes("migrate")) {
-        fixHint = "Run `cinecode migrate` to upgrade legacy configuration keys.";
+      if (removedHint.includes("upgrade --write")) {
+        fixHint = "Run `cinecode upgrade --write` to upgrade legacy configuration keys.";
       }
     } else {
       const nearest = key ? suggestNearestKey(key) : undefined;

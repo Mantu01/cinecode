@@ -90,6 +90,7 @@ export const DevInputSchema = z.object({
   open: z.boolean().optional(),
   hmr: z.boolean().optional(),
   maxHmrRevisions: z.number().int().positive().optional(),
+  memoryBudgetMb: z.number().int().min(16).optional(),
 }).strict();
 
 export const ResolutionVariantInputSchema = z.object({
@@ -273,6 +274,7 @@ export const DevConfigSchema = z.object({
   open: z.boolean().optional(),
   hmr: z.boolean(),
   maxHmrRevisions: z.number().int().positive().optional(),
+  memoryBudgetMb: z.number().int().min(16).optional(),
 }).strict();
 
 export const RenderConfigSchema = RenderInputSchema.extend({

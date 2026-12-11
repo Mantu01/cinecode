@@ -5,7 +5,15 @@ export {
   parseSubtitleText,
   type SubtitleFormat,
 } from "./load.js";
-export { getSubtitleEntries, clearSubtitleCache, isSubtitleCached } from "./cache.js";
+export {
+  getSubtitleEntries,
+  getSubtitleData,
+  resolveSubtitleFilePath,
+  resolveClipSubtitleData,
+  clearSubtitleCache,
+  isSubtitleCached,
+  type SubtitleCacheData,
+} from "./cache.js";
 export {
   computeSubtitleDisplay,
   renderSubtitle,

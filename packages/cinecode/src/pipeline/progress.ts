@@ -113,7 +113,7 @@ export class ProgressReporter {
     this.emaAlpha = options.emaAlpha ?? DEFAULT_EMA_ALPHA;
     this.windowSize = Math.max(1, options.windowSize ?? DEFAULT_WINDOW_SIZE);
     this.refreshIntervalMs = Math.max(0, options.refreshIntervalMs ?? DEFAULT_REFRESH_INTERVAL_MS);
-    this.terminal = options.terminal ?? (!this.silent && process.stdout.isTTY === true);
+    this.terminal = options.terminal ?? (!this.silent && process.stderr.isTTY === true && !process.env.NO_COLOR);
     this.phaseWeights = { ...DEFAULT_PHASE_WEIGHTS, ...(options.phaseWeights ?? {}) };
   }
 

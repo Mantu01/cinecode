@@ -138,13 +138,15 @@ export default compose({ name: "intro", size: "1080p", fps: 30, duration: "6s" }
 | `cinecode render` | Render timelines or compositions to video | `cinecode render --config ./cinecode.config.ts` |
 | `cinecode still` | Render a single frame to PNG, JPEG, or WebP | `cinecode still --config ./cinecode.config.ts --frame 0` |
 | `cinecode dev` | Start development server with Granular HMR (or `--preview`) | `cinecode dev --preview` |
+| `cinecode preview` | Start strictly read-only live preview server (0 project writes) | `cinecode preview --config ./cinecode.config.ts` |
 | `cinecode init` | Scaffold a new Cinecode project (`--ts` / `--js`) | `cinecode init my-film --ts` |
 | `cinecode validate` | Validate config, compositions, media, and fonts | `cinecode validate --config ./cinecode.config.ts` |
+| `cinecode test` | Run deterministic golden frame & snapshot checks | `cinecode test --update-snapshots` |
 | `cinecode doctor` | Inspect environment and project health | `cinecode doctor --fix` |
 | `cinecode clean` | Delete render cache and intermediate chunks | `cinecode clean --cache` |
 | `cinecode inspect` | Print resolved timeline tracks and clips | `cinecode inspect --config ./cinecode.config.ts` |
 
-For all 17 canonical commands and detailed flag options, see the [CLI Command Reference](docs/reference/cli/index.md).
+For all 19 canonical commands and detailed flag options, see the [CLI Command Reference](docs/reference/cli/index.md).
 
 ## Documentation
 
@@ -153,7 +155,7 @@ For all 17 canonical commands and detailed flag options, see the [CLI Command Re
 - [Getting Started](docs/getting-started/index.md) — Conceptual model, prerequisites, project layout, and verification loop.
 - [Guides](docs/guides/index.md) — Authoring timelines, media/audio mixing, plugins, and `v1` -> `v2` migration.
 - [API Reference](docs/reference/api/index.md) — Every package export subpath and `.d.ts` signature.
-- [CLI Command Reference](docs/reference/cli/index.md) — All 17 commands, global flags, exit codes, and `--json` result shapes.
+- [CLI Command Reference](docs/reference/cli/index.md) — All 19 commands, global flags, exit codes, and `--json` result shapes.
 - [Configuration Reference](docs/reference/config/index.md) — Sharded `cinecode.config.ts` schema and AST consumer map.
 - [Schemas Reference](docs/reference/schemas/index.md) — Draft-07 config schema, AIR v1 schema, and manifest contract.
 - [Architecture & Isolation](docs/architecture/index.md) — Four Roots, per-project isolation, determinism, and precedence.

@@ -1,6 +1,6 @@
 import os from "node:os";
 import { createError, ErrorCode } from "../errors/index.js";
-import { formatBytes } from "./memory.js";
+import { estimateFrameBytes, formatBytes } from "./memory.js";
 import { resolveEncoderThreads, scheduleResources, type EncoderBackendKind } from "./scheduler.js";
 
 export interface CachePartitionSizes {
@@ -35,6 +35,7 @@ export interface ResourcePlanInput {
   readonly availableMemoryBytes?: number;
   readonly cpuCount?: number;
   readonly backend?: EncoderBackendKind;
+  readonly bitDepth?: 8 | 10;
 }
 
 const DEFAULT_MEMORY_BUDGET_CAP = 2 * 1024 * 1024 * 1024;
@@ -69,7 +70,7 @@ function getAvailableMemory(): number {
 export function createResourcePlan(input: ResourcePlanInput): ResourcePlan {
   const width = Math.max(1, Math.floor(input.width));
   const height = Math.max(1, Math.floor(input.height));
-  const rawFrameBytes = width * height * 4;
+  const rawFrameBytes = estimateFrameBytes(width, height, input.bitDepth ?? 8);
   // 25% encoder overhead over raw RGBA
   const frameBytes = Math.ceil(rawFrameBytes * 1.25);
 
@@ -140,6 +141,12 @@ export function createResourcePlan(input: ResourcePlanInput): ResourcePlan {
     chunkSize = Math.min(upper, Math.max(MIN_CHUNK_SIZE, Math.min(configuredChunkSize, perWorker)));
   } else {
     chunkSize = Math.max(1, Math.min(configuredChunkSize, maxChunkFrames, maxFramesByBytes));
+  }
+  if (!inProcess && workerCount > 0 && chunkSize > 1) {
+    const maxBudgetSlotFrames = Math.max(workerCount, Math.floor((totalBudget * 0.5) / rawFrameBytes));
+    if (chunkSize * workerCount > maxBudgetSlotFrames) {
+      chunkSize = Math.max(1, Math.min(chunkSize, Math.floor(maxBudgetSlotFrames / workerCount)));
+    }
   }
 
   // Encoder queue depth

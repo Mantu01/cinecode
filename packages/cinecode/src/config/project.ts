@@ -91,7 +91,7 @@ export function resolveProjectLocation(options: ProjectLocationOptions = {}): Pr
     if (lower.endsWith(".cinecode.ts") || lower.endsWith(".composition.ts")) {
       throw createError(ErrorCode.CC1002, {
         key: "config",
-        reason: `Specified path '${options.config}' is a composition, not a config file. Use a cinecode.config.ts file.`,
+        suggestion: `Specified path '${options.config}' is a composition, not a config file. Use a cinecode.config.ts file.`,
       });
     }
 

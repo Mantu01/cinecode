@@ -50,18 +50,20 @@ cinecode still --file main.ts --frame 0 --out output/frame-0.png
 cinecode still --file main.ts --time 2.5s --format webp --out output/mid.webp
 ```
 
-## 4. Launch Interactive Multi-Modal Studio
+## 4. Launch Interactive Studio or Read-Only Preview
 
-Run `cinecode dev` for transitive ESM HMR, two-pass progressive preview, NLE timeline scrubbing, 3D inspector, and graphic loupe:
+Run `cinecode dev` for transitive ESM HMR, two-pass progressive preview, NLE timeline scrubbing, and export triggers, or `cinecode preview` for a strictly read-only viewer (`0` project disk writes):
 
 ```bash
 cinecode dev --port 3000
+cinecode preview --port 3001
 ```
 
-## 5. Pixel-Diff Regression Check
+## 5. Golden Snapshots & Pixel-Diff Regression Checks
 
-Compare two composition revisions or parameter variants frame-by-frame and fail on pixel drift:
+Lock deterministic frame checksums and pixel tolerances with `cinecode test`, or diff two revisions directly via `cinecode compare`:
 
 ```bash
+cinecode test --update-snapshots --report-html output/test-report.html
 cinecode compare main.ts candidate.ts --frames 10 --fail-on-difference --json
 ```

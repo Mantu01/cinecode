@@ -4,6 +4,7 @@ import type { HealthSection } from "./types.js";
 
 export async function collectRootsHealth(
   resolution: ProjectResolution | null | undefined,
+  cacheDirOverride?: string,
 ): Promise<HealthSection> {
   if (!resolution) {
     return {
@@ -12,7 +13,10 @@ export async function collectRootsHealth(
       message: "No project roots (project-free mode)",
     };
   }
-  const roots = resolution.context.roots;
+  const roots = {
+    ...resolution.context.roots,
+    ...(cacheDirOverride ? { cache: cacheDirOverride } : {}),
+  };
   const unwritable: string[] = [];
   for (const dir of [roots.source, roots.media, roots.output, roots.cache]) {
     try {

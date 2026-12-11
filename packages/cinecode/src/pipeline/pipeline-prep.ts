@@ -14,6 +14,8 @@ import { createError, ErrorCode } from "../errors/codes.js";
 import { outputPlanFor, resolveAudioPlan, resolveOutputPlan, STREAM_FORMATS, OUTPUT_PLANS } from "../core/output-plan.js";
 import { ffmpegLayoutForChannelCount } from "../audio/channels.js";
 import { planMuxAudio, type MuxAudioPlan } from "../audio/muxer.js";
+import { getUseSystemFonts } from "../renderer/text/font-fallback.js";
+import { collectCompositionMediaDigests, collectTransitiveDependencies } from "./dependency-fingerprint.js";
 import { computeCanonicalCacheIdentity, fingerprintFonts } from "./cache.js";
 import { CINECODE_VERSION } from "../version.js";
 import type { PluginRegistry } from "../plugin/registry.js";
@@ -34,6 +36,8 @@ export interface PreparedPipeline {
   readonly effectiveToFrame: number;
   readonly compositionHash: string;
   readonly canonicalCache: ReturnType<typeof computeCanonicalCacheIdentity>;
+  readonly mediaDigests: ReadonlyMap<string, string>;
+  readonly diskChunkCacheAllowed: boolean;
   readonly forceAudio: boolean;
   readonly noCache: boolean;
 }
@@ -62,7 +66,7 @@ export async function preparePipeline(
     const first = fontResult.errors[0]!;
     const error = createError(
       ErrorCode.CC3006,
-      { font: first.family, text: "font file" },
+      { family: first.family, missing: first.message || "font file unavailable" },
       { location: { file: first.path }, fixHint: "Fix the font entry path or use a supported .ttf/.otf/.ttc file inside the media root." },
     );
     error.message = first.message;
@@ -95,7 +99,11 @@ export async function preparePipeline(
   const plan = outputPlanFor(requestedFormat);
   const baseEncoding: VideoEncoding =
     encodingOption ??
-    resolveVideoEncoding({ quality: quality ? normalizeQuality(quality) : undefined });
+    resolveVideoEncoding({
+      quality: quality ? normalizeQuality(quality) : undefined,
+      cacheDir: options.cacheDir,
+      strict: options.strict,
+    });
   const encoding: VideoEncoding = baseEncoding;
   const output = resolveOutputPlan({
     format: requestedFormat,
@@ -179,8 +187,42 @@ export async function preparePipeline(
     ? createColorTransform(colorManagement.workingSpaceName, colorManagement.outputColorSpace)
     : null;
   const renderConversion = compositionConversion(composition);
-  const frameWindow = resolveFrameWindow(composition, fromFrame, toFrame);
-  const fontIdentity = await fingerprintFonts(fontResult.fonts);
+  const rawFrameWindow = resolveFrameWindow(composition, fromFrame, toFrame);
+  const clampedTo =
+    plan.strategy === "document" && options.maxPages !== undefined && options.maxPages >= 1
+      ? Math.min(rawFrameWindow.to, rawFrameWindow.from + Math.floor(options.maxPages) - 1)
+      : rawFrameWindow.to;
+  const clampedTotalFrames =
+    rawFrameWindow.totalFrames === 0 ? 0 : Math.max(1, clampedTo - rawFrameWindow.from + 1);
+  const frameWindow = {
+    ...rawFrameWindow,
+    to: clampedTo,
+    totalFrames: clampedTotalFrames,
+  };
+  const [fontIdentity, depSnapshot, mediaDigestResult] = await Promise.all([
+    fingerprintFonts(fontResult.fonts),
+    collectTransitiveDependencies({
+      entryPaths: [options.entryPath, options.configPath].filter((p): p is string => Boolean(p)),
+      composition,
+      pluginSources: options.pluginSources ?? registry.getAll().map((entry) => entry.source),
+      projectRoot: options.projectRoot,
+    }),
+    collectCompositionMediaDigests({
+      composition,
+      fonts: options.fonts,
+      projectRoot: options.projectRoot,
+      mediaDir: options.mediaDir,
+    }),
+  ]);
+  let ffmpegChecksum: string | undefined;
+  try {
+    const { resolveBinary, probeFfmpegCapabilities } = await import("../binary/resolver.js");
+    const ffmpegPath = options.binaries?.ffmpegPath ?? resolveBinary("ffmpeg").path;
+    ffmpegChecksum = probeFfmpegCapabilities(ffmpegPath, { cacheDir: options.cacheDir }).sha256;
+  } catch {
+    // Note: handled: ffmpeg absence or non-video renders omit ffmpeg checksum cleanly
+  }
+  const useSystemFonts = options.useSystemFonts ?? getUseSystemFonts();
   const canonicalCache = computeCanonicalCacheIdentity({
     composition,
     seed,
@@ -202,9 +244,28 @@ export async function preparePipeline(
     })),
     fonts: fontIdentity,
     frameworkVersion: CINECODE_VERSION,
+    ffmpegChecksum,
+    textRendererMode: useSystemFonts ? "system" : "portable",
+    plannerFlags: { planner: options.planner ?? "direct", strictFonts: options.strictFonts === true },
+    assetsHash: mediaDigestResult.assetsHash,
+    dependencyHash: depSnapshot.dependencyHash,
+    format,
+    codec: resolvedEncoding.codec,
+    crf: resolvedEncoding.crf,
+    bitrateKbps: options.bitrateKbps,
+    precision: options.precision,
+    dither: options.dither,
+    motionBlur: options.motionBlur,
+    bitDepth: options.bitDepth,
+    useSystemFonts,
+    burnSubtitles: options.burnSubtitles,
+    frameErrorPolicy: options.frameErrorPolicy,
+    content: options.content,
+    forceCache: options.forceCache,
+    entryPath: options.entryPath,
     entryContent: options.entryContent,
   });
-  if (canonicalCache.bypassCache) {
+  if (canonicalCache.bypassCache && options.resume !== true) {
     noCache = true;
   }
   const compositionHash = canonicalCache.identityHash;
@@ -225,6 +286,8 @@ export async function preparePipeline(
     effectiveToFrame: frameWindow.to,
     compositionHash,
     canonicalCache,
+    mediaDigests: mediaDigestResult.digests,
+    diskChunkCacheAllowed: canonicalCache.diskChunkCacheAllowed,
     forceAudio,
     noCache,
   };

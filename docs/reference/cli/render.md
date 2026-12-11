@@ -26,14 +26,14 @@ Render timelines or a composition to a video
 - **Aliases:** none
 - **Reads:** cinecode.config.ts, source timelines and assets, .cinecode/cache
 - **Writes:** output video file, .cinecode/cache, .cinecode/spool
-- **Machine Result Keys:** `rendered`, `failedFrames`, `budget`, `audioPlacements`, `audio`, `presets`, `chunkSize`, `hardwareAcceleration`, `colorManagement`, `alpha`, `audioStats`, `containerVerification`, `explain`, `dryRun`, `variants`
+- **Machine Result Keys:** `rendered`, `failedFrames`, `budget`, `audioPlacements`, `audio`, `presets`, `chunkSize`, `hardwareAcceleration`, `colorManagement`, `alpha`, `audioStats`, `containerVerification`, `explain`, `dryRun`, `variants`, `profile`
 <!-- GENERATED:END -->
 
 ## Option Shards
 
 <!-- GENERATED:START id="options" -->
-- [Options Part 1](./render-options-1.md) (48 flags)
-- [Options Part 2](./render-options-2.md) (1 flags)
+- [Options Part 1](./render-options-1.md) (47 flags)
+- [Options Part 2](./render-options-2.md) (4 flags)
 <!-- GENERATED:END -->
 
 ## Example

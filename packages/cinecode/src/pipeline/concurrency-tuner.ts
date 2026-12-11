@@ -1,5 +1,6 @@
-import { cpus } from "node:os";
+import { availableParallelism, cpus } from "node:os";
 import type { Composition } from "../core/types/index.js";
+import { estimateFrameBytes } from "./memory.js";
 
 export type WorkloadClass = "cpu-bound" | "io-bound" | "balanced";
 
@@ -84,6 +85,11 @@ export interface TuningLimits {
   readonly cpuCount?: number;
   readonly minWorkers?: number;
   readonly maxWorkers?: number;
+  readonly freeMemBytes?: number;
+  readonly memoryBudgetMb?: number;
+  readonly bitDepth?: 8 | 10;
+  readonly width?: number;
+  readonly height?: number;
 }
 
 export interface TuningResult {
@@ -93,9 +99,25 @@ export interface TuningResult {
 }
 
 export function tuneConcurrency(profile: WorkloadProfile, limits: TuningLimits = {}): TuningResult {
-  const cpuCount = Math.max(1, limits.cpuCount ?? cpus().length);
+  const detectedCores = typeof availableParallelism === "function" ? availableParallelism() : cpus().length;
+  const defaultCores = detectedCores > 2 ? detectedCores - 1 : detectedCores;
+  const cpuCount = Math.max(1, Math.floor(limits.cpuCount ?? defaultCores));
   const minWorkers = Math.max(1, limits.minWorkers ?? 1);
-  const maxWorkers = Math.max(minWorkers, limits.maxWorkers ?? cpuCount);
+  const frameBytes = estimateFrameBytes(limits.width ?? 1920, limits.height ?? 1080, limits.bitDepth ?? 8);
+  const perWorkerBytes = Math.max(8 * 1024 * 1024, frameBytes * 4);
+  const explicitBudgetBytes = limits.memoryBudgetMb !== undefined && limits.memoryBudgetMb > 0
+    ? limits.memoryBudgetMb * 1024 * 1024
+    : undefined;
+  const freeBudgetBytes = limits.freeMemBytes !== undefined && limits.freeMemBytes > 0
+    ? Math.floor(limits.freeMemBytes * 0.25)
+    : undefined;
+  const effectiveBudgetBytes = explicitBudgetBytes !== undefined && freeBudgetBytes !== undefined
+    ? Math.min(explicitBudgetBytes, freeBudgetBytes)
+    : explicitBudgetBytes ?? freeBudgetBytes;
+  const memoryMaxWorkers = effectiveBudgetBytes !== undefined
+    ? Math.max(1, Math.floor((effectiveBudgetBytes * 0.5) / perWorkerBytes))
+    : cpuCount;
+  const maxWorkers = Math.max(minWorkers, Math.min(limits.maxWorkers ?? cpuCount, memoryMaxWorkers));
   const clamp = (value: number): number => Math.max(minWorkers, Math.min(maxWorkers, value));
 
   switch (profile.classification) {

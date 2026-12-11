@@ -22,6 +22,8 @@ Shard 2 of 2 for `cinecode/authoring`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `shape` | function | `(kind: "rectangle" \| "rounded-rectangle" \| "ellipse" \| "l...` |
+| `slide` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |
 | `solid` | function | `(color: string, options?: Record<string, unknown>): Chain...` |
 | `sound` | function | `(ref: string, options?: Record<string, unknown>): Chainab...` |
 | `SpeedRangeOptions` | interface | `SpeedRangeOptions` |
@@ -30,7 +32,7 @@ Shard 2 of 2 for `cinecode/authoring`.
 | `sticker` | function | `(emoji: string, options?: Record<string, unknown>): Chain...` |
 | `subtitles` | function | `(content: string, options?: Record<string, unknown>): Cha...` |
 | `svg` | function | `(srcOrOptions: MediaInput \| ({ readonly src?: MediaInput;...` |
-| `syncMediaTypes` | function | `(mediaDir: string, cacheDir: string): { readonly dtsPath:...` |
+| `syncMediaTypes` | function | `(mediaDir: string, cacheDir: string, options?: { readonly...` |
 | `text` | function | `(content: string, options?: Record<string, unknown>): Cha...` |
 | `text3d` | function | `(content: string, options?: Record<string, unknown>): Cha...` |
 | `toMediaIdentifier` | function | `(filename: string): string` |
@@ -38,6 +40,8 @@ Shard 2 of 2 for `cinecode/authoring`.
 | `TrackBuilderResult` | interface | `TrackBuilderResult` |
 | `TrackOptions` | interface | `TrackOptions` |
 | `tts` | function | `(content: string, options?: Record<string, unknown>): Cha...` |
+| `typography` | function | `(content: string, options?: { readonly preset?: string; r...` |
+| `uiOverlay` | function | `(preset: "browser-chrome" \| "terminal" \| "code-editor" \| ...` |
 | `validateAirMediaRefs` | function | `(air: AirDocument, mediaDir: string, projectRoot?: string...` |
 | `wipe` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |
 | `wipeCurve` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |

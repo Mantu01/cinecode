@@ -61,8 +61,37 @@ export function fillSidechainGains(
   gains: Float32Array,
   blockStart: number,
   frames: number,
+  scratch?: Float32Array,
 ): void {
   const { controller } = pair;
+  const ctrlSource = controller.blockSource;
+  if (ctrlSource) {
+    const ch = ctrlSource.channels;
+    const overlapStart = Math.max(0, blockStart - controller.startSample);
+    const overlapEnd = Math.min(ctrlSource.length, blockStart + frames - controller.startSample);
+    const overlapFrames = Math.max(0, overlapEnd - overlapStart);
+    const buf = scratch && scratch.length >= overlapFrames * ch ? scratch : new Float32Array(Math.max(1, overlapFrames * ch));
+    if (overlapFrames > 0) {
+      ctrlSource.readBlock(overlapStart, overlapFrames, buf);
+    }
+    for (let frame = 0; frame < frames; frame += 1) {
+      const sourceFrame = blockStart + frame - controller.startSample;
+      let level = 0;
+      if (sourceFrame >= overlapStart && sourceFrame < overlapEnd) {
+        const relFrame = sourceFrame - overlapStart;
+        const base = relFrame * ch;
+        for (let channel = 0; channel < ch; channel += 1) {
+          const value = Math.abs(buf[base + channel]!);
+          if (value > level) level = value;
+        }
+      }
+      const coeff = level > pair.envelope ? pair.attack : pair.release;
+      pair.envelope = coeff * pair.envelope + (1 - coeff) * level;
+      gains[frame] = computeSidechainGain(pair.envelope, pair.params);
+    }
+    return;
+  }
+
   for (let frame = 0; frame < frames; frame += 1) {
     const sourceFrame = blockStart + frame - controller.startSample;
     let level = 0;
@@ -80,6 +109,7 @@ export function fillSidechainGains(
 }
 
 export function hasFiniteSamples(track: AudioTrackState): boolean {
+  if (track.blockSource) return track.blockSource.hasFiniteSamples();
   const { data } = track.buffer;
   for (let i = 0; i < data.length; i += 1) {
     if (!Number.isFinite(data[i])) return false;
@@ -95,9 +125,26 @@ export function mixTrackBlock(
   channels: number,
   duckCurve: Float32Array | undefined,
   surroundLayout: ChannelLayout | undefined,
+  trackScratch?: Float32Array,
 ): void {
-  const trackChannels = track.buffer.channels;
-  const { data } = track.buffer;
+  const blockSource = track.blockSource;
+  const trackChannels = blockSource ? blockSource.channels : track.buffer.channels;
+  const trackLength = blockSource ? blockSource.length : track.buffer.length;
+  let data: Float32Array;
+  let dataOffsetFrames = 0;
+  if (blockSource) {
+    const overlapStart = Math.max(0, blockStart - track.startSample);
+    const overlapEnd = Math.min(trackLength, blockStart + frames - track.startSample);
+    const overlapFrames = Math.max(0, overlapEnd - overlapStart);
+    if (overlapFrames === 0) return;
+    data = trackScratch && trackScratch.length >= overlapFrames * trackChannels
+      ? trackScratch
+      : new Float32Array(overlapFrames * trackChannels);
+    blockSource.readBlock(overlapStart, overlapFrames, data);
+    dataOffsetFrames = overlapStart;
+  } else {
+    data = track.buffer.data;
+  }
   const volume = track.volume;
   const pan = Math.max(-1, Math.min(1, track.pan));
   const panAngle = ((pan + 1) * Math.PI) / 4;
@@ -116,8 +163,8 @@ export function mixTrackBlock(
     const timelineFrame = blockStart + frame;
     if (timelineFrame < track.startSample || timelineFrame >= track.endSample) continue;
     const sourceFrame = timelineFrame - track.startSample;
-    if (sourceFrame < 0 || sourceFrame >= track.buffer.length) continue;
-    const sourceIndex = sourceFrame * trackChannels;
+    if (sourceFrame < 0 || sourceFrame >= trackLength) continue;
+    const sourceIndex = (sourceFrame - dataOffsetFrames) * trackChannels;
     const outIndex = frame * channels;
     const duck = duckCurve ? (duckCurve[frame] ?? 1) : 1;
     const gain = volume * duck;

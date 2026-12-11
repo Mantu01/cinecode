@@ -22,12 +22,17 @@ Shard 5 of 7 for `cinecode/core`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `noise1d` | function | `(seed: number, t: number): number` |
+| `noise2d` | function | `(seed: number, x: number, y: number): number` |
+| `noiseClip` | function | `(params: NoiseClip["params"], overrides?: Partial<NoiseCl...` |
+| `NoiseClip` | interface | `NoiseClip` |
 | `normalizeCameraSwitches` | function | `(switches: readonly CameraSwitchEvent[]): CameraSwitchEve...` |
 | `normalizeInterpolation` | function | `(input: KeyframeInterpolationInput \| undefined): Keyframe...` |
 | `normalizeQuality` | function | `(setting: QualitySetting \| undefined): QualityPreset` |
 | `normalizeSource` | function | `(source: string): string` |
 | `normalizeTempoRegions` | function | `(regions: readonly TempoRegion[], defaultFps: number): Te...` |
 | `oklabToRgb` | function | `(lab: Lab, alpha: number): Rgba` |
+| `OutputDescriptor` | interface | `OutputDescriptor` |
 | `Paint` | type | `Paint` |
 | `parseColor` | function | `(input: string): Rgba` |
 | `parseCompositionDurationSeconds` | function | `(duration: number \| string \| undefined, fps: number): num...` |
@@ -55,6 +60,7 @@ Shard 5 of 7 for `cinecode/core`.
 | `rationalEquals` | function | `(a: Rational, b: Rational): boolean` |
 | `rationalMul` | function | `(a: Rational, b: Rational): Rational` |
 | `rationalSub` | function | `(a: Rational, b: Rational): Rational` |
+| `registerComponentDef` | function | `<P>(def: ComponentDef<P>): void` |
 | `registerHardwareProber` | function | `(prober: HardwareProberFn, resetFn?: () => void): void` |
 | `RenderBitDepth` | type | `RenderBitDepth` |
 | `RenderConfig` | type | `{ fps: number; resolution: string; format: "svg" \| "mp4" ...` |
@@ -66,6 +72,7 @@ Shard 5 of 7 for `cinecode/core`.
 | `resetSeedManager` | function | `(): void` |
 | `ResolutionVariant` | type | `{ label: string; width?: number; height?: number; scaleFa...` |
 | `resolveClipKeyframes` | function | `<T extends object>(clip: T, frame: number, fps: number): T` |
+| `resolveComponentDef` | function | `(ref: string): ComponentDef<Record<string, unknown>> \| un...` |
 | `ResolvedBackground` | type | `ResolvedBackground` |
 | `ResolvedEntry` | interface | `ResolvedEntry<T>` |
 | `ResolveEncodingOptions` | interface | `ResolveEncodingOptions` |
@@ -74,12 +81,4 @@ Shard 5 of 7 for `cinecode/core`.
 | `resolveImageEncoding` | function | `(options?: ResolveImageEncodingOptions): ImageEncoding` |
 | `ResolveImageEncodingOptions` | interface | `ResolveImageEncodingOptions` |
 | `resolveRenderContent` | function | `(content: RenderContent \| undefined, composition?: { read...` |
-| `resolveVideoEncoding` | function | `(options?: ResolveEncodingOptions): VideoEncoding` |
-| `Rgba` | interface | `Rgba` |
-| `RgbaLike` | interface | `RgbaLike` |
-| `rgbToOklab` | function | `(rgba: Rgba): Lab` |
-| `RoundingPolicy` | type | `RoundingPolicy` |
-| `SampleConversion` | interface | `SampleConversion` |
-| `sampleHexString` | function | `(hex: string): { r: number; g: number; b: number; }` |
-| `samplesToSeconds` | function | `(sampleCount: number, samples: SampleConversion): number` |
 <!-- GENERATED:END -->

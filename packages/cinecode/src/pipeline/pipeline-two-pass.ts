@@ -5,6 +5,7 @@ import { createError, ErrorCode } from "../errors/codes.js";
 import type { VideoEncoder, EncoderResult } from "../encoder/index.js";
 import type { FrameSink } from "./strategy-sinks.js";
 import type { ProgressReporter } from "./progress.js";
+import { FrameSpool } from "./frame-spool.js";
 
 export async function executeTwoPassEncoding(params: {
   readonly twoPass: boolean;
@@ -16,6 +17,7 @@ export async function executeTwoPassEncoding(params: {
   readonly createVideoSink: (targetPath: string, pass?: 1 | 2, passLogFile?: string) => Promise<VideoEncoder>;
   readonly runFrameProducer: (sink: FrameSink, isPass2?: boolean) => Promise<EncoderResult>;
   readonly reporter: ProgressReporter;
+  readonly memoryBudgetMb?: number;
 }): Promise<{ videoEncoder: VideoEncoder; videoResult: EncoderResult }> {
   const {
     twoPass,
@@ -27,6 +29,7 @@ export async function executeTwoPassEncoding(params: {
     createVideoSink,
     runFrameProducer,
     reporter,
+    memoryBudgetMb,
   } = params;
 
   let videoEncoder: VideoEncoder;
@@ -36,28 +39,47 @@ export async function executeTwoPassEncoding(params: {
   await mkdir(dirname(outputPath), { recursive: true });
 
   if (twoPass && passLogFile) {
+    const spoolMemCap = memoryBudgetMb !== undefined && memoryBudgetMb > 0
+      ? Math.min(32 * 1024 * 1024, Math.floor(memoryBudgetMb * 1024 * 1024 * 0.25))
+      : 32 * 1024 * 1024;
+    const spool = new FrameSpool(cacheDir, spoolMemCap);
     const analysisPath = join(cacheDir, `two-pass-analysis-${randomUUID().slice(0, 8)}${planExtension || ".mp4"}`);
     const pass1Encoder = await createVideoSink(analysisPath, 1, passLogFile);
-    const pass1Result = await runFrameProducer(pass1Encoder);
-    await rm(analysisPath, { force: true });
-    if (!pass1Result.success) {
-      throw createError(ErrorCode.CC4002, { details: pass1Result.error ?? "Two-pass analysis failed" });
-    }
-    reporter.setStage("encoding");
-    videoEncoder = await createVideoSink(tempVideoPath, 2, passLogFile);
-    videoResult = await runFrameProducer(videoEncoder, true);
-    await Promise.all([
-      rm(`${passLogFile}-0.log`, { force: true }),
-      rm(`${passLogFile}-0.log.mbtree`, { force: true }),
-    ]).catch(() => undefined);
-    if (!videoResult.success) {
-      throw createError(ErrorCode.CC4002, { details: videoResult.error ?? "Two-pass encoding failed" }, { location: { file: outputPath } });
+    const teeSink: FrameSink = {
+      async addFrame(buffer: Buffer): Promise<void> {
+        await spool.append(buffer);
+        await pass1Encoder.addFrame(buffer);
+      },
+      finish: () => pass1Encoder.finish(),
+      cancel: () => pass1Encoder.cancel(),
+    };
+    try {
+      const pass1Result = await runFrameProducer(teeSink);
+      await rm(analysisPath, { force: true });
+      if (!pass1Result.success) {
+        throw pass1Result.errorObject ?? createError(ErrorCode.CC4002, { details: pass1Result.error ?? "Two-pass analysis failed" });
+      }
+      reporter.setStage("encoding");
+      videoEncoder = await createVideoSink(tempVideoPath, 2, passLogFile);
+      for await (const frameBuffer of spool) {
+        await videoEncoder.addFrame(frameBuffer);
+      }
+      videoResult = await videoEncoder.finish();
+      await Promise.all([
+        rm(`${passLogFile}-0.log`, { force: true }),
+        rm(`${passLogFile}-0.log.mbtree`, { force: true }),
+      ]).catch(() => undefined);
+      if (!videoResult.success) {
+        throw videoResult.errorObject ?? createError(ErrorCode.CC4002, { details: videoResult.error ?? "Two-pass encoding failed" }, { location: { file: outputPath } });
+      }
+    } finally {
+      await spool.dispose();
     }
   } else {
     videoEncoder = await createVideoSink(tempVideoPath);
     videoResult = await runFrameProducer(videoEncoder);
     if (!videoResult.success) {
-      throw createError(ErrorCode.CC4002, { details: videoResult.error ?? "Video encoding failed" });
+      throw videoResult.errorObject ?? createError(ErrorCode.CC4002, { details: videoResult.error ?? "Video encoding failed" }, { location: { file: outputPath } });
     }
   }
 

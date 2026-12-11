@@ -3,9 +3,11 @@ import { formatBytes, type ByteBudget } from "./memory.js";
 import { createWorkerManager, type FrameManager } from "./workers.js";
 import { createInProcessFrameManager } from "./in-process-manager.js";
 import type { SharedDecodeService } from "../media/decode-service.js";
+import type { MediaCache } from "../media/cache.js";
 import type { PluginRegistry } from "../plugin/registry.js";
 import type { ExtensionDescriptor } from "../plugin/descriptor.js";
 import { hasNonSerializableCanvasHooks } from "../renderer/clip-canvas.js";
+import { createCoordinatorAssetProvider } from "./shared-assets.js";
 
 export function createPipelineWorkerManager(params: {
   readonly inProcess: boolean;
@@ -15,6 +17,9 @@ export function createPipelineWorkerManager(params: {
   readonly cacheDir: string;
   readonly frameBudget: ByteBudget;
   readonly maxChunkBytes: number;
+  readonly chunkSize?: number;
+  readonly maxActiveWorkers?: () => number;
+  readonly mediaCache?: MediaCache | null;
   readonly fonts?: readonly FontEntry[];
   readonly projectRoot?: string;
   readonly mediaDir?: string;
@@ -24,6 +29,7 @@ export function createPipelineWorkerManager(params: {
   readonly precision?: RenderPrecision;
   readonly dither?: DitherMode;
   readonly bitDepth?: RenderBitDepth;
+  readonly colorTransform?: { readonly from: import("../renderer/color/profiles.js").ColorSpace; readonly to: import("../renderer/color/profiles.js").ColorSpace };
   readonly registry: PluginRegistry;
   readonly extensionDescriptor: ExtensionDescriptor;
   readonly binaries?: { readonly ffmpegPath?: string; readonly ffprobePath?: string };
@@ -39,6 +45,9 @@ export function createPipelineWorkerManager(params: {
     cacheDir,
     frameBudget,
     maxChunkBytes,
+    chunkSize,
+    maxActiveWorkers,
+    mediaCache,
     fonts,
     projectRoot,
     mediaDir,
@@ -48,6 +57,7 @@ export function createPipelineWorkerManager(params: {
     precision,
     dither,
     bitDepth,
+    colorTransform,
     registry,
     extensionDescriptor,
     binaries,
@@ -62,6 +72,8 @@ export function createPipelineWorkerManager(params: {
     options: entry.options,
   }));
 
+  const assetProvider = createCoordinatorAssetProvider(decodeService);
+
   const workerManagerOptions = {
     concurrency: resolvedConcurrency,
     composition: processedComposition,
@@ -69,6 +81,9 @@ export function createPipelineWorkerManager(params: {
     cacheDir,
     budget: frameBudget,
     maxChunkBytes,
+    chunkSize,
+    maxActiveWorkers,
+    mediaCache,
     fonts,
     projectRoot: projectRoot ?? process.cwd(),
     mediaDir: mediaDir ?? "media",
@@ -78,50 +93,13 @@ export function createPipelineWorkerManager(params: {
     precision,
     dither,
     bitDepth,
+    colorTransform,
     plugins: workerPlugins,
     extensions: extensionDescriptor,
     binaries,
     verbose,
-    cacheProvider: async (request: { key: string }) => {
-      if (!request.key.startsWith("video:")) return undefined;
-      const at = request.key.lastIndexOf("@");
-      const src = request.key.slice("video:".length, at);
-      const sourceFrame = Number(request.key.slice(at + 1));
-      if (!Number.isFinite(sourceFrame)) return undefined;
-      const frame = await decodeService.requestFrame(src, sourceFrame);
-      return {
-        data: frame.buffer,
-        width: frame.width,
-        height: frame.height,
-        format: frame.format,
-      };
-    },
-    batchCacheProvider: async (keys: readonly string[]) => {
-      const results = new Map<string, { data: Buffer; width?: number; height?: number; format?: "rgba" | "rgb24" }>();
-      const bySrc = new Map<string, number[]>();
-      for (const key of keys) {
-        if (!key.startsWith("video:")) continue;
-        const at = key.lastIndexOf("@");
-        const src = key.slice("video:".length, at);
-        const sourceFrame = Number(key.slice(at + 1));
-        if (!Number.isFinite(sourceFrame)) continue;
-        const list = bySrc.get(src) ?? [];
-        list.push(sourceFrame);
-        bySrc.set(src, list);
-      }
-      for (const [src, frameIndices] of bySrc.entries()) {
-        const decodedMap = await decodeService.requestFrames(src, frameIndices);
-        for (const [frameIdx, decoded] of decodedMap.entries()) {
-          results.set(`video:${src}@${frameIdx}`, {
-            data: decoded.buffer,
-            width: decoded.width,
-            height: decoded.height,
-            format: decoded.format,
-          });
-        }
-      }
-      return results;
-    },
+    cacheProvider: assetProvider.single,
+    batchCacheProvider: assetProvider.batch,
     onMemoryWarning: (usage: number, budget: number) => {
       onWarning(
         `[CC7100] render chunk memory usage at ${formatBytes(usage)} of ${formatBytes(budget)} — reducing chunk size is recommended`,

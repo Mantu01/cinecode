@@ -93,8 +93,8 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
   const tmpTargets: TargetFileInfo[] = [];
   const outputTargets: TargetFileInfo[] = [];
 
-  if (options.pruneStaleDays !== undefined && (!Number.isInteger(options.pruneStaleDays) || options.pruneStaleDays <= 0)) {
-    throw createError(ErrorCode.CC0001, { reason: `--prune-stale-days must be a positive integer, received ${String(options.pruneStaleDays)}.` });
+  if (options.pruneStaleDays !== undefined && (!Number.isInteger(options.pruneStaleDays) || options.pruneStaleDays < 0)) {
+    throw createError(ErrorCode.CC0001, { reason: `--prune-stale-days must be a non-negative integer, received ${String(options.pruneStaleDays)}.` });
   }
 
   let prunePlan: CacheGcResult | null = null;
@@ -126,6 +126,8 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
     const resolved = resolve(t.path);
     if (!resolved.startsWith(resolvedCacheDir)) {
       throw createError(ErrorCode.CC1003, {
+        key: "cacheDir",
+        path: t.path,
         reason: `Safety violation: cache target ${t.path} is outside cache directory ${resolvedCacheDir}`,
       });
     }
@@ -134,6 +136,8 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
     const resolved = resolve(t.path);
     if (!resolved.startsWith(resolvedOutputDir)) {
       throw createError(ErrorCode.CC1003, {
+        key: "outputDir",
+        path: t.path,
         reason: `Safety violation: output target ${t.path} is outside output directory ${resolvedOutputDir}`,
       });
     }

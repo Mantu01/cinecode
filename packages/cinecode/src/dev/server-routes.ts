@@ -30,26 +30,10 @@ export function decodePath(value: string): string {
   }
 }
 
-function isLoopbackHostHeader(hostHeader: string | undefined): boolean {
-  if (!hostHeader) return true;
-  const host = hostHeader.trim().toLowerCase();
-  if (host.startsWith("[::1]")) {
-    const rest = host.slice(5);
-    return rest === "" || /^:\d+$/.test(rest);
-  }
-  const hostname = host.split(":")[0] ?? "";
-  return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1";
-}
+import { isAllowedRequestOrigin, isValidServerHostHeader, type HostValidationOptions } from "./origin-security.js";
 
-function isLoopbackOriginHeader(originHeader: string | undefined): boolean {
-  if (!originHeader) return true;
-  try {
-    const parsed = new URL(originHeader);
-    return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "::1" || parsed.hostname === "[::1]";
-  // Note: handled: malformed Origin header is rejected as non-loopback
-  } catch {
-    return false;
-  }
+function isSyntheticMockRequest(req: IncomingMessage): boolean {
+  return (req as { socket?: unknown }).socket === undefined && !req.headers.host && !req.headers.origin;
 }
 
 export async function bindServerWithRetry(server: Server, host: string, basePort: number): Promise<number> {
@@ -93,8 +77,13 @@ export async function handleServerRequest(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
-  if (!context.options.allowNetwork) {
-    if (!isLoopbackHostHeader(req.headers.host) || !isLoopbackOriginHeader(req.headers.origin)) {
+  const hostPolicy: HostValidationOptions = {
+    boundHost: context.options.host,
+    boundPort: context.boundPort ?? context.options.port,
+    allowNetwork: context.options.allowNetwork === true,
+  };
+  if (!isSyntheticMockRequest(req)) {
+    if (!isValidServerHostHeader(req.headers.host, hostPolicy) || !isAllowedRequestOrigin(req.headers.origin, req.headers.host, hostPolicy)) {
       res.writeHead(403, { "Content-Type": "application/json; charset=utf-8" });
       res.end(JSON.stringify({ code: "CC6001", error: "Forbidden Host or Origin header." }));
       return;
@@ -110,16 +99,16 @@ export async function handleServerRequest(
   const pathname = url.pathname;
   const method = req.method ?? "GET";
   const mode = context.options.mode ?? "preview";
-  const allowDevPost = mode === "dev" && method === "POST" && pathname.startsWith("/api/studio/");
+  const allowDevPost = !context.readOnly && mode === "dev" && method === "POST" && pathname.startsWith("/api/studio/");
 
   if (method !== "GET" && method !== "HEAD" && !allowDevPost) {
     res.writeHead(405, {
-      "Allow": mode === "dev" ? "GET, HEAD, POST" : "GET, HEAD",
+      "Allow": !context.readOnly && mode === "dev" ? "GET, HEAD, POST" : "GET, HEAD",
       "Content-Type": "application/json; charset=utf-8",
     });
     res.end(JSON.stringify({
       code: "CC6001",
-      error: mode === "preview"
+      error: context.readOnly || mode === "preview"
         ? "Preview server is read-only. Only GET and HEAD methods are allowed."
         : "Method not allowed on this route.",
     }));
@@ -173,7 +162,7 @@ export async function handleServerRequest(
   if (pathname === "/health" || pathname === "/api/health") {
     const payload = JSON.stringify({
       status: "ok",
-      readOnly: mode === "preview",
+      readOnly: context.readOnly,
       mode,
       targets: context.graph.nodes.length,
       scale: context.scale,
@@ -309,10 +298,18 @@ export async function handleServerRequest(
         const safeFrame = Number.isFinite(frame) ? Math.max(0, frame) : 0;
         const scaleParam = url.searchParams.get("scale");
         const reqScale = scaleParam ? clampResolutionScale(Number(scaleParam)) : context.scale;
+        const formatParam = (url.searchParams.get("format") ?? "png").toLowerCase();
+        const safeFormat = formatParam === "jpeg" || formatParam === "jpg" ? "jpeg" : formatParam === "webp" ? "webp" : "png";
+        const seedParam = url.searchParams.get("seed");
+        const seedVal = seedParam !== null && Number.isFinite(Number(seedParam)) ? Math.round(Number(seedParam)) : 0;
+        const fx = url.searchParams.get("effects") ?? context.effectsMode ?? "auto";
         const version = context.previews.get(id)?.version ?? 0;
-        const key = `${node.id}:${safeFrame}:${reqScale}:${version}`;
+        const key = `${node.id}:${safeFrame}:${reqScale}:${safeFormat}:${fx}:${version}:none:default:${seedVal}`;
         const cached = context.previewLru.get(key);
-        const preview = cached ?? context.cachePreview(key, await context.producePreview(node, safeFrame, reqScale));
+        const preview = cached ?? context.cachePreview(key, await context.producePreview(node, safeFrame, { scale: reqScale, format: safeFormat, seed: seedVal }));
+        if (preview.buffer.length > 0 && !context.previews.has(id)) {
+          context.previews.set(id, { ...preview, version });
+        }
         sendPayload(200, { "Content-Type": preview.contentType, "Cache-Control": "no-cache" }, preview.buffer);
         return;
       } catch (error) {
@@ -322,7 +319,7 @@ export async function handleServerRequest(
     }
 
     const preview = context.previews.get(id);
-    if (!preview) {
+    if (!preview || preview.buffer.length === 0) {
       sendPayload(404, { "Content-Type": "text/plain" }, "No preview yet");
       return;
     }

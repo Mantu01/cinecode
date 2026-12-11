@@ -5,7 +5,7 @@ import { tryLoadAirEntry } from "./air-project.js";
 import { loadProjectContext, type ProjectContext } from "./project-context.js";
 import { createMediaCache } from "../../media/cache.js";
 import { createMediaResolver } from "../../media/index.js";
-import { createError, ErrorCode, isCinecodeError } from "../../errors/index.js";
+import { createError, ErrorCode, isCinecodeError, isUserModuleLikeError, mapUserModuleError } from "../../errors/index.js";
 import { recordDegradation } from "../../errors/degradations.js";
 import {
   assembleTimelineComposition,
@@ -14,16 +14,13 @@ import {
   loadManifestProject,
   resolveEntryFile,
   validateManifestDocument,
-  resolveTarget,
   type ManifestProject,
   type ResolvedTarget,
 } from "../../manifest/index.js";
 import { mediaIgnore } from "../shared/shared.js";
 import { loadComposition } from "./composition-loader.js";
-import { outputPlanFor } from "../../core/output-plan.js";
 import { validateComposition, type CompositionValidation } from "../../core/validation/index.js";
-import { setPluginRegistry, PluginRegistry } from "../../plugin/registry.js";
-import { loadProjectPlugins } from "../../plugin/loader.js";
+import { buildResolvedProjectTargets, replaceProjectPluginRegistry } from "./resolver-targets.js";
 import {
   assertSelectors,
   invalid,
@@ -39,18 +36,25 @@ export * from "./project-resolver-types.js";
 
 function manifestFailure(error: unknown, path: string): never {
   if (isCinecodeError(error)) throw error;
+  const preserveCode = isUserModuleLikeError(error) && (
+    error.code === "USER_MODULE_UNSUPPORTED_SYNTAX" ||
+    error.code === "USER_MODULE_NOT_FOUND" ||
+    error.code === "USER_MODULE_IMPORT_NOT_FOUND"
+  );
+  const mapped = mapUserModuleError(error, path);
+  const finalErr = preserveCode
+    ? mapped
+    : createError(ErrorCode.CC1010, { path, reason: error instanceof Error ? error.message : String(error) }, {
+        location: mapped.location ?? { file: path }, codeFrame: mapped.codeFrame, cause: mapped.cause ?? error,
+      });
   recordDegradation({
-    code: ErrorCode.CC1010,
+    code: finalErr.code,
     what: "project manifest could not be loaded",
     reason: error instanceof Error ? error.message : String(error),
-    input: path,
+    input: finalErr.location?.file ?? path,
     instead: "no compositions were assembled from the manifest",
   });
-  throw createError(
-    ErrorCode.CC1010,
-    { path, reason: error instanceof Error ? error.message : String(error) },
-    { location: { file: path }, cause: error },
-  );
+  throw finalErr;
 }
 
 function loadProjectConfig(options: ResolveProjectOptions, allowStandalone: boolean): Promise<ProjectContext> {
@@ -61,6 +65,7 @@ function loadProjectConfig(options: ResolveProjectOptions, allowStandalone: bool
     fresh: options.fresh,
     allowStandalone,
     allowErrors: options.forValidation === true,
+    setOverrides: options.setOverrides,
   });
 }
 
@@ -99,55 +104,14 @@ export class ProjectResolver {
 
   private async buildTargets(): Promise<readonly ResolvedTarget[]> {
     const resolution = await this.resolve();
-    if (resolution.mode === "file" || (resolution.manifest === null && resolution.compositions.length > 0)) {
-      const selected = await this.selected();
-      return selected.map((comp) => {
-        const dur = (typeof comp.duration === "number" ? comp.duration : comp.contentDuration) ?? 0;
-        const fps = comp.fps || 30;
-        return {
-          id: comp.name,
-          kind: "timeline" as const,
-          entry: { id: comp.name },
-          composition: comp,
-          geometry: {
-            width: comp.width,
-            height: comp.height,
-            fps,
-            background: typeof comp.background === "string" ? comp.background : "#000000",
-            duration: dur,
-            contentDuration: comp.contentDuration ?? (typeof comp.duration === "number" ? comp.duration : 0),
-            totalFrames: Math.round(dur * fps),
-            truncate: false,
-            format: "mp4" as const,
-            quality: "medium" as const,
-            outputPlan: { format: "mp4" as const, plan: outputPlanFor("mp4"), alpha: false, inputPixFmt: "rgb0" as const },
-          },
-          outputPlan: { format: "mp4" as const, plan: outputPlanFor("mp4"), alpha: false, inputPixFmt: "rgb0" as const },
-          audioPlacement: comp.audioPlacements ?? [],
-          format: "mp4" as const,
-          codec: undefined,
-          quality: "medium" as const,
-        };
-      });
-    }
-    const project = resolution.manifest!;
-    const selection = resolution.selection;
-    const flags = {
-      width: this.options.width,
-      height: this.options.height,
-      fps: this.options.fps,
-      format: this.options.format,
-      codec: this.options.codec,
-      quality: this.options.quality,
-      alpha: this.options.alpha,
-    };
-    if (selection.kind === "all") {
-      return Promise.all(selection.ids.map((id) => resolveTarget(project, id, { flags })));
-    }
-    if (selection.id) {
-      return [await resolveTarget(project, selection.id, { flags })];
-    }
-    return [];
+    return buildResolvedProjectTargets({
+      mode: resolution.mode,
+      manifest: resolution.manifest,
+      compositions: resolution.compositions,
+      selectedCompositions: () => this.selected(),
+      selection: resolution.selection,
+      options: this.options,
+    });
   }
 
   all(): Promise<readonly Composition[]> {
@@ -168,7 +132,10 @@ export class ProjectResolver {
 
   private async buildMedia(): Promise<MediaAccess> {
     const project = await this.resolve();
-    const cache = createMediaCache(project.context.roots.cache);
+    const { createMemoryCacheBackend } = await import("../../dev/memory-cache-backend.js");
+    const cache = this.options.readOnly === true
+      ? (createMemoryCacheBackend(project.config.dev.memoryBudgetMb) as unknown as ReturnType<typeof createMediaCache>)
+      : createMediaCache(project.context.roots.cache);
     await cache.initialize();
     const catalog = createMediaResolver({
       sourceDir: project.context.roots.source,
@@ -223,19 +190,21 @@ export class ProjectResolver {
     const { options } = this;
     assertSelectors(options);
 
+    const isReadOnly = options.readOnly === true;
+    const { setHookProjectContext } = await import("../../loader/index.js");
+
     if (options.file) {
       if (options.timeline !== undefined || options.scene !== undefined || options.all) {
         invalid("--timeline, --scene and --all select from the manifest and cannot be combined with --file");
       }
       const base = await loadProjectConfig(options, true);
+      setHookProjectContext({ rootDir: base.root, mediaDir: base.roots.media, readOnly: isReadOnly });
       const filePath = isAbsolute(options.file) ? options.file : resolve(base.root, options.file);
       if (!existsSync(filePath)) {
         throw createError(ErrorCode.CC1009, { path: filePath }, { location: { file: filePath } });
       }
       const compositions = await loadComposition(filePath, { fresh: options.fresh });
-      const pluginRegistry = new PluginRegistry();
-      setPluginRegistry(pluginRegistry);
-      await loadProjectPlugins(base.config, pluginRegistry, base.root);
+      const pluginRegistry = await replaceProjectPluginRegistry(base.config, base.root);
       const resolution: ProjectResolution = {
         mode: "file",
         root: base.root,
@@ -265,19 +234,18 @@ export class ProjectResolver {
 
     const context = await loadProjectConfig(options, false);
     const { config } = context;
+    setHookProjectContext({ rootDir: context.root, mediaDir: context.roots.media, readOnly: isReadOnly });
 
     let airEntry: Awaited<ReturnType<typeof tryLoadAirEntry>> = null;
     try {
-      airEntry = await tryLoadAirEntry(context, options.fresh);
+      airEntry = await tryLoadAirEntry(context, options.fresh, options.readOnly === true);
     } catch (error) {
       if (!options.forValidation) {
         manifestFailure(error, resolveEntryFile(config.project?.entry ?? "./main.ts", context.root));
       }
     }
     if (airEntry) {
-      const pluginRegistry = new PluginRegistry();
-      setPluginRegistry(pluginRegistry);
-      await loadProjectPlugins(config, pluginRegistry, context.root);
+      const pluginRegistry = await replaceProjectPluginRegistry(config, context.root);
       const resolution: ProjectResolution = {
         mode: "project",
         root: context.root,
@@ -343,9 +311,7 @@ export class ProjectResolver {
       }, { location: { file: project.entryPath } });
     }
 
-    const pluginRegistry = new PluginRegistry();
-    setPluginRegistry(pluginRegistry);
-    await loadProjectPlugins(config, pluginRegistry, context.root);
+    const pluginRegistry = await replaceProjectPluginRegistry(config, context.root);
 
     const resolution: ProjectResolution = {
       mode: "project",

@@ -10,7 +10,8 @@ import type { RenderContext } from "./engine-types.js";
 import type { PlannedClip } from "./render-plan.js";
 import { getDefaultRenderRuntime } from "./runtime.js";
 import { createDefaultTransform } from "./shapes/index.js";
-import { getMask, getMatte, resolveBlendMode } from "./shapes-render.js";
+import { resolveBlendMode } from "./shapes-render.js";
+import { resolveMaskAndMatte } from "./clip-matte.js";
 import { isClipStatic, padBounds1px } from "./static-cache.js";
 
 export interface ResolvedMotionBlur {
@@ -322,6 +323,7 @@ export async function renderMotionBlurLayerClip(
     : evaluateClipVisual({ clipCanvas: mb.canvas, clip: item.activeClip, context, underlying });
   const layerClip = compositeClip ? intersectBounds(mb.bounds, compositeClip) : mb.bounds;
   if (!layerClip || layerClip.width <= 0 || layerClip.height <= 0) return null;
+  const { mask, matte } = await resolveMaskAndMatte(item.activeClip, context, seed, width, height, drawClip);
   compositeLayers(
     targetCtx,
     [{
@@ -329,8 +331,8 @@ export async function renderMotionBlurLayerClip(
       opacity: mb.opacity,
       blendMode,
       transform: createDefaultTransform(),
-      mask: getMask(item.activeClip, width, height),
-      matte: getMatte(item.activeClip, width, height),
+      mask,
+      matte,
       sourceRect: { x: 0, y: 0, width: finalCanvas.width, height: finalCanvas.height },
       destRect: mb.bounds,
     }],

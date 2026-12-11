@@ -146,6 +146,12 @@ export function generateScaffoldPlan(options: ScaffoldOptions): ScaffoldPlan {
   for (const [relPath, content] of filesByRel) {
     files.push({ path: resolve(targetDir, relPath), content });
   }
+  if (!filesByRel.has("src/.gitkeep")) {
+    files.push({ path: resolve(targetDir, "src/.gitkeep"), content: "" });
+  }
+  if (!filesByRel.has("media/.gitkeep")) {
+    files.push({ path: resolve(targetDir, "media/.gitkeep"), content: "" });
+  }
   if (!filesByRel.has("output/.gitkeep")) {
     files.push({ path: resolve(targetDir, "output/.gitkeep"), content: "" });
   }

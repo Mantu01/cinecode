@@ -8,8 +8,10 @@ import { encodeWavBuffer } from "../audio/muxer.js";
 import { isPathInside, isUnsafeWindowsPath, resolveRealPathOrAncestor } from "../media/paths.js";
 import { serializeFrameToSvg } from "../svg/serializer.js";
 import { PROTOCOL_VERSION } from "./protocol.js";
+import type { PreviewImageFormat } from "./server-render.js";
 import type { PreviewServerContext } from "./server-types.js";
 import { renderNodePdfBuffer, resolveNodeAudioBuffer } from "./studio-assets.js";
+export { streamStudioExport, type StreamExportResult } from "./studio-stream-export.js";
 import type { DevNode } from "./types.js";
 
 export interface StudioExportRequest {
@@ -92,8 +94,14 @@ async function runExportTask(
     return;
   }
 
-  if (format === "png" || format === "jpg" || format === "webp") {
-    const frame = await context.producePreview(node, 0, { scale: 1, effectsMode: "full", format: format === "jpg" ? "jpeg" : "png", overrideComposition: context.overrideComposition });
+  if (format === "png" || format === "jpg" || format === "jpeg" || format === "webp" || format === "avif") {
+    const previewFormat: PreviewImageFormat = format === "jpg" || format === "jpeg" ? "jpeg" : format;
+    const frame = await context.producePreview(node, 0, {
+      scale: 1,
+      effectsMode: "full",
+      format: previewFormat,
+      overrideComposition: context.overrideComposition,
+    });
     writeFileSync(outputPath, frame.buffer);
     context.broadcast({ type: "export:progress", version: PROTOCOL_VERSION, jobId, current: 1, total: 1 });
     context.broadcast({ type: "export:done", version: PROTOCOL_VERSION, jobId, outputPath, format });
@@ -109,7 +117,7 @@ async function runExportTask(
     ...(effectiveKind === "scene" ? { scene: node.id } : effectiveKind === "timeline" ? { timeline: node.id } : {}),
     format: format as RenderFormat,
     quality,
-    out: outputPath,
+    output: outputPath,
     overwrite: true,
     allowInvalid: true,
   });

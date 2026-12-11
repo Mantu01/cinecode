@@ -1,10 +1,15 @@
 import { readFileSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
 import type { CinecodeConfig } from "../core/types/index.js";
-import { createError, ErrorCode, isCinecodeError } from "../errors/index.js";
+import { createError, ErrorCode, isCinecodeError, mapUserModuleError } from "../errors/index.js";
 import { isUserModuleFile, loadUserModule } from "../loader/index.js";
 import { setUseSystemFonts } from "../renderer/text/font-fallback.js";
-import { findMissingEnvVarsWithPaths, substituteEnvVarsDeep, type MissingEnvVar } from "./envsubst.js";
+import {
+  DEFERRED_ENV_CONFIG_SYMBOL,
+  findMissingEnvVarsWithPaths,
+  substituteEnvVarsConfig,
+  type MissingEnvVar,
+} from "./envsubst.js";
 import { resolveConfigInheritance } from "./inherit.js";
 import { migrateV1ToV2Transform } from "./migration/engine.js";
 import {
@@ -28,6 +33,7 @@ import {
   resolveConfigPath,
   SCHEMA_VERSION,
 } from "./normalize.js";
+import { applySetOverrides } from "../cli/parse/set-overrides.js";
 import { rootOfConfig, validateProjectRoots } from "./roots.js";
 import {
   assertNoConflictingAliases,
@@ -64,6 +70,7 @@ export interface LoadConfigOptions {
   /** Project root the four roots resolve against; defaults to the config folder. */
   readonly root?: string;
   readonly allowErrors?: boolean;
+  readonly setOverrides?: readonly string[];
 }
 
 export interface ConfigFieldTrace {
@@ -175,12 +182,23 @@ export async function loadConfigDocument(
       throw createError(ErrorCode.CC1007, { path: resolvedPath }, { location: { file: resolvedPath } });
     }
   } catch (e) {
+    const mapped = mapUserModuleError(e, resolvedPath);
     if (isCinecodeError(e)) {
-      if (!e.location?.file) e.location = { ...e.location, file: resolvedPath };
+      e.location = mapped.location ?? { file: resolvedPath };
+      if (mapped.codeFrame !== undefined && e.codeFrame === undefined) e.codeFrame = mapped.codeFrame;
       throw e;
     }
     const reason = e instanceof Error ? e.message : String(e);
-    throw createError(ErrorCode.CC1005, { path: resolvedPath, reason }, { location: { file: resolvedPath }, cause: e });
+    throw createError(
+      ErrorCode.CC1005,
+      { path: resolvedPath, reason },
+      {
+        location: mapped.location ?? { file: resolvedPath },
+        fixHint: mapped.fixHint,
+        codeFrame: mapped.codeFrame,
+        cause: mapped.cause ?? e,
+      },
+    );
   }
 
   try {
@@ -201,18 +219,24 @@ export async function loadConfigDocument(
     }
 
     assertEnvVarsPresent(findMissingEnvVarsWithPaths(rawConfig), resolvedPath);
-    const withEnv = substituteEnvVarsDeep(rawConfig);
+    const withEnv = substituteEnvVarsConfig(rawConfig);
     const { merged, chain } = await resolveConfigInheritance(resolvedPath, withEnv, options.root);
+    const appliedOverrides = applySetOverrides(merged, options.setOverrides);
+    const effectiveAuthoring = appliedOverrides.config;
+    const overrideSet = new Set(appliedOverrides.overridePaths);
 
+    const hasDeferredEnv = Boolean((rawConfig as Record<symbol, unknown>)[DEFERRED_ENV_CONFIG_SYMBOL]);
     const alreadyValidated =
+      overrideSet.size === 0 &&
+      !hasDeferredEnv &&
       Boolean((rawConfig as Record<symbol, unknown>)[Symbol.for("cinecode.definedConfig")]) &&
       rawConfig.extends === undefined;
     if (!options.allowErrors) {
-      assertNoConflictingAliases(merged, resolvedPath);
-      if (!alreadyValidated) assertAuthoringSchema(merged, resolvedPath);
+      assertNoConflictingAliases(effectiveAuthoring, resolvedPath);
+      if (!alreadyValidated) assertAuthoringSchema(effectiveAuthoring, resolvedPath);
     }
 
-    const config = normalizeConfig(merged);
+    const config = normalizeConfig(effectiveAuthoring);
     if (!options.allowErrors) {
       const normalized = validateNormalizedConfig(config, resolvedPath);
       if (normalized.errors.length > 0) throw normalized.errors[0];
@@ -237,17 +261,33 @@ export async function loadConfigDocument(
     });
     setUseSystemFonts(config.render.useSystemFonts === true);
 
-    const explicit = explicitPathsOf(merged);
-    const trace = buildResolutionTrace(config, explicit, chain, resolvedPath);
+    const explicit = explicitPathsOf(effectiveAuthoring);
+    const traceMap = new Map(buildResolutionTrace(config, explicit, chain, resolvedPath));
+    for (const overridePath of overrideSet) {
+      const prev = traceMap.get(overridePath);
+      if (prev) traceMap.set(overridePath, { ...prev, source: "explicit", chain: ["cli --set"] });
+    }
+    const trace = traceMap;
     deepFreeze(config);
     return { config, explicit, trace };
   } catch (e) {
+    const mapped = mapUserModuleError(e, resolvedPath);
     if (isCinecodeError(e)) {
-      if (!e.location?.file) e.location = { ...e.location, file: resolvedPath };
+      e.location = mapped.location ?? { file: resolvedPath };
+      if (mapped.codeFrame !== undefined && e.codeFrame === undefined) e.codeFrame = mapped.codeFrame;
       throw e;
     }
     const reason = e instanceof Error ? e.message : String(e);
-    throw createError(ErrorCode.CC1005, { path: resolvedPath, reason }, { location: { file: resolvedPath }, cause: e });
+    throw createError(
+      ErrorCode.CC1005,
+      { path: resolvedPath, reason },
+      {
+        location: mapped.location ?? { file: resolvedPath },
+        fixHint: mapped.fixHint,
+        codeFrame: mapped.codeFrame,
+        cause: mapped.cause ?? e,
+      },
+    );
   }
 }
 

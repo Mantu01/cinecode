@@ -89,9 +89,22 @@ export function resolveUnitsPass(air: AirDocument): AirDocument {
   };
 }
 
-function measureLeafSize(node: AirLeafNode, containerSize: Size, measurer: ContentMeasurer): Size {
+function measureNodeSize(node: AirLeafNode | AirContainerNode, containerSize: Size, measurer: ContentMeasurer): Size {
   if ("width" in node && typeof node.width === "number" && "height" in node && typeof node.height === "number") {
     return { width: node.width, height: node.height };
+  }
+  if ("children" in node) {
+    let maxW = 0;
+    let maxH = 0;
+    for (const child of node.children) {
+      if (child.type === "transition") continue;
+      const sz = measureNodeSize(child, containerSize, measurer);
+      const px = typeof child.position?.x === "number" ? child.position.x : 0;
+      const py = typeof child.position?.y === "number" ? child.position.y : 0;
+      maxW = Math.max(maxW, px + sz.width);
+      maxH = Math.max(maxH, py + sz.height);
+    }
+    return { width: Math.max(1, maxW), height: Math.max(1, maxH) };
   }
   if (node.type === "text") {
     return measurer.measureText(node.text, { fontSize: node.fontSize, fontFamily: node.fontFamily });
@@ -128,7 +141,7 @@ function resolveContainerLayout(
     const m = typeof child.margin === "number" ? child.margin : 0;
     return {
       id: child.id ?? `child-${idx}`,
-      size: measureLeafSize(child, box, measurer),
+      size: measureNodeSize(child, box, measurer),
       margin: { top: m, right: m, bottom: m, left: m },
       flex: child.flex,
     };
@@ -182,16 +195,18 @@ export function resolveLayoutPass(air: AirDocument, measurer: ContentMeasurer = 
   const compSize = resolveSizePreset(air.size, { requireEven: true });
   const safeArea = air.safeArea ? titleSafeArea(compSize) : undefined;
 
-  const resolveNode = (node: AirNode): AirNode => {
-    if (node.type === "transition") return node;
+  const resolveNode = (node: AirNode, depth = 0): AirNode => {
+    if (node.type === "transition" || depth > 32) return node;
     if ("children" in node) {
-      if (node.type === "stack" || node.type === "row" || node.type === "column" || node.type === "grid") {
-        return resolveContainerLayout(node, compSize, safeArea, measurer);
+      const resolvedChildren = node.children.map((c) => resolveNode(c, depth + 1) as AirContainerChild);
+      const updatedNode = { ...node, children: resolvedChildren };
+      if (updatedNode.type === "stack" || updatedNode.type === "row" || updatedNode.type === "column" || updatedNode.type === "grid") {
+        return resolveContainerLayout(updatedNode, compSize, safeArea, measurer);
       }
-      return { ...node, children: node.children.map((c) => resolveNode(c) as AirContainerChild) };
+      return updatedNode;
     }
     if (node.anchor && !node.position) {
-      const sz = measureLeafSize(node, compSize, measurer);
+      const sz = measureNodeSize(node, compSize, measurer);
       const m = typeof node.margin === "number" ? node.margin : 0;
       const safe = safeArea ?? { top: 0, right: 0, bottom: 0, left: 0 };
       const pos = anchorPosition(compSize, sz, node.anchor, {

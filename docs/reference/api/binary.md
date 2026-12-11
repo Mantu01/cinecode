@@ -34,7 +34,7 @@ Import from `cinecode/binary` (30 exported symbol(s)).
 | `getBinaryConfig` | function | `(): BinaryResolverConfig` |
 | `KeyEncodersSummary` | interface | `KeyEncodersSummary` |
 | `meetsMinimumFfmpegRequirements` | function | `(caps: FfmpegCapabilities, minMajor?: number, requiredEnc...` |
-| `MINIMUM_FFMPEG_MAJOR_VERSION` | const | `7` |
+| `MINIMUM_FFMPEG_MAJOR_VERSION` | const | `6` |
 | `parseFfmpegEncoders` | function | `(output: string): string[]` |
 | `parseFfmpegFilters` | function | `(output: string): string[]` |
 | `parseFfmpegVersion` | function | `(output: string): { readonly version: string; readonly ma...` |

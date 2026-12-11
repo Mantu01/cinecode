@@ -1,6 +1,8 @@
-import { unlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { unlinkSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { writeFileAtomicSync } from "../pipeline/atomic-write.js";
 import type { DecodedFrame, DiskEntry, MemoryEntry } from "./decode-types.js";
 import { recordFramesFromCache } from "./instrumentation.js";
 
@@ -91,10 +93,11 @@ export class DecodeFrameStore {
       this.evictionCount += 1;
     }
 
-    const safeName = `${key.replace(/[^a-zA-Z0-9_-]/g, "_")}.raw`;
+    const digest = createHash("sha256").update(key).digest("hex").slice(0, 32);
+    const safeName = `spill_${digest}.raw`;
     const filePath = join(this.tempDir, safeName);
     try {
-      writeFileSync(filePath, frame.buffer);
+      writeFileAtomicSync(filePath, frame.buffer);
       this.diskLru.set(key, {
         filePath,
         width: frame.width,

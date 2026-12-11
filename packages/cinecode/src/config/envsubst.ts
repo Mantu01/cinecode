@@ -2,7 +2,82 @@ import { recordDegradation } from "../errors/degradations.js";
 import { createError, ErrorCode } from "../errors/index.js";
 
 const ENV_PATTERN = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*))?\}/g;
+const ENV_MATCH_RE = new RegExp(ENV_PATTERN.source);
 const SENSITIVE_NAME = /(key|token|secret|password|credential)/i;
+
+export const DEFERRED_ENV_CONFIG_SYMBOL = Symbol.for("cinecode.deferredEnvConfig");
+
+export function containsEnvPlaceholder(value: unknown): boolean {
+  if (typeof value === "string") return ENV_MATCH_RE.test(value);
+  if (Array.isArray(value)) return value.some((item) => containsEnvPlaceholder(item));
+  if (value !== null && typeof value === "object") {
+    return Object.values(value as Record<string, unknown>).some((item) => containsEnvPlaceholder(item));
+  }
+  return false;
+}
+
+const NUMERIC_CONFIG_PATHS = new Set<string>([
+  "schemaVersion",
+  "video.width", "video.height", "video.fps", "video.defaultDuration",
+  "images.quality", "images.scaleFactor",
+  "dev.port", "dev.maxHmrRevisions", "dev.memoryBudgetMb",
+  "render.fps", "render.crf", "render.concurrency", "render.chunkSize",
+  "render.memoryBudget", "render.memoryBudgetMb", "render.bitrate",
+  "render.audioBitrate", "render.gifQuality", "render.gifMaxFrames",
+  "render.seed", "render.bitDepth",
+  "render.motionBlur.shutter", "render.motionBlur.samples", "render.motionBlur.maxSamples",
+  "audio.sampleRate", "audio.channels", "audio.masterVolume",
+  "audio.loudness.targetLufs", "audio.loudness.maxTruePeakDb",
+  "mediaLimits.maxImagePixels", "mediaLimits.maxSvgBytes", "mediaLimits.maxSvgNodes", "mediaLimits.decodeTimeoutMs",
+  "concurrency", "width", "height", "fps", "duration", "defaultDuration",
+]);
+
+const BOOLEAN_CONFIG_PATHS = new Set<string>([
+  "project.unsafeAllowExternalPaths",
+  "dev.open", "dev.hmr",
+  "render.overwrite", "render.alpha", "render.twoPass", "render.noEffects",
+  "render.strictFonts", "render.useSystemFonts",
+  "render.colorManagement.enabled",
+  "render.cache.boundedLayers", "render.cache.staticLayers", "render.cache.frameReuse", "render.cache.frames",
+  "audio.dither",
+  "binaries.allowSystemBinaries", "binaries.strictIsolation",
+  "allowCoLocatedMedia", "allowNetwork", "overwrite", "gitignore", "autoDiscoverPlugins", "agentRules",
+]);
+
+function coerceSubstitutedConfigLeaf(path: string, substituted: string): unknown {
+  const trimmed = substituted.trim();
+  if (NUMERIC_CONFIG_PATHS.has(path) && /^-?\d+(?:\.\d+)?$/.test(trimmed)) {
+    return Number(trimmed);
+  }
+  if (BOOLEAN_CONFIG_PATHS.has(path)) {
+    if (trimmed === "true") return true;
+    if (trimmed === "false") return false;
+  }
+  return substituted;
+}
+
+function substituteConfigNode(value: unknown, options: EnvSubstitutionOptions, prefix: string): unknown {
+  if (typeof value === "string") {
+    const substituted = substituteEnvVars(value, options);
+    return containsEnvPlaceholder(value) ? coerceSubstitutedConfigLeaf(prefix, substituted) : substituted;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item, idx) => substituteConfigNode(item, options, `${prefix}[${idx}]`));
+  }
+  if (value !== null && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      result[key] = substituteConfigNode(item, options, prefix ? `${prefix}.${key}` : key);
+    }
+    return result;
+  }
+  return value;
+}
+
+/** Substitutes env vars across a config tree and coerces substituted numeric/boolean fields. */
+export function substituteEnvVarsConfig<T>(value: T, options: EnvSubstitutionOptions = {}): T {
+  return substituteConfigNode(value, options, "") as T;
+}
 
 export interface EnvSubstitutionOptions {
   readonly env?: Readonly<Record<string, string | undefined>>;

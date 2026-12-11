@@ -130,17 +130,20 @@ export async function* extractFrameRange(
   const width = options.width !== undefined ? Math.max(1, Math.round(options.width)) : resolution.width;
   const height = options.height !== undefined ? Math.max(1, Math.round(options.height)) : resolution.height;
   const frameBytes = width * height * 4;
+  const scale = options.width !== undefined || options.height !== undefined;
+  const vf = scale ? `fps=${fps},scale=${width}:${height}:flags=lanczos` : `fps=${fps}`;
   const args = [
     "-v", "error", "-protocol_whitelist", "file,pipe", "-ss", String(start), "-i", videoPath,
     "-t", String(duration),
-    "-vf", `fps=${fps},scale=${width}:${height}:flags=lanczos`,
+    "-vf", vf,
     "-f", "rawvideo",
     "-pix_fmt", "rgba",
     "-",
   ];
   const child = spawn(resolveBinary("ffmpeg").path, args, { windowsHide: true });
   const queue: Buffer[] = [];
-  let pending: Buffer = Buffer.alloc(0);
+  const pendingChunks: Buffer[] = [];
+  let pendingBytes = 0;
   let stderr = "";
   let finished = false;
   let failure: Error | null = null;
@@ -153,10 +156,26 @@ export async function* extractFrameRange(
   };
 
   child.stdout.on("data", (chunk: Buffer) => {
-    pending = pending.length === 0 ? chunk : Buffer.concat([pending, chunk]);
-    while (pending.length >= frameBytes) {
-      queue.push(Buffer.from(pending.subarray(0, frameBytes)));
-      pending = pending.subarray(frameBytes);
+    if (chunk.length === 0) return;
+    pendingChunks.push(chunk);
+    pendingBytes += chunk.length;
+    while (pendingBytes >= frameBytes) {
+      if (pendingChunks[0]!.length === frameBytes) {
+        queue.push(pendingChunks.shift()!);
+      } else {
+        const frame = Buffer.allocUnsafe(frameBytes);
+        let offset = 0;
+        while (offset < frameBytes && pendingChunks.length > 0) {
+          const head = pendingChunks[0]!;
+          const take = Math.min(frameBytes - offset, head.length);
+          head.copy(frame, offset, 0, take);
+          offset += take;
+          if (take === head.length) pendingChunks.shift();
+          else pendingChunks[0] = head.subarray(take);
+        }
+        queue.push(frame);
+      }
+      pendingBytes -= frameBytes;
     }
     wake();
   });

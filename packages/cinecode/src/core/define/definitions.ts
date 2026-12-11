@@ -2,9 +2,13 @@ import type { AudioBuffer } from "../../audio/types.js";
 import type { AnyTrack, Timeline, TrackKind } from "../types/tracks.js";
 import type { Clip, Composition, MainManifest } from "../types/index.js";
 import type { InferredCinecodeConfig } from "../../config/zod-schema.js";
+import { validateConfigWithZod } from "../../config/zod-schema.js";
 import { validateAuthoringConfig, assertNotCompositionExport } from "../../config/validator.js";
+import { containsEnvPlaceholder, DEFERRED_ENV_CONFIG_SYMBOL } from "../../config/envsubst.js";
+import { ErrorCode } from "../../errors/code-enum.js";
 import { brandDefinition } from "../../manifest/brands.js";
 import { deepFreezeManifest, validateMainDefinition } from "../../manifest/contract.js";
+import { registerComponentDef } from "./component-expand.js";
 
 export interface ComponentDef<P> {
   readonly kind: "component";
@@ -13,7 +17,9 @@ export interface ComponentDef<P> {
 }
 
 export function defineComponent<P = Record<string, unknown>>(name: string, build: (props: P) => Timeline): ComponentDef<P> {
-  return { kind: "component", name, build };
+  const def: ComponentDef<P> = { kind: "component", name, build };
+  registerComponentDef(def);
+  return def;
 }
 
 export interface SoundDef<P> {
@@ -228,11 +234,36 @@ export function defineAudio(def: AudioDefInput): AudioDef {
 
 const DEFINED_CONFIG_SYMBOL = Symbol.for("cinecode.definedConfig");
 
+function stripEnvLeafValues(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripEnvLeafValues);
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if (typeof child === "string" && containsEnvPlaceholder(child)) continue;
+      out[key] = stripEnvLeafValues(child);
+    }
+    return out;
+  }
+  return value;
+}
+
 /**
- * Type-safe helper for cinecode.config.ts. Validates authoring options at definition time.
+ * Type-safe helper for cinecode.config.ts. Validates authoring options at definition time,
+ * deferring strict scalar value/bounds checks when `${ENV}` placeholders require runtime substitution.
  */
 export function defineConfig(config: InferredCinecodeConfig): InferredCinecodeConfig {
   assertNotCompositionExport(config);
+  if (containsEnvPlaceholder(config)) {
+    const structural = validateConfigWithZod(stripEnvLeafValues(config));
+    const hasUnknownKeys = structural.errors.some((issue) => issue.code === "unrecognized_keys");
+    if (hasUnknownKeys) {
+      const { errors } = validateAuthoringConfig(stripEnvLeafValues(config) as Record<string, unknown>);
+      const keyError = errors.find((err) => err.code === ErrorCode.CC1002);
+      if (keyError) throw keyError;
+    }
+    Object.defineProperty(config, DEFERRED_ENV_CONFIG_SYMBOL, { value: true, enumerable: false, configurable: true });
+    return config;
+  }
   const { errors } = validateAuthoringConfig(config);
   if (errors.length > 0) throw errors[0];
   Object.defineProperty(config, DEFINED_CONFIG_SYMBOL, { value: true, enumerable: false, configurable: true });

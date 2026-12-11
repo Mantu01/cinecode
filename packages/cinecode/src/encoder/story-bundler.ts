@@ -1,6 +1,7 @@
 import type { Clip, Composition } from "../core/types/index.js";
 import { allClips } from "../core/types/tracks.js";
 import { compositionConversion, compositionTotalFrames } from "../core/time/index.js";
+import { parseDurationInput } from "../core/time-input.js";
 import { createRenderSession, renderFrame } from "../renderer/engine.js";
 import { createMediaCache } from "../media/cache.js";
 import { prepareAudioTracks } from "../audio/prepare.js";
@@ -38,11 +39,11 @@ export interface StoryBundleBuildResult {
   readonly has3d: boolean;
 }
 
-function toSeconds(value: number | string | undefined, fallback: number): number {
+function toSeconds(value: number | string | undefined, fps: number, fallback: number): number {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string") {
-    const parsed = parseFloat(value);
-    if (Number.isFinite(parsed)) return parsed;
+    const parsed = parseDurationInput(value, fps);
+    if (parsed.ok) return parsed.seconds;
   }
   return fallback;
 }
@@ -57,9 +58,9 @@ function resolveBackground(composition: Composition): string {
 }
 
 function summarizeClip(clip: Clip, fps: number, compDuration: number): StoryClipSummary {
-  const startSec = toSeconds("start" in clip ? clip.start : 0, 0);
-  const rawDur = "duration" in clip ? toSeconds(clip.duration, compDuration - startSec) : compDuration - startSec;
-  const endSec = "end" in clip && clip.end !== undefined ? toSeconds(clip.end, startSec + rawDur) : startSec + rawDur;
+  const startSec = toSeconds("start" in clip ? clip.start : 0, fps, 0);
+  const rawDur = "duration" in clip ? toSeconds(clip.duration, fps, compDuration - startSec) : compDuration - startSec;
+  const endSec = "end" in clip && clip.end !== undefined ? toSeconds(clip.end, fps, startSec + rawDur) : startSec + rawDur;
   const color = "fill" in clip && typeof clip.fill === "string"
     ? clip.fill
     : "color" in clip && typeof clip.color === "string"
@@ -142,7 +143,11 @@ export async function buildInteractiveStoryBundle(
   const fps = composition.fps || 30;
   const totalFrames = Math.max(1, compositionTotalFrames(composition));
   const embedAssets = options.embedAssets !== false;
-  const maxFrames = options.optimize ? Math.min(options.maxPreviewFrames ?? 12, 12) : (options.maxPreviewFrames ?? 24);
+  const maxFrames = options.optimize ? Math.min(options.maxPreviewFrames ?? 12, 12) : Math.min(options.maxPreviewFrames ?? 24, 24);
+  const maxPosterWidth = options.optimize ? 640 : 960;
+  const posterScale = composition.width > maxPosterWidth ? maxPosterWidth / composition.width : 1;
+  const MAX_EMBED_BYTES = 8 * 1024 * 1024;
+  let embeddedFrameBytes = 0;
   const frames: StoryFramePoster[] = [];
 
   if (embedAssets) {
@@ -150,8 +155,13 @@ export async function buildInteractiveStoryBundle(
     const session = createRenderSession();
     try {
       for (const frameIdx of sampleIndices) {
-        const rendered = await renderFrame(composition, frameIdx, options.seed ?? 0, { session });
+        const rendered = await renderFrame(composition, frameIdx, options.seed ?? 0, {
+          session,
+          resolutionScale: posterScale,
+        });
         const png = (rendered.canvas as { toBuffer(mime: "image/png"): Buffer }).toBuffer("image/png");
+        if (frames.length > 0 && embeddedFrameBytes + png.length > MAX_EMBED_BYTES) break;
+        embeddedFrameBytes += png.length;
         frames.push({ index: frameIdx, pngDataUrl: `data:image/png;base64,${png.toString("base64")}` });
       }
     } finally {

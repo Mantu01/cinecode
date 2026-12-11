@@ -85,7 +85,7 @@ Shard 1 of 7 for `cinecode/core`.
 | `colorAt` | function | `(from: string, to: string, t: number): string` |
 | `ColorSpec` | type | `ColorSpec` |
 | `ColorValue` | type | `ColorValue` |
-| `component` | function | `(ref: string, props?: Record<string, unknown>, options?: ...` |
+| `component` | function | `(refOrDef: string \| ComponentDef<Record<string, unknown>>...` |
 | `ComponentClip` | interface | `ComponentClip` |
 | `ComponentDef` | interface | `ComponentDef<P>` |
 <!-- GENERATED:END -->

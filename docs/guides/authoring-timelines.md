@@ -28,25 +28,38 @@ Cinecode compiles declarative builders into AIR v1 documents. Rather than alloca
 3. **Level 3 (Layout & Multi-Target):** `stack`, `row`, `column`, `grid`, `adjustment`, and multi-file manifests via `defineMain` + `defineScene` + `defineTimeline`.
 
 ```ts
-import { compose, track, shape, text, crossfade, sequence } from "cinecode";
+import { compose, track, shape, text, subtitles, crossfade, sequence, defineComponent, component, timeline } from "cinecode";
+import { track as coreTrack, text as coreText } from "cinecode/core";
 
-export default compose({ name: "showcase", size: "1080p", fps: 30, duration: "6s" }, [
-  track("bg", [
-    shape("rectangle", {
-      width: 1920,
-      height: 1080,
-      fill: "#09090b",
-      keyframes: { opacity: [[0, 0], [0.5, 1, "easeOutCubic"]] },
-    }).for("6s"),
-  ]),
-  track("titles", [
-    sequence([
-      text("Act I", { fontSize: 80, color: "#f8fafc", anchor: "center" }).for("3s"),
-      crossfade("0.5s"),
-      text("Act II", { fontSize: 80, color: "#38bdf8", anchor: "center" }).for("3.5s"),
+const Badge = defineComponent<{ label: string }>("badge", ({ label }) =>
+  timeline([coreTrack("badge-layer", [coreText(label, 28, { start: 0, duration: 2, fill: "#38bdf8" })])]),
+);
+
+export default compose(
+  {
+    name: "showcase",
+    size: "1080p",
+    fps: 30,
+    duration: "6s",
+    outputs: [{ path: "output/master.mp4", format: "mp4", quality: "final" }],
+  },
+  [
+    track("bg", [shape("rectangle", { width: 1920, height: 1080, fill: "#09090b" }).for("6s")]),
+    track("titles", [
+      sequence([
+        text("Act I", { fontSize: 80, color: "#f8fafc", anchor: "center" }).for("3s"),
+        crossfade("0.5s"),
+        text("Act II", { fontSize: 80, color: "#38bdf8", anchor: "center" })
+          .animate("opacity", [{ at: 0, value: 0 }, { at: 0.5, value: 1, easing: "easeOutCubic" }])
+          .for("3.5s"),
+      ]),
     ]),
-  ]),
-]);
+    track("captions", [
+      component(Badge, { label: "v1" }).for("2s"),
+      subtitles("Declarative deterministic rendering", { placement: "bottom" }).at("2s").for("3s"),
+    ]),
+  ],
+);
 ```
 
 ## Timing & Duration Rules

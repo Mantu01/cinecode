@@ -1,10 +1,12 @@
 import type { Worker } from "node:worker_threads";
 import type { Composition, FontEntry } from "../core/types/index.js";
+import type { ColorSpace } from "../renderer/color/profiles.js";
 import type { ByteBudget } from "./memory.js";
 import type { CacheProvider, BatchCacheProvider } from "./cache-channel.js";
 import type { FrameErrorPolicy, FrameFailure } from "./frame-worker.js";
 import type { ChunkIdentity, FrameChunk } from "./chunk-identity.js";
 import type { ExtensionDescriptor } from "../plugin/descriptor.js";
+import type { SerializedWorkerError } from "./worker-errors.js";
 
 export interface WorkerStartupMeasurement {
   readonly workers: number;
@@ -31,6 +33,9 @@ export interface WorkerManagerOptions {
   readonly cacheDir: string;
   readonly budget?: ByteBudget;
   readonly maxChunkBytes?: number;
+  readonly chunkSize?: number;
+  readonly maxActiveWorkers?: () => number;
+  readonly mediaCache?: import("../media/cache.js").MediaCache | null;
   readonly onMemoryWarning?: (usageBytes: number, budgetBytes: number) => void;
   readonly errorPolicy?: FrameErrorPolicy;
   readonly alpha?: boolean;
@@ -38,6 +43,7 @@ export interface WorkerManagerOptions {
   readonly precision?: import("../core/types/index.js").RenderPrecision;
   readonly dither?: import("../core/types/index.js").DitherMode;
   readonly bitDepth?: import("../core/types/index.js").RenderBitDepth;
+  readonly colorTransform?: { readonly from: ColorSpace; readonly to: ColorSpace };
   readonly cacheProvider?: CacheProvider;
   readonly batchCacheProvider?: BatchCacheProvider;
   readonly fonts?: readonly FontEntry[];
@@ -58,6 +64,7 @@ export interface WorkerResult {
   readonly failures?: readonly FrameFailure[];
   readonly aborted?: boolean;
   readonly diagnostics?: string;
+  readonly serializedError?: SerializedWorkerError;
 }
 
 export interface ActiveWorker {

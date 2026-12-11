@@ -102,6 +102,21 @@ export function crossfade(ctx: SKRSContext2D, context: TransitionContext): void 
   ctx.restore();
 }
 
+export function createSoftMaskedCanvas(
+  source: Canvas,
+  width: number,
+  height: number,
+  paintMask: (maskCtx: SKRSContext2D) => void,
+): Canvas {
+  const masked = new Canvas(width, height);
+  const maskedCtx = masked.getContext("2d");
+  maskedCtx.drawImage(source, 0, 0, width, height);
+  maskedCtx.globalCompositeOperation = "destination-in";
+  paintMask(maskedCtx);
+  maskedCtx.globalCompositeOperation = "source-over";
+  return masked;
+}
+
 export function wipe(
   ctx: SKRSContext2D,
   context: TransitionContext,
@@ -109,11 +124,62 @@ export function wipe(
   softness = 0,
 ): void {
   const { progress, from, to, width, height } = context;
+  const p = Math.max(0, Math.min(1, progress));
   ctx.save();
   ctx.drawImage(from, 0, 0);
+  if (p <= 0) {
+    ctx.restore();
+    return;
+  }
+  if (p >= 1) {
+    ctx.drawImage(to, 0, 0);
+    ctx.restore();
+    return;
+  }
+  const feather = Math.max(0, softness);
+  if (feather > 0) {
+    const masked = createSoftMaskedCanvas(to, width, height, (maskCtx) => {
+      const span =
+        direction === "diagonal"
+          ? width + height
+          : direction === "left" || direction === "right"
+            ? width
+            : height;
+      const edge = p * (span + feather);
+      let x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+      if (direction === "left") {
+        x0 = edge - feather;
+        x1 = edge;
+      } else if (direction === "right") {
+        x0 = width - edge + feather;
+        x1 = width - edge;
+      } else if (direction === "up") {
+        y0 = edge - feather;
+        y1 = edge;
+      } else if (direction === "down") {
+        y0 = height - edge + feather;
+        y1 = height - edge;
+      } else {
+        const invSqrt2 = Math.SQRT1_2;
+        x0 = (edge - feather) * invSqrt2;
+        y0 = (edge - feather) * invSqrt2;
+        x1 = edge * invSqrt2;
+        y1 = edge * invSqrt2;
+      }
+      const grad = maskCtx.createLinearGradient(x0, y0, x1, y1);
+      grad.addColorStop(0, "rgba(0,0,0,1)");
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      maskCtx.fillStyle = grad;
+      maskCtx.fillRect(0, 0, width, height);
+    });
+    ctx.drawImage(masked, 0, 0);
+    ctx.restore();
+    return;
+  }
+
   ctx.globalCompositeOperation = "source-over";
   ctx.beginPath();
-  const edge = progress * (direction === "diagonal" ? Math.max(width, height) : direction === "left" || direction === "right" ? width : height);
+  const edge = p * (direction === "diagonal" ? Math.max(width, height) : direction === "left" || direction === "right" ? width : height);
   if (direction === "left") {
     ctx.rect(0, 0, edge, height);
   } else if (direction === "right") {
@@ -127,12 +193,6 @@ export function wipe(
     ctx.lineTo(edge, 0);
     ctx.lineTo(0, edge);
     ctx.closePath();
-  }
-  if (softness > 0) {
-    const grad = ctx.createLinearGradient(0, 0, softness, 0);
-    grad.addColorStop(0, "rgba(0,0,0,0)");
-    grad.addColorStop(1, "rgba(0,0,0,1)");
-    ctx.fillStyle = grad;
   }
   ctx.clip();
   ctx.drawImage(to, 0, 0);
@@ -190,19 +250,40 @@ export function iris(
   softness = 0,
 ): void {
   const { progress, from, to, width, height } = context;
+  const p = Math.max(0, Math.min(1, progress));
   const maxRadius = Math.hypot(width, height) / 2;
-  const radius = progress * maxRadius;
   ctx.save();
   ctx.drawImage(from, 0, 0);
+  if (p <= 0) {
+    ctx.restore();
+    return;
+  }
+  if (p >= 1) {
+    ctx.drawImage(to, 0, 0);
+    ctx.restore();
+    return;
+  }
+  const feather = Math.max(0, softness);
+  if (feather > 0) {
+    const cx = width / 2;
+    const cy = height / 2;
+    const outerRadius = Math.max(0.001, p * (maxRadius + feather));
+    const innerRadius = Math.max(0, outerRadius - feather);
+    const masked = createSoftMaskedCanvas(to, width, height, (maskCtx) => {
+      const grad = maskCtx.createRadialGradient(cx, cy, innerRadius, cx, cy, outerRadius);
+      grad.addColorStop(0, "rgba(0,0,0,1)");
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      maskCtx.fillStyle = grad;
+      maskCtx.fillRect(0, 0, width, height);
+    });
+    ctx.drawImage(masked, 0, 0);
+    ctx.restore();
+    return;
+  }
+  const radius = p * maxRadius;
   ctx.globalCompositeOperation = "source-over";
   ctx.beginPath();
   ctx.arc(width / 2, height / 2, radius, 0, Math.PI * 2);
-  if (softness > 0) {
-    const grad = ctx.createRadialGradient(width / 2, height / 2, Math.max(0, radius - softness), width / 2, height / 2, radius);
-    grad.addColorStop(0, "rgba(0,0,0,0)");
-    grad.addColorStop(1, "rgba(0,0,0,1)");
-    ctx.fillStyle = grad;
-  }
   ctx.clip();
   ctx.drawImage(to, 0, 0);
   ctx.restore();

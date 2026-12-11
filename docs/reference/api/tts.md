@@ -47,7 +47,7 @@ Import from `cinecode/tts` (40 exported symbol(s)).
 | `SsmlSpeechResult` | interface | `SsmlSpeechResult` |
 | `ssmlToPlainText` | function | `(input: string): string` |
 | `synthesizeSsml` | function | `(input: string \| ParsedSsml, engine: TtsEngine, options?:...` |
-| `synthesizeTts` | function | `(clip: TtsClip): Promise<AudioBuffer>` |
+| `synthesizeTts` | function | `(clip: TtsClip, synthesizeOptions?: { readonly cacheDir?:...` |
 | `SystemSpeechStep` | interface | `SystemSpeechStep` |
 | `toSystemSpeechSteps` | function | `(parsed: ParsedSsml): readonly SystemSpeechStep[]` |
 | `TtsEngine` | interface | `TtsEngine` |

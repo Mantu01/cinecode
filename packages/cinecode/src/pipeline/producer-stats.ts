@@ -1,0 +1,88 @@
+import type { Composition } from "../core/types/index.js";
+import type { compositionConversion } from "../core/time/index.js";
+import type { SharedDecodeService } from "../media/decode-service.js";
+import type { MediaCache } from "../media/cache.js";
+import type { FrameChunk, FrameManager } from "./workers.js";
+import type { FrameSink } from "./strategy-sinks.js";
+import type { RenderOptions, RenderResult } from "./pipeline-types.js";
+import type { RenderCache } from "./cache.js";
+import type { CheckpointManager } from "./checkpoint.js";
+import type { PluginRegistry } from "../plugin/registry.js";
+import type { ExtensionDescriptor } from "../plugin/descriptor.js";
+import type { ProgressReporter, ProgressHandler } from "./progress.js";
+import type { ColorTransform } from "../renderer/color/profiles.js";
+import { getFrameTransportStats } from "./frame-format.js";
+import { formatBytes, type ByteBudget, type TransportBudget } from "./memory.js";
+import { getRendererCacheStats } from "../renderer/engine.js";
+
+export interface FrameProducerContext {
+  readonly composition: Composition;
+  readonly processedComposition: Composition;
+  readonly totalFrames: number;
+  readonly effectiveFromFrame: number;
+  readonly chunks: FrameChunk[];
+  readonly frameBudget: ByteBudget;
+  readonly transportBudget: TransportBudget;
+  readonly mediaCache: MediaCache;
+  readonly renderCache: RenderCache;
+  readonly checkpointManager: CheckpointManager;
+  readonly resumedFrames: Set<number>;
+  readonly compositionHash: string;
+  readonly canResume: boolean;
+  readonly colorTransform: ColorTransform | null;
+  readonly renderConversion: ReturnType<typeof compositionConversion>;
+  readonly registry: PluginRegistry;
+  readonly options: RenderOptions;
+  readonly tuning: { reason: string } | null;
+  readonly workload: { classification: string };
+  readonly resolvedConcurrency: number;
+  readonly resolvedChunkSize: number;
+  readonly inProcess: boolean;
+  readonly alpha: boolean;
+  readonly extensionDescriptor: ExtensionDescriptor;
+  readonly onProgress?: ProgressHandler;
+  readonly silent: boolean;
+  readonly warningHook: (message: string, stage: string) => void;
+  readonly fireProgressHook: (frame: number) => Promise<void>;
+  readonly cleanup: () => Promise<void>;
+  readonly isCancelled: () => boolean;
+  readonly registerPendingCallback: (p: Promise<void>) => void;
+  readonly unregisterPendingCallback: (p: Promise<void>) => void;
+  readonly setWorkerManagerRef: (m: FrameManager | null) => void;
+  readonly setDecodeServiceRef: (s: SharedDecodeService | null) => void;
+  readonly setActiveSinkRef: (s: FrameSink | null) => void;
+  readonly setFinalBudgetStats: (stats: RenderResult["budgetStats"]) => void;
+  readonly setFailedFrameCount: (count: number) => void;
+  readonly addCacheReuseFrames: (count: number) => void;
+  readonly createReporter: () => ProgressReporter;
+}
+
+export function emitVerbosePipelineStats(params: {
+  readonly decodeService: SharedDecodeService;
+  readonly workerManager: FrameManager;
+  readonly inProcess: boolean;
+  readonly resolvedChunkSize: number;
+  readonly peakBytes: number;
+  readonly waitCount: number;
+  readonly waitDurationMs: number;
+}): void {
+  const { decodeService, workerManager, inProcess, resolvedChunkSize, peakBytes, waitCount, waitDurationMs } = params;
+  const startup = workerManager.getStartupMeasurement();
+  const throughput = workerManager.getThroughput();
+  const decodeStats = decodeService.getStats();
+  process.stderr.write(
+    `[CC7104] shared decode: ${decodeStats.decodeCount} decodes (${decodeStats.framesDecoded} frames), ${decodeStats.memoryHits} mem hits, ${decodeStats.diskHits} disk hits, ${decodeStats.spillCount} spills, ${decodeStats.evictionCount} evictions\n`,
+  );
+  process.stderr.write(
+    `[CC7103] pool: ${inProcess ? "in-process (no workers)" : `${startup.workers} worker(s)`}, chunk ${resolvedChunkSize}, ${startup.startupMs}ms startup, ${throughput.fps.toFixed(1)} frames/s\n`,
+  );
+  const transport = getFrameTransportStats();
+  process.stderr.write(
+    `[CC7101] frame transport: ${transport.framesProduced} produced, ${transport.framesTransferred} transferred, ${transport.pixelCopies} pixel copies, budget peak ${formatBytes(peakBytes)} (${waitCount} wait(s), ${waitDurationMs}ms wait time)\n`,
+  );
+  const caches = getRendererCacheStats();
+  const cacheBytes = caches.reduce((total, cache) => total + cache.bytes, 0);
+  process.stderr.write(
+    `[CC7102] renderer caches: ${caches.length} bounded cache(s), ${formatBytes(cacheBytes)} retained, ${caches.reduce((total, cache) => total + cache.evictions, 0)} eviction(s)\n`,
+  );
+}

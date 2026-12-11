@@ -147,11 +147,22 @@ export class ByteBoundedCache<K, V> {
     if (previous !== undefined) {
       this.bytes -= this.sizeOf(previous);
       this.map.delete(key);
+      // Note: remove prior entry from globalService while flagged so its old onEvict cannot delete the replacement
+      this.isEvictingFromGlobal = true;
+      try {
+        this.globalService?.delete(this.name, String(key));
+      } finally {
+        this.isEvictingFromGlobal = false;
+      }
+      if (previous !== value) {
+        this.onEvict?.(key, previous);
+      }
     }
     this.map.set(key, value);
     const size = this.sizeOf(value);
     this.bytes += size;
     this.globalService?.set(this.name, String(key), value, size, {
+      suppressReplaceEvict: true,
       onEvict: () => {
         if (!this.isEvictingFromGlobal) {
           this.isEvictingFromGlobal = true;

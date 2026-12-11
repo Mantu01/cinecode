@@ -4,13 +4,15 @@ export async function devCommand(
   options: DevCliOptions,
   preflightCtx?: DevPreflightContext,
 ): Promise<void> {
-  const mode = options.preview === true || options.readonly === true ? "preview" : "dev";
-  await runPreviewHost(options, mode, preflightCtx);
+  const isPreviewFlag = options.preview === true;
+  const readOnly = isPreviewFlag || options.readOnly === true || options.readonly === true;
+  const mode = isPreviewFlag ? "preview" : "dev";
+  await runPreviewHost({ ...options, readOnly }, mode, preflightCtx);
 }
 
 export async function previewCommand(
   options: DevCliOptions,
   preflightCtx?: DevPreflightContext,
 ): Promise<void> {
-  await runPreviewHost({ ...options, preview: true, readonly: true }, "preview", preflightCtx);
+  await runPreviewHost({ ...options, preview: true, readOnly: true, readonly: true }, "preview", preflightCtx);
 }

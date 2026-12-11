@@ -1,5 +1,7 @@
 import type { Canvas } from "@napi-rs/canvas";
 import type { Composition, VisualClip } from "../core/types/index.js";
+import type { MediaCache } from "../media/cache.js";
+import { createFrameProfilerCollector, type FrameRenderProfile } from "./profiler.js";
 import { createRenderSession, renderFrame, type RenderSessionState } from "./engine.js";
 import { createRenderRuntime, getDefaultRenderRuntime, type RenderRuntime } from "./runtime.js";
 import { clampResolutionScale, qualityFromScale, type QualityLevel, type ResolutionScale } from "./scale.js";
@@ -39,6 +41,9 @@ export interface FastPreviewOptions {
   readonly camera?: PreviewCameraState;
   readonly layerState?: PreviewLayerState;
   readonly runtime?: RenderRuntime;
+  readonly session?: RenderSessionState;
+  readonly mediaCache?: MediaCache | null;
+  readonly profile?: boolean;
 }
 
 export interface FastPreviewBuildOptions {
@@ -47,6 +52,9 @@ export interface FastPreviewBuildOptions {
   readonly camera?: PreviewCameraState;
   readonly layerState?: PreviewLayerState;
   readonly runtime?: RenderRuntime;
+  readonly session?: RenderSessionState;
+  readonly mediaCache?: MediaCache | null;
+  readonly profile?: boolean;
 }
 
 export interface PreviewRenderResult {
@@ -57,6 +65,7 @@ export interface PreviewRenderResult {
   readonly quality: QualityLevel;
   readonly effectsMode: EffectsPreviewMode;
   readonly renderTimeMs: number;
+  readonly profile?: FrameRenderProfile;
 }
 
 function isExpensiveName(name: string): boolean {
@@ -187,7 +196,9 @@ export class PreviewEngine {
   private layerState?: PreviewLayerState;
   private cachedFast?: { readonly key: string; readonly comp: Composition };
   private readonly runtime: RenderRuntime;
-  private readonly session: RenderSessionState = createRenderSession();
+  private readonly session: RenderSessionState;
+  private readonly ownsSession: boolean;
+  private readonly profileEnabled: boolean;
 
   constructor(composition: Composition, options: FastPreviewOptions = {}) {
     this.composition = composition;
@@ -197,6 +208,9 @@ export class PreviewEngine {
     this.camera = options.camera;
     this.layerState = options.layerState;
     this.runtime = options.runtime ?? createRenderRuntime(undefined, "preview");
+    this.ownsSession = options.session === undefined;
+    this.session = options.session ?? createRenderSession({ mediaCache: options.mediaCache ?? null });
+    this.profileEnabled = options.profile !== false;
   }
 
   setScale(scale: ResolutionScale | number): void { this.scale = clampResolutionScale(scale); }
@@ -207,7 +221,7 @@ export class PreviewEngine {
   setLayerState(layerState?: PreviewLayerState): void { this.layerState = layerState; }
   getLayerState(): PreviewLayerState | undefined { return this.layerState; }
   getReducedEffects(): boolean { return this.effectsMode === "fast" || this.effectsMode === "off"; }
-  dispose(): void { this.session.dispose(); }
+  dispose(): void { if (this.ownsSession) this.session.dispose(); }
   getScale(): ResolutionScale { return this.scale; }
   getQuality(): QualityLevel { return qualityFromScale(this.scale); }
 
@@ -237,11 +251,13 @@ export class PreviewEngine {
         }),
       };
     }
+    const profiler = this.profileEnabled ? createFrameProfilerCollector() : undefined;
     const result = await renderFrame(this.cachedFast.comp, frame, this.seed, {
       runtime: this.runtime,
       resolutionScale: this.scale,
       session: this.session,
       previewMode: true,
+      ...(profiler ? { profiler } : {}),
     });
     return {
       canvas: result.canvas,
@@ -252,6 +268,7 @@ export class PreviewEngine {
       effectsMode: this.effectsMode,
       // Note: nondeterminism-allowed: preview frame timing telemetry only
       renderTimeMs: Date.now() - started,
+      ...(result.profile ? { profile: result.profile } : {}),
     };
   }
 }

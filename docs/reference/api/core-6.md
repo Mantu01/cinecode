@@ -22,6 +22,14 @@ Shard 6 of 7 for `cinecode/core`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `resolveVideoEncoding` | function | `(options?: ResolveEncodingOptions): VideoEncoding` |
+| `Rgba` | interface | `Rgba` |
+| `RgbaLike` | interface | `RgbaLike` |
+| `rgbToOklab` | function | `(rgba: Rgba): Lab` |
+| `RoundingPolicy` | type | `RoundingPolicy` |
+| `SampleConversion` | interface | `SampleConversion` |
+| `sampleHexString` | function | `(hex: string): { r: number; g: number; b: number; }` |
+| `samplesToSeconds` | function | `(sampleCount: number, samples: SampleConversion): number` |
 | `sanitizeClipTiming` | function | `(clip: Clip, conversion: FrameConversion): { readonly cli...` |
 | `SanitizedTimeline` | interface | `SanitizedTimeline` |
 | `scanSourceForNonDeterminism` | function | `(source: string, file: string): ValidationIssue[]` |
@@ -82,11 +90,4 @@ Shard 6 of 7 for `cinecode/core`.
 | `SubtitleTrack` | interface | `SubtitleTrack` |
 | `SubtitleTrackKind` | type | `"subtitle"` |
 | `svgClip` | function | `(props?: Partial<SvgClip> & { src?: string; content?: str...` |
-| `SvgClip` | interface | `SvgClip` |
-| `syncDriftFrames` | function | `(totalFrames: number, conversion: FrameConversion, sample...` |
-| `tempoDuration` | function | `(regions: readonly TempoRegion[], fallbackDuration: numbe...` |
-| `TempoMap` | interface | `TempoMap` |
-| `TempoRegion` | interface | `TempoRegion` |
-| `text` | function | `(content: string, fontSize: number, options?: TextOptions...` |
-| `text3dClip` | function | `(props: Omit<Text3dClip, "type">): Text3dClip` |
 <!-- GENERATED:END -->

@@ -123,6 +123,14 @@ export const AirEditOpSchema = z.discriminatedUnion("op", [
   }).strict(),
 ]);
 
+export const AirKeyframeSpecSchema = z.object({
+  at: AirTimeValueSchema,
+  value: z.unknown(),
+  easing: z.string().min(1).optional(),
+}).strict();
+
+export const AirKeyframeMapSchema = z.record(z.string().min(1), z.array(AirKeyframeSpecSchema).min(1));
+
 export const BaseNodeProps = {
   id: z.string().min(1).optional(),
   at: AirTimeValueSchema.optional(),
@@ -145,6 +153,8 @@ export const BaseNodeProps = {
   mask: AirMaskSchema.optional(),
   matte: AirMatteSchema.optional(),
   effects: z.array(AirEffectRefSchema).optional(),
+  keyframes: AirKeyframeMapSchema.optional(),
+  motionBlur: z.boolean().optional(),
   transitionIn: AirTransitionMarkerSchema.optional(),
   transitionOut: AirTransitionMarkerSchema.optional(),
 };

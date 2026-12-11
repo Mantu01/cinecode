@@ -2,11 +2,12 @@ import type { SKRSContext2D } from "@napi-rs/canvas";
 import { parseColor } from "../renderer/color/parse.js";
 import type { Rgba } from "../renderer/color/types.js";
 import { prepareText, type TextStyle } from "../renderer/text/engine.js";
+import { graphemes } from "../renderer/text/segment.js";
+import { createConversion, timeInputToFrames } from "../core/time/convert.js";
+import { framesToSeconds } from "../core/time/timebase.js";
 import type { SubtitleClip } from "../core/types/clips.js";
-import type { SubtitleEntry, SubtitleCueStyle } from "./parser.js";
-import { getSubtitleEntries } from "./cache.js";
-import { parseVttCueStyles } from "./parser.js";
-import { readFile } from "node:fs/promises";
+import type { SubtitleCueStyle, SubtitleEntry } from "./parser.js";
+import { resolveClipSubtitleData } from "./cache.js";
 
 export interface SubtitleDisplayState {
   readonly visible: boolean;
@@ -22,8 +23,14 @@ export function computeSubtitleDisplay(entry: SubtitleEntry, currentTime: number
     return { visible: false, progress: 0, displayText: "" };
   }
   const duration = Math.max(1e-6, entry.endTime - entry.startTime);
-  const progress = Math.min(1, Math.max(0, (currentTime - entry.startTime) / duration));
-  const displayText = charReveal ? entry.text.slice(0, Math.ceil(progress * entry.text.length)) : entry.text;
+  const progress = Number.isFinite(duration)
+    ? Math.min(1, Math.max(0, (currentTime - entry.startTime) / duration))
+    : 1;
+  let displayText = entry.text;
+  if (charReveal) {
+    const clusters = graphemes(entry.text);
+    displayText = clusters.slice(0, Math.ceil(progress * clusters.length)).join("");
+  }
   return { visible: true, progress, displayText };
 }
 
@@ -135,24 +142,23 @@ export async function renderSubtitles(
   time: number,
   width: number,
   height: number,
+  fps = 30,
 ): Promise<void> {
+  const conversion = createConversion(fps);
   for (const clip of clips) {
-    const spanStart = typeof clip.start === "number" ? clip.start : 0;
-    const spanEnd = typeof clip.end === "number"
-      ? clip.end
-      : typeof clip.duration === "number" ? spanStart + clip.duration : time + 1;
+    const spanStart = clip.start !== undefined
+      ? framesToSeconds(timeInputToFrames(clip.start, conversion), conversion)
+      : 0;
+    const hasExplicitEnd = clip.end !== undefined || clip.duration !== undefined;
+    const spanEnd = clip.end !== undefined
+      ? framesToSeconds(timeInputToFrames(clip.end, conversion), conversion)
+      : clip.duration !== undefined
+        ? spanStart + framesToSeconds(timeInputToFrames(clip.duration, conversion), conversion)
+        : time + 1;
     if (time < spanStart || time >= spanEnd) continue;
     const currentTime = time - spanStart;
-    let entries: SubtitleEntry[];
-    let cueStyle: SubtitleCueStyle | undefined;
-    try {
-      entries = await getSubtitleEntries(clip.src);
-      if (clip.src.toLowerCase().endsWith(".vtt")) {
-        cueStyle = parseVttCueStyles(await readFile(clip.src, "utf-8"));
-      }
-    } catch (error) {
-      throw new Error(`Subtitle file "${clip.src}" could not be loaded: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-    }
+    const inlineDuration = hasExplicitEnd ? Math.max(1e-3, spanEnd - spanStart) : Number.POSITIVE_INFINITY;
+    const { entries, cueStyle } = await resolveClipSubtitleData(clip, inlineDuration);
     const style = subtitleRenderStyle(clip, cueStyle);
     const pair = findCrossfadePair(entries, currentTime, style.crossfadeDuration);
     if (pair) {

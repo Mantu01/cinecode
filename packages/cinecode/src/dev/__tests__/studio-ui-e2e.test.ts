@@ -90,6 +90,9 @@ test("8.T3 PreviewHost HTTP E2E serves Studio HTML, every imported panel module,
     }
     assert.ok(visited.has("/assets/panels/timeline-nle.js"));
     assert.ok(visited.has("/assets/panels/three-studio.js"));
+    assert.ok(visited.has("/assets/panels/error-overlay.js"));
+    assert.ok(visited.has("/assets/panels/profiler.js"));
+    assert.ok(visited.has("/assets/panels/workspace-router.js"));
 
     // Encoded traversal rejected over HTTP
     const travRes = await fetch(`${base}/assets/%2e%2e/package.json`);

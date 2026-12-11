@@ -26,11 +26,11 @@ Entry, Four Roots, inheritance, and agent bootloader settings.
 | `extends` | string | — | `src/config/inherit.ts`, `src/config/schema.ts` |
 | `schemaVersion` | 1 or 2 | — | `src/cli/output/reporter-envelope.ts`, `src/cli/output/run-report.ts` |
 | `project` | object (entry, sourceDir, mediaDi... | `{"entry":"./main.ts","so... | `src/binary/resolver.ts`, `src/cli/commands/create-verify.ts` |
-| `project.entry` | string | `"./main.ts"` | `src/cli/commands/create-verify.ts`, `src/cli/resolve/air-project.ts` |
-| `project.sourceDir` | string | `"./src"` | `src/cli/commands/plugin.ts`, `src/config/roots.ts` |
-| `project.mediaDir` | string | `"./media"` | `src/config/roots.ts`, `src/config/validator.ts` |
-| `project.outputDir` | string | `"./output"` | `src/config/roots.ts`, `src/config/validator.ts` |
-| `project.cacheDir` | string | `".cinecode/cache"` | `src/config/roots.ts`, `src/config/validator.ts` |
+| `project.entry` | string | `"./main.ts"` | `src/cli/commands/create-verify.ts`, `src/cli/parse/set-overrides.ts` |
+| `project.sourceDir` | string | `"./src"` | `src/cli/commands/plugin.ts`, `src/cli/parse/set-overrides.ts` |
+| `project.mediaDir` | string | `"./media"` | `src/cli/parse/set-overrides.ts`, `src/config/roots.ts` |
+| `project.outputDir` | string | `"./output"` | `src/cli/parse/set-overrides.ts`, `src/config/roots.ts` |
+| `project.cacheDir` | string | `".cinecode/cache"` | `src/cli/parse/set-overrides.ts`, `src/config/roots.ts` |
 | `project.unsafeAllowExternalPaths` | boolean | — | `src/binary/resolver.ts`, `src/cli/commands/plugin.ts` |
 | `concurrency` | integer or "auto" | `"auto"` | `src/api/render.ts`, `src/cli/commands/compare.ts` |
 | `overwrite` | boolean | `false` | `src/api/render.ts`, `src/audio/muxer.ts` |

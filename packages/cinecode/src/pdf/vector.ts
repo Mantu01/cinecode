@@ -13,6 +13,8 @@ import type {
 import { parseColor } from "../renderer/color/parse.js";
 import { parseSvgSource } from "../svg/parser.js";
 import { findRootSvg, type ParsedNode } from "../svg/tree.js";
+import { segmentsToSvgPath } from "../svg/serializer-helpers.js";
+import { drawUnicodeTextAsVectorPath } from "./vector-text.js";
 
 export interface PdfVectorOptions {
   readonly width: number;
@@ -132,14 +134,48 @@ export async function renderVectorClip(
   if (clip.type === "text") {
     if (!clip.content) return;
     const fillHex = resolvePdfColorHex(clip.fill) ?? "#ffffff";
+    const parsedFill = hexToRgba(fillHex);
+    const effectiveOpacity = opacity * parsedFill.alpha;
     const size = clip.fontSize || 24;
     let font = defaultFont;
     if (pdfDoc && (clip.fontFamily || clip.fontWeight)) {
       font = await pdfDoc.embedFont(selectStandardFontName(clip.fontFamily, clip.fontWeight));
     }
-    const textW = font.widthOfTextAtSize(clip.content, size);
-    const drawX = clip.align === "center" ? tx - textW * 0.5 : clip.align === "right" ? tx - textW : tx;
-    page.drawText(clip.content, { x: drawX, y: flipY(ty + size, options.height), size, font, color: hexToRgb(fillHex), opacity });
+    try {
+      font.encodeText(clip.content);
+      const textW = font.widthOfTextAtSize(clip.content, size);
+      const drawX = clip.align === "center" ? tx - textW * 0.5 : clip.align === "right" ? tx - textW : tx;
+      page.drawText(clip.content, {
+        x: drawX,
+        y: flipY(ty + size, options.height),
+        size,
+        font,
+        color: parsedFill.color,
+        opacity: effectiveOpacity,
+      });
+    } catch {
+      const drawn = await drawUnicodeTextAsVectorPath(page, clip.content, {
+        x: tx,
+        topY: ty,
+        size,
+        pageHeight: options.height,
+        fontFamily: clip.fontFamily,
+        align: clip.align,
+        color: parsedFill.color,
+        opacity: effectiveOpacity,
+      });
+      if (!drawn) {
+        const sanitized = clip.content.replace(/[^\x20-\x7e\u00a0-\u00ff]/g, "?");
+        page.drawText(sanitized, {
+          x: tx,
+          y: flipY(ty + size, options.height),
+          size,
+          font,
+          color: parsedFill.color,
+          opacity: effectiveOpacity,
+        });
+      }
+    }
     return;
   }
   if (clip.type === "svg") {
@@ -275,35 +311,33 @@ export function drawPath(
   pageHeight?: number,
   offset?: { readonly x: number; readonly y: number },
 ): void {
+  const d = segmentsToSvgPath(segments, undefined, false);
+  if (!d) return;
   const opacity = style.opacity ?? 1;
   const fillHex = resolvePdfColorHex(style.fill);
-  const paint = fillHex ? hexToRgb(fillHex) : undefined;
-  const strokeColor = style.stroke ? hexToRgb(style.stroke.color) : paint;
-  const strokeWidth = style.stroke?.width ?? 0;
-  const oy = offset?.y ?? 0;
-  const ox = offset?.x ?? 0;
-  const toPdf = (p: Point): Point => ({ x: ox + p.x, y: flipY(oy + p.y, pageHeight) });
-  let current: Point | undefined;
-  let start: Point | undefined;
-  for (const segment of segments) {
-    const first = segment.points[0];
-    if (segment.command === "move" && first) { current = toPdf(first); start = current; continue; }
-    if (segment.command === "close" && start && current && strokeColor && strokeWidth > 0) {
-      page.drawLine({ start: current, end: start, color: strokeColor, thickness: strokeWidth, opacity });
-      current = start;
-      continue;
-    }
-    for (const point of segment.points) {
-      const next = toPdf(point);
-      if (current && (strokeColor || paint)) {
-        page.drawLine({ start: current, end: next, color: strokeColor ?? paint!, thickness: Math.max(0.1, strokeWidth), opacity });
-      }
-      current = next;
-    }
-  }
+  const fill = fillHex ? hexToRgba(fillHex) : undefined;
+  const stroke = style.stroke ? hexToRgba(style.stroke.color) : undefined;
+  const strokeWidth = style.stroke?.width ?? (fill ? 0 : 1);
+  const effectiveStroke = stroke ?? (!fill ? { color: rgb(1, 1, 1), alpha: 1 } : undefined);
+  page.drawSvgPath(d, {
+    x: offset?.x ?? 0,
+    y: flipY(offset?.y ?? 0, pageHeight),
+    ...(fill ? { color: fill.color, opacity: fill.alpha * opacity } : {}),
+    ...(effectiveStroke && strokeWidth > 0
+      ? {
+          borderColor: effectiveStroke.color,
+          borderWidth: strokeWidth,
+          borderOpacity: effectiveStroke.alpha * opacity,
+        }
+      : {}),
+  });
+}
+
+export function hexToRgba(hex: string): { readonly color: ReturnType<typeof rgb>; readonly alpha: number } {
+  const color = parseColor(hex);
+  return { color: rgb(color.r / 255, color.g / 255, color.b / 255), alpha: color.a };
 }
 
 export function hexToRgb(hex: string): ReturnType<typeof rgb> {
-  const color = parseColor(hex);
-  return rgb(color.r / 255, color.g / 255, color.b / 255);
+  return hexToRgba(hex).color;
 }

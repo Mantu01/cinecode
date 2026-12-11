@@ -17,10 +17,11 @@ export class ChunkReservations {
     private readonly host: ReservationHost,
     private readonly frameWidth: number,
     private readonly frameHeight: number,
+    private readonly bitDepth: 8 | 10 = 8,
   ) {}
 
   estimate(chunk: FrameChunk): number {
-    return chunkBytes(chunk, this.frameWidth, this.frameHeight);
+    return chunkBytes(chunk, this.frameWidth, this.frameHeight, this.bitDepth);
   }
 
   assertFits(bytes: number): void {

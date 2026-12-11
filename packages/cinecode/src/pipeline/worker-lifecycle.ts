@@ -1,6 +1,7 @@
 import type { Worker } from "node:worker_threads";
 import type { Composition } from "../core/types/index.js";
 import { createError, ErrorCode } from "../errors/codes.js";
+import { deserializeWorkerError, type SerializedWorkerError } from "./worker-errors.js";
 import { frameFromTransfer } from "./frame-format.js";
 import type { ChunkIdentity } from "./chunk-identity.js";
 import type { TransportOutput, WorkerResult } from "./worker-types.js";
@@ -48,11 +49,23 @@ export async function bootstrapWorker(
       worker.off("exit", onExit);
       worker.off("error", onError);
     };
-    const onMessage = (message: { type?: string; error?: string; startupMs?: number }): void => {
+    const onMessage = (message: {
+      type?: string;
+      error?: string;
+      serializedError?: SerializedWorkerError;
+      startupMs?: number;
+    }): void => {
       if (message.type !== "ready" && message.type !== "init-error") return;
       cleanup();
       if (message.type === "init-error") {
-        reject(createError(ErrorCode.CC4008, { path: "worker", reason: message.error ?? "unknown" }));
+        reject(
+          message.serializedError
+            ? deserializeWorkerError(message.serializedError, {
+                code: ErrorCode.CC4008,
+                params: { path: "worker" },
+              })
+            : createError(ErrorCode.CC4008, { path: "worker", reason: message.error ?? "unknown" }),
+        );
         return;
       }
       if (message.startupMs !== undefined) startup.push(message.startupMs);

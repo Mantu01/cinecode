@@ -22,6 +22,7 @@ Shard 2 of 2 for `cinecode/ir`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `AirShapeClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"shape">; shape: z.ZodEn...` |
 | `AirSizeSchema` | const | `z.ZodUnion<readonly [z.ZodString, z.ZodTuple<[z.ZodNumber...` |
 | `AirSolidClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"solid">; color: z.ZodUn...` |
 | `AirSoundClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"sound">; ref: z.ZodStri...` |
@@ -32,7 +33,7 @@ Shard 2 of 2 for `cinecode/ir`.
 | `AirTextClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"text">; text: z.ZodStri...` |
 | `AirTimeValue` | type | `string \| number` |
 | `AirTimeValueSchema` | const | `z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>` |
-| `AirTrack` | type | `{ id: string; clips: ({ type: "text"; text: string; fontS...` |
+| `AirTrack` | type | `{ id: string; clips: AirNode[]; kind?: "video" \| "audio" ...` |
 | `AirTrackSchema` | const | `z.ZodObject<{ id: z.ZodString; kind: z.ZodOptional<z.ZodE...` |
 | `AirTransitionMarkerSchema` | const | `z.ZodObject<{ name: z.ZodString; duration: z.ZodUnion<rea...` |
 | `AirTransitionNode` | type | `{ type: "transition"; name: string; duration?: string \| n...` |

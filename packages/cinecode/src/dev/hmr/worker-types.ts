@@ -1,0 +1,161 @@
+import type { CinecodeConfig, Composition } from "../../core/types/index.js";
+import type { AirDocument } from "../../ir/schema.js";
+import type { ManifestProject } from "../../manifest/index.js";
+import type { EffectsPreviewMode, PreviewCameraState, PreviewLayerState } from "../../renderer/preview-engine.js";
+import type { ResolutionScale } from "../../renderer/scale.js";
+import type { StudioCapabilities } from "../capabilities.js";
+import type { PreviewImageFormat } from "../server-render.js";
+import type { DevNode, PreviewFrame } from "../types.js";
+import type { ErrorOverlayPayload } from "./overlay.js";
+
+export interface SerializedOverlayDiagnostic {
+  readonly file?: string;
+  readonly line?: number;
+  readonly column?: number;
+  readonly code: string;
+  readonly message: string;
+  readonly fixHint: string;
+  readonly docs?: string;
+  readonly codeFrame?: string;
+  readonly stack?: string;
+  readonly source?: string;
+  readonly recoverable?: boolean;
+  readonly timestamp?: number;
+}
+
+export type WorkerRpcRequest =
+  | {
+      readonly id: number;
+      readonly kind: "init";
+      readonly rootDir: string;
+      readonly configPath: string;
+      readonly readOnly: boolean;
+      readonly memoryBudgetMb: number;
+      readonly effectsMode?: EffectsPreviewMode;
+      readonly overrideComposition?: Composition;
+      readonly prewarm?: boolean;
+    }
+  | {
+      readonly id: number;
+      readonly kind: "changes";
+      readonly files: readonly string[];
+      readonly mediaFiles?: readonly string[];
+      readonly pluginFiles?: readonly string[];
+      readonly sourceFiles?: readonly string[];
+      readonly configFiles?: readonly string[];
+    }
+  | {
+      readonly id: number;
+      readonly kind: "render";
+      readonly nodeId: string;
+      readonly frame: number;
+      readonly scale: ResolutionScale;
+      readonly camera?: PreviewCameraState;
+      readonly effectsMode: EffectsPreviewMode;
+      readonly layerState?: PreviewLayerState;
+      readonly format: PreviewImageFormat;
+      readonly quality: number;
+      readonly seed: number;
+      readonly requestSeq?: number;
+    }
+  | {
+      readonly id: number;
+      readonly kind: "abort";
+      readonly requestSeq: number;
+    }
+  | {
+      readonly id: number;
+      readonly kind: "compositionMeta";
+      readonly nodeId: string;
+    }
+  | {
+      readonly id: number;
+      readonly kind: "asset";
+      readonly nodeId: string;
+      readonly asset: "audio" | "svg" | "pdf" | "glb";
+      readonly frame: number;
+      readonly startSec?: number;
+      readonly durSec?: number;
+    }
+  | {
+      readonly id: number;
+      readonly kind: "stats";
+    }
+  | {
+      readonly id: number;
+      readonly kind: "dispose";
+    };
+
+export interface WorkerSnapshotPayload {
+  readonly ok: boolean;
+  readonly valid: boolean;
+  readonly rootDir: string;
+  readonly configPath: string;
+  readonly config: CinecodeConfig;
+  readonly project: ManifestProject;
+  readonly nodes: readonly DevNode[];
+  readonly capabilities: StudioCapabilities;
+  readonly compositionsMeta: ReadonlyArray<readonly [string, Composition]>;
+  readonly airDocument?: AirDocument;
+  readonly virtualMediaDts?: string;
+  readonly affectedNodeIds: readonly string[];
+  readonly reloadedPlugins: readonly string[];
+  readonly graphRevision: number;
+  readonly rssBytes: number;
+  readonly overlay?: ErrorOverlayPayload;
+}
+
+export type WorkerRpcResponse =
+  | { readonly id: number; readonly kind: "init"; readonly snapshot: WorkerSnapshotPayload }
+  | { readonly id: number; readonly kind: "changes"; readonly snapshot: WorkerSnapshotPayload }
+  | {
+      readonly id: number;
+      readonly kind: "render";
+      readonly ok: boolean;
+      readonly frame?: PreviewFrame;
+      readonly arrayBuffer?: ArrayBuffer;
+      readonly error?: { readonly code: string; readonly message: string; readonly overlay?: ErrorOverlayPayload };
+    }
+  | { readonly id: number; readonly kind: "compositionMeta"; readonly composition: Composition | null }
+  | {
+      readonly id: number;
+      readonly kind: "asset";
+      readonly ok: boolean;
+      readonly data?: ArrayBuffer;
+      readonly contentType?: string;
+      readonly text?: string;
+      readonly error?: string;
+    }
+  | {
+      readonly id: number;
+      readonly kind: "stats";
+      readonly rssBytes: number;
+      readonly heapUsed: number;
+      readonly graphRevision: number;
+      readonly pooledEngineCount: number;
+    }
+  | { readonly id: number; readonly kind: "ack"; readonly ok: boolean };
+
+function stripFunctions(value: unknown): unknown {
+  if (typeof value === "function" || typeof value === "symbol") return undefined;
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map((item) => stripFunctions(item));
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    const cleaned = stripFunctions(v);
+    if (cleaned !== undefined) out[k] = cleaned;
+  }
+  return out;
+}
+
+/** Strips JS functions/closures from a Composition so it safely crosses Worker postMessage. */
+export function sanitizeCompositionForTransfer(comp: Composition): Composition {
+  return stripFunctions(comp) as Composition;
+}
+
+/** Strips uncloneable callbacks/Maps from a ManifestProject before posting over Worker IPC. */
+export function sanitizeProjectForTransfer(project: ManifestProject): ManifestProject {
+  const { moduleCache: _dropMap, ...rest } = project as ManifestProject & { moduleCache?: unknown };
+  void _dropMap;
+  return stripFunctions(rest) as ManifestProject;
+}

@@ -44,6 +44,7 @@ export interface MachineErrorRecord {
   readonly message: string;
   readonly path?: string;
   readonly location?: unknown;
+  readonly codeFrame?: string;
   readonly fixHint?: string;
   readonly cause?: string;
   readonly issues?: readonly unknown[];
@@ -57,6 +58,9 @@ export interface ProgressEvent {
   readonly unit?: string;
   readonly message?: string;
   readonly targetId?: string;
+  readonly elapsedMs?: number;
+  readonly remainingMs?: number;
+  readonly fps?: number;
 }
 
 export interface ResourceUsageRecord {

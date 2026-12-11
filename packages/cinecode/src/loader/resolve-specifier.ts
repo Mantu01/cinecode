@@ -21,7 +21,7 @@ export function canonicalPath(filePath: string): string {
 }
 
 function foldCase(filePath: string): string {
-  return process.platform === "win32" ? filePath.toLowerCase() : filePath;
+  return process.platform === "win32" || process.platform === "darwin" ? filePath.toLowerCase() : filePath;
 }
 
 export function isInsideDir(rootDir: string, targetPath: string): boolean {

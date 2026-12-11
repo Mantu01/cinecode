@@ -1,4 +1,4 @@
-import { btn, clear, el } from "./dom.js";
+import { btn, clear, el, triggerDownload } from "./dom.js";
 
 function formatTimecode(frame, fps) {
   const safeFps = Math.max(1, fps || 30);
@@ -11,9 +11,31 @@ function formatTimecode(frame, fps) {
   return `${pad(hh)}:${pad(mm)}:${pad(ss)}:${pad(ff)}`;
 }
 
-// Bottom NLE transport, multi-track visibility/solo/mute, ruler scrub and synced audio hook
+function activeSubtitleForClip(clip, sec) {
+  if (Array.isArray(clip.cues) && clip.cues.length > 0) {
+    const matches = clip.cues.filter((q) => sec >= q.startTime && sec <= q.endTime);
+    if (matches.length > 0) return matches.map((m) => m.text).join(" / ");
+    return clip.cues[0].text;
+  }
+  return clip.text || clip.name || "Subtitle";
+}
+
+function isAudioAudible(state) {
+  const tracks = (state.nodeMeta?.tracks || []).filter((t) => t.kind === "audio");
+  if (tracks.length === 0) return true;
+  const soloSet = new Set(state.layers?.soloTrackIds || []);
+  const mutedSet = new Set(state.layers?.mutedTrackIds || []);
+  const hiddenSet = new Set(state.layers?.hiddenTrackIds || []);
+  return tracks.some((t) => {
+    const id = t.id || t.name;
+    if (mutedSet.has(id) || hiddenSet.has(id) || t.muted) return false;
+    return soloSet.size === 0 || soloSet.has(id);
+  });
+}
+
+// Bottom NLE transport, zoomable scrub, cue display & O(1)-listener WebAudio sync
 export function createTimelineNleController({ dockEl, subtitleEl, getState, sendWs, onSeek, onCaptureStill }) {
-  let zoomPx = 10;
+  let zoomPx = 8;
   let snapFrame = true;
   let speed = 1;
   let inFrame = 0;
@@ -22,7 +44,16 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
   let rafId = null;
   let lastTick = 0;
   let audioCtx = null;
+  let audioGain = null;
   let audioSource = null;
+  let cachedAudioKey = null;
+  let decodedAudioBuf = null;
+  let lastNodeId = null;
+  let scrubSession = null;
+
+  function updateAudioGain(state) {
+    if (audioGain) audioGain.gain.value = isAudioAudible(state) ? 1 : 0;
+  }
 
   function stopAudioSync() {
     if (audioSource) {
@@ -36,23 +67,38 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
     }
   }
 
+  async function ensureAudioBuffer(state) {
+    if (!state.selected) return null;
+    const key = `${state.selected.id}:${state.graphRevision ?? 0}`;
+    if (cachedAudioKey === key && decodedAudioBuf) return decodedAudioBuf;
+    const Ctx = typeof window !== "undefined" ? (window.AudioContext || window.webkitAudioContext) : null;
+    if (!Ctx) return null;
+    if (!audioCtx) audioCtx = new Ctx();
+    const res = await fetch(`/api/studio/nodes/${encodeURIComponent(state.selected.id)}/audio.wav`);
+    if (!res.ok) return null;
+    decodedAudioBuf = await audioCtx.decodeAudioData(await res.arrayBuffer());
+    cachedAudioKey = key;
+    return decodedAudioBuf;
+  }
+
   async function startAudioSync(state) {
     stopAudioSync();
-    if (!state.selected || state.readOnly) return;
+    if (!state.selected) return;
     try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      if (!audioCtx) audioCtx = new Ctx();
+      const buf = await ensureAudioBuffer(state);
+      if (!buf || !audioCtx) return;
       if (audioCtx.state === "suspended") await audioCtx.resume();
-      const res = await fetch(`/api/studio/nodes/${encodeURIComponent(state.selected.id)}/audio.wav`);
-      if (!res.ok) return;
-      const decoded = await audioCtx.decodeAudioData(await res.arrayBuffer());
+      if (!audioGain) {
+        audioGain = audioCtx.createGain();
+        audioGain.connect(audioCtx.destination);
+      }
+      updateAudioGain(state);
       const src = audioCtx.createBufferSource();
-      src.buffer = decoded;
+      src.buffer = buf;
       src.playbackRate.value = speed;
-      src.connect(audioCtx.destination);
+      src.connect(audioGain);
       const fps = state.nodeMeta?.composition?.fps || 30;
-      const offset = Math.max(0, Math.min(decoded.duration, state.frame / fps));
+      const offset = Math.max(0, Math.min(buf.duration, state.frame / fps));
       src.start(0, offset);
       audioSource = src;
     // Note: handled: audio preview optional when browser blocks autoplay
@@ -62,7 +108,7 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
   }
 
   function stopLoop() {
-    if (rafId !== null) cancelAnimationFrame(rafId);
+    if (rafId !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
     rafId = null;
     stopAudioSync();
   }
@@ -76,7 +122,6 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
 
   function togglePlay() {
     const state = getState();
-    if (state.readOnly) return;
     const playing = !state.playing;
     sendWs({ type: playing ? "play" : "pause", frame: state.frame, fps: state.nodeMeta?.composition?.fps || 30, loop: state.loop });
     if (!playing) {
@@ -114,17 +159,34 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
     rafId = requestAnimationFrame(tick);
   }
 
-  function drawRuler(canvas, totalFrames, fps, currentFrame) {
-    const width = Math.max(320, canvas.clientWidth || 640);
+  const onWindowPointerMove = (ev) => {
+    if (!scrubSession) return;
+    scrubSession.scrub(ev, false);
+  };
+  const onWindowPointerUp = (ev) => {
+    if (!scrubSession) return;
+    const s = scrubSession;
+    scrubSession = null;
+    s.scrub(ev, true);
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("pointermove", onWindowPointerMove);
+    window.addEventListener("pointerup", onWindowPointerUp);
+  }
+
+  function drawRuler(canvas, scrollWrap, totalFrames, currentFrame) {
+    const viewW = Math.max(320, scrollWrap?.clientWidth || canvas.clientWidth || 640);
+    const span = Math.max(1, totalFrames);
+    const width = Math.max(viewW, Math.round(span * zoomPx));
     canvas.width = width;
     canvas.height = 28;
+    canvas.style.width = `${width}px`;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.fillStyle = "#0c0e13";
     ctx.fillRect(0, 0, width, 28);
-    const span = Math.max(1, totalFrames);
-    const maxW = Math.max(width, span * zoomPx);
-    const step = Math.max(1, Math.round(60 / zoomPx));
+    const pxPerStep = Math.max(40, Math.round(zoomPx * 5));
+    const step = Math.max(1, Math.round(pxPerStep / Math.max(1, zoomPx)));
     ctx.strokeStyle = "#3a404d";
     ctx.fillStyle = "#9ca3af";
     ctx.font = "10px monospace";
@@ -148,8 +210,10 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
     ctx.moveTo(px, 0);
     ctx.lineTo(px, 28);
     ctx.stroke();
-    void maxW;
-    void fps;
+    if (scrollWrap && width > viewW && !scrubSession) {
+      const targetScroll = Math.max(0, px - Math.floor(viewW / 2));
+      if (Math.abs(scrollWrap.scrollLeft - targetScroll) > viewW * 0.35) scrollWrap.scrollLeft = targetScroll;
+    }
   }
 
   function renderSubtitleOverlay(state) {
@@ -163,7 +227,7 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
       for (const c of t.clips || []) {
         const end = c.end ?? ((c.start || 0) + (c.duration || 0));
         if ((t.kind === "subtitle" || c.type === "subtitle") && sec >= (c.start || 0) && sec <= end) {
-          active.push(c.name || "Subtitle");
+          active.push(activeSubtitleForClip(c, sec));
         }
       }
     }
@@ -171,37 +235,46 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
   }
 
   function render(state) {
+    const nodeId = state.selected?.id ?? null;
+    if (nodeId !== lastNodeId) {
+      lastNodeId = nodeId;
+      inFrame = 0;
+      outFrame = null;
+      cachedAudioKey = null;
+      decodedAudioBuf = null;
+      stopLoop();
+    }
+    updateAudioGain(state);
     renderSubtitleOverlay(state);
+    dockEl.hidden = state.nodeMeta?.isSingleStill === true;
     clear(dockEl);
+    if (dockEl.hidden) return;
+
     const meta = state.nodeMeta;
     const totalFrames = Math.max(1, meta?.composition?.frames || 60);
     const fps = meta?.composition?.fps || 30;
-    const ro = state.readOnly;
 
     const bar = el("div", "nle-controls");
     const left = el("div", "chrome-group");
     const playBtn = btn(state.playing ? "Pause" : "Play", "Play/Pause (Space)", togglePlay, state.playing ? "active" : "");
-    playBtn.disabled = ro;
     const prevBtn = btn("-1", "Step back 1 frame (Left)", () => stepFrame(-1));
-    prevBtn.disabled = ro;
     const nextBtn = btn("+1", "Step forward 1 frame (Right)", () => stepFrame(1));
-    nextBtn.disabled = ro;
     const loopBtn = btn(state.loop ? "Loop:On" : "Loop:Off", "Toggle loop", () => sendWs({ type: "loop", loop: !state.loop }), state.loop ? "active" : "");
-    loopBtn.disabled = ro;
     const inBtn = btn(`In:${inFrame}`, "Set In point (I)", () => { inFrame = state.frame; render(getState()); });
-    inBtn.disabled = ro;
     const outBtn = btn(`Out:${outFrame ?? totalFrames - 1}`, "Set Out point (O)", () => { outFrame = state.frame; render(getState()); });
-    outBtn.disabled = ro;
 
     const speedSel = el("select");
-    speedSel.disabled = ro;
+    speedSel.title = "Playback speed";
     for (const s of [0.25, 0.5, 1, 2]) {
       const opt = el("option", "", `${s}x`);
       opt.value = String(s);
       if (speed === s) opt.selected = true;
       speedSel.appendChild(opt);
     }
-    speedSel.addEventListener("change", () => { speed = Number(speedSel.value) || 1; });
+    speedSel.addEventListener("change", () => {
+      speed = Number(speedSel.value) || 1;
+      if (audioSource) audioSource.playbackRate.value = speed;
+    });
 
     left.append(playBtn, prevBtn, nextBtn, loopBtn, inBtn, outBtn, speedSel);
     left.appendChild(el("span", "", `${formatTimecode(state.frame, fps)} | F ${state.frame}/${totalFrames - 1}`));
@@ -213,30 +286,40 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
     zoomInput.max = "30";
     zoomInput.value = String(zoomPx);
     zoomInput.title = "Timeline ruler zoom";
-    zoomInput.addEventListener("input", () => { zoomPx = Number(zoomInput.value); drawRuler(ruler, totalFrames, fps, state.frame); });
     const snapBtn = btn(snapFrame ? "Snap:On" : "Snap:Off", "Snap scrub to integer frame", () => { snapFrame = !snapFrame; render(getState()); }, snapFrame ? "active" : "");
     const subBtn = btn("Subs", "Toggle subtitle overlay", () => { showSubtitles = !showSubtitles; render(getState()); }, showSubtitles ? "active" : "");
-    const saveStillBtn = btn("Save PNG", "Save current viewport PNG", () => onCaptureStill("save"));
+    const saveStillBtn = btn("Save PNG", "Stream download current frame PNG", () => {
+      if (state.selected) {
+        triggerDownload(`${state.selected.id}-f${state.frame}.png`, `/api/studio/export/stream?target=${encodeURIComponent(state.selected.id)}&format=png&frame=${state.frame}`);
+      } else {
+        onCaptureStill("save");
+      }
+    });
     const copyStillBtn = btn("Copy PNG", "Copy current viewport PNG to clipboard", () => onCaptureStill("copy"));
     right.append(el("span", "kv-key", "Zoom"), zoomInput, snapBtn, subBtn, saveStillBtn, copyStillBtn);
 
     bar.append(left, right);
     dockEl.appendChild(bar);
 
+    const rulerScroll = el("div", "nle-ruler-scroll");
     const ruler = el("canvas", "nle-ruler");
+    rulerScroll.appendChild(ruler);
+    zoomInput.addEventListener("input", () => {
+      zoomPx = Number(zoomInput.value);
+      drawRuler(ruler, rulerScroll, totalFrames, state.frame);
+    });
     const scrubAtEvent = (ev, finalPass) => {
-      if (ro) return;
       const rect = ruler.getBoundingClientRect();
       const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
       const raw = ratio * Math.max(1, totalFrames - 1);
       const target = snapFrame ? Math.round(raw) : Math.floor(raw);
       onSeek(target, !finalPass);
     };
-    let scrubbing = false;
-    ruler.addEventListener("pointerdown", (ev) => { scrubbing = true; scrubAtEvent(ev, false); });
-    window.addEventListener("pointermove", (ev) => { if (scrubbing) scrubAtEvent(ev, false); });
-    window.addEventListener("pointerup", (ev) => { if (scrubbing) { scrubbing = false; scrubAtEvent(ev, true); } });
-    dockEl.appendChild(ruler);
+    ruler.addEventListener("pointerdown", (ev) => {
+      scrubSession = { scrub: scrubAtEvent };
+      scrubAtEvent(ev, false);
+    });
+    dockEl.appendChild(rulerScroll);
 
     const tracksWrap = el("div", "nle-tracks");
     const tracks = meta?.tracks || [];
@@ -244,6 +327,7 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
     const hiddenSet = new Set(state.layers.hiddenTrackIds || []);
     const soloSet = new Set(state.layers.soloTrackIds || []);
     const mutedSet = new Set(state.layers.mutedTrackIds || []);
+    const nowSec = state.frame / fps;
 
     for (const track of tracks) {
       const row = el("div", "nle-track");
@@ -251,21 +335,18 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
       const tid = track.id || track.name;
       const isVis = !hiddenSet.has(tid);
       const visB = btn(isVis ? "V" : "-", "Toggle track visibility", () => sendWs({ type: "layer:visibility", targetKind: "track", targetId: tid, visible: !isVis }), isVis ? "active" : "");
-      visB.disabled = ro;
       const isSolo = soloSet.has(tid);
       const soloB = btn("S", "Solo track", () => sendWs({ type: "layer:solo", targetId: tid, solo: !isSolo }), isSolo ? "active" : "");
-      soloB.disabled = ro;
       const isMute = mutedSet.has(tid);
       const muteB = btn("M", "Mute track", () => sendWs({ type: "layer:mute", targetId: tid, muted: !isMute }), isMute ? "active" : "");
-      muteB.disabled = ro;
       head.append(visB, soloB, muteB, el("span", "", track.name || tid));
 
       const lane = el("div", "nle-lane");
-      const nowSec = state.frame / fps;
       for (const clip of track.clips || []) {
         const start = clip.start || 0;
         const dur = clip.duration ?? Math.max(0.1, (clip.end ?? duration) - start);
-        const clipEl = el("div", `nle-clip ${nowSec >= start && nowSec <= start + dur ? "now" : ""}`, clip.name || clip.type);
+        const label = clip.type === "subtitle" || track.kind === "subtitle" ? activeSubtitleForClip(clip, nowSec) : (clip.name || clip.type);
+        const clipEl = el("div", `nle-clip ${nowSec >= start && nowSec <= start + dur ? "now" : ""}`, label);
         clipEl.style.left = `${(start / duration) * 100}%`;
         clipEl.style.width = `${Math.max(2, (dur / duration) * 100)}%`;
         lane.appendChild(clipEl);
@@ -274,8 +355,16 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
       tracksWrap.appendChild(row);
     }
     dockEl.appendChild(tracksWrap);
-    requestAnimationFrame(() => drawRuler(ruler, totalFrames, fps, state.frame));
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => drawRuler(ruler, rulerScroll, totalFrames, state.frame));
   }
 
-  return { render, togglePlay, stepFrame, stopLoop, setIn: (f) => { inFrame = f; }, setOut: (f) => { outFrame = f; } };
+  function dispose() {
+    stopLoop();
+    if (typeof window !== "undefined") {
+      window.removeEventListener("pointermove", onWindowPointerMove);
+      window.removeEventListener("pointerup", onWindowPointerUp);
+    }
+  }
+
+  return { render, togglePlay, stepFrame, stopLoop, dispose, setIn: (f) => { inFrame = f; }, setOut: (f) => { outFrame = f; } };
 }

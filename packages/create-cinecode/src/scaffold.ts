@@ -62,6 +62,7 @@ async function executePlan(plan: ScaffoldPlan, options: ScaffoldOptions): Promis
     mkdirSync(dirname(file.path), { recursive: true });
     writeFileSync(file.path, content, "utf-8");
   }
+  mkdirSync(resolve(targetDir, ".cinecode", "cache"), { recursive: true });
 
   if (plan.gitInit) {
     if (verbose) console.log("git init");
@@ -160,7 +161,7 @@ async function verifyScaffold(targetDir: string, language: Language, verbose: bo
   if (!readFileSync(manifestPath, "utf-8").includes("compose")) {
     throw new Error(`Scaffold verification failed: entry at ${manifestPath} does not use compose()`);
   }
-  const expectedFiles = ["media/.gitkeep", "output/.gitkeep", "AGENTS.md", "README.md", ".gitignore"];
+  const expectedFiles = ["src/.gitkeep", "media/.gitkeep", "output/.gitkeep", "AGENTS.md", "README.md", ".gitignore"];
   for (const rel of expectedFiles) {
     const full = resolve(targetDir, rel);
     if (!existsSync(full)) throw new Error(`Scaffold verification failed: expected file missing at ${full}`);
@@ -215,7 +216,7 @@ export function createScaffoldCommand(): Command {
     .option("-t, --template <name>", `Template preset (${availableTemplates().join(", ")})`)
     .option("--fps <number>", "Frames per second", "30")
     .option("--resolution <WxH>", "Resolution geometry, e.g. 1920x1080", "1920x1080")
-    .option("--pm <pm>", "Package manager: pnpm, npm, bun")
+    .option("--pm <pm>", "Package manager: pnpm, npm, yarn, bun")
     .option("--install-binaries", "Install verified binaries into .cinecode/bin after scaffold", false)
     .option("--no-git", "Skip git initialization")
     .option("--local-link", "Use local workspace dependency for development", false)
@@ -266,14 +267,16 @@ export function createScaffoldCommand(): Command {
       }
 
       const fps = parseInt(String(opts.fps ?? "30"), 10);
-      if (Number.isNaN(fps) || fps < 1 || fps > 240) {
-        console.error("FPS must be a number between 1 and 240");
-        process.exit(1);
+      if (Number.isNaN(fps) || fps < 1 || fps > 120) {
+        console.error("FPS must be a number between 1 and 120");
+        process.exitCode = 2;
+        return;
       }
       const resolution = String(opts.resolution ?? "1920x1080");
       if (!/^(\d+)x(\d+)$/.test(resolution)) {
         console.error('Resolution must be in format "WIDTHxHEIGHT" (e.g., 1920x1080)');
-        process.exit(1);
+        process.exitCode = 2;
+        return;
       }
 
       const requestedPm = opts.pm as string | undefined;

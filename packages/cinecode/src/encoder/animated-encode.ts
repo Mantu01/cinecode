@@ -3,6 +3,7 @@ import { mkdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { GifDitherMode } from "../core/output-plan.js";
 import { createScopedTempDir } from "../pipeline/temp-dir.js";
+import { pipeRawAnimatedGif, pipeRawAnimatedPng } from "./animated-pipe.js";
 import { frameStream, pngSize, runFfmpeg, writeFramesToDir, type FfmpegResult, type FrameSource } from "./output-common.js";
 
 export interface AnimatedPngOptions {
@@ -13,6 +14,9 @@ export interface AnimatedPngOptions {
   readonly cacheDir?: string;
   readonly tempRoot?: string;
   readonly jobId?: string;
+  readonly inputFormat?: "png" | "rgba";
+  readonly width?: number;
+  readonly height?: number;
 }
 
 export interface AnimatedPngResult extends FfmpegResult {
@@ -21,13 +25,23 @@ export interface AnimatedPngResult extends FfmpegResult {
   readonly height: number;
 }
 
-/** Encode frames as an APNG via a project-scoped temporary frame directory. */
+/** Encode frames as an APNG via raw pipe or project-scoped temporary frame directory. */
 export async function encodeAnimatedPng(
   frames: FrameSource,
   outputPath: string,
   options: AnimatedPngOptions = {},
 ): Promise<AnimatedPngResult> {
   const { fps = 30, overwrite = false, plays = 0, maxFrames } = options;
+  if (options.inputFormat === "rgba" && options.width && options.height) {
+    return pipeRawAnimatedPng(frames, outputPath, {
+      width: options.width,
+      height: options.height,
+      fps,
+      overwrite,
+      plays,
+      maxFrames,
+    });
+  }
   const scoped = await createScopedTempDir({
     cacheDir: options.cacheDir ?? options.tempRoot,
     prefix: "apng",
@@ -70,6 +84,9 @@ export interface AnimatedGifOptions {
   readonly cacheDir?: string;
   readonly tempRoot?: string;
   readonly jobId?: string;
+  readonly inputFormat?: "png" | "rgba";
+  readonly width?: number;
+  readonly height?: number;
 }
 
 export interface AnimatedGifResult extends FfmpegResult {
@@ -86,7 +103,7 @@ const FFMPEG_DITHER: Readonly<Record<NonNullable<AnimatedGifOptions["dither"]>, 
   none: "none",
 };
 
-/** Two-pass GIF encode writing frames and palette inside `<cacheDir>/tmp/`. */
+/** Encodes animated GIF via single-pass raw pipe or two-pass PNG pipeline. */
 export async function encodeAnimatedGif(
   frames: FrameSource,
   outputPath: string,
@@ -101,6 +118,19 @@ export async function encodeAnimatedGif(
     loops = 0,
     maxFrames,
   } = options;
+  if (options.inputFormat === "rgba" && options.width && options.height) {
+    return pipeRawAnimatedGif(frames, outputPath, {
+      width: options.width,
+      height: options.height,
+      fps,
+      overwrite,
+      maxWidth,
+      quality,
+      dither,
+      loops,
+      maxFrames,
+    });
+  }
   const scoped = await createScopedTempDir({
     cacheDir: options.cacheDir ?? options.tempRoot,
     prefix: "gif",

@@ -33,7 +33,7 @@ export async function collectHealthReport(
   const encoders = collectEncodersHealth(binaries.ffmpeg, config, isProject, options.requiredCodec, issues);
   const hardware = collectHardwareHealth();
   const fonts = await collectFontsHealth(config, projectRoot, isProject, issues);
-  const roots = await collectRootsHealth(resolution);
+  const roots = await collectRootsHealth(resolution, options.cacheDir);
   const configSection = collectConfigHealth(resolution, issues);
   const color = collectColorHealth(config);
   const manifest = collectManifestHealth(resolution, issues);

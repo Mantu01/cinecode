@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { accessSync, chmodSync, constants, existsSync, readFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { createError, ErrorCode } from "../errors/index.js";
 import { recordProcessSpawn } from "../media/instrumentation.js";
 import { isPathInside, resolveRealPathOrAncestor } from "../media/paths.js";
+import { scanSystemPathForExecutable } from "./path-scan.js";
 import {
   verifyBinaryIntegrity,
   type FfmpegBuildInfo,
@@ -13,6 +14,7 @@ import type { BinaryKind, BinaryResolution, ResolveBinaryOptions } from "./resol
 
 export const SUPPORTED_FFMPEG_PLATFORMS: readonly string[] = [
   "win32-x64",
+  "win32-arm64",
   "darwin-arm64",
   "darwin-x64",
   "linux-x64",
@@ -35,7 +37,9 @@ export function platformPackageName(
 
 export function isExecutableBinary(targetPath: string): boolean {
   try {
-    accessSync(resolve(targetPath), constants.R_OK | constants.X_OK);
+    const resolved = resolve(targetPath);
+    if (!statSync(resolved).isFile()) return false;
+    accessSync(resolved, process.platform === "win32" ? constants.R_OK : constants.R_OK | constants.X_OK);
     return true;
   } catch {
     return false;
@@ -80,15 +84,7 @@ export function versionOf(targetPath: string, kind: BinaryKind): string {
 }
 
 export function systemPath(kind: BinaryKind): string | null {
-  const command = process.platform === "win32" ? "where" : "which";
-  try {
-    const result = spawnSync(command, [kind], { encoding: "utf8", windowsHide: true, timeout: 5000 });
-    if (result.error || result.status !== 0) return null;
-    const found = `${result.stdout ?? ""}`.split(/\r?\n/)[0]?.trim();
-    return found && isExecutableBinary(found) ? found : null;
-  } catch {
-    return null;
-  }
+  return scanSystemPathForExecutable(kind, { isExecutable: isExecutableBinary });
 }
 
 function readBuildInfo(pkgDir: string): FfmpegBuildInfo | undefined {

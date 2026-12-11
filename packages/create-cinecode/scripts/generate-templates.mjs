@@ -17,6 +17,7 @@ const CANONICAL_FILES = [
   "output/.gitkeep",
   "package.json",
   "README.md",
+  "src/.gitkeep",
   "tsconfig.json",
 ];
 
@@ -29,6 +30,7 @@ const EXPECTED = {
     "output/.gitkeep",
     "package.json",
     "README.md",
+    "src/.gitkeep",
     "tsconfig.json",
   ],
   javascript: [
@@ -40,6 +42,7 @@ const EXPECTED = {
     "output/.gitkeep",
     "package.json",
     "README.md",
+    "src/.gitkeep",
   ],
 };
 
@@ -109,6 +112,7 @@ function buildVariants() {
     "AGENTS.md": readCanonical("AGENTS.md"),
     "media/.gitkeep": readCanonical("media/.gitkeep"),
     "output/.gitkeep": readCanonical("output/.gitkeep"),
+    "src/.gitkeep": readCanonical("src/.gitkeep"),
   };
 
   const tsconfig = readCanonical("tsconfig.json");
@@ -127,6 +131,7 @@ function buildVariants() {
     "README.md": readCanonical("README.md"),
     "media/.gitkeep": shared["media/.gitkeep"],
     "output/.gitkeep": shared["output/.gitkeep"],
+    "src/.gitkeep": shared["src/.gitkeep"],
   };
 
   const javascript = {
@@ -138,6 +143,7 @@ function buildVariants() {
     "README.md": readCanonical("README.md"),
     "media/.gitkeep": shared["media/.gitkeep"],
     "output/.gitkeep": shared["output/.gitkeep"],
+    "src/.gitkeep": shared["src/.gitkeep"],
   };
 
   const presets = {};

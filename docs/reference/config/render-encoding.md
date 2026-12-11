@@ -22,8 +22,8 @@ Format, codec, CRF, bitrate, alpha, two-pass, and platform presets.
 <!-- GENERATED:START id="fields" -->
 | Key | Type | Default | Consumers |
 | --- | --- | --- | --- |
-| `render.fps` | number | `30` | `src/config/validator.ts` |
-| `render.resolution` | string (pattern) | `"1920x1080"` | `src/cli/registry/commands-product-author.ts`, `src/config/validator.ts` |
+| `render.fps` | number | `30` | `src/cli/parse/set-overrides.ts`, `src/cli/resolve/precedence.ts` |
+| `render.resolution` | string (pattern) | `"1920x1080"` | `src/cli/registry/commands-product-author.ts`, `src/cli/resolve/precedence.ts` |
 | `render.format` | "mp4" \| "webm" \| "prores" \| "mkv"... | `"mp4"` | `src/cli/resolve/precedence.ts`, `src/cli/shared/shared.ts` |
 | `render.quality` | "draft" \| "preview" \| "medium" \| ... | `"medium"` | `src/cli/resolve/precedence.ts`, `src/config/migration/rules.ts` |
 | `render.codec` | "h264" \| "h265" \| "av1" \| "vp9" \|... | `"h264"` | `src/cli/resolve/precedence.ts`, `src/cli/shared/health/encoders.ts` |

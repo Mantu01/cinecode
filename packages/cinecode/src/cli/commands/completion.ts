@@ -79,9 +79,9 @@ export async function completionCommand(shellInput?: string): Promise<void> {
   const shell = (shellInput ?? "").trim().toLowerCase();
   if (shell !== "bash" && shell !== "zsh" && shell !== "fish" && shell !== "powershell") {
     throw createError(ErrorCode.CC1014, {
-      option: "shell",
-      value: shellInput ?? "",
-      expected: "bash, zsh, fish, or powershell",
+      kind: "shell",
+      name: shellInput ?? "",
+      available: "bash, zsh, fish, powershell",
     });
   }
   const script = generateCompletionScript(shell);

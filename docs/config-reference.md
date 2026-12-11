@@ -38,12 +38,13 @@ Co-located media under `sourceDir` is supported only when `allowCoLocatedMedia: 
 | `images.defaultFormat` | "png" \| "jpg" \| "webp" \| "avif" | `"png"`, `"jpg"`, `"webp"`, `"avif"` | `"png"` | no |
 | `images.quality` | integer | — | `90` | no |
 | `images.scaleFactor` | number | — | `1` | no |
-| `dev` | object (port, host, open, hmr, maxHmrRevisions) | — | `{"port":3000,"host":"127.0.0.1","open":false,"hmr":true}` | no |
+| `dev` | object (port, host, open, hmr, maxHmrRevisions, memoryBudgetMb) | — | `{"port":3000,"host":"127.0.0.1","open":false,"hmr":true}` | no |
 | `dev.port` | integer | — | `3000` | no |
 | `dev.host` | string | — | `"127.0.0.1"` | no |
 | `dev.open` | boolean | — | `false` | no |
 | `dev.hmr` | boolean | — | `true` | no |
 | `dev.maxHmrRevisions` | integer | — | — | no |
+| `dev.memoryBudgetMb` | integer | — | — | no |
 | `binaries` | object (ffmpegPath, ffprobePath, allowSystemBinaries, strictIsolation) | — | `{}` | no |
 | `binaries.ffmpegPath` | string | — | — | no |
 | `binaries.ffprobePath` | string | — | — | no |

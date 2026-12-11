@@ -9,6 +9,7 @@ export interface CacheItem {
   width?: number;
   height?: number;
   format?: "rgba" | "rgb24";
+  meta?: string;
 }
 
 export interface CacheResponse {
@@ -19,6 +20,7 @@ export interface CacheResponse {
   width?: number;
   height?: number;
   format?: "rgba" | "rgb24";
+  meta?: string;
   error?: string;
 }
 
@@ -81,6 +83,7 @@ export function attachCacheChannel(
             width: result.width,
             height: result.height,
             format: result.format,
+            ...(result.meta ? { meta: result.meta } : {}),
           } satisfies CacheResponse);
         }
       }).catch((err: unknown) => {
@@ -109,6 +112,7 @@ export function attachCacheChannel(
                 width: item.width,
                 height: item.height,
                 format: item.format,
+                ...(item.meta ? { meta: item.meta } : {}),
               };
             });
             worker.postMessage({ type: "cache-batch-response", id: msg.id, items } satisfies CacheBatchResponse);
@@ -138,6 +142,7 @@ export function attachCacheChannel(
                 width: res.width,
                 height: res.height,
                 format: res.format,
+                ...(res.meta ? { meta: res.meta } : {}),
               };
             } catch (err: unknown) {
               return {

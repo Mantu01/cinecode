@@ -5,12 +5,14 @@ import {
   videoFrameRefsFor,
   hasVideoFrameCached,
   storeRemoteVideoFrame,
+  type RenderSession,
 } from "../renderer/engine.js";
 import { createCacheClient, type CacheClient } from "./cache-channel.js";
+import { applySharedAssetResponse, collectMissingSharedAssetKeys } from "./shared-assets.js";
 import { createError, ErrorCode } from "../errors/index.js";
 
 const clients = new WeakMap<MessagePort, CacheClient>();
-let ready: Promise<void> | null = null;
+const disabledSessions = new WeakSet<RenderSession>();
 
 /** One cache client per port; a client that is never requested is never created. */
 export function getRemoteCacheClient(port: MessagePort): CacheClient {
@@ -28,36 +30,49 @@ export function disposeRemoteCacheClient(port: MessagePort): void {
   clients.delete(port);
 }
 
-export function disableWorkerLocalDecode(): Promise<void> {
-  if (!ready) {
-    ready = (async () => {
-      setDisableLocalVideoDecode(true);
-    })();
+export function disableWorkerLocalDecode(session?: RenderSession): Promise<void> {
+  if (!session) {
+    return Promise.reject(new Error("RenderSession is required for disableWorkerLocalDecode"));
   }
-  return ready;
+  if (!disabledSessions.has(session)) {
+    setDisableLocalVideoDecode(true, session);
+    disabledSessions.add(session);
+  }
+  return Promise.resolve();
 }
 
-export function resetWorkerLocalDecode(): void {
-  ready = null;
+export function resetWorkerLocalDecode(session?: RenderSession): void {
+  if (session) {
+    disabledSessions.delete(session);
+  }
 }
 
 export async function fetchRemoteFrames(
   port: MessagePort | null,
   composition: Composition,
   frames: readonly number[],
+  session?: RenderSession,
 ): Promise<number> {
   if (!port) return 0;
-  const refs = await videoFrameRefsFor(composition, frames);
-  const misses = refs.filter((ref) => !hasVideoFrameCached(ref.src, ref.sourceFrame));
+  if (!session) {
+    throw new Error("RenderSession is required for fetchRemoteFrames");
+  }
+  const assetKeys = collectMissingSharedAssetKeys(composition, session);
+  const refs = await videoFrameRefsFor(composition, frames, session);
+  const misses = refs.filter((ref) => !hasVideoFrameCached(ref.src, ref.sourceFrame, session));
   const hits = refs.length - misses.length;
-  if (misses.length === 0) return hits;
+  const videoKeys = misses.map((ref) => `video:${ref.src}@${ref.sourceFrame}`);
+  const allKeys = [...assetKeys, ...videoKeys];
+  if (allKeys.length === 0) return hits;
 
   const cacheClient = getRemoteCacheClient(port);
-  const keys = misses.map((ref) => `video:${ref.src}@${ref.sourceFrame}`);
-  const responses = await cacheClient.requestBatch(keys);
+  const responses = await cacheClient.requestBatch(allKeys);
+  for (let i = 0; i < assetKeys.length; i++) {
+    applySharedAssetResponse(assetKeys[i]!, responses[i]!, session);
+  }
   for (let i = 0; i < misses.length; i++) {
     const ref = misses[i]!;
-    const response = responses[i];
+    const response = responses[assetKeys.length + i];
     if (!response || !response.hit || !response.data) {
       if (response?.error) {
         throw createError(ErrorCode.CC4001, { frame: ref.sourceFrame, source: ref.src, reason: response.error });
@@ -74,6 +89,7 @@ export async function fetchRemoteFrames(
           format: (response.format as "rgba" | "rgb24") ?? "rgba",
         },
         ref.sourceFrame,
+        session,
       );
     } else {
       try {
@@ -92,6 +108,7 @@ export async function fetchRemoteFrames(
             format: payload.format,
           },
           ref.sourceFrame,
+          session,
         );
       // Note: handled: best-effort operation; failure is non-fatal
       } catch {

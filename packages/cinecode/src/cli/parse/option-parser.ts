@@ -3,6 +3,20 @@ import { createError, ErrorCode } from "../../errors/index.js";
 import { UsageError } from "../shared/usage-error.js";
 import type { CommandOptionSpec, CommandSpec } from "../registry/types.js";
 
+import { parseSetOverride } from "./set-overrides.js";
+
+export const VALID_LOG_LEVELS = ["silent", "error", "warn", "info", "debug"] as const;
+export type CliLogLevel = (typeof VALID_LOG_LEVELS)[number];
+
+export function validateLogLevel(value: string): CliLogLevel {
+  if (!(VALID_LOG_LEVELS as readonly string[]).includes(value)) {
+    throw new UsageError(
+      `error: option '--log-level' argument '${value}' is invalid. Allowed choices: ${VALID_LOG_LEVELS.join(", ")}`,
+    );
+  }
+  return value as CliLogLevel;
+}
+
 export interface GlobalCliOptions {
   root?: string;
   config?: string;
@@ -14,7 +28,7 @@ export interface GlobalCliOptions {
   help: boolean;
   version: boolean;
   licence: boolean;
-  logLevel?: string;
+  logLevel?: CliLogLevel;
   events?: string | boolean;
   set: string[];
 }
@@ -58,6 +72,17 @@ export function parseMemoryBudgetMb(value: unknown): number {
   }
 }
 
+const VALUE_FLAG = (args: readonly string[], idx: number, flag: string, allowDash = false): { val: string; nextIdx: number } | undefined => {
+  const arg = args[idx]!;
+  if (arg.startsWith(`${flag}=`)) return { val: arg.slice(flag.length + 1), nextIdx: idx + 1 };
+  if (arg !== flag) return undefined;
+  const next = args[idx + 1];
+  if (next === undefined || next === "--" || (!allowDash && next.startsWith("-"))) {
+    throw new UsageError(`error: option '${flag}' argument missing`);
+  }
+  return { val: next, nextIdx: idx + 2 };
+};
+
 /** Pre-parser separating global flags, command token, and command arguments. */
 export function preParseArgs(
   rawArgs: readonly string[],
@@ -81,131 +106,45 @@ export function preParseArgs(
   let i = 0;
   while (i < rawArgs.length) {
     const arg = rawArgs[i]!;
-
-    // '--' terminates option parsing: everything remaining is literal command args
     if (arg === "--") {
       commandArgs.push(...rawArgs.slice(i));
       break;
     }
 
-    // Equals form: e.g. --root=/path or --config=./cinecode.config.ts
-    if (arg.startsWith("--root=")) {
-      const val = arg.slice("--root=".length);
-      globalOptions.root = val;
-      rawGlobals.set("--root", val);
-      i++;
-      continue;
+    const rootMatch = VALUE_FLAG(rawArgs, i, "--root");
+    if (rootMatch) {
+      globalOptions.root = rootMatch.val; rawGlobals.set("--root", rootMatch.val); i = rootMatch.nextIdx; continue;
     }
-    if (arg === "--root") {
-      const next = rawArgs[i + 1];
-      if (next === undefined || next === "--" || next.startsWith("-")) {
-        throw new UsageError("error: option '--root' argument missing");
-      }
-      globalOptions.root = next;
-      rawGlobals.set("--root", next);
-      i += 2;
-      continue;
+    const cfgMatch = VALUE_FLAG(rawArgs, i, "--config");
+    if (cfgMatch) {
+      globalOptions.config = cfgMatch.val; rawGlobals.set("--config", cfgMatch.val); i = cfgMatch.nextIdx; continue;
     }
-
-    if (arg.startsWith("--config=")) {
-      const val = arg.slice("--config=".length);
-      globalOptions.config = val;
-      rawGlobals.set("--config", val);
-      i++;
-      continue;
+    const lvlMatch = VALUE_FLAG(rawArgs, i, "--log-level");
+    if (lvlMatch) {
+      const valid = validateLogLevel(lvlMatch.val);
+      globalOptions.logLevel = valid; rawGlobals.set("--log-level", valid); i = lvlMatch.nextIdx; continue;
     }
-    if (arg === "--config") {
-      const next = rawArgs[i + 1];
-      if (next === undefined || next === "--" || next.startsWith("-")) {
-        throw new UsageError("error: option '--config' argument missing");
-      }
-      globalOptions.config = next;
-      rawGlobals.set("--config", next);
-      i += 2;
-      continue;
+    const setMatch = VALUE_FLAG(rawArgs, i, "--set");
+    if (setMatch) {
+      parseSetOverride(setMatch.val); globalOptions.set.push(setMatch.val); i = setMatch.nextIdx; continue;
     }
 
-    // Boolean flags: never consume next value
-    if (arg === "--json" || arg === "--json=true") {
-      globalOptions.json = true;
-      rawGlobals.set("--json", true);
-      i++;
-      continue;
-    }
-    if (arg === "--json=false") {
-      globalOptions.json = false;
-      rawGlobals.set("--json", false);
-      i++;
-      continue;
-    }
-
-    if (arg === "--no-color") {
-      globalOptions.noColor = true;
-      rawGlobals.set("--no-color", true);
-      i++;
-      continue;
-    }
-
-    if (arg === "--verbose" || arg === "-v") {
-      globalOptions.verbose = true;
-      rawGlobals.set("--verbose", true);
-      i++;
-      continue;
-    }
-
-    if (arg === "--quiet" || arg === "--quiet=true") {
-      globalOptions.quiet = true;
-      rawGlobals.set("--quiet", true);
-      i++;
-      continue;
-    }
-    if (arg === "--quiet=false") {
-      globalOptions.quiet = false;
-      rawGlobals.set("--quiet", false);
-      i++;
-      continue;
-    }
-
-    if (arg === "--all") {
-      globalOptions.all = true;
-      rawGlobals.set("--all", true);
-      i++;
-      continue;
-    }
-
-    if (arg === "--help" || arg === "-h") {
-      globalOptions.help = true;
-      rawGlobals.set("--help", true);
-      i++;
-      continue;
-    }
-
-    if (arg === "--version" || arg === "-V") {
-      globalOptions.version = true;
-      rawGlobals.set("--version", true);
-      i++;
-      continue;
-    }
-
+    if (arg === "--json" || arg === "--json=true") { globalOptions.json = true; rawGlobals.set("--json", true); i++; continue; }
+    if (arg === "--json=false") { globalOptions.json = false; rawGlobals.set("--json", false); i++; continue; }
+    if (arg === "--no-color") { globalOptions.noColor = true; rawGlobals.set("--no-color", true); i++; continue; }
+    if (arg === "--verbose" || arg === "-v") { globalOptions.verbose = true; rawGlobals.set("--verbose", true); i++; continue; }
+    if (arg === "--quiet" || arg === "--quiet=true") { globalOptions.quiet = true; rawGlobals.set("--quiet", true); i++; continue; }
+    if (arg === "--quiet=false") { globalOptions.quiet = false; rawGlobals.set("--quiet", false); i++; continue; }
+    if (arg === "--all") { globalOptions.all = true; rawGlobals.set("--all", true); i++; continue; }
+    if (arg === "--help" || arg === "-h") { globalOptions.help = true; rawGlobals.set("--help", true); i++; continue; }
+    if (arg === "--version" || arg === "-V") { globalOptions.version = true; rawGlobals.set("--version", true); i++; continue; }
     if (arg === "--licence" || arg === "--license") { globalOptions.licence = true; rawGlobals.set("--licence", true); i++; continue; }
-    if (arg.startsWith("--log-level=")) { const val = arg.slice(12); globalOptions.logLevel = val; rawGlobals.set("--log-level", val); i++; continue; }
-    if (arg === "--log-level") {
-      const next = rawArgs[i + 1];
-      if (!next || next.startsWith("-")) throw new UsageError("error: option '--log-level' argument missing");
-      globalOptions.logLevel = next; rawGlobals.set("--log-level", next); i += 2; continue;
-    }
     if (arg.startsWith("--events=")) { const val = arg.slice(9); globalOptions.events = val; rawGlobals.set("--events", val); i++; continue; }
     if (arg === "--events") {
       const next = rawArgs[i + 1];
       if (next && !next.startsWith("-") && !isKnownCommand(next)) { globalOptions.events = next; rawGlobals.set("--events", next); i += 2; }
       else { globalOptions.events = true; rawGlobals.set("--events", true); i++; }
       continue;
-    }
-    if (arg.startsWith("--set=")) { globalOptions.set.push(arg.slice(6)); i++; continue; }
-    if (arg === "--set") {
-      const next = rawArgs[i + 1];
-      if (!next) throw new UsageError("error: option '--set' argument missing");
-      globalOptions.set.push(next); i += 2; continue;
     }
 
     // If it starts with - and is not a global flag
@@ -368,6 +307,15 @@ export function validateCommandOptions(
       // Apply default only when absent
       result[opt.name] = opt.default;
     }
+  }
+
+  if (result.logLevel !== undefined) {
+    result.logLevel = validateLogLevel(String(result.logLevel));
+  }
+  if (result.set !== undefined) {
+    const entries = Array.isArray(result.set) ? result.set.map(String) : [String(result.set)];
+    for (const entry of entries) parseSetOverride(entry);
+    result.set = entries;
   }
 
   // Canonical memory budget check

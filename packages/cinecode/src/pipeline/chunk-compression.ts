@@ -1,0 +1,135 @@
+import zlib from "node:zlib";
+
+const MAGIC = Buffer.from("CCK1", "ascii");
+const CODEC_RAW = 0;
+const CODEC_DEFLATE = 1;
+const CODEC_ZSTD = 2;
+const HEADER_BYTES = 9;
+
+interface ZstdFns {
+  compress?: (data: Uint8Array) => Buffer;
+  decompress?: (data: Uint8Array) => Buffer;
+}
+
+const zstd = zlib as unknown as {
+  zstdCompressSync?: (data: Uint8Array, options?: Record<string, unknown>) => Buffer;
+  zstdDecompressSync?: (data: Uint8Array) => Buffer;
+  constants?: { ZSTD_c_compressionLevel?: number };
+};
+
+const zstdFns: ZstdFns = {
+  compress: typeof zstd.zstdCompressSync === "function"
+    ? (data: Uint8Array) =>
+        zstd.zstdCompressSync!(
+          data,
+          zstd.constants?.ZSTD_c_compressionLevel !== undefined
+            ? { params: { [zstd.constants.ZSTD_c_compressionLevel]: 3 } }
+            : undefined,
+        )
+    : undefined,
+  decompress: typeof zstd.zstdDecompressSync === "function"
+    ? (data: Uint8Array) => zstd.zstdDecompressSync!(data)
+    : undefined,
+};
+
+function packRawChunk(frames: readonly { readonly index: number; readonly buffer: Buffer }[]): Buffer {
+  const tableSize = 4 + frames.length * 8;
+  let totalBytes = tableSize;
+  for (const frame of frames) totalBytes += frame.buffer.length;
+
+  const raw = Buffer.allocUnsafe(totalBytes);
+  raw.writeUInt32BE(frames.length, 0);
+  let tableCursor = 4;
+  let dataCursor = tableSize;
+  for (const frame of frames) {
+    raw.writeInt32BE(frame.index, tableCursor);
+    raw.writeUInt32BE(frame.buffer.length, tableCursor + 4);
+    frame.buffer.copy(raw, dataCursor);
+    tableCursor += 8;
+    dataCursor += frame.buffer.length;
+  }
+  return raw;
+}
+
+function unpackRawChunk(raw: Buffer): { index: number; buffer: Buffer }[] {
+  if (raw.length < 4) throw new Error("Corrupt chunk payload: truncated frame count");
+  const count = raw.readUInt32BE(0);
+  const dataStart = 4 + count * 8;
+  if (raw.length < dataStart) throw new Error("Corrupt chunk payload: truncated frame table");
+  const frames: { index: number; buffer: Buffer }[] = [];
+  let cursor = dataStart;
+  for (let position = 0; position < count; position += 1) {
+    const tableOffset = 4 + position * 8;
+    const frameIndex = raw.readInt32BE(tableOffset);
+    const length = raw.readUInt32BE(tableOffset + 4);
+    if (cursor + length > raw.length) {
+      throw new Error(`Corrupt chunk payload: frame ${frameIndex} out of bounds`);
+    }
+    frames.push({ index: frameIndex, buffer: Buffer.from(raw.subarray(cursor, cursor + length)) });
+    cursor += length;
+  }
+  return frames;
+}
+
+const MIN_COMPRESS_BYTES = 8192;
+
+/** Serializes and losslessly compresses a frame chunk using zstd/deflate when beneficial. */
+export function compressChunkPayload(
+  frames: readonly { readonly index: number; readonly buffer: Buffer }[],
+): Buffer {
+  const raw = packRawChunk(frames);
+  let codec = CODEC_RAW;
+  let body: Buffer = raw;
+
+  if (raw.length > MIN_COMPRESS_BYTES) {
+    try {
+      if (zstdFns.compress) {
+        const candidate = zstdFns.compress(raw);
+        if (candidate.length + HEADER_BYTES < raw.length) {
+          codec = CODEC_ZSTD;
+          body = candidate;
+        }
+      } else {
+        const candidate = zlib.deflateRawSync(raw, { level: 1 });
+        if (candidate.length + HEADER_BYTES < raw.length) {
+          codec = CODEC_DEFLATE;
+          body = candidate;
+        }
+      }
+    } catch {
+      // Note: compression fallback keeps raw chunk intact on codec error
+    }
+  }
+
+  const out = Buffer.allocUnsafe(HEADER_BYTES + body.length);
+  MAGIC.copy(out, 0);
+  out.writeUInt8(codec, 4);
+  out.writeUInt32BE(raw.length, 5);
+  body.copy(out, HEADER_BYTES);
+  return out;
+}
+
+/** Decompresses a stored chunk payload (supports current CCK1 and legacy uncompressed formats). */
+export function decompressChunkPayload(stored: Buffer): { index: number; buffer: Buffer }[] {
+  if (stored.length >= HEADER_BYTES && stored.subarray(0, 4).equals(MAGIC)) {
+    const codec = stored.readUInt8(4);
+    const expectedRawLength = stored.readUInt32BE(5);
+    const body = stored.subarray(HEADER_BYTES);
+    let raw: Buffer;
+    if (codec === CODEC_RAW) {
+      raw = body;
+    } else if (codec === CODEC_DEFLATE) {
+      raw = zlib.inflateRawSync(body);
+    } else if (codec === CODEC_ZSTD) {
+      if (!zstdFns.decompress) throw new Error("Zstd decompression unavailable in this Node runtime");
+      raw = zstdFns.decompress(body);
+    } else {
+      throw new Error(`Unsupported chunk compression codec: ${codec}`);
+    }
+    if (raw.length !== expectedRawLength) {
+      throw new Error(`Chunk decompressed size mismatch (${raw.length} !== ${expectedRawLength})`);
+    }
+    return unpackRawChunk(raw);
+  }
+  return unpackRawChunk(stored);
+}

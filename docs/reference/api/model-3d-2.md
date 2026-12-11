@@ -38,7 +38,7 @@ Shard 2 of 4 for `cinecode/model-3d`.
 | `GeneratedGeometry` | interface | `GeneratedGeometry` |
 | `getAccessorData` | function | `(api: GLTFAPI, accessorIndex: number): Float32Array \| Uin...` |
 | `GLBScene` | interface | `GLBScene` |
-| `glbToScene3d` | function | `(api: GLTFAPI, name?: string): Scene3dDescriptor` |
+| `glbToScene3d` | function | `(api: GLTFAPI, name?: string, decodedImages?: ReadonlyMap...` |
 | `GLTFAccessor` | interface | `GLTFAccessor` |
 | `GLTFAnimation` | interface | `GLTFAnimation` |
 | `GLTFAnimationChannel` | interface | `GLTFAnimationChannel` |

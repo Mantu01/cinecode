@@ -46,6 +46,7 @@ Shard 1 of 3 for `cinecode`.
 | `Clip` | type | `Clip` |
 | `column` | const | `(children: readonly ChildInput[], options?: Record<string...` |
 | `commandPlugin` | function | `(name: string, version: string, hooks: CinecodePlugin["ho...` |
+| `component` | function | `<P = Record<string, unknown>>(refOrDef: string \| Componen...` |
 | `ComponentDef` | interface | `ComponentDef<P>` |
 | `compose` | function | `(options?: ComposeOptions, children?: readonly ComposeChi...` |
 | `ComposeChild` | type | `ComposeChild` |
@@ -79,5 +80,4 @@ Shard 1 of 3 for `cinecode`.
 | `ErrorCode` | enum | `typeof ErrorCode` |
 | `ErrorMessages` | const | `Record<ErrorCode, string>` |
 | `EXIT_CODES` | const | `{ readonly success: 0; readonly runtime: 1; readonly usag...` |
-| `exitCodeForError` | function | `(code: ErrorCode \| string): number` |
 <!-- GENERATED:END -->

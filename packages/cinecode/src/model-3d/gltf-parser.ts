@@ -46,6 +46,7 @@ export interface GLTFMaterial {
     readonly baseColorTexture?: { index: number; texCoord?: number };
     readonly metallicRoughnessTexture?: { index: number; texCoord?: number };
   };
+  readonly normalTexture?: { readonly index: number; readonly texCoord?: number; readonly scale?: number };
   readonly emissiveFactor?: number[];
   readonly doubleSided?: boolean;
   readonly alphaMode?: "OPAQUE" | "MASK" | "BLEND";
@@ -251,6 +252,7 @@ function buildGLTFAPI(json: Record<string, unknown>, binaryData: Uint8Array): GL
     meshes,
     materials: materials.map((m) => ({
       pbrMetallicRoughness: m.pbrMetallicRoughness as GLTFMaterial["pbrMetallicRoughness"],
+      normalTexture: m.normalTexture as GLTFMaterial["normalTexture"],
       emissiveFactor: m.emissiveFactor as number[] | undefined,
       doubleSided: m.doubleSided as boolean | undefined,
       alphaMode: m.alphaMode as GLTFMaterial["alphaMode"],

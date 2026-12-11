@@ -11,12 +11,14 @@ import {
   drawPath,
 } from "./shapes/index.js";
 import { loadCachedImage } from "./video-cache.js";
+import type { RenderSession } from "./session.js";
 
 export async function drawSolidOrShapeClip(
   ctx: SKRSContext2D,
   clip: VisualClip,
   bounds: Rect,
   params: ShapeDrawParams,
+  session?: RenderSession,
 ): Promise<void> {
   const hasImageFill = (c: VisualClip): boolean => {
     if (c.type === "shape" && c.fill && typeof c.fill === "object" && c.fill.type === "image") return true;
@@ -32,7 +34,10 @@ export async function drawSolidOrShapeClip(
       src = c.color.src ?? "";
     }
     if (!src) return;
-    const imgCanvas = await loadCachedImage(src);
+    if (!session) {
+      throw new Error("RenderSession is required to load image fills");
+    }
+    const imgCanvas = await loadCachedImage(src, session);
     ctx.drawImage(imgCanvas, 0, 0, bounds.width, bounds.height);
   };
 

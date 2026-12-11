@@ -44,11 +44,15 @@ export function generateMediaDts(tree: MediaTree): string {
 export function syncMediaTypes(
   mediaDir: string,
   cacheDir: string,
+  options?: { readonly readOnly?: boolean },
 ): { readonly dtsPath: string; readonly tree: MediaTree; readonly fonts: readonly DiscoveredFont[] } {
   const { tree, fonts } = scanMediaCatalog(mediaDir);
-  const typesDir = resolve(dirname(cacheDir), "types");
+  const dtsPath = resolve(resolve(dirname(cacheDir), "types"), "media.d.ts");
+  if (options?.readOnly) {
+    return { dtsPath, tree, fonts };
+  }
+  const typesDir = dirname(dtsPath);
   mkdirSync(typesDir, { recursive: true });
-  const dtsPath = resolve(typesDir, "media.d.ts");
   writeFileSync(dtsPath, generateMediaDts(tree), "utf8");
   return { dtsPath, tree, fonts };
 }

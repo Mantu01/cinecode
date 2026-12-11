@@ -1,13 +1,17 @@
 import { createCanvas, type Canvas } from "@napi-rs/canvas";
 import { readFile } from "node:fs/promises";
-import { extname } from "node:path";
+import { dirname, extname } from "node:path";
+import { createError, ErrorCode } from "../errors/index.js";
 import type { CubeTexture } from "./environment/cubeMap.js";
 import { parseGLB, parseGLTF, type GLTFAPI } from "./gltf-parser.js";
+import { decodeGltfTextures } from "./gltf-textures.js";
 import type { MaterialSlotOverride } from "./materials/types.js";
+import { loadObjScene } from "./obj-loader.js";
 import { glbToScene3d, type Scene3dDescriptor } from "./scene-builder.js";
 import { buildSkinBindings, buildSkeletonState } from "./skeleton/parse.js";
 import type { Mat4, SkeletonState, SkinBinding } from "./skeleton/types.js";
 import { renderScene3dSoftware } from "./software-pbr.js";
+import { createModel3dScratch, type Model3dScratchStats } from "./pbr-scratch.js";
 import { requireWebGl2Error, tryAcquireWebGl2, WebGl2Backend } from "./webgl-backend.js";
 
 export type Render3dBackend = "auto" | "software" | "webgl";
@@ -81,19 +85,57 @@ export class Model3dRenderer {
   private skinBindings: readonly SkinBinding[] = [];
   private selectedClip: string | null = null;
   private readonly webgl = new WebGl2Backend();
+  private readonly scratch = createModel3dScratch();
+
+  getScratchStats(): Model3dScratchStats {
+    return this.scratch.getStats();
+  }
 
   async loadModel(src: string): Promise<void> {
-    if (extname(src).toLowerCase() === ".gltf") {
-      const json = JSON.parse(await readFile(src, "utf8")) as Record<string, unknown>;
-      this.api = parseGLTF(json);
+    const ext = extname(src).toLowerCase();
+    const baseDir = dirname(src);
+    if (ext === ".obj") {
+      this.api = null;
+      this.scene3d = await loadObjScene(src);
+      this.skeleton = null;
+      this.skinBindings = [];
+      this.selectedClip = null;
+      return;
+    }
+    if (ext === ".gltf") {
+      try {
+        const json = JSON.parse(await readFile(src, "utf8")) as Record<string, unknown>;
+        this.api = parseGLTF(json);
+      } catch (error) {
+        throw createError(
+          ErrorCode.CC2002,
+          { type: ext, path: src },
+          { cause: error, fixHint: "Verify the .gltf file contains valid JSON conforming to glTF 2.0." },
+        );
+      }
+    } else if (ext === ".glb" || ext === "") {
+      try {
+        const buf = await readFile(src);
+        this.api = await parseGLB(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+      } catch (error) {
+        throw createError(
+          ErrorCode.CC2002,
+          { type: ext || "glb", path: src },
+          { cause: error, fixHint: "Provide a valid glTF 2.0 (.glb/.gltf) or Wavefront (.obj) model." },
+        );
+      }
     } else {
-      const buf = await readFile(src);
-      this.api = await parseGLB(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+      throw createError(
+        ErrorCode.CC2002,
+        { type: ext, path: src },
+        { fixHint: "Supported 3D model formats are .glb, .gltf, and .obj." },
+      );
     }
     this.skeleton = buildSkeletonState(this.api, 0);
     this.skinBindings = buildSkinBindings(this.api);
     this.selectedClip = this.skeleton?.animClips[0]?.name ?? null;
-    this.scene3d = glbToScene3d(this.api, src);
+    const textures = await decodeGltfTextures(this.api, baseDir);
+    this.scene3d = glbToScene3d(this.api, src, textures);
   }
 
   loadScene(scene: Scene3dDescriptor): void {
@@ -139,12 +181,13 @@ export class Model3dRenderer {
     }
 
     if (this.scene3d) {
-      return renderScene3dSoftware(this.scene3d, frame, fps, options);
+      return renderScene3dSoftware(this.scene3d, frame, fps, options, this.scratch);
     }
     return createCanvas(Math.max(1, options.width), Math.max(1, options.height));
   }
 
   dispose(): void {
     this.webgl.dispose();
+    this.scratch.dispose();
   }
 }

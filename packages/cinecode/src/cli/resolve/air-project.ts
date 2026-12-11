@@ -4,15 +4,21 @@ import { syncMediaTypes, validateAirMediaRefs } from "../../authoring/media.js";
 import type { Composition } from "../../core/types/index.js";
 import { createError } from "../../errors/index.js";
 import { compileAir, parseAir } from "../../ir/index.js";
-import { loadUserModuleNamespace } from "../../loader/index.js";
+import { buildVirtualMediaDts, loadUserModuleNamespace, setHookProjectContext } from "../../loader/index.js";
 import { resolveEntryFile } from "../../manifest/index.js";
 import type { ProjectContext } from "./project-context.js";
 
 export async function tryLoadAirEntry(
   context: ProjectContext,
   fresh?: boolean,
+  readOnly = false,
 ): Promise<{ readonly entryPath: string; readonly composition: Composition } | null> {
-  syncMediaTypes(context.roots.media, context.roots.cache);
+  if (readOnly) {
+    setHookProjectContext({ rootDir: context.root, mediaDir: context.roots.media, readOnly: true });
+    buildVirtualMediaDts(context.roots.media);
+  } else {
+    syncMediaTypes(context.roots.media, context.roots.cache);
+  }
   const configured = resolveEntryFile(context.config.project?.entry ?? "./main.ts", context.root);
   const fallbackJs = resolve(context.root, "main.js");
   const entryPath = existsSync(configured)

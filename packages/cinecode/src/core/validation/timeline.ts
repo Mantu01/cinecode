@@ -3,8 +3,8 @@ import type { Clip } from "../types/clips.js";
 import { clipName } from "../types/clips.js";
 import type { FrameConversion } from "../time/convert.js";
 import { timeInputToFrames } from "../time/convert.js";
-import { existsSync } from "node:fs";
 import { AUTHORING_CODES, type ValidationIssue, authoringIssue } from "./errors.js";
+import { validateSubtitleClipIssue } from "./timeline-subtitle.js";
 import { findTimelineOvershoots } from "../time/timeline.js";
 
 export const CLIP_TYPES = new Set([
@@ -299,18 +299,10 @@ export function validateTimeline(
   const issues: ValidationIssue[] = [];
 
   for (const track of timeline.tracks) {
-    if (track.kind === "subtitle") {
-      for (const clip of track.clips) {
-        if (!existsSync(clip.src)) {
-          issues.push(
-            authoringIssue(AUTHORING_CODES.invalidComposition, `Subtitle file not found: "${clip.src}"`, {
-              clipName: clipName(clip as Clip),
-              trackName: track.name,
-              position,
-            }),
-          );
-        }
-      }
+    for (const clip of track.clips) {
+      if ((clip as Clip).type !== "subtitle" && track.kind !== "subtitle") continue;
+      const issue = validateSubtitleClipIssue(clip as Clip, track.name, position);
+      if (issue) issues.push(issue);
     }
     const spans = track.clips
       .map((clip, index) => ({ span: computeClipSpan(clip as Clip, context.conversion), index }))

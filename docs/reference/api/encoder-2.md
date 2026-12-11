@@ -38,7 +38,7 @@ Shard 2 of 2 for `cinecode/encoder`.
 | `StoryBundleOptions` | interface | `StoryBundleOptions` |
 | `StreamingEncoder` | class | `typeof StreamingEncoder` |
 | `StreamingEncoderOptions` | interface | `StreamingEncoderOptions` |
-| `streamingFrameBuffer` | function | `(width: number, height: number, capacity?: number): Frame...` |
+| `streamingFrameBuffer` | function | `(width: number, height: number, capacity?: number, bitDep...` |
 | `temporaryPathFor` | function | `(targetPath: string): string` |
 | `ThumbnailCandidate` | interface | `ThumbnailCandidate` |
 | `ThumbnailFormat` | type | `ThumbnailFormat` |

@@ -87,7 +87,7 @@ export async function computeVisualizerBands(
     context.conversion,
   );
   if (activeClip === undefined) return empty;
-  const buffer = await getAnalysisBuffer(activeClip.src);
+  const buffer = await getAnalysisBuffer(activeClip.src, context.session.mediaCache);
   if (buffer === undefined) return empty;
   const sampleTime =
     (context.frame - span.startFrames) / context.conversion.fpsFloat +

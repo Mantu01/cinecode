@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import type { SKRSContext2D } from "@napi-rs/canvas";
 import type { VisualClip, SvgClip } from "../core/types/index.js";
 import type { Rect, ShapeDrawParams } from "./shapes/index.js";
@@ -6,8 +6,36 @@ import { createDefaultTransform, applyTransform } from "./shapes/index.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { parseSvgSource } from "../svg/parser.js";
 import { drawSvg } from "../svg/renderer.js";
+import type { SvgElement } from "../svg/types.js";
 import type { RenderContext } from "./engine-types.js";
 import { loadCachedImage, extractVideoFrameCanvas } from "./video-cache.js";
+
+const MAX_SVG_CACHE = 64;
+const svgCache = new Map<string, { readonly element: SvgElement; readonly signature?: string }>();
+
+function touchSvgCache(key: string, entry: { readonly element: SvgElement; readonly signature?: string }): void {
+  svgCache.delete(key);
+  svgCache.set(key, entry);
+  while (svgCache.size > MAX_SVG_CACHE) {
+    const oldest = svgCache.keys().next().value;
+    if (oldest === undefined) break;
+    svgCache.delete(oldest);
+  }
+}
+
+export function hasSvgCached(src: string): boolean {
+  return svgCache.has(src);
+}
+
+export function storePreloadedSvg(src: string, source: string): SvgElement {
+  const element = parseSvgSource(source, src);
+  touchSvgCache(src, { element });
+  return element;
+}
+
+export function clearSvgSourceCache(): void {
+  svgCache.clear();
+}
 
 export async function drawImageClip(
   ctx: SKRSContext2D,
@@ -198,20 +226,35 @@ export async function drawSvgClip(
   bounds: Rect,
   params: ShapeDrawParams,
 ): Promise<void> {
-  let source: string;
+  let element: SvgElement;
   if (clip.content !== undefined) {
-    source = clip.content;
+    element = parseSvgSource(clip.content, clip.src ?? clip.name ?? "SVG source");
   } else if (clip.src !== undefined) {
     try {
-      source = readFileSync(clip.src, "utf8");
+      const info = statSync(clip.src);
+      const signature = `${info.mtimeMs}:${info.size}`;
+      const cached = svgCache.get(clip.src);
+      if (cached && (cached.signature === signature || cached.signature === undefined)) {
+        touchSvgCache(clip.src, cached);
+        element = cached.element;
+      } else {
+        const source = readFileSync(clip.src, "utf8");
+        element = parseSvgSource(source, clip.src);
+        touchSvgCache(clip.src, { element, signature });
+      }
     } catch (error) {
-      throw createError(ErrorCode.CC2003, {
-        path: clip.src,
-        reason: error instanceof Error ? error.message : String(error),
-      }, {
-        location: { clip: clip.name ?? "svg" },
-        fixHint: "Check the SVG path resolves inside the media root.",
-      });
+      const cached = svgCache.get(clip.src);
+      if (cached && cached.signature === undefined) {
+        element = cached.element;
+      } else {
+        throw createError(ErrorCode.CC2003, {
+          path: clip.src,
+          reason: error instanceof Error ? error.message : String(error),
+        }, {
+          location: { clip: clip.name ?? "svg" },
+          fixHint: "Check the SVG path resolves inside the media root.",
+        });
+      }
     }
   } else {
     throw createError(ErrorCode.CC3007, {
@@ -220,7 +263,6 @@ export async function drawSvgClip(
       available: "content or src",
     }, { fixHint: "Set either `content` (inline SVG) or `src` (SVG file) on the clip." });
   }
-  const element = parseSvgSource(source, clip.src ?? clip.name ?? "SVG source");
   drawSvg(
     ctx,
     element,

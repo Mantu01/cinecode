@@ -4,6 +4,7 @@ import type { Rgba, Gradient } from "./color/types.js";
 import type { FrameConversion } from "../core/time/index.js";
 import type { RenderRuntime } from "./runtime.js";
 import type { RenderSession } from "./session.js";
+import type { FrameProfilerCollector, FrameRenderProfile } from "./profiler.js";
 
 export interface RenderCacheFlags {
   readonly boundedLayers: boolean;
@@ -33,6 +34,7 @@ export interface RenderContext {
   readonly precision?: RenderPrecision;
   readonly dither?: DitherMode;
   readonly bitDepth?: RenderBitDepth;
+  readonly profiler?: FrameProfilerCollector;
 }
 
 export interface RenderResult {
@@ -40,6 +42,7 @@ export interface RenderResult {
   readonly frame: number;
   readonly time: number;
   readonly reused?: boolean;
+  readonly profile?: FrameRenderProfile;
 }
 
 export interface RenderFrameOptions {
@@ -56,6 +59,7 @@ export interface RenderFrameOptions {
   readonly precision?: RenderPrecision;
   readonly dither?: DitherMode;
   readonly bitDepth?: RenderBitDepth;
+  readonly profiler?: FrameProfilerCollector;
 }
 
 export interface VideoFrameRef {
@@ -92,10 +96,11 @@ export const UNBOUNDED_CLIP_TYPES = new Set([
   "svg",
   "group",
   "scene",
+  "component",
   "canvas",
 ]);
 
-export const REJECTED_CLIP_TYPES = ["component"] as const;
+export const REJECTED_CLIP_TYPES = [] as const;
 
 export const SUPPORTED_VISUAL_CLIP_TYPES = [
   "solid",
@@ -105,6 +110,7 @@ export const SUPPORTED_VISUAL_CLIP_TYPES = [
   "video",
   "group",
   "scene",
+  "component",
   "model3d",
   "multiCamera",
   "svg",

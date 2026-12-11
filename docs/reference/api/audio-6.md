@@ -22,6 +22,8 @@ Shard 6 of 6 for `cinecode/audio`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `SidechainCompressParams` | interface | `SidechainCompressParams` |
+| `SidechainConfig` | interface | `SidechainConfig` |
 | `SidechainEnvelopeOptions` | interface | `SidechainEnvelopeOptions` |
 | `sidechainGainCurve` | function | `(envelope: Float32Array, params?: SidechainCompressParams...` |
 | `SilenceDetectionOptions` | interface | `SilenceDetectionOptions` |

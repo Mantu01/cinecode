@@ -70,10 +70,6 @@ const BUNDLED_SCRIPT_MAP: Readonly<Record<string, ReadonlySet<DetectedScript>>> 
   "space grotesk": new Set<DetectedScript>(["Latin", "Other"]),
   "cinecode mono": new Set<DetectedScript>(["Latin", "Other"]),
   "jetbrains mono": new Set<DetectedScript>(["Latin", "Other"]),
-  "cinecode sans devanagari": new Set<DetectedScript>(["Devanagari"]),
-  "cinecode sans arabic": new Set<DetectedScript>(["Arabic"]),
-  "cinecode emoji": new Set<DetectedScript>(["Emoji"]),
-  "cinecode sans cjk": new Set<DetectedScript>(["CJK"]),
 };
 
 const GENERIC_CSS_ALIASES: Readonly<Record<string, string>> = {
@@ -136,6 +132,19 @@ function isPlainSpace(cluster: string): boolean {
   return cluster.trim().length === 0;
 }
 
+const MAX_GLYPH_CACHE_ENTRIES = 4096;
+const MAX_FAMILY_CACHE_ENTRIES = 4096;
+
+function setBoundedLru<V>(map: Map<string, V>, key: string, value: V, limit: number): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > limit) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
 export class FontFallbackResolver {
   private readonly fallbackFamilies: readonly string[];
   private readonly emojiFamilies: readonly string[];
@@ -162,7 +171,7 @@ export class FontFallbackResolver {
       ? ["Cinecode Sans", "Space Grotesk", "Cinecode Mono", "JetBrains Mono", ...projectFamilies, ...SYSTEM_CJK_FONTS, ...SYSTEM_GENERIC_FONTS]
       : ["Cinecode Sans", "Space Grotesk", "Cinecode Mono", "JetBrains Mono", ...projectFamilies];
     this.fallbackFamilies = [...(options.fallbackFamilies ?? defaultFallbacks)];
-    this.emojiFamilies = [...(options.emojiFamilies ?? (this.useSystemFonts ? ["Cinecode Emoji", ...SYSTEM_EMOJI_FONTS] : ["Cinecode Emoji"]))];
+    this.emojiFamilies = [...(options.emojiFamilies ?? (this.useSystemFonts ? [...SYSTEM_EMOJI_FONTS] : []))];
     this.availability = availableFamilySet(this.useSystemFonts);
     this.warnOnFallback = options.warnOnFallback !== false;
   }
@@ -186,12 +195,15 @@ export class FontFallbackResolver {
     const measureFamily = !this.useSystemFonts && GENERIC_CSS_ALIASES[normalized] ? GENERIC_CSS_ALIASES[normalized]! : family;
     const key = `${normalized}|${style.fontWeight}|${style.fontStyle}|${cluster}`;
     const cached = this.glyphCache.get(key);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) {
+      setBoundedLru(this.glyphCache, key, cached, MAX_GLYPH_CACHE_ENTRIES);
+      return cached;
+    }
     const ctx = getMeasureContext();
     ctx.font = fontSpec(style, measureFamily);
     const width = ctx.measureText(cluster).width;
     const result = Number.isFinite(width) && width > 0;
-    this.glyphCache.set(key, result);
+    setBoundedLru(this.glyphCache, key, result, MAX_GLYPH_CACHE_ENTRIES);
     return result;
   }
 
@@ -201,11 +213,11 @@ export class FontFallbackResolver {
     if (script === "Emoji") {
       chain.push(...this.emojiFamilies);
     } else if (script === "Devanagari" && this.useSystemFonts) {
-      chain.push("Cinecode Sans Devanagari", ...SYSTEM_DEVANAGARI_FONTS);
+      chain.push(...SYSTEM_DEVANAGARI_FONTS);
     } else if (script === "Arabic" && this.useSystemFonts) {
-      chain.push("Cinecode Sans Arabic", ...SYSTEM_ARABIC_FONTS);
+      chain.push(...SYSTEM_ARABIC_FONTS);
     } else if (script === "CJK" && this.useSystemFonts) {
-      chain.push("Cinecode Sans CJK", ...SYSTEM_CJK_FONTS);
+      chain.push(...SYSTEM_CJK_FONTS);
     } else {
       chain.push("Cinecode Sans", "Space Grotesk");
     }
@@ -216,8 +228,12 @@ export class FontFallbackResolver {
   resolveFamily(style: Pick<TextStyle, "fontFamily" | "fontStyle" | "fontWeight" | "fontSize">, cluster: string): string {
     const primary = style.fontFamily;
     if (isPlainSpace(cluster) || cluster === "\n") return primary;
-    const cached = this.familyCache.get(`${primary}|${cluster}`);
-    if (cached !== undefined) return cached;
+    const cacheKey = `${primary}|${style.fontWeight}|${style.fontStyle}|${cluster}`;
+    const cached = this.familyCache.get(cacheKey);
+    if (cached !== undefined) {
+      setBoundedLru(this.familyCache, cacheKey, cached, MAX_FAMILY_CACHE_ENTRIES);
+      return cached;
+    }
 
     let resolved = primary;
     if (!this.isAvailable(primary) || !this.hasGlyph(primary, cluster, style)) {
@@ -233,7 +249,7 @@ export class FontFallbackResolver {
       this.events.push({ char: cluster, codePoint, primaryFamily: primary, resolvedFamily: resolved });
       if (this.warnOnFallback) this.warnedFamilies.add(primary);
     }
-    this.familyCache.set(`${primary}|${cluster}`, resolved);
+    setBoundedLru(this.familyCache, cacheKey, resolved, MAX_FAMILY_CACHE_ENTRIES);
     return resolved;
   }
 

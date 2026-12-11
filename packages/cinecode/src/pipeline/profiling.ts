@@ -7,6 +7,13 @@
 
 import { getBoundsMissCounts, resetBoundsMissCounts } from "../renderer/bounds/diagnostics.js";
 import { getRenderPlanCounts, resetRenderPlanCounts, type RenderPlanCounts } from "../renderer/render-plan.js";
+export {
+  createFrameProfilerCollector,
+  type FrameClipProfile,
+  type FrameEffectProfile,
+  type FrameProfilerCollector,
+  type FrameRenderProfile,
+} from "../renderer/profiler.js";
 
 export type ProfilableStage = "decode" | "render" | "encode" | "mux" | "audio" | "other";
 

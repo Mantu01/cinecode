@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve, isAbsolute, relative, join } from "node:path";
 import type { CinecodeConfig, Composition } from "../core/types/index.js";
 import { normalizeConfig } from "./schema.js";
-import { findMissingEnvVarsWithPaths, substituteEnvVarsDeep } from "./envsubst.js";
+import { findMissingEnvVarsWithPaths, substituteEnvVarsConfig } from "./envsubst.js";
 import { isUserModuleFile, loadUserModule } from "../loader/index.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { PROJECT_MARKERS } from "./project.js";
@@ -26,7 +26,7 @@ export function deepMergeConfig(base: RawRecord, override: RawRecord): RawRecord
     if (value === undefined) continue;
     const existing = result[key];
     if (isPlainObject(existing) && isPlainObject(value)) {
-      result[key] = { ...existing, ...value };
+      result[key] = deepMergeConfig(existing, value);
     } else {
       result[key] = value;
     }
@@ -57,7 +57,7 @@ async function readConfigDocument(configPath: string): Promise<RawRecord> {
       { location: { file: configPath }, fixHint: `export ${entry.name}=... and rerun.` },
     );
   }
-  return substituteEnvVarsDeep(raw);
+  return substituteEnvVarsConfig(raw);
 }
 
 export function findProjectBoundary(startPath: string): string {
@@ -155,7 +155,7 @@ export async function mergeConfigInheritance(
 export async function resolveConfigChain(configPath: string): Promise<CinecodeConfig> {
   const raw = await readRawConfig(configPath);
   const merged = await mergeConfigInheritance(configPath, raw);
-  return normalizeConfig(substituteEnvVarsDeep(merged));
+  return normalizeConfig(substituteEnvVarsConfig(merged));
 }
 
 function isMergeableObject(value: unknown): value is Record<string, unknown> {

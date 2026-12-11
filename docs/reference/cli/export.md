@@ -26,7 +26,7 @@ Export a composition to 3D, vector, PDF, audio, HTML, or JSON
 - **Aliases:** none
 - **Reads:** cinecode.config.ts, source timelines and assets
 - **Writes:** exported artifact under output/ or --out
-- **Machine Result Keys:** `target`, `output`, `composition`, `bytes`, `assetStats`, `embedAssets`, `optimize`, `pages`, `dpi`, `explain`, `dryRun`
+- **Machine Result Keys:** `target`, `output`, `composition`, `bytes`, `assetStats`, `extraOutputs`, `embedAssets`, `optimize`, `pages`, `dpi`, `explain`, `dryRun`
 <!-- GENERATED:END -->
 
 ## Options
@@ -43,6 +43,7 @@ Export a composition to 3D, vector, PDF, audio, HTML, or JSON
 | `--embed-assets` | Format & Encoding | `false` | Embed referenced assets inline where supported |
 | `--optimize` | Format & Encoding | `false` | Optimize exported vector, mesh, or bundle output |
 | `--pages <range>` | Format & Encoding | unset | Page or frame selection for multi-page export |
+| `--max-pages <n>` | Format & Encoding | unset | Maximum pages for multi-page PDF output |
 | `--dpi <number>` | Format & Encoding | unset | Target DPI for hybrid vector/raster export |
 | `--overwrite` | Execution & Cache | `false` | Overwrite existing export output |
 | `--dry-run` | Execution & Cache | `false` | Print export plan without writing files |

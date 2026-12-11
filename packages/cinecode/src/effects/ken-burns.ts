@@ -169,6 +169,8 @@ export const kenBurnsEffect: EffectProcessor = defineEffect({
       end: params.end as KenBurnsState | undefined,
       interpolation: params.interpolation as KenBurnsInterpolation | undefined,
       easing: params.easing as KenBurnsParams["easing"],
+      progress: params.progress as number | undefined,
+      durationSeconds: (params.durationSeconds ?? params.duration) as number | undefined,
     });
   },
 });

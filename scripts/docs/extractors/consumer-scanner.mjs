@@ -13,13 +13,48 @@ const SEMANTIC_CONSUMERS = {
   extends: { files: ["src/config/inherit.ts"], effect: "Base config inheritance chain resolved before normalization" },
   schemaVersion: { files: ["src/config/schema.ts", "src/config/migration/engine.ts"], effect: "Selects v1-to-v2 auto-migration or schema mismatch CC1004" },
   "project.unsafeAllowExternalPaths": { files: ["src/binary/resolver.ts", "src/cli/commands/plugin.ts"], effect: "Permits external binary or plugin paths outside project root" },
+  "video.lang": { files: ["src/config/normalize.ts", "src/manifest/assembly.ts"], effect: "Default BCP-47 composition language tag propagated to manifests" },
+  "images.defaultFormat": { files: ["src/core/quality.ts", "src/config/normalize.ts"], effect: "Default still output image format when not explicitly overridden" },
+  "images.quality": { files: ["src/core/quality.ts", "src/config/normalize.ts"], effect: "Default quality level (1-100) for lossy still exports" },
+  "images.scaleFactor": { files: ["src/core/quality.ts", "src/manifest/assembly.ts"], effect: "Raster resolution multiplier for still output rendering" },
+  "dev.maxHmrRevisions": { files: ["src/dev/hmr/engine.ts", "src/cli/pipeline/preview-host.ts"], effect: "Maximum hot-module reload revisions retained per composition" },
+  "dev.memoryBudgetMb": { files: ["src/dev/hmr/engine.ts", "src/dev/server.ts", "src/cli/pipeline/preview-host.ts"], effect: "Memory ceiling in MiB enforced for dev preview worker caches" },
+  mediaLimits: { files: ["src/config/normalize.ts", "src/media/limits.ts"], effect: "Safety ceilings enforced before raster, SVG, and media decoding" },
+  "mediaLimits.maxImagePixels": { files: ["src/media/limits.ts", "src/config/normalize.ts"], effect: "Rejects raster images exceeding pixel ceiling with CC2003" },
+  "mediaLimits.maxSvgBytes": { files: ["src/media/limits.ts", "src/svg/parser.ts"], effect: "Rejects SVG inputs exceeding byte limit with CC2003" },
+  "mediaLimits.maxSvgNodes": { files: ["src/media/limits.ts", "src/svg/parser.ts"], effect: "Rejects SVG trees exceeding DOM node limit with CC2003" },
+  "mediaLimits.decodeTimeoutMs": { files: ["src/media/limits.ts", "src/config/normalize.ts"], effect: "Bounds FFmpeg probe/decode operations before timing out" },
+  "cloudMedia[].name": { files: ["src/cli/commands/media.ts", "src/cli/pipeline/media-download.ts", "src/media/media-index.ts"], effect: "Logical asset identifier inside cloudMedia declarations" },
+  "cloudMedia[].url": { files: ["src/cli/commands/media.ts", "src/cli/pipeline/media-download.ts", "src/media/resolver.ts"], effect: "HTTPS download source URL gated behind explicit --confirm" },
+  "cloudMedia[].sha256": { files: ["src/cli/commands/media.ts", "src/cli/pipeline/media-download.ts"], effect: "Expected SHA-256 digest verified after remote media fetch" },
+  "render.fps": { files: ["src/cli/resolve/precedence.ts", "src/config/normalize.ts", "src/pipeline/pipeline-prep.ts"], effect: "Target output framerate resolved across CLI, config, and timeline" },
+  "render.resolution": { files: ["src/cli/resolve/precedence.ts", "src/config/normalize.ts", "src/cli/registry/commands-product-author.ts"], effect: "Named output resolution preset (1080p, 4k, shorts, etc.)" },
   "render.memoryBudget": { files: ["src/config/normalize.ts", "src/config/defaults.ts"], effect: "Parsed via parseMemoryBudgetMb into render.memoryBudgetMb" },
-  "render.cache.boundedLayers": { files: ["src/config/normalize.ts", "src/renderer/cache/manager.ts"], effect: "Enables bounded-LRU layer caching in frame renderer" },
-  "render.cache.staticLayers": { files: ["src/config/normalize.ts", "src/renderer/cache/manager.ts"], effect: "Caches invariant visual layers across frames" },
-  "render.cache.frameReuse": { files: ["src/config/normalize.ts", "src/renderer/cache/manager.ts"], effect: "Reuses identical consecutive frames during render" },
-  "render.cache.frames": { files: ["src/config/zod-schema.ts", "src/config/normalize.ts"], effect: "Controls frame-level disk/memory cache lookup" },
+  "render.frameErrorPolicy": { files: ["src/pipeline/frame-policy.ts", "src/pipeline/frame-batch.ts", "src/cli/resolve/precedence-aux.ts"], effect: "Controls fail, skip, or retry behavior on per-frame worker errors" },
+  "render.planner": { files: ["src/renderer/render-plan.ts", "src/renderer/engine.ts", "src/pipeline/resource-planner.ts"], effect: "Enables static/active layer render planning before frame compositing" },
+  "render.motionBlur": { files: ["src/renderer/motion-blur.ts", "src/renderer/engine.ts", "src/pipeline/frame-worker.ts"], effect: "Configures multi-sample shutter motion blur across animated clips" },
+  "render.motionBlur.shutter": { files: ["src/renderer/motion-blur.ts", "src/renderer/engine.ts"], effect: "Shutter angle (0-360 degrees) controlling exposure integration window" },
+  "render.motionBlur.samples": { files: ["src/renderer/motion-blur.ts", "src/renderer/engine.ts"], effect: "Sub-frame sample count or 'auto' velocity estimation mode" },
+  "render.motionBlur.maxSamples": { files: ["src/renderer/motion-blur.ts", "src/renderer/engine.ts"], effect: "Upper cap on motion blur temporal sub-samples per frame" },
+  "render.motionBlur.phase": { files: ["src/renderer/motion-blur.ts", "src/renderer/engine.ts"], effect: "Shutter alignment ('centered' or 'forward') relative to frame time" },
+  "render.precision": { files: ["src/renderer/hot-buffers.ts", "src/renderer/engine.ts"], effect: "Compositor precision mode ('uint8' or 'float16') for blending" },
+  "render.dither": { files: ["src/effects/kernels/dither.ts", "src/renderer/engine.ts", "src/renderer/hot-buffers.ts"], effect: "Frame quantization dither pattern ('blue-noise', 'bayer', 'off')" },
+  "render.bitDepth": { files: ["src/encoder/video-args.ts", "src/pipeline/frame-format.ts", "src/audio/muxer.ts"], effect: "Video output bit depth (8-bit or 10-bit pixel pipeline)" },
+  "render.cache.boundedLayers": { files: ["src/config/normalize.ts", "src/renderer/cache/manager.ts", "src/renderer/render-plan.ts"], effect: "Enables bounded-LRU layer caching in frame renderer" },
+  "render.cache.staticLayers": { files: ["src/config/normalize.ts", "src/renderer/cache/manager.ts", "src/renderer/static-cache.ts"], effect: "Caches invariant visual layers across frames" },
+  "render.cache.frameReuse": { files: ["src/config/normalize.ts", "src/renderer/cache/manager.ts", "src/renderer/engine.ts"], effect: "Reuses identical consecutive frames during render" },
+  "render.cache.frames": { files: ["src/config/zod-schema.ts", "src/config/normalize.ts", "src/cli/shared/shared.ts"], effect: "Controls frame-level disk/memory cache lookup" },
+  "audio.dither": { files: ["src/config/normalize.ts", "src/audio/muxer.ts"], effect: "Applies deterministic TPDF audio dithering when writing 16-bit PCM" },
+  "audio.loudness": { files: ["src/audio/loudness-normalize.ts", "src/pipeline/pipeline-audio.ts", "src/audio/prepare.ts"], effect: "Selects EBU R128 / ITU loudness target preset or custom dB limits" },
   "audio.loudness.targetLufs": { files: ["src/audio/prepare.ts", "src/audio/loudness-normalize.ts"], effect: "Integrated loudness target in LUFS when loudness is an object" },
   "audio.loudness.maxTruePeakDb": { files: ["src/audio/prepare.ts", "src/audio/loudness-normalize.ts"], effect: "True-peak ceiling in dBTP during audio normalization" },
+  "fonts[].family": { files: ["src/renderer/text/fonts.ts", "src/renderer/text/bundled-fonts.ts", "src/renderer/text/preflight.ts"], effect: "Font family name registered into text shaping and glyph preflight" },
+  "fonts[].src": { files: ["src/renderer/text/fonts.ts", "src/renderer/text/preflight.ts", "src/pipeline/dependency-fingerprint.ts"], effect: "Font file path hashed into dependency fingerprint and loaded locally" },
+  "fonts[].weight": { files: ["src/renderer/text/fonts.ts", "src/renderer/text/bundled-fonts.ts", "src/renderer/text/engine.ts"], effect: "Font weight descriptor matched during text rendering" },
+  "fonts[].style": { files: ["src/renderer/text/fonts.ts", "src/renderer/text/bundled-fonts.ts", "src/renderer/text/engine.ts"], effect: "Font style ('normal' or 'italic') matched during text rendering" },
+  "plugins[].source": { files: ["src/plugin/loader.ts", "src/plugin/discover.ts", "src/plugin/descriptor.ts"], effect: "Local or workspace module specifier resolved inside project boundaries" },
+  "plugins[].options": { files: ["src/plugin/loader.ts", "src/plugin/registry.ts", "src/plugin/descriptor.ts"], effect: "Plugin initialization options forwarded to plugin lifecycle hooks" },
+  "plugins[].enabled": { files: ["src/plugin/loader.ts", "src/plugin/discover.ts"], effect: "Enables or disables a configured plugin entry without removing it" },
   agentRules: { files: ["src/agent/bootloader.ts", "src/cli/pipeline/preview-host.ts"], effect: "Opts out of managed AGENTS.md bootloader injection when false" },
 };
 
@@ -127,7 +162,7 @@ function resolveConsumersForField(fieldPath, astIndex, cinecodeDir) {
     }
   }
 
-  if (found.size === 0 && leaf) {
+  if (found.size === 0 && !semantic && leaf) {
     const byLeaf = astIndex.propNameHits.get(leaf);
     if (byLeaf) {
       for (const file of byLeaf) {

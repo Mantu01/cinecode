@@ -7,6 +7,22 @@ export const READ_ONLY_ALLOWLIST = [
   "view:reset",
   "camera:orbit",
   "camera:zoom",
+  "camera:pan",
+  "camera:preset",
+  "camera:reset",
+  "play",
+  "pause",
+  "seek",
+  "fps",
+  "loop",
+  "layer:visibility",
+  "layer:solo",
+  "layer:mute",
+  "effects",
+  "effects:mode",
+  "seed",
+  "audio:bus",
+  "preview:frame",
   "ir/get",
   "frame/request",
 ] as const;
@@ -15,19 +31,6 @@ export const DEV_STUDIO_ALLOWLIST = [
   ...READ_ONLY_ALLOWLIST,
   "ir/patch",
   "ir/save",
-  "play",
-  "pause",
-  "seek",
-  "fps",
-  "loop",
-  "camera:pan",
-  "camera:preset",
-  "camera:reset",
-  "layer:visibility",
-  "layer:solo",
-  "layer:mute",
-  "effects:mode",
-  "preview:frame",
   "export/start",
 ] as const;
 
@@ -42,16 +45,16 @@ export const MODE_ALLOWLISTS: Readonly<Record<"dev" | "preview", readonly Client
 };
 
 export const FORBIDDEN_CLIENT_TYPES = [
-  "play",
-  "pause",
-  "seek",
-  "preview:frame",
   "preview:layers",
   "layer:update",
   "layer:reorder",
   "clip:update",
-  "camera:pan",
+  "clip:add",
+  "clip:delete",
   "view:state",
+  "render",
+  "export",
+  "persist",
 ] as const;
 
 export interface ClientMessage {
@@ -91,7 +94,10 @@ export const CLIENT_SCHEMAS: Readonly<Record<ClientMessageType, MessageSchema>> 
   "layer:visibility": { required: { targetId: "string", visible: "boolean" }, optional: { targetKind: "string" } },
   "layer:solo": { required: { targetId: "string", solo: "boolean" }, optional: { targetKind: "string" } },
   "layer:mute": { required: { targetId: "string", muted: "boolean" }, optional: { targetKind: "string" } },
+  "effects": { required: { mode: "string" } },
   "effects:mode": { required: { mode: "string" } },
+  "seed": { required: {}, optional: { seed: "number", delta: "number", interactive: "boolean" } },
+  "audio:bus": { required: { bus: "string" }, optional: { gain: "number", volume: "number", muted: "boolean", solo: "boolean" } },
   "export/start": { required: {}, optional: { node: "string", format: "string", out: "string", quality: "string", token: "string" } },
 };
 

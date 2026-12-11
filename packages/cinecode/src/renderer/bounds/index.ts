@@ -1,4 +1,5 @@
-import type { EffectRef, GroupClip, VisualClip } from "../../core/types/index.js";
+import type { ComponentClip, EffectRef, GroupClip, VisualClip } from "../../core/types/index.js";
+import { expandComponentClip } from "../../core/define/component-expand.js";
 import { compositionConversion } from "../../core/time/index.js";
 import { resolveClipKeyframes } from "../../core/keyframes/engine.js";
 import { computeClipSpan } from "../../core/validation/timeline.js";
@@ -150,6 +151,10 @@ function measureLocal(
       return measureSubtitleClip(context);
     case "group":
       return measureGroup(clip, context, measure);
+    case "component": {
+      const expanded = expandComponentClip(clip as ComponentClip);
+      return expanded ? measureGroup(expanded.group, context, measure) : null;
+    }
     default:
       return null;
   }
@@ -188,7 +193,10 @@ export function measureClipBounds(clip: VisualClip, context: BoundsContext): Bou
       ? pixelAlignedBounds(clamped, context.width, context.height)
       : { x: 0, y: 0, width: 0, height: 0 };
   }
-  if (result === null) recordBoundsMiss(clip.type);
+  if (result === null) {
+    recordBoundsMiss(clip.type);
+    return null;
+  }
 
   const next = perClip ?? new Map<string, BoundsResult>();
   next.set(key, result);

@@ -113,11 +113,13 @@ test("Editor protocol: ir/get, ir/patch, ir/save, frame/request and preview read
     await processWsMessage(ctx, client, { type: "frame/request", frame: 12, scale: 0.25 });
     assert.deepEqual(reqFrames.at(-1), { frame: 12, scale: 0.25 });
 
-    // Read-only preview mode rejects ir/patch
+    // Read-only preview mode allows ephemeral playback while rejecting IR writes and mutations
     (ctx.options as { mode?: string }).mode = "preview";
     await processWsMessage(ctx, client, { type: "ir/patch", patch: [] });
     assert.equal((sent.at(-1) as { code: string }).code, "CC1014");
-    assert.equal(parseClientMessage({ type: "play" }).ok, false);
+    assert.equal(parseClientMessage({ type: "play" }).ok, true);
+    assert.equal(parseClientMessage({ type: "ir/save" }).ok, false);
+    assert.equal(parseClientMessage({ type: "clip:update", clipId: "c1" }).ok, false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

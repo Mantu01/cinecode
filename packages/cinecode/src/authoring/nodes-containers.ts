@@ -4,7 +4,9 @@ import type { ChainableNode, TrackBuilderResult, TrackOptions } from "./types.js
 
 export const COMMON_KEYS = [
   "id", "at", "for", "after", "during", "start", "duration", "loop", "hold", "marker",
-  "opacity", "position", "anchor", "margin", "flex", "scale", "rotation", "transitionIn", "transitionOut",
+  "opacity", "position", "anchor", "margin", "flex", "scale", "rotation",
+  "blend", "mask", "matte", "effects", "keyframes", "motionBlur",
+  "transitionIn", "transitionOut",
 ] as const;
 
 export const CONTAINER_KEYS = [

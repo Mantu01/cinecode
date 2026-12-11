@@ -4,7 +4,7 @@ import { syncMediaTypes } from "../../authoring/media.js";
 import { createProjectResolver, type ProjectResolution } from "../../cli/resolve/project-resolver.js";
 import type { CinecodeConfig, Composition } from "../../core/types/index.js";
 import type { AirDocument } from "../../ir/schema.js";
-import { disposeUserModuleCache, VIRTUAL_MEDIA_URL } from "../../loader/index.js";
+import { buildVirtualMediaDts, disposeUserModuleCache, VIRTUAL_MEDIA_URL } from "../../loader/index.js";
 import type { ManifestProject } from "../../manifest/index.js";
 import { clearCanvasModuleCache } from "../../renderer/clip-canvas.js";
 import { evictRenderedMediaForFile } from "../../renderer/video-cache.js";
@@ -35,6 +35,7 @@ export async function resolveFreshProject(
     config: overrideConfigPath ?? (context.options.configPath || undefined),
     ...(isStandaloneFile ? { file: context.projectSnapshot.entryPath } : {}),
     fresh: true,
+    readOnly: context.readOnly,
   });
   return resolver.resolve();
 }
@@ -96,8 +97,11 @@ export function refreshNodesAndBroadcast(
     }
   }
   for (const node of nodesToRefresh) {
-    const version = (context.previews.get(node.id)?.version ?? 0) + 1;
-    context.previews.set(node.id, { buffer: Buffer.alloc(0), contentType: "image/png", version });
+    const prev = context.previews.get(node.id);
+    const version = (prev?.version ?? 0) + 1;
+    if (prev && prev.buffer.length > 0) {
+      context.previews.set(node.id, { ...prev, version });
+    }
     context.broadcast({ type: "update", node: node.id, url: `/preview/${encodeURIComponent(node.id)}?v=${version}`, at: Date.now() });
   }
 }
@@ -112,6 +116,7 @@ export function buildWelcomePayload(graph: ModuleGraph): Record<string, unknown>
       name: n.name,
       ...(n.manifestKind ? { manifestKind: n.manifestKind } : {}),
       ...(n.primaryMode ? { primaryMode: n.primaryMode } : {}),
+      ...(n.capabilities ? { capabilities: n.capabilities } : {}),
     })),
     capabilities: graph.capabilities,
   };
@@ -176,7 +181,11 @@ export async function applyMediaReload(
 ): Promise<{ readonly sourceImporters: readonly string[] }> {
   const mediaDir = resolve(context.options.rootDir, context.options.config.mediaDir ?? "./media");
   const cacheDir = resolve(context.options.rootDir, context.options.config.cacheDir ?? ".cinecode/cache");
-  syncMediaTypes(mediaDir, cacheDir);
+  if (context.readOnly) {
+    buildVirtualMediaDts(mediaDir);
+  } else {
+    syncMediaTypes(mediaDir, cacheDir);
+  }
 
   const inv = invalidateTransitiveGraph([VIRTUAL_MEDIA_URL], context.graph, context.options.rootDir);
   const sourceImporters = inv.invalidatedFiles.filter((f) => f !== VIRTUAL_MEDIA_URL);

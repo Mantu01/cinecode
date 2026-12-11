@@ -1,6 +1,6 @@
 import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { writeFileAtomic } from "../encoder/output.js";
+import { writeFileAtomic } from "./atomic-write.js";
 import { recordDegradation } from "../errors/degradations.js";
 import { CACHE_FORMAT } from "./cache.js";
 

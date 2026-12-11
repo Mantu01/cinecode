@@ -22,7 +22,7 @@ related:
 <!-- GENERATED:START id="shards" -->
 - [Part 1](./effects-1.md) (62 symbols)
 - [Part 2](./effects-2.md) (57 symbols)
-- [Part 3](./effects-3.md) (64 symbols)
+- [Part 3](./effects-3.md) (63 symbols)
 - [Part 4](./effects-4.md) (62 symbols)
-- [Part 5](./effects-5.md) (4 symbols)
+- [Part 5](./effects-5.md) (6 symbols)
 <!-- GENERATED:END -->

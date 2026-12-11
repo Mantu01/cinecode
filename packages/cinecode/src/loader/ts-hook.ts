@@ -1,7 +1,7 @@
 import { registerHooks } from "node:module";
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { scanMediaCatalog } from "../authoring/media-catalog.js";
+import { scanMediaCatalog, type MediaTree } from "../authoring/media-catalog.js";
 import {
   canonicalPath,
   isInsideDir,
@@ -10,6 +10,7 @@ import {
   resolveProjectRelativePath,
   splitSpecifier,
 } from "./resolve-specifier.js";
+import { clearPendingImportWaiters, recordPendingImportWaiter } from "./pending-imports.js";
 
 import {
   bumpModuleVersion,
@@ -42,6 +43,7 @@ export {
 export interface HookProjectContext {
   readonly rootDir?: string;
   readonly mediaDir?: string;
+  readonly readOnly?: boolean;
 }
 
 export interface ModuleHookStats {
@@ -63,6 +65,8 @@ let activeMediaDir = process.env.CINECODE_MEDIA_DIR
   ? canonicalPath(process.env.CINECODE_MEDIA_DIR)
   : canonicalPath(resolve(activeRootDir, "media"));
 
+let activeReadOnly = false;
+let virtualMediaDtsCache: string | null = null;
 let resolvedRelative = 0;
 let resolvedVirtualMedia = 0;
 let resolvedPackageFallback = 0;
@@ -75,7 +79,54 @@ export function getActiveProjectRoot(): string {
   return activeRootDir;
 }
 
+export function isHookReadOnly(): boolean {
+  return activeReadOnly;
+}
+
+function renderVirtualMediaDts(tree: MediaTree, indent = "  "): string {
+  const entries = Object.entries(tree)
+    .map(([key, val]) => {
+      const safeKey = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key) ? key : JSON.stringify(key);
+      if ("kind" in val && typeof val.kind === "string" && "path" in val && typeof val.path === "string") {
+        return `${indent}  readonly ${safeKey}: MediaRef & { readonly kind: ${JSON.stringify(val.kind)} };`;
+      }
+      return `${indent}  readonly ${safeKey}: {\n${renderVirtualMediaDts(val as MediaTree, `${indent}  `)}\n${indent}  };`;
+    })
+    .join("\n");
+  return entries;
+}
+
+/** Synthesizes the `cinecode:media` TypeScript declaration strictly in memory. */
+export function buildVirtualMediaDts(mediaDir: string = activeMediaDir): string {
+  const { tree } = scanMediaCatalog(mediaDir);
+  const body = renderVirtualMediaDts(tree);
+  const dts = [
+    "// Auto-generated virtual declarations for Cinecode media assets.",
+    'declare module "cinecode:media" {',
+    "  export interface MediaRef {",
+    '    readonly kind: "image" | "video" | "audio" | "font" | "other";',
+    "    readonly path: string;",
+    "    readonly name: string;",
+    "  }",
+    "  const media: {",
+    body,
+    "  };",
+    "  export default media;",
+    "}",
+    "",
+  ].join("\n");
+  virtualMediaDtsCache = dts;
+  return dts;
+}
+
+export function getCachedVirtualMediaDts(): string | null {
+  return virtualMediaDtsCache;
+}
+
 export function setHookProjectContext(ctx: HookProjectContext): void {
+  if (typeof ctx.readOnly === "boolean") {
+    activeReadOnly = ctx.readOnly;
+  }
   if (ctx.rootDir) {
     activeRootDir = canonicalPath(ctx.rootDir);
   }
@@ -83,13 +134,18 @@ export function setHookProjectContext(ctx: HookProjectContext): void {
     activeMediaDir = isAbsolute(ctx.mediaDir)
       ? canonicalPath(ctx.mediaDir)
       : canonicalPath(resolve(activeRootDir, ctx.mediaDir));
+    virtualMediaDtsCache = null;
   } else if (ctx.rootDir) {
     activeMediaDir = canonicalPath(resolve(activeRootDir, "media"));
+    virtualMediaDtsCache = null;
   }
 }
 
 export function clearTrackedModuleState(): void {
   resetHmrState();
+  clearPendingImportWaiters();
+  virtualMediaDtsCache = null;
+  activeReadOnly = false;
   resolvedRelative = 0;
   resolvedVirtualMedia = 0;
   resolvedPackageFallback = 0;
@@ -152,6 +208,7 @@ export function ensureUnifiedModuleHook(options?: HookProjectContext): void {
           const { suffix } = splitSpecifier(specifier);
           return nextResolve(buildVersionedFileUrl(resolved, suffix), context);
         }
+        recordPendingImportWaiter(parentFile, specifier);
       }
 
       if (parentInProject && parentFile && specifier.startsWith("file://")) {

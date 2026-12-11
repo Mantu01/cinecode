@@ -23,20 +23,22 @@ export function floatToFloat16(value: number): number {
   return sign | ((exp + 15) << 10) | mant;
 }
 
-export function readNormalizedPixels(canvas: Canvas): Float32Array {
+export function readNormalizedPixels(canvas: Canvas, scratch?: Float32Array): Float32Array {
   const { width, height } = canvas;
+  const needed = width * height * 4;
   const raw = canvas.data();
+  const out = scratch && scratch.length >= needed
+    ? (scratch.length === needed ? scratch : scratch.subarray(0, needed))
+    : new Float32Array(needed);
   const expectedF16Bytes = width * height * 8;
   if (raw.length === expectedF16Bytes) {
-    const u16 = new Uint16Array(raw.buffer, raw.byteOffset, width * height * 4);
-    const out = new Float32Array(u16.length);
-    for (let i = 0; i < u16.length; i++) {
+    const u16 = new Uint16Array(raw.buffer, raw.byteOffset, needed);
+    for (let i = 0; i < needed; i++) {
       out[i] = float16ToFloat(u16[i]!);
     }
     return out;
   }
-  const out = new Float32Array(width * height * 4);
-  for (let i = 0; i < out.length; i++) {
+  for (let i = 0; i < needed; i++) {
     out[i] = (raw[i] ?? 0) / 255;
   }
   return out;
@@ -84,9 +86,12 @@ export function kernelDitherToUint8(
   src: Float32Array,
   width: number,
   height: number,
-  options: DitherOptions,
+  options: DitherOptions & { readonly out?: Uint8ClampedArray },
 ): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(width * height * 4);
+  const needed = width * height * 4;
+  const out = options.out && options.out.length === needed
+    ? options.out
+    : new Uint8ClampedArray(needed);
   const seed = (options.seed | 0) ^ Math.imul((options.frame ?? 0) | 0, 2654435761);
   const mode = options.mode;
   for (let y = 0; y < height; y++) {
@@ -103,13 +108,13 @@ export function kernelDitherToUint8(
   return out;
 }
 
-export function kernelDitherToRgba64Le(
+export function kernelDitherToRgba64LeInto(
   src: Float32Array,
   width: number,
   height: number,
+  dest: Uint8Array,
   options: DitherOptions & { readonly targetBits?: 10 | 16 },
-): Buffer {
-  const out = Buffer.allocUnsafe(width * height * 8);
+): void {
   const seed = (options.seed | 0) ^ Math.imul((options.frame ?? 0) | 0, 2654435761);
   const mode = options.mode;
   const targetMax = options.targetBits === 10 ? 1023 : 65535;
@@ -122,11 +127,24 @@ export function kernelDitherToRgba64Le(
         const v = Math.min(1, Math.max(0, src[p + c] ?? 0)) * targetMax;
         const n = ditherNoise(mode, x, y, c, seed);
         const q = Math.min(targetMax, Math.max(0, Math.round(v + n)));
-        out.writeUInt16LE(Math.min(65535, Math.round(q * scaleTo16)), byteOff + c * 2);
+        const u16 = Math.min(65535, Math.round(q * scaleTo16));
+        dest[byteOff + c * 2] = u16 & 0xff;
+        dest[byteOff + c * 2 + 1] = (u16 >>> 8) & 0xff;
       }
       const a = Math.min(65535, Math.max(0, Math.round(Math.min(1, Math.max(0, src[p + 3] ?? 1)) * 65535)));
-      out.writeUInt16LE(a, byteOff + 6);
+      dest[byteOff + 6] = a & 0xff;
+      dest[byteOff + 7] = (a >>> 8) & 0xff;
     }
   }
+}
+
+export function kernelDitherToRgba64Le(
+  src: Float32Array,
+  width: number,
+  height: number,
+  options: DitherOptions & { readonly targetBits?: 10 | 16 },
+): Buffer {
+  const out = Buffer.allocUnsafe(width * height * 8);
+  kernelDitherToRgba64LeInto(src, width, height, out, options);
   return out;
 }

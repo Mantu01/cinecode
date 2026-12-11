@@ -3,16 +3,17 @@ export interface InvocationState {
   noColor: boolean;
   machine: boolean;
   quiet: boolean;
+  logLevel?: "silent" | "error" | "warn" | "info" | "debug";
 }
 
-let state: InvocationState = { verbose: false, noColor: false, machine: false, quiet: false };
+let state: InvocationState = { verbose: false, noColor: false, machine: false, quiet: false, logLevel: "info" };
 
 export function setInvocationState(patch: Partial<InvocationState>): void {
   state = { ...state, ...patch };
 }
 
 export function resetInvocationState(): void {
-  state = { verbose: false, noColor: false, machine: false, quiet: false };
+  state = { verbose: false, noColor: false, machine: false, quiet: false, logLevel: "info" };
 }
 
 export function invocationState(): InvocationState {
@@ -24,5 +25,7 @@ export function isVerbose(): boolean {
 }
 
 export function colorEnabled(): boolean {
-  return !state.noColor && !process.env.NO_COLOR;
+  if (state.noColor || process.env.NO_COLOR) return false;
+  if (process.env.FORCE_COLOR && process.env.FORCE_COLOR !== "0") return true;
+  return process.stderr?.isTTY === true;
 }

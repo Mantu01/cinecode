@@ -40,7 +40,8 @@ export const DEV_OPTIONS: readonly CommandOptionSpec[] = [
   ...PREVIEW_SERVER_OPTIONS,
   { name: "noHmr", flags: "--no-hmr", description: "Disable the HMR socket push", type: "boolean", group: "Server & Studio", default: false },
   { name: "preview", flags: "--preview", description: "Start in read-only preview mode", type: "boolean", group: "Server & Studio", default: false },
-  { name: "readonly", flags: "--readonly", description: "Start in read-only preview mode (alias of --preview)", type: "boolean", group: "Server & Studio", default: false },
+  { name: "readOnly", flags: "--read-only", description: "Disable all disk writes inside the project tree", type: "boolean", group: "Server & Studio", default: false },
+  { name: "readonly", flags: "--readonly", description: "Alias for --read-only", type: "boolean", group: "Server & Studio", hidden: true, default: false },
 ];
 
 export const PREVIEW_OPTIONS: readonly CommandOptionSpec[] = [
@@ -76,6 +77,7 @@ export const RENDER_OPTIONS: readonly CommandOptionSpec[] = [
   { name: "gifQuality", flags: "--gif-quality <n>", description: "GIF palette quality (1-8)", type: "number", bounds: { min: 1, max: 8 }, group: "Format & Encoding", default: undefined },
   { name: "gifDither", flags: "--gif-dither <mode>", description: `GIF dithering mode: ${GIF_DITHER_MODES.join(", ")}`, type: "enum", choices: GIF_DITHER_MODES, group: "Format & Encoding", default: undefined },
   { name: "gifMaxFrames", flags: "--gif-max-frames <n>", description: "Maximum frames for GIF output", type: "number", bounds: { min: 1 }, group: "Format & Encoding", default: undefined },
+  { name: "maxPages", flags: "--max-pages <n>", description: "Maximum pages for multi-page PDF output", type: "number", bounds: { min: 1, max: 10000 }, group: "Format & Encoding", default: undefined },
   { name: "listPresets", flags: "--list", description: "List supported output formats and platform presets", type: "boolean", group: "Format & Encoding", default: false },
 
   { name: "concurrency", flags: "--concurrency <n|auto>", description: "Worker thread concurrency", type: "string", group: "Execution & Cache", default: undefined },
@@ -91,14 +93,15 @@ export const RENDER_OPTIONS: readonly CommandOptionSpec[] = [
   { name: "allowInvalid", flags: "--allow-invalid", description: "Proceed despite timeline validation errors", type: "boolean", group: "Execution & Cache", default: false },
   { name: "dryRun", flags: "--dry-run", description: "Print render plan without rendering", type: "boolean", group: "Execution & Cache", default: false },
   { name: "explain", flags: "--explain", description: "Print resolved parameters and their origins without rendering", type: "boolean", group: "Execution & Cache", default: false },
+  { name: "profile", flags: "--profile", description: "Collect and report per-target timing and performance breakdown", type: "boolean", group: "Execution & Cache", default: false },
 
   { name: "withAudio", flags: "--with-audio", description: "Include audio stream even when mix is silent", type: "boolean", group: "Audio & Color", default: false },
   { name: "audioCodec", flags: "--audio-codec <codec>", description: `Audio mux codec: ${ALL_AUDIO_CODECS.join(", ")}`, type: "enum", choices: ALL_AUDIO_CODECS, group: "Audio & Color", default: undefined },
   { name: "audioBitrate", flags: "--audio-bitrate <kbps>", description: "Audio bitrate in kbps", type: "number", bounds: { min: 8, max: 1024 }, group: "Audio & Color", default: undefined },
   { name: "colorManagement", flags: "--color-management <space>", description: `Color pipeline space: ${COLOR_SPACES.join(", ")}`, type: "enum", choices: COLOR_SPACES, group: "Audio & Color", default: undefined },
   { name: "lut", flags: "--lut <path>", description: "Path to a .cube LUT file for color grading", type: "path", group: "Audio & Color", default: undefined },
-  { name: "noEffects", flags: "--no-effects", description: "Disable all post-processing effects", type: "boolean", group: "Audio & Color", default: undefined },
-  { name: "effects", flags: "--effects <names>", description: "Comma-separated list of effects to apply", type: "string", group: "Audio & Color", default: undefined },
+  { name: "noEffects", flags: "--no-effects", description: "Disable all post-processing effects", type: "boolean", group: "Audio & Color", default: undefined, conflicts: ["effects"] },
+  { name: "effects", flags: "--effects <names>", description: "Comma-separated list of effects to apply", type: "string", group: "Audio & Color", default: undefined, conflicts: ["noEffects"] },
 ];
 
 export const STILL_OPTIONS: readonly CommandOptionSpec[] = [
@@ -117,6 +120,7 @@ export const STILL_OPTIONS: readonly CommandOptionSpec[] = [
   { name: "seed", flags: "--seed <number>", description: "Deterministic seed", type: "number", bounds: { min: 0 }, group: "Execution & Cache", default: undefined },
   { name: "dryRun", flags: "--dry-run", description: "Print render plan without rendering", type: "boolean", group: "Execution & Cache", default: false },
   { name: "explain", flags: "--explain", description: "Print resolved parameters and their origins without rendering", type: "boolean", group: "Execution & Cache", default: false },
+  { name: "profile", flags: "--profile", description: "Collect and report per-target timing and performance breakdown", type: "boolean", group: "Execution & Cache", default: false },
 ];
 
 export const EXPORT_TARGETS = ["glb", "gltf", "obj", "svg", "pdf", "wav", "mp3", "flac", "html", "json"] as const;
@@ -129,6 +133,7 @@ export const EXPORT_OPTIONS: readonly CommandOptionSpec[] = [
   { name: "embedAssets", flags: "--embed-assets", description: "Embed referenced assets inline where supported", type: "boolean", group: "Format & Encoding", default: false },
   { name: "optimize", flags: "--optimize", description: "Optimize exported vector, mesh, or bundle output", type: "boolean", group: "Format & Encoding", default: false },
   { name: "pages", flags: "--pages <range>", description: "Page or frame selection for multi-page export", type: "string", group: "Format & Encoding", default: undefined },
+  { name: "maxPages", flags: "--max-pages <n>", description: "Maximum pages for multi-page PDF output", type: "number", bounds: { min: 1, max: 10000 }, group: "Format & Encoding", default: undefined },
   { name: "dpi", flags: "--dpi <number>", description: "Target DPI for hybrid vector/raster export", type: "number", bounds: { min: 36, max: 2400 }, group: "Format & Encoding", default: undefined },
 
   { name: "overwrite", flags: "--overwrite", description: "Overwrite existing export output", type: "boolean", group: "Execution & Cache", default: false },

@@ -1,5 +1,5 @@
 import { mkdir, readFile, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, extname, join } from "node:path";
 import { encodeWavBuffer } from "../../audio/muxer.js";
 import { compositionConversion, compositionTotalFrames } from "../../core/time/index.js";
 import { buildInteractiveStoryBundle } from "../../encoder/story-bundler.js";
@@ -10,14 +10,16 @@ import { exportAudioBufferToFile, type AudioOnlyFormat } from "../../pipeline/pi
 import { createProgressReporter } from "../../pipeline/progress.js";
 import { PluginRegistry } from "../../plugin/registry.js";
 import { exportCompositionToSvg } from "../../svg/exporter.js";
+import { runReport } from "../output/run-report.js";
 import type { ExportTargetContext, ExportTargetFormat, ExportTargetHandler } from "./export.js";
 
-function parsePageIndices(spec: string | undefined, totalFrames: number): number[] {
+function parsePageIndices(spec: string | undefined, totalFrames: number, maxPages?: number): number[] {
   const maxFrame = Math.max(0, totalFrames - 1);
   if (!spec || !spec.trim()) return [0];
+  const limit = maxPages !== undefined && maxPages >= 1 ? Math.floor(maxPages) : 120;
   const cleaned = spec.trim().toLowerCase();
   if (cleaned === "all") {
-    return Array.from({ length: Math.min(totalFrames, 120) }, (_, i) => i);
+    return Array.from({ length: Math.min(totalFrames, limit) }, (_, i) => i);
   }
   const indices: number[] = [];
   for (const part of cleaned.split(",")) {
@@ -33,7 +35,8 @@ function parsePageIndices(spec: string | undefined, totalFrames: number): number
       if (Number.isFinite(n)) indices.push(Math.max(0, Math.min(maxFrame, n)));
     }
   }
-  return indices.length > 0 ? Array.from(new Set(indices)) : [0];
+  const unique = indices.length > 0 ? Array.from(new Set(indices)) : [0];
+  return maxPages !== undefined && maxPages >= 1 ? unique.slice(0, Math.floor(maxPages)) : unique;
 }
 
 async function exportAudioTarget(ctx: ExportTargetContext, format: AudioOnlyFormat): Promise<Buffer> {
@@ -42,7 +45,21 @@ async function exportAudioTarget(ctx: ExportTargetContext, format: AudioOnlyForm
   const mediaCache = createMediaCache(join(cacheDir, "media"));
   await mediaCache.initialize();
   const registry = ctx.resolution.pluginRegistry ?? new PluginRegistry();
-  const reporter = createProgressReporter({ totalFrames, silent: true });
+  const reporter = createProgressReporter({
+    totalFrames,
+    silent: runReport.isMachine() || runReport.isQuiet(),
+    terminal: false,
+    onProgress: (ev) => {
+      runReport.progress({
+        phase: ev.stage,
+        current: ev.completed ?? ev.frame ?? 0,
+        total: ev.total ?? ev.totalFrames ?? totalFrames,
+        percent: ev.percent,
+        unit: "frames",
+        message: `Exporting ${format}`,
+      });
+    },
+  });
 
   const { mixResult, duration, audioStats } = await processPipelineAudio({
     composition: ctx.composition,
@@ -93,13 +110,31 @@ export function registerMediaExportTargets(
 ): void {
   register("svg", async (ctx) => {
     const totalFrames = Math.max(1, compositionTotalFrames(ctx.composition));
-    const frames = parsePageIndices(ctx.options.pages, totalFrames);
-    const frame = frames[0] ?? 0;
-    const result = await exportCompositionToSvg(ctx.composition, frame, {
+    const frames = parsePageIndices(ctx.options.pages, totalFrames, ctx.options.maxPages);
+    const firstFrame = frames[0] ?? 0;
+    const firstResult = await exportCompositionToSvg(ctx.composition, firstFrame, {
       optimize: ctx.options.optimize === true,
     });
-    ctx.reportStats?.({ frame, bytes: result.bytes, hybridClips: result.hybridClips.length });
-    return result.svg;
+    let totalBytes = firstResult.bytes;
+    let totalHybridClips = firstResult.hybridClips.length;
+    if (frames.length > 1 && ctx.writeExtraArtifact) {
+      const ext = extname(ctx.outputPath) || ".svg";
+      const stem = ext ? ctx.outputPath.slice(0, ctx.outputPath.length - ext.length) : ctx.outputPath;
+      const outDir = dirname(ctx.outputPath);
+      const baseStem = stem.slice(outDir.length + 1);
+      for (let i = 1; i < frames.length; i += 1) {
+        const frameIndex = frames[i]!;
+        const extraRes = await exportCompositionToSvg(ctx.composition, frameIndex, {
+          optimize: ctx.options.optimize === true,
+        });
+        totalBytes += extraRes.bytes;
+        totalHybridClips += extraRes.hybridClips.length;
+        const pagePath = join(outDir, `${baseStem}-page-${i + 1}${ext}`);
+        await ctx.writeExtraArtifact(pagePath, extraRes.svg, "frame");
+      }
+    }
+    ctx.reportStats?.({ frame: firstFrame, pages: frames.length, bytes: totalBytes, hybridClips: totalHybridClips });
+    return firstResult.svg;
   });
 
   register("pdf", async (ctx) => {
@@ -107,7 +142,11 @@ export function registerMediaExportTargets(
     if (ctx.options.pages?.trim().toLowerCase() === "all") {
       const selected = await ctx.resolution.selected();
       if (selected.length > 1) {
-        const res = await renderCompositionsToPdf(selected, {
+        const capped =
+          ctx.options.maxPages !== undefined && ctx.options.maxPages >= 1
+            ? selected.slice(0, Math.floor(ctx.options.maxPages))
+            : selected;
+        const res = await renderCompositionsToPdf(capped, {
           dpi: ctx.options.dpi,
           title: ctx.composition.name,
         });
@@ -115,7 +154,7 @@ export function registerMediaExportTargets(
         return res.buffer;
       }
     }
-    const frames = parsePageIndices(ctx.options.pages, totalFrames);
+    const frames = parsePageIndices(ctx.options.pages, totalFrames, ctx.options.maxPages);
     const res = await renderCompositionToHybridPdf(ctx.composition, {
       frames,
       dpi: ctx.options.dpi,

@@ -47,4 +47,5 @@ export interface ProjectResolution {
   readonly targets: () => Promise<readonly ResolvedTarget[]>;
   readonly plugins?: readonly RegisteredPlugin[];
   readonly pluginRegistry?: PluginRegistry;
+  readonly startupError?: unknown;
 }

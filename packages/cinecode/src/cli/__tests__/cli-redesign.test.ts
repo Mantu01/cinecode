@@ -60,6 +60,8 @@ const RENDER_OPTION_KEYS: Record<RenderOptionKey, true> = {
   hardwareAcceleration: true,
   listPresets: true,
   encoderPreset: true,
+  maxPages: true,
+  profile: true,
 };
 
 function makeTempProject(): string {

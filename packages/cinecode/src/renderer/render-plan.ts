@@ -6,6 +6,7 @@ import { resolveClipKeyframes } from "../core/keyframes/engine.js";
 import { computeClipSpan } from "../core/validation/timeline.js";
 import type { RenderContext } from "./engine-types.js";
 import { drawClip } from "./clip-dispatch.js";
+import { resolveMaskAndMatte } from "./clip-matte.js";
 import { applyEffects, evaluateClipVisual, isEffectActive, transitionFrames } from "./clip-effects.js";
 import { clearCanvas, compositeLayers, createCanvas, createContext, type CompositeClipRect } from "./composite/engine.js";
 import { intersectBounds, measureClipBounds } from "./bounds/index.js";
@@ -313,15 +314,8 @@ export async function renderLayerClip(
           context.session.staticLayerCache.set(key, cached);
         }
         const blendMode = resolveBlendMode(item.activeClip.blend ?? item.track?.blend);
-        compositeLayers(
-          targetCtx,
-          [{
-            canvas: cached.canvas, opacity: item.opacity, blendMode, transform: createDefaultTransform(),
-            mask: getMask(item.activeClip, width, height), matte: getMatte(item.activeClip, width, height),
-            sourceRect: { x: 0, y: 0, width: cached.canvas.width, height: cached.canvas.height }, destRect: cached.bounds,
-          }],
-          width, height, layerClip,
-        );
+        const { mask, matte } = await resolveMaskAndMatte(item.activeClip, context, seed, width, height, drawClip);
+        compositeLayers(targetCtx, [{ canvas: cached.canvas, opacity: item.opacity, blendMode, transform: createDefaultTransform(), mask, matte, sourceRect: { x: 0, y: 0, width: cached.canvas.width, height: cached.canvas.height }, destRect: cached.bounds }], width, height, layerClip);
         return null;
       }
 
@@ -343,15 +337,8 @@ export async function renderLayerClip(
         }
         const withEffects = applyEffects(entry.canvas, item.activeClip, context);
         const blendMode = resolveBlendMode(item.activeClip.blend ?? item.track?.blend);
-        compositeLayers(
-          targetCtx,
-          [{
-            canvas: withEffects, opacity: item.opacity, blendMode, transform: createDefaultTransform(),
-            mask: getMask(item.activeClip, width, height), matte: getMatte(item.activeClip, width, height),
-            sourceRect: { x: 0, y: 0, width: physW, height: physH }, destRect: paddedBounds,
-          }],
-          width, height, layerClip,
-        );
+        const { mask, matte } = await resolveMaskAndMatte(item.activeClip, context, seed, width, height, drawClip);
+        compositeLayers(targetCtx, [{ canvas: withEffects, opacity: item.opacity, blendMode, transform: createDefaultTransform(), mask, matte, sourceRect: { x: 0, y: 0, width: physW, height: physH }, destRect: paddedBounds }], width, height, layerClip);
       } finally {
         context.session.releaseBoundedLayer(entry);
       }
@@ -383,14 +370,7 @@ export async function renderLayerClip(
       layerClip = layerClip ? (intersectBounds(adjRect, layerClip) ?? adjRect) : adjRect;
     }
   }
-  compositeLayers(
-    targetCtx,
-    [{
-      canvas: finalCanvas, opacity: item.opacity, blendMode, transform: createDefaultTransform(),
-      mask: getMask(item.activeClip, width, height), matte: getMatte(item.activeClip, width, height),
-      ...(scale !== 1 ? { sourceRect: { x: 0, y: 0, width: physW, height: physH }, destRect: { x: 0, y: 0, width, height } } : {}),
-    }],
-    width, height, layerClip,
-  );
+  const { mask, matte } = await resolveMaskAndMatte(item.activeClip, context, seed, width, height, drawClip);
+  compositeLayers(targetCtx, [{ canvas: finalCanvas, opacity: item.opacity, blendMode, transform: createDefaultTransform(), mask, matte, ...(scale !== 1 ? { sourceRect: { x: 0, y: 0, width: physW, height: physH }, destRect: { x: 0, y: 0, width, height } } : {}) }], width, height, layerClip);
   return finalCanvas;
 }

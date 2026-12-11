@@ -199,7 +199,17 @@ export function createScene3d(name = "scene", options?: { readonly background?: 
 }
 
 /** Converts parsed GLTFAPI asset data into a unified Scene3dDescriptor for CPU PBR & export. */
-export function glbToScene3d(api: GLTFAPI, name = "glb-scene"): Scene3dDescriptor {
+export function glbToScene3d(
+  api: GLTFAPI,
+  name = "glb-scene",
+  decodedImages?: ReadonlyMap<number, Scene3dTexture>,
+): Scene3dDescriptor {
+  const resolveTexture = (ref?: { index: number }): Scene3dTexture | undefined => {
+    if (!ref || !decodedImages) return undefined;
+    const texture = api.textures[ref.index];
+    if (texture?.source === undefined) return undefined;
+    return decodedImages.get(texture.source);
+  };
   const materials: Scene3dMaterial[] = api.materials.map((m, idx) => {
     const pbr = m.pbrMetallicRoughness;
     const bc = pbr?.baseColorFactor;
@@ -214,6 +224,9 @@ export function glbToScene3d(api: GLTFAPI, name = "glb-scene"): Scene3dDescripto
       ior: m.extensions?.KHR_materials_ior?.ior,
       doubleSided: m.doubleSided ?? false,
       alphaMode: m.alphaMode,
+      baseColorTexture: resolveTexture(pbr?.baseColorTexture),
+      metallicRoughnessTexture: resolveTexture(pbr?.metallicRoughnessTexture),
+      normalTexture: resolveTexture(m.normalTexture),
     });
   });
 

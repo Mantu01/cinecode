@@ -31,6 +31,7 @@ export interface VideoCodecArgsOptions {
   readonly hdr?: HdrParamsInput;
   readonly profile?: QualityPreset;
   readonly av1Encoder?: unknown;
+  readonly threads?: number;
 }
 
 export const SVT_PRESET_MAP: Readonly<Record<string, number>> = {
@@ -155,7 +156,7 @@ export function buildHardwareArgs(options: VideoCodecArgsOptions & { readonly ba
   return args;
 }
 
-export function buildCodecArgs(options: VideoCodecArgsOptions): string[] {
+function resolveCodecArgList(options: VideoCodecArgsOptions): string[] {
   if (options.av1Encoder !== undefined) {
     throw createError(
       ErrorCode.CC1012,
@@ -222,5 +223,13 @@ export function buildCodecArgs(options: VideoCodecArgsOptions): string[] {
   ];
   if (content === "graphics") args.push("-tune", "animation");
   else if (content === "footage") args.push("-tune", "film");
+  return args;
+}
+
+export function buildCodecArgs(options: VideoCodecArgsOptions): string[] {
+  const args = resolveCodecArgList(options);
+  if (options.threads !== undefined && options.threads > 0) {
+    args.push("-threads", String(Math.max(1, Math.floor(options.threads))));
+  }
   return args;
 }

@@ -183,8 +183,8 @@ describe("Phase 29: Read-only preview and one protocol", () => {
                 type: "solid" as const,
                 color: "#336699",
                 start: 0,
-                duration: 5,
-                effects: [{ name: "bloom", intensity: 1 }],
+                duration: 10,
+                effects: [{ name: "bloom", intensity: 1 }, { name: "gaussian-blur", radius: 24 }],
               },
             ],
           },
@@ -200,14 +200,14 @@ describe("Phase 29: Read-only preview and one protocol", () => {
 
     // Full render
     const fullStart = performance.now();
-    for (let f = 0; f < 3; f++) {
+    for (let f = 0; f < 10; f++) {
       await renderFrame(composition as any, f, 0, {});
     }
     const fullDuration = performance.now() - fullStart;
 
     // Fast preview render
     const previewStart = performance.now();
-    for (let f = 0; f < 3; f++) {
+    for (let f = 0; f < 10; f++) {
       await previewEngine.render(f);
     }
     const previewDuration = performance.now() - previewStart;

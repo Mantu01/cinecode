@@ -25,6 +25,7 @@ related:
 | `audioVisualizer` | trackRef, vizType | id, at, for, after, during, start, duration, loop |
 | `canvas` | — | id, at, for, after, during, start, duration, loop |
 | `chromakey` | src | id, at, for, after, during, start, duration, loop |
+| `component` | ref | id, at, for, after, during, start, duration, loop |
 | `dataViz` | data, chartType | id, at, for, after, during, start, duration, loop |
 | `gradient-mesh` | gridCols, gridRows, anchors | id, at, for, after, during, start, duration, loop |
 | `image` | src | id, at, for, after, during, start, duration, loop |

@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { extname, isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isMainThread } from "node:worker_threads";
 import { assertSupportedRuntime } from "./runtime.js";
 import { ensureUnifiedModuleHook, getModuleVersion } from "./ts-hook.js";
 import { isCinecodeError } from "../errors/index.js";
@@ -9,14 +10,19 @@ import { isVerbose } from "../observability/invocation-context.js";
 
 export * from "./runtime.js";
 export {
+  buildVirtualMediaDts,
   bumpModuleVersion,
   clearTrackedModuleState,
   ensureUnifiedModuleHook,
+  getActiveProjectRoot,
+  getCachedVirtualMediaDts,
   getHmrSwapCount,
   getModuleHookStats,
   getModuleVersion,
   getTrackedReverseDeps,
   invalidateModuleTransitive,
+  isHookReadOnly,
+  isPathInsideHookRoot,
   recordReverseDep,
   resetHmrSwapCount,
   resolveProjectRelativePath,
@@ -26,6 +32,14 @@ export {
   type ModuleHookStats,
   type TransitiveInvalidationResult,
 } from "./ts-hook.js";
+export { isInsideDir } from "./resolve-specifier.js";
+export {
+  clearPendingImportWaiters,
+  consumePendingImportWaiters,
+  getPendingImportTargetCount,
+  recordPendingImportWaiter,
+  resolveMissingImportCandidates,
+} from "./pending-imports.js";
 
 const MODULE_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
 
@@ -151,6 +165,9 @@ function userModuleFailure(error: unknown, file: string): Error {
 /** User modules read their own assets relative to the project root, never the caller's cwd. */
 async function importFromRoot(url: URL, rootDir: string): Promise<unknown> {
   ensureUnifiedModuleHook({ rootDir, mediaDir: resolve(rootDir, "media") });
+  if (!isMainThread) {
+    return import(url.href);
+  }
   const previous = process.cwd();
   const target = resolve(rootDir);
   const changed = target !== resolve(previous);

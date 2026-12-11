@@ -1,13 +1,13 @@
 import "../renderer/canvas-init.js";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { parentPort } from "node:worker_threads";
 import { ensureUnifiedModuleHook, setHookProjectContext } from "../loader/ts-hook.js";
 import type { Composition, FontEntry } from "../core/types/index.js";
 import {
   primeVideoFramesForRange,
   createRenderSession,
-  clearRendererCaches,
 } from "../renderer/engine.js";
+import { createMediaCache } from "../media/cache.js";
 import { registerProjectFonts } from "../renderer/text/fonts.js";
 import { setExtensions } from "../extensions/index.js";
 import { installExtensionDescriptor, type ExtensionDescriptor } from "../plugin/descriptor.js";
@@ -33,6 +33,7 @@ import {
   resolveFrameErrorPolicy,
 } from "./frame-policy.js";
 import { renderFrameBatch } from "./frame-batch.js";
+import { serializeWorkerError, type SerializedWorkerError } from "./worker-errors.js";
 
 ensureUnifiedModuleHook();
 
@@ -51,6 +52,7 @@ interface WorkerStartup {
   precision?: import("../core/types/index.js").RenderPrecision;
   dither?: import("../core/types/index.js").DitherMode;
   bitDepth?: import("../core/types/index.js").RenderBitDepth;
+  colorTransform?: { readonly from: import("../renderer/color/profiles.js").ColorSpace; readonly to: import("../renderer/color/profiles.js").ColorSpace };
   fonts?: readonly FontEntry[];
   projectRoot?: string;
   mediaDir?: string;
@@ -80,6 +82,7 @@ interface WorkerOutput {
   failures?: readonly FrameFailure[];
   aborted?: boolean;
   diagnostics?: string;
+  serializedError?: SerializedWorkerError;
   cacheHits?: number;
 }
 
@@ -104,10 +107,14 @@ async function processFrames(
   dither?: import("../core/types/index.js").DitherMode,
   bitDepth?: import("../core/types/index.js").RenderBitDepth,
   chunkId?: string,
+  colorTransform?: { readonly from: import("../renderer/color/profiles.js").ColorSpace; readonly to: import("../renderer/color/profiles.js").ColorSpace },
 ): Promise<WorkerOutput> {
-  const session = workerSession ?? createRenderSession();
-  await primeVideoFramesForRange(composition, frames);
-  const cacheHits = await fetchRemoteFrames(parentPort, composition, frames);
+  const session = workerSession;
+  if (!session) {
+    throw createError(ErrorCode.CC4008, { path: "worker", reason: "workerSession not initialized" });
+  }
+  await primeVideoFramesForRange(composition, frames, session);
+  const cacheHits = await fetchRemoteFrames(parentPort, composition, frames, session);
   const slotView = workerSlotView ?? undefined;
   const output = await renderFrameBatch({
     composition,
@@ -124,6 +131,7 @@ async function processFrames(
     precision,
     dither,
     bitDepth,
+    colorTransform,
     slotPool: slotView,
     onFrame: slotView
       ? (frame) => {
@@ -178,12 +186,25 @@ interface WorkerState {
   readonly precision?: import("../core/types/index.js").RenderPrecision;
   readonly dither?: import("../core/types/index.js").DitherMode;
   readonly bitDepth?: import("../core/types/index.js").RenderBitDepth;
+  readonly colorTransform?: { readonly from: import("../renderer/color/profiles.js").ColorSpace; readonly to: import("../renderer/color/profiles.js").ColorSpace };
   readonly crashOnFrame?: number;
 }
 
 let state: WorkerState | null = null;
 let workerSession: import("../renderer/engine.js").RenderSession | null = null;
 let workerSlotView: WorkerSlotView | null = null;
+
+function releaseWorkerSession(): void {
+  if (workerSession) {
+    resetWorkerLocalDecode(workerSession);
+    workerSession.dispose();
+    workerSession = null;
+  }
+  if (workerSlotView) {
+    workerSlotView.dispose();
+    workerSlotView = null;
+  }
+}
 
 async function initialize(startup: WorkerStartup): Promise<void> {
   const started = Date.now();
@@ -224,13 +245,9 @@ async function initialize(startup: WorkerStartup): Promise<void> {
       { location: { file: font.path }, fixHint: "Fix the font entry path or register a family available on this machine." },
     );
   }
-  if (workerSession) {
-    workerSession.dispose();
-    workerSession = null;
-  }
-  workerSession = createRenderSession();
-  clearRendererCaches();
-  resetWorkerLocalDecode();
+  releaseWorkerSession();
+  const workerMediaCache = createMediaCache(join(startup.cacheDir, "media"));
+  workerSession = createRenderSession({ mediaCache: workerMediaCache, disableLocalVideoDecode: true });
 
   const workerRegistry = await installExtensionDescriptor(
     startup.extensions ?? { version: "1", plugins: [], effects: [], transitions: [] },
@@ -261,61 +278,49 @@ async function initialize(startup: WorkerStartup): Promise<void> {
     precision: startup.precision,
     dither: startup.dither,
     bitDepth: startup.bitDepth,
+    colorTransform: startup.colorTransform,
     crashOnFrame: startup.crashOnFrame,
   };
   parentPort!.postMessage({ type: "ready", startupMs: Date.now() - started });
 }
 
 process.once("exit", () => {
-  if (workerSession) {
-    workerSession.dispose();
-    workerSession = null;
-  }
-  clearRendererCaches();
+  releaseWorkerSession();
   if (parentPort) disposeRemoteCacheClient(parentPort);
 });
 
 parentPort.on("message", (msg: WorkerMessage) => {
   const type = (msg as { type?: string }).type;
-  if (type === "cache-response") return;
+  if (type === "cache-response" || type === "cache-batch-response") return;
+  if (type === "slot-freed") {
+    workerSlotView?.notifyFreed();
+    return;
+  }
   if (type === "init") {
     initialize((msg as InitMessage).payload).catch((error: unknown) => {
-      parentPort!.postMessage({
-        type: "init-error",
-        error: error instanceof Error ? error.message : String(error),
-      });
+      const serialized = serializeWorkerError(error);
+      parentPort!.postMessage({ type: "init-error", error: serialized.message, serializedError: serialized });
     });
     return;
   }
   if (type === "reset") {
-    if (workerSession) {
-      workerSession.dispose();
-      workerSession = null;
-    }
-    clearRendererCaches();
-    resetWorkerLocalDecode();
+    releaseWorkerSession();
     state = null;
     parentPort!.postMessage({ type: "reset-complete" });
     return;
   }
   if (type === "shutdown") {
-    if (workerSession) {
-      workerSession.dispose();
-      workerSession = null;
-    }
-    clearRendererCaches();
-    resetWorkerLocalDecode();
+    releaseWorkerSession();
     disposeRemoteCacheClient(parentPort!);
     state = null;
     process.exit(0);
   }
   const current = state;
-  if (!current) {
-    parentPort!.postMessage({
-      frames: [],
-      error: "[CC4008] worker received a chunk before its bootstrap message",
-      aborted: true,
-    });
+  if (!current || !workerSession) {
+    const serialized = serializeWorkerError(
+      createError(ErrorCode.CC4008, { path: "worker", reason: "worker received a chunk before its bootstrap message" }),
+    );
+    parentPort!.postMessage({ frames: [], error: serialized.message, serializedError: serialized, aborted: true });
     return;
   }
   const chunkId = (msg as ChunkInput).chunkId;
@@ -323,7 +328,7 @@ parentPort.on("message", (msg: WorkerMessage) => {
   if (current.crashOnFrame !== undefined && chunkFrames?.includes(current.crashOnFrame)) {
     process.exit(1);
   }
-  disableWorkerLocalDecode()
+  disableWorkerLocalDecode(workerSession)
     .then(() =>
       processFrames(
         current.composition,
@@ -340,6 +345,7 @@ parentPort.on("message", (msg: WorkerMessage) => {
         current.dither,
         current.bitDepth,
         chunkId,
+        current.colorTransform,
       ),
     )
     .then((output) => {
@@ -352,6 +358,7 @@ parentPort.on("message", (msg: WorkerMessage) => {
           failures: output.failures,
           aborted: output.aborted,
           diagnostics: output.diagnostics,
+          serializedError: output.serializedError,
           cacheHits: output.cacheHits,
         });
         return;
@@ -370,9 +377,11 @@ parentPort.on("message", (msg: WorkerMessage) => {
       parentPort!.postMessage({ ...output, frames }, transfer);
     })
     .catch((error) => {
+      const serialized = serializeWorkerError(error);
       parentPort!.postMessage({
         frames: [],
-        error: error instanceof Error ? error.message : "Unknown error",
+        error: serialized.message,
+        serializedError: serialized,
         aborted: true,
         diagnostics: error instanceof Error ? error.stack : undefined,
       });

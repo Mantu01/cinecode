@@ -30,8 +30,9 @@ export function createVideoSinkFactory(params: {
   readonly overwrite: boolean;
   readonly reporter: ProgressReporter;
   readonly processedComposition: Composition;
+  readonly encoderThreads?: number;
 }): (targetPath: string, pass?: 1 | 2, passLogFile?: string) => Promise<VideoEncoder> {
-  const { composition, resolvedEncoding, options, alpha, cacheDir, overwrite, reporter, processedComposition } = params;
+  const { composition, resolvedEncoding, options, alpha, cacheDir, overwrite, reporter, processedComposition, encoderThreads } = params;
   return async (targetPath: string, pass?: 1 | 2, passLogFile?: string): Promise<VideoEncoder> => {
     const encoder = createVideoEncoderWithEncoding({
       fps: composition.fps,
@@ -50,6 +51,7 @@ export function createVideoSinkFactory(params: {
       pass,
       passLogFile,
       overwrite,
+      threads: encoderThreads,
     });
     try {
       await encoder.start();
@@ -89,9 +91,11 @@ export async function executeStreamPipeline(params: {
   readonly runProducer: (sink: FrameSink, isPass2?: boolean) => Promise<EncoderResult>;
   readonly startTime: number;
   readonly cacheReuseFrames: number;
+  readonly getCacheReuseFrames?: () => number;
   readonly getFinalBudgetStats?: () => RenderResult["budgetStats"];
   readonly noCache: boolean;
   readonly resolvedEncoding?: VideoEncoding;
+  readonly encoderThreads?: number;
 }): Promise<RenderResult> {
   const {
     options,
@@ -119,6 +123,7 @@ export async function executeStreamPipeline(params: {
     getFinalBudgetStats,
     noCache,
     resolvedEncoding,
+    encoderThreads,
   } = params;
 
   const passTemp = twoPass ? await createScopedTempDir({ cacheDir, prefix: "twopass", jobId: randomUUID().slice(0, 8) }) : null;
@@ -135,6 +140,7 @@ export async function executeStreamPipeline(params: {
         createVideoSink,
         runFrameProducer: runProducer,
         reporter,
+        memoryBudgetMb: options.memoryBudgetMb,
       });
     } catch (err) {
       if (!resolvedEncoding || resolvedEncoding.backend === "software") {
@@ -170,6 +176,7 @@ export async function executeStreamPipeline(params: {
         overwrite: options.overwrite,
         reporter,
         processedComposition,
+        encoderThreads,
       });
       await executeTwoPassEncoding({
         twoPass,
@@ -181,6 +188,7 @@ export async function executeStreamPipeline(params: {
         createVideoSink: softwareSink,
         runFrameProducer: runProducer,
         reporter,
+        memoryBudgetMb: options.memoryBudgetMb,
       });
     }
   } finally {
@@ -239,7 +247,7 @@ export async function executeStreamPipeline(params: {
       }
     : null;
 
-  await stageAndMuxOutput({
+  const stageOutcome = await stageAndMuxOutput({
     outputPath,
     tempVideoPath,
     muxAudio,
@@ -251,7 +259,7 @@ export async function executeStreamPipeline(params: {
     reporter,
   });
 
-  await processChaptersAndThumbnail({
+  const postOutcome = await processChaptersAndThumbnail({
     composition,
     processedComposition,
     outputPath,
@@ -268,7 +276,8 @@ export async function executeStreamPipeline(params: {
   await rm(tempVideoPath, { force: true });
 
   const timeTaken = Date.now() - startTime;
-  const cacheReuse = totalFrames > 0 ? (cacheReuseFrames / totalFrames) * 100 : 0;
+  const resolvedReuseFrames = params.getCacheReuseFrames ? params.getCacheReuseFrames() : cacheReuseFrames;
+  const cacheReuse = totalFrames > 0 ? (resolvedReuseFrames / totalFrames) * 100 : 0;
   reporter.reportDone(outputPath, duration, fileSize, cacheReuse);
 
   await renderCache.flushIndexes();
@@ -289,6 +298,7 @@ export async function executeStreamPipeline(params: {
         width: composition.width,
         height: composition.height,
         strict: options.strict === true,
+        existingProbe: postOutcome.chaptersEmbedded ? undefined : stageOutcome.probe,
       });
     } catch (verErr) {
       if (options.strict === true) throw verErr;

@@ -24,6 +24,8 @@ Import from `cinecode/errors` (27 exported symbol(s)).
 | --- | --- | --- |
 | `categorizeError` | function | `(code: string): string` |
 | `CinecodeError` | interface | `CinecodeError` |
+| `cleanStackTrace` | function | `(stack: string \| undefined, maxFrames?: number): string \|...` |
+| `CodeFrameOptions` | interface | `CodeFrameOptions` |
 | `createError` | function | `(code: ErrorCode, params?: Record<string, string \| number...` |
 | `Degradation` | interface | `Degradation` |
 | `degradationCode` | function | `(message: string): string` |
@@ -34,10 +36,16 @@ Import from `cinecode/errors` (27 exported symbol(s)).
 | `ErrorMessages` | const | `Record<ErrorCode, string>` |
 | `ErrorOptions` | interface | `ErrorOptions` |
 | `errorPath` | function | `(error: CinecodeError): string \| undefined` |
+| `extractCodeFrame` | function | `(filePath: string \| undefined, line: number \| undefined, ...` |
+| `extractCodeFrameForLocation` | function | `(location: ErrorLocation \| undefined, color?: boolean): s...` |
+| `extractUserModuleLocation` | function | `(error: unknown, fallbackFile?: string): ErrorLocation \| ...` |
 | `FIX_HINTS` | const | `Record<ErrorCode, string>` |
 | `formatError` | function | `(error: CinecodeError, verbose?: boolean, color?: boolean...` |
 | `formatErrorReport` | function | `(errors: CinecodeError[]): string` |
 | `isCinecodeError` | function | `(error: unknown): error is CinecodeError` |
+| `isUserModuleLikeError` | function | `(error: unknown): error is UserModuleLikeError` |
+| `mapUserModuleError` | function | `(error: unknown, fallbackFile?: string): CinecodeError` |
+| `parseStackLocation` | function | `(stack: string \| undefined, preferredFile?: string): Erro...` |
 | `pendingDegradations` | function | `(): readonly Degradation[]` |
 | `pendingNotes` | function | `(): readonly string[]` |
 | `pendingWarnings` | function | `(): readonly WarningRecord[]` |
@@ -45,8 +53,12 @@ Import from `cinecode/errors` (27 exported symbol(s)).
 | `recordNote` | function | `(message: string): void` |
 | `recordWarning` | function | `(warning: WarningRecord): void` |
 | `resetDiagnostics` | function | `(): void` |
+| `resolveUserModuleErrorCode` | function | `(error: { readonly code?: string; readonly cause?: unknow...` |
+| `stripAnsi` | function | `(text: string): string` |
 | `takeDegradations` | function | `(): Degradation[]` |
 | `takeWarnings` | function | `(): WarningRecord[]` |
+| `unwrapCauseChain` | function | `(error: unknown): Error[]` |
+| `UserModuleLikeError` | interface | `UserModuleLikeError` |
 | `WarningRecord` | interface | `WarningRecord` |
 | `wrapError` | function | `(error: unknown, code: ErrorCode, params?: Record<string,...` |
 <!-- GENERATED:END -->

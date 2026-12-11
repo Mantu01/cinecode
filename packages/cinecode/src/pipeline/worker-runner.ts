@@ -23,6 +23,8 @@ export interface QueueRunnerHost {
   readonly recordFailure: () => void;
   readonly releaseChunk?: (identity: ChunkIdentity) => void;
   readonly setBudgetNotifier: (cb: (() => void) | undefined) => void;
+  readonly maxActiveWorkers?: () => number;
+  readonly canAcceptChunk?: (worker: Worker, chunk: FrameChunk) => boolean;
 }
 
 export async function executeWorkQueue(host: QueueRunnerHost): Promise<number> {
@@ -31,33 +33,36 @@ export async function executeWorkQueue(host: QueueRunnerHost): Promise<number> {
     (w) => !host.activeWorkers.some((a) => a.worker === w),
   );
 
-  const dispatchNext = async (worker: Worker): Promise<boolean> => {
-    if (host.workQueue.length === 0) return false;
-    const candidate = host.workQueue[0]!;
-    const reserved = host.reservations.tryReserve(candidate.chunk);
-    if (reserved === null) return false;
-    host.workQueue.shift();
-    await host.beforeChunk(candidate.onBeforeChunk, candidate.chunk);
-    host.dispatch(worker, candidate.chunk, reserved, candidate.resolve, candidate.reject, candidate.onChunk);
-    return true;
+  const dispatchAvailableWorkers = async (): Promise<void> => {
+    while (!host.isTerminated() && freeWorkers.length > 0 && host.workQueue.length > 0) {
+      const maxActive = host.maxActiveWorkers ? Math.max(1, host.maxActiveWorkers()) : host.workers.length;
+      if (host.activeWorkers.length > 0 && host.activeWorkers.length >= maxActive) break;
+      const candidate = host.workQueue[0]!;
+      const eligibleIndex = freeWorkers.findIndex((w) => host.canAcceptChunk?.(w, candidate.chunk) !== false);
+      if (eligibleIndex < 0) break;
+      const worker = freeWorkers[eligibleIndex]!;
+      const reserved = host.reservations.tryReserve(candidate.chunk);
+      if (reserved === null) break;
+      freeWorkers.splice(eligibleIndex, 1);
+      host.workQueue.shift();
+      await host.beforeChunk(candidate.onBeforeChunk, candidate.chunk);
+      host.dispatch(worker, candidate.chunk, reserved, candidate.resolve, candidate.reject, candidate.onChunk);
+    }
   };
 
-  while (!host.isTerminated() && freeWorkers.length > 0 && (await dispatchNext(freeWorkers[0]!))) {
-    freeWorkers.shift();
-  }
+  await dispatchAvailableWorkers();
 
   while (!host.isTerminated() && (host.activeWorkers.length > 0 || host.workQueue.length > 0)) {
     if (host.activeWorkers.length === 0 && host.workQueue.length > 0) {
       const head = host.workQueue[0]!;
-      const worker = freeWorkers.shift();
+      const eligibleIndex = freeWorkers.findIndex((w) => host.canAcceptChunk?.(w, head.chunk) !== false);
+      const worker = eligibleIndex >= 0 ? freeWorkers.splice(eligibleIndex, 1)[0] : freeWorkers.shift();
       if (!worker) break;
       const reserved = await host.reservations.reserve(head.chunk);
       host.workQueue.shift();
       await host.beforeChunk(head.onBeforeChunk, head.chunk);
       host.dispatch(worker, head.chunk, reserved, head.resolve, head.reject, head.onChunk);
-      while (!host.isTerminated() && freeWorkers.length > 0 && (await dispatchNext(freeWorkers[0]!))) {
-        freeWorkers.shift();
-      }
+      await dispatchAvailableWorkers();
       continue;
     }
 
@@ -83,9 +88,7 @@ export async function executeWorkQueue(host: QueueRunnerHost): Promise<number> {
 
     const winner = await Promise.race(raced);
     if (winner.kind === "budget") {
-      while (!host.isTerminated() && freeWorkers.length > 0 && (await dispatchNext(freeWorkers[0]!))) {
-        freeWorkers.shift();
-      }
+      await dispatchAvailableWorkers();
       continue;
     }
 
@@ -119,9 +122,7 @@ export async function executeWorkQueue(host: QueueRunnerHost): Promise<number> {
       }
     }
 
-    while (!host.isTerminated() && freeWorkers.length > 0 && (await dispatchNext(freeWorkers[0]!))) {
-      freeWorkers.shift();
-    }
+    await dispatchAvailableWorkers();
   }
 
   return Date.now() - started;

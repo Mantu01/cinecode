@@ -19,7 +19,8 @@ import {
   trsMatrix4,
 } from "./camera-math.js";
 import { createMaterial3d, type Scene3dDescriptor, type Scene3dMaterial } from "./scene-builder.js";
-import { applyScreenSpaceAO, projectVertex, rasterizeTriangles, renderShadowDepthPass, type SoftwareTriangle } from "./software-raster.js";
+import { createModel3dScratch, type Model3dScratch } from "./pbr-scratch.js";
+import { applyScreenSpaceAO, projectVertex, rasterizeTriangles, renderShadowDepthPass } from "./software-raster.js";
 
 function orthoShadowProj(center: readonly [number, number, number], lightDir: readonly [number, number, number]): Mat4 {
   const lLen = Math.hypot(lightDir[0], lightDir[1], lightDir[2]) || 1;
@@ -76,6 +77,7 @@ export function renderScene3dSoftware(
   frame: number,
   fps: number,
   options: Model3dOptions,
+  scratch?: Model3dScratch,
 ): Canvas {
   const width = Math.max(1, Math.round(options.width));
   const height = Math.max(1, Math.round(options.height));
@@ -125,9 +127,13 @@ export function renderScene3dSoftware(
     return list;
   };
 
-  const opaqueTris: SoftwareTriangle[] = [];
-  const blendTris: SoftwareTriangle[] = [];
-  const shadowTris: Array<{ readonly positions: readonly [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]] }> = [];
+  const pool = scratch ?? createModel3dScratch();
+  const opaqueTris = pool.opaqueTris;
+  const blendTris = pool.blendTris;
+  const shadowTris = pool.shadowTris;
+  opaqueTris.length = 0;
+  blendTris.length = 0;
+  shadowTris.length = 0;
 
   const collectNode = (nodeIdx: number, parentMat: Mat4): void => {
     const node = scene.nodes[nodeIdx];
@@ -187,12 +193,15 @@ export function renderScene3dSoftware(
   for (const rootIdx of scene.rootNodes) collectNode(rootIdx, identityMatrix4());
 
   const castShadows = dirOpt?.castShadows !== false && (sceneDirLight?.castShadows ?? true);
-  const shadowRes = Math.min(512, dirOpt?.shadowResolution ?? 256);
+  const autoShadowRes = Math.min(512, Math.max(64, Math.round(Math.min(width, height) * 0.75)));
+  const shadowRes = Math.min(512, Math.max(64, dirOpt?.shadowResolution ?? autoShadowRes));
   const lightViewProj = castShadows && shadowTris.length > 0 ? orthoShadowProj(target, lightDir) : null;
-  const shadowMap = lightViewProj ? renderShadowDepthPass(shadowTris, shadowRes, lightViewProj) : null;
+  const shadowMap = lightViewProj
+    ? renderShadowDepthPass(shadowTris, shadowRes, lightViewProj, pool.getShadowMap(shadowRes))
+    : null;
 
-  const depthBuffer = new Float32Array(width * height).fill(1.0);
-  const colorBuffer = new Uint8ClampedArray(width * height * 4);
+  const depthBuffer = pool.getDepthBuffer(width * height);
+  const colorBuffer = pool.getColorBuffer(width * height * 4);
   if (options.background || scene.background) {
     const bg = parseHexColorRgb(options.background ?? scene.background ?? "#000000");
     const r = Math.round(bg[0] * 255), g = Math.round(bg[1] * 255), b = Math.round(bg[2] * 255);
@@ -201,7 +210,17 @@ export function renderScene3dSoftware(
     }
   }
 
-  const rasterCtx = { width, height, eyePos: eye, light, ambient, environment: options.environment, shadowMap, lightViewProj };
+  const rasterCtx = {
+    width,
+    height,
+    eyePos: eye,
+    light,
+    ambient,
+    environment: options.environment,
+    shadowMap,
+    lightViewProj,
+    shadingScratch: pool.shadingScratch,
+  };
   rasterizeTriangles(opaqueTris, rasterCtx, depthBuffer, colorBuffer, true);
   applyScreenSpaceAO(colorBuffer, depthBuffer, width, height);
   blendTris.sort((a, b) => b.avgDepth - a.avgDepth);

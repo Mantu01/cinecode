@@ -1,5 +1,6 @@
-import { readFile, writeFile, rm, mkdir } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { writeFileAtomic } from "./atomic-write.js";
 import { recordDegradation } from "../errors/degradations.js";
 
 export interface ChunkState {
@@ -80,9 +81,8 @@ export class ResumeManager {
   async save(): Promise<void> {
     if (!this.state) return;
     const resumePath = join(this.cacheDir, RESUME_FILE);
-    await mkdir(this.cacheDir, { recursive: true });
     this.state = { ...this.state, lastUpdate: Date.now() };
-    await writeFile(resumePath, JSON.stringify(this.state));
+    await writeFileAtomic(resumePath, JSON.stringify(this.state));
   }
 
   getState(): ResumeState | null {

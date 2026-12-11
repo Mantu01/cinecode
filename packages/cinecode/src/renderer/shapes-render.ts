@@ -3,8 +3,10 @@ import type { Composition, VisualClip } from "../core/types/index.js";
 import type { Rgba, Gradient } from "./color/types.js";
 import { parseColor } from "./color/index.js";
 import type { BlendMode, ShapeDrawParams } from "./shapes/index.js";
+import { Path2D } from "@napi-rs/canvas";
 import type { Mask, Matte } from "./composite/engine.js";
-import { getFallbackSession } from "./session.js";
+import { traceSegmentsOnPath } from "./composite/mask.js";
+import type { RenderSession } from "./session.js";
 import { UNBOUNDED_CLIP_TYPES } from "./engine-types.js";
 import { getIncrementalBounds, type BoundsContext, type BoundsResult } from "./bounds/index.js";
 import { clipTransform } from "./bounds/transform.js";
@@ -27,6 +29,7 @@ export function corePaintToRenderer(
         src?: string;
       }
     | undefined,
+  session?: RenderSession,
 ): string | Rgba | Gradient | Canvas | undefined {
   if (!paint) return undefined;
   if (typeof paint === "string") return paint;
@@ -58,8 +61,8 @@ export function corePaintToRenderer(
   }
   if (paint.type === "image") {
     const src = paint.src ?? "";
-    if (src) {
-      const cached = getFallbackSession().imageCache.get(src);
+    if (src && session) {
+      const cached = session.imageCache.get(src);
       if (cached) return cached;
     }
     return "#000000";
@@ -80,8 +83,9 @@ export function corePaintToTextRenderer(
         src?: string;
       }
     | undefined,
+  session?: RenderSession,
 ): Rgba | Gradient | undefined {
-  const result = corePaintToRenderer(paint);
+  const result = corePaintToRenderer(paint, session);
   if (typeof result === "string") return parseColor(result);
   if (result instanceof Canvas) return undefined;
   return result;
@@ -164,17 +168,17 @@ export function resolveBlendMode(blend: VisualClip["blend"]): BlendMode {
   return mapping[blend ?? "normal"] ?? "source-over";
 }
 
-export function getClipFill(clip: VisualClip): string | Rgba | Gradient | undefined {
+export function getClipFill(clip: VisualClip, session?: RenderSession): string | Rgba | Gradient | undefined {
   if (clip.type === "text") {
-    return corePaintToTextRenderer(clip.fill);
+    return corePaintToTextRenderer(clip.fill, session);
   }
   if (clip.type === "shape") {
-    const fill = corePaintToRenderer(clip.fill);
+    const fill = corePaintToRenderer(clip.fill, session);
     if (fill instanceof Canvas) return undefined;
     return fill;
   }
   if (clip.type === "solid") {
-    const color = corePaintToRenderer(clip.color);
+    const color = corePaintToRenderer(clip.color, session);
     if (color instanceof Canvas) return undefined;
     return color;
   }
@@ -241,6 +245,19 @@ export function getMask(clip: VisualClip, _width: number, _height: number): Mask
         cy: mask.shape.cy,
         radiusX: mask.shape.radiusX,
         radiusY: mask.shape.radiusY,
+      },
+      invert: mask.invert ?? false,
+    };
+  }
+  if (mask.shape.kind === "path") {
+    const path = new Path2D();
+    traceSegmentsOnPath(path, mask.shape.segments);
+    return {
+      kind: "path",
+      shape: {
+        kind: "path",
+        path,
+        segments: mask.shape.segments,
       },
       invert: mask.invert ?? false,
     };

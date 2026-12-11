@@ -1,12 +1,12 @@
 import { spawn } from "node:child_process";
 import { platform } from "node:os";
 import { upsertAgentBootloader } from "../../agent/bootloader.js";
-import { PreviewHost, type DevServerMode } from "../../dev/index.js";
+import { createTerminalUi, PreviewHost, type DevServerMode } from "../../dev/index.js";
+import { DEFAULT_DEV_MEMORY_BUDGET_MB } from "../../dev/memory-cache-backend.js";
 import { setHotReload } from "../../loader/index.js";
 import { DEFAULT_DEV } from "../../config/defaults.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { runReport } from "../output/run-report.js";
-import { CancellationSignal } from "../shared/exit-codes.js";
 import type { ProjectResolution } from "../resolve/project-resolver.js";
 
 export interface DevCliOptions {
@@ -24,7 +24,12 @@ export interface DevCliOptions {
   noHmr?: boolean;
   allowNetwork?: boolean;
   preview?: boolean;
+  readOnly?: boolean;
   readonly?: boolean;
+  quiet?: boolean;
+  json?: boolean;
+  events?: string | boolean;
+  noColor?: boolean;
 }
 
 export interface DevPreflightContext {
@@ -32,15 +37,16 @@ export interface DevPreflightContext {
 }
 
 function isLoopback(host: string): boolean {
-  return host === "127.0.0.1" || host === "localhost" || host === "::1";
+  return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
 }
 
 function openBrowser(url: string): void {
+  if (!/^https?:\/\//i.test(url)) return;
   const plat = platform();
-  const command = plat === "win32" ? "cmd" : plat === "darwin" ? "open" : "xdg-open";
-  const args = plat === "win32" ? ["/c", "start", "", url] : [url];
+  const command = plat === "win32" ? "rundll32.exe" : plat === "darwin" ? "open" : "xdg-open";
+  const args = plat === "win32" ? ["url.dll,FileProtocolHandler", url] : [url];
   try {
-    const child = spawn(command, args, { detached: true, stdio: "ignore" });
+    const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHide: true });
     child.unref();
   // Note: handled: best-effort operation; failure is non-fatal
   } catch {
@@ -54,16 +60,19 @@ export async function startPreviewHost(
   preflightCtx?: DevPreflightContext,
 ): Promise<PreviewHost> {
   const isDev = mode === "dev";
-  setHotReload(isDev);
+  const readOnly = mode === "preview" || options.readOnly === true || options.readonly === true || options.preview === true;
+  const hmrRequested = options.noHmr !== true && options.hmr !== false;
+  setHotReload(hmrRequested);
 
   const resolution = preflightCtx?.resolution;
-  if (!resolution || (!resolution.manifest && resolution.compositions.length === 0)) {
+  const startupError = resolution?.startupError;
+  if (!resolution || (!startupError && !resolution.manifest && resolution.compositions.length === 0)) {
     throw createError(ErrorCode.CC1009, {
       path: resolution?.manifestPath ?? options.root ?? ".",
     }, { fixHint: "Run dev/preview through the CLI so the project manifest resolves first." });
   }
   const { config, root, configPath } = resolution;
-  if (isDev) {
+  if (!readOnly && !startupError) {
     upsertAgentBootloader(root, { agentRules: config.agentRules });
   }
   const selectedId = resolution.selection.id;
@@ -84,9 +93,7 @@ export async function startPreviewHost(
 
   const port = options.port ?? config.dev?.port ?? DEFAULT_DEV.port;
   const host = options.host ?? config.dev?.host ?? DEFAULT_DEV.host;
-  const hmr = isDev && options.noHmr !== true && options.hmr !== false
-    ? (config.dev?.hmr ?? DEFAULT_DEV.hmr)
-    : false;
+  const hmr = hmrRequested ? (config.dev?.hmr ?? DEFAULT_DEV.hmr) : false;
 
   const server = new PreviewHost({
     config,
@@ -98,6 +105,13 @@ export async function startPreviewHost(
     allowNetwork: options.allowNetwork === true,
     configPath,
     mode,
+    readOnly,
+    quiet: options.quiet === true,
+    json: options.json === true,
+    events: Boolean(options.events),
+    noColor: options.noColor === true,
+    ...(startupError ? { startupError } : {}),
+    ...(config.dev?.memoryBudgetMb !== undefined ? { memoryBudgetMb: config.dev.memoryBudgetMb } : {}),
     overrideComposition,
     ...(options.effects !== undefined ? { effectsMode: options.effects } : {}),
     ...(config.dev?.maxHmrRevisions !== undefined ? { maxHmrRevisions: config.dev.maxHmrRevisions } : {}),
@@ -119,8 +133,48 @@ export async function runPreviewHost(
   mode: DevServerMode = "dev",
   preflightCtx?: DevPreflightContext,
 ): Promise<void> {
+  const startedAt = Date.now();
+  const readOnly = mode === "preview" || options.readOnly === true || options.readonly === true || options.preview === true;
+  const ui = createTerminalUi({
+    mode,
+    readOnly,
+    quiet: options.quiet === true,
+    json: options.json === true,
+    events: Boolean(options.events),
+    noColor: options.noColor === true,
+  });
+
   const server = await startPreviewHost(options, mode, preflightCtx);
-  const host = options.host ?? (preflightCtx?.resolution?.config.dev?.host ?? DEFAULT_DEV.host);
+  const resConfig = preflightCtx?.resolution?.config;
+  const host = options.host ?? (resConfig?.dev?.host ?? DEFAULT_DEV.host);
+  const memoryBudgetMb = resConfig?.dev?.memoryBudgetMb ?? DEFAULT_DEV_MEMORY_BUDGET_MB;
+  const firstNode = server.nodes[0];
+  const targetSummary = firstNode
+    ? `${firstNode.id} (${firstNode.kind}, ${resConfig?.video?.width ?? 1920}x${resConfig?.video?.height ?? 1080} @ ${resConfig?.video?.fps ?? 30}fps)`
+    : "Wait-for-Valid (watching for project entry)";
+
+  server.onTerminalEvent = (kind, message, overlay) => {
+    if (overlay) ui.logOverlay(overlay);
+    else ui.log(kind, message);
+  };
+
+  ui.printBanner({
+    url: server.url,
+    host,
+    port: server.port,
+    allowNetwork: options.allowNetwork === true,
+    targetSummary,
+    readyMs: Date.now() - startedAt,
+    memoryBudgetMb,
+    writeToken: readOnly ? undefined : server.writeToken,
+  });
+
+  const initialOverlay = server.hmrEngine.getActiveOverlay();
+  if (initialOverlay) {
+    ui.logOverlay(initialOverlay);
+    ui.log("watch", "Watching for fixes…");
+  }
+
   runReport.result({
     port: server.port,
     host,
@@ -128,23 +182,33 @@ export async function runPreviewHost(
     pid: process.pid,
   });
 
-  let interrupted = false;
   await new Promise<void>((resolvePromise) => {
     let resolved = false;
-    const shutdown = async (signal: boolean): Promise<void> => {
+    let detachShortcuts = (): void => {};
+    const shutdown = async (): Promise<void> => {
       if (resolved) return;
       resolved = true;
-      interrupted = signal;
-      runReport.diagnostic(`\nShutting down ${mode} server…`);
+      detachShortcuts();
+      if (!options.quiet && !options.json) {
+        ui.log("watch", `Shutting down ${mode} server cleanly…`);
+      }
       await server.stop();
       resolvePromise();
     };
-    process.once("SIGINT", () => void shutdown(true));
-    process.once("SIGTERM", () => void shutdown(true));
+    detachShortcuts = ui.attachStdinShortcuts({
+      onReload: () => {
+        ui.log("hmr", "Manual reload triggered…");
+        void server.handleChange([preflightCtx?.resolution?.manifestPath ?? "main.ts"]);
+      },
+      onOpen: () => {
+        if (isLoopback(host)) openBrowser(server.url);
+      },
+      onQuit: () => void shutdown(),
+    });
+    process.once("SIGINT", () => void shutdown());
+    process.once("SIGTERM", () => void shutdown());
     if (process.stdin.isTTY) {
-      process.stdin.once("end", () => void shutdown(false));
-      process.stdin.resume();
+      process.stdin.once("end", () => void shutdown());
     }
   });
-  if (interrupted) throw new CancellationSignal(`${mode} server interrupted`);
 }

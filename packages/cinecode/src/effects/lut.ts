@@ -39,13 +39,27 @@ export interface LutParams {
   lut?: CubeLut;
 }
 
+const MAX_CUBE_CACHE_ENTRIES = 32;
 const cubeCache = new Map<string, CubeLut>();
+
+function touchCubeCache(filePath: string, lut: CubeLut): void {
+  cubeCache.delete(filePath);
+  cubeCache.set(filePath, lut);
+  while (cubeCache.size > MAX_CUBE_CACHE_ENTRIES) {
+    const oldest = cubeCache.keys().next().value;
+    if (oldest === undefined) break;
+    cubeCache.delete(oldest);
+  }
+}
 
 export async function preloadLut(filePath: string): Promise<CubeLut> {
   const cached = cubeCache.get(filePath);
-  if (cached) return cached;
+  if (cached) {
+    touchCubeCache(filePath, cached);
+    return cached;
+  }
   const lut = await loadCubeLut(filePath);
-  cubeCache.set(filePath, lut);
+  touchCubeCache(filePath, lut);
   return lut;
 }
 
@@ -54,7 +68,13 @@ export function clearLutCache(): void {
 }
 
 export function getPreloadedLut(filePath: string): CubeLut | undefined {
-  return cubeCache.get(filePath);
+  const cached = cubeCache.get(filePath);
+  if (cached) touchCubeCache(filePath, cached);
+  return cached;
+}
+
+export function storePreloadedLut(filePath: string, lut: CubeLut): void {
+  touchCubeCache(filePath, lut);
 }
 
 export async function loadLut(filePath: string): Promise<Lut3D> {
@@ -207,11 +227,11 @@ function resolveLutFromParams(params: LutParams): CubeLut | null {
   if (params.lut) return params.lut;
   const filePath = params.path || params.file;
   if (filePath) {
-    const cached = cubeCache.get(filePath);
+    const cached = getPreloadedLut(filePath);
     if (cached) return cached;
     try {
       const loaded = loadCubeLutSync(filePath);
-      cubeCache.set(filePath, loaded);
+      touchCubeCache(filePath, loaded);
       return loaded;
     // Note: handled: optional value absent; caller handles the fallback
     } catch {

@@ -1,5 +1,5 @@
 import type { Rgba, Gradient } from "../color/types.js";
-import type { GlobalCompositeOperation, SKRSContext2D, Canvas, Path2D, CanvasGradient, CanvasPattern } from "@napi-rs/canvas";
+import type { GlobalCompositeOperation, SKRSContext2D, Canvas, Path2D, CanvasGradient } from "@napi-rs/canvas";
 
 export interface Point {
   readonly x: number;
@@ -138,13 +138,20 @@ export function applyShadow(ctx: SKRSContext2D, shadow: Shadow): void {
   ctx.shadowOffsetY = shadow.offsetY;
 }
 
-function createGradient(ctx: SKRSContext2D, gradient: Gradient, width: number, height: number): CanvasGradient | CanvasPattern {
+export function createGradient(
+  ctx: Pick<SKRSContext2D, "createLinearGradient" | "createRadialGradient" | "createConicGradient">,
+  gradient: Gradient,
+  width: number,
+  height: number,
+  offsetX = 0,
+  offsetY = 0,
+): CanvasGradient {
   if (gradient.type === "linear") {
     const angle = (gradient.angle * Math.PI) / 180;
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
-    const cx = width / 2;
-    const cy = height / 2;
+    const cx = offsetX + width / 2;
+    const cy = offsetY + height / 2;
     const len = Math.max(width, height);
     const x1 = cx - cos * len;
     const y1 = cy - sin * len;
@@ -157,12 +164,14 @@ function createGradient(ctx: SKRSContext2D, gradient: Gradient, width: number, h
     return grad;
   }
   if (gradient.type === "radial") {
+    const cx = offsetX + gradient.centerX * width;
+    const cy = offsetY + gradient.centerY * height;
     const grad = ctx.createRadialGradient(
-      gradient.centerX * width,
-      gradient.centerY * height,
+      cx,
+      cy,
       0,
-      gradient.centerX * width,
-      gradient.centerY * height,
+      cx,
+      cy,
       gradient.radius * Math.max(width, height),
     );
     for (const stop of gradient.stops) {
@@ -172,8 +181,8 @@ function createGradient(ctx: SKRSContext2D, gradient: Gradient, width: number, h
   }
   const grad = ctx.createConicGradient(
     (gradient.angle * Math.PI) / 180,
-    gradient.centerX * width,
-    gradient.centerY * height,
+    offsetX + gradient.centerX * width,
+    offsetY + gradient.centerY * height,
   );
   for (const stop of gradient.stops) {
     grad.addColorStop(stop.offset, `rgba(${stop.color.r}, ${stop.color.g}, ${stop.color.b}, ${stop.color.a})`);

@@ -22,6 +22,9 @@ Shard 4 of 7 for `cinecode/core`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `ImageConfig` | type | `{ defaultFormat: "png" \| "jpg" \| "webp" \| "avif"; quality...` |
+| `ImageDef` | interface | `ImageDef<C>` |
+| `ImageDefOptions` | interface | `ImageDefOptions<C>` |
 | `ImageEncoding` | interface | `ImageEncoding` |
 | `ImageEntry` | interface | `ImageEntry` |
 | `ImageFormat` | type | `"png" \| "jpg" \| "webp" \| "avif"` |
@@ -58,6 +61,7 @@ Shard 4 of 7 for `cinecode/core`.
 | `LinearGradientPaint` | interface | `LinearGradientPaint` |
 | `linearProgress` | function | `(t: number): number` |
 | `linearToSrgb` | function | `(channel: number): number` |
+| `listComponentDefs` | function | `(): readonly string[]` |
 | `MainManifest` | interface | `MainManifest` |
 | `ManifestEntryBase` | interface | `ManifestEntryBase` |
 | `ManifestKind` | type | `ManifestKind` |
@@ -82,8 +86,4 @@ Shard 4 of 7 for `cinecode/core`.
 | `MultiCameraEvaluationOptions` | interface | `MultiCameraEvaluationOptions` |
 | `MultiCameraFrameState` | interface | `MultiCameraFrameState` |
 | `namedEasingDescriptor` | function | `(name: string): EasingDescriptor \| null` |
-| `noise1d` | function | `(seed: number, t: number): number` |
-| `noise2d` | function | `(seed: number, x: number, y: number): number` |
-| `noiseClip` | function | `(params: NoiseClip["params"], overrides?: Partial<NoiseCl...` |
-| `NoiseClip` | interface | `NoiseClip` |
 <!-- GENERATED:END -->

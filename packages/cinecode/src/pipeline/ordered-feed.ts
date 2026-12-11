@@ -1,5 +1,6 @@
 import type { ChunkIdentity } from "./chunk-identity.js";
 import { createError, ErrorCode } from "../errors/codes.js";
+import { WaiterQueue } from "./waiter-queue.js";
 
 export interface FeedFrameItem {
   readonly index: number;
@@ -10,6 +11,7 @@ export interface FeedFrameItem {
 export interface OrderedFeedOptions {
   readonly totalFrames: number;
   readonly startFrame?: number;
+  readonly maxInFlight?: number;
   readonly onFeedFrame: (frame: FeedFrameItem) => Promise<void>;
   readonly onPartCompleted?: (identity: ChunkIdentity) => void;
 }
@@ -17,20 +19,26 @@ export interface OrderedFeedOptions {
 export class OrderedFrameFeed {
   private readonly totalFrames: number;
   private readonly startFrame: number;
-  private readonly endFrame: number;
+  private readonly maxInFlight: number;
   private readonly onFeedFrame: (frame: FeedFrameItem) => Promise<void>;
   private readonly onPartCompleted?: (identity: ChunkIdentity) => void;
 
   private nextFrame: number;
   private completedCount = 0;
+  private inFlightCount = 0;
+  private feedError: Error | null = null;
+  private pumping = false;
+  private pumpAgain = false;
   private readonly seenFrames = new Set<number>();
   private readonly bufferedFrames = new Map<number, { buffer: Buffer; reusable: boolean; identity?: ChunkIdentity }>();
   private readonly inFlightParts = new Map<string, { identity: ChunkIdentity; remainingFrames: number }>();
+  private readonly pendingPromises = new Set<Promise<void>>();
+  private readonly inFlightWaiters = new WaiterQueue();
 
   constructor(options: OrderedFeedOptions) {
     this.totalFrames = options.totalFrames;
     this.startFrame = options.startFrame ?? 0;
-    this.endFrame = this.startFrame + this.totalFrames - 1;
+    this.maxInFlight = Math.max(1, options.maxInFlight ?? 1);
     this.nextFrame = this.startFrame;
     this.onFeedFrame = options.onFeedFrame;
     this.onPartCompleted = options.onPartCompleted;
@@ -46,6 +54,10 @@ export class OrderedFrameFeed {
 
   get bufferedCount(): number {
     return this.bufferedFrames.size;
+  }
+
+  get inFlight(): number {
+    return this.inFlightCount;
   }
 
   registerPart(identity: ChunkIdentity, frameCount: number): void {
@@ -72,7 +84,7 @@ export class OrderedFrameFeed {
     }
     this.seenFrames.add(index);
     this.bufferedFrames.set(index, { buffer, reusable, identity });
-    await this.flushContiguous();
+    await this.dispatchPipelined();
   }
 
   async pushBatch(
@@ -94,32 +106,89 @@ export class OrderedFrameFeed {
         identity,
       });
     }
-    await this.flushContiguous();
+    await this.dispatchPipelined();
   }
 
-  private async flushContiguous(): Promise<void> {
-    while (this.bufferedFrames.has(this.nextFrame)) {
-      const item = this.bufferedFrames.get(this.nextFrame)!;
-      this.bufferedFrames.delete(this.nextFrame);
-      const frameIndex = this.nextFrame;
-      await this.onFeedFrame({ index: frameIndex, buffer: item.buffer, reusable: item.reusable });
-      this.completedCount++;
-
-      if (item.identity) {
-        const part = this.inFlightParts.get(item.identity.id);
-        if (part) {
-          part.remainingFrames--;
-          if (part.remainingFrames <= 0) {
-            this.inFlightParts.delete(item.identity.id);
-            this.onPartCompleted?.(part.identity);
+  private pumpContiguous(): void {
+    if (this.pumping) {
+      this.pumpAgain = true;
+      return;
+    }
+    this.pumping = true;
+    try {
+      do {
+        this.pumpAgain = false;
+        while (!this.feedError && this.inFlightCount < this.maxInFlight && this.bufferedFrames.has(this.nextFrame)) {
+          const item = this.bufferedFrames.get(this.nextFrame)!;
+          this.bufferedFrames.delete(this.nextFrame);
+          const frameIndex = this.nextFrame;
+          // Note: advance nextFrame synchronously so concurrent arrivals never observe stale order
+          this.nextFrame++;
+          this.inFlightCount++;
+          let feedPromise: Promise<void>;
+          try {
+            feedPromise = this.onFeedFrame({ index: frameIndex, buffer: item.buffer, reusable: item.reusable });
+          } catch (err) {
+            feedPromise = Promise.reject(err);
           }
+          const tracked = feedPromise
+            .then(() => {
+              this.completedCount++;
+              if (item.identity) {
+                const part = this.inFlightParts.get(item.identity.id);
+                if (part) {
+                  part.remainingFrames--;
+                  if (part.remainingFrames <= 0) {
+                    this.inFlightParts.delete(item.identity.id);
+                    this.onPartCompleted?.(part.identity);
+                  }
+                }
+              }
+            })
+            .catch((err: unknown) => {
+              this.feedError ??= err instanceof Error ? err : new Error(String(err));
+            })
+            .finally(() => {
+              this.inFlightCount = Math.max(0, this.inFlightCount - 1);
+              this.pendingPromises.delete(tracked);
+              this.inFlightWaiters.notifyAll();
+              if (!this.feedError && this.bufferedFrames.has(this.nextFrame)) {
+                this.pumpContiguous();
+              }
+            });
+          this.pendingPromises.add(tracked);
         }
-      }
-      this.nextFrame++;
+      } while (this.pumpAgain);
+    } finally {
+      this.pumping = false;
     }
   }
 
+  private async dispatchPipelined(): Promise<void> {
+    this.pumpContiguous();
+    if (this.feedError) throw this.feedError;
+    if (this.maxInFlight <= 1) {
+      await this.flush();
+      return;
+    }
+    while (!this.feedError && this.inFlightCount >= this.maxInFlight) {
+      await this.inFlightWaiters.wait();
+    }
+    if (this.feedError) throw this.feedError;
+  }
+
+  async flush(): Promise<void> {
+    while (this.pendingPromises.size > 0 || (!this.feedError && this.bufferedFrames.has(this.nextFrame))) {
+      this.pumpContiguous();
+      if (this.pendingPromises.size === 0) break;
+      await Promise.allSettled([...this.pendingPromises]);
+      if (this.feedError) throw this.feedError;
+    }
+    if (this.feedError) throw this.feedError;
+  }
+
   finish(): void {
+    if (this.feedError) throw this.feedError;
     if (this.completedCount < this.totalFrames) {
       throw createError(ErrorCode.CC4010, {
         frame: this.nextFrame,

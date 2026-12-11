@@ -145,4 +145,32 @@ export const MAINTENANCE_COMMANDS: readonly CommandSpec[] = [
     options: [],
     loadAction: async () => (await import("../commands/completion.js")).completionCommand as CommandActionFunction,
   },
+  {
+    name: "license",
+    aliases: ["licence"],
+    summary: "Display license and SPDX identifier",
+    category: "maintenance",
+    outcome: "report",
+    kind: "read",
+    network: false,
+    destructive: false,
+    hidden: false,
+    requiredProject: false,
+    contract: {
+      reads: ["package license metadata"],
+      writes: ["none"],
+    },
+    examples: ["cinecode license", "cinecode license --json"],
+    machineResult: {
+      type: "object",
+      properties: {
+        license: { type: "string" },
+        spdx: { type: "string" },
+        version: { type: "string" },
+        summary: { type: "string" },
+      },
+    },
+    options: [],
+    loadAction: async () => (await import("../commands/license.js")).licenseCommand as CommandActionFunction,
+  },
 ];

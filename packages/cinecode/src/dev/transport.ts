@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
+import { isAllowedRequestOrigin, isValidServerHostHeader, type HostValidationOptions } from "./origin-security.js";
 
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
@@ -36,10 +37,15 @@ export class WebSocketHub {
   private readonly messageHandlers: WsMessageHandler[] = [];
   private readonly closeHandlers: WsCloseHandler[] = [];
   private nextId = 1;
+  private securityPolicy: HostValidationOptions = {};
 
   readonly maxTotalConnections = 100;
   readonly maxConnectionsPerIp = 10;
   readonly maxMessagesPerSec = 120;
+
+  setSecurityPolicy(policy: HostValidationOptions): void {
+    this.securityPolicy = policy;
+  }
 
   onMessage(handler: WsMessageHandler): void {
     this.messageHandlers.push(handler);
@@ -52,29 +58,16 @@ export class WebSocketHub {
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): WsClient {
     const ip = request.socket.remoteAddress || "127.0.0.1";
     const hostHeader = request.headers.host;
-    if (typeof hostHeader === "string" && hostHeader.length > 0) {
-      const h = hostHeader.trim().toLowerCase();
-      const hostName = h.startsWith("[::1]") ? "[::1]" : (h.split(":")[0] ?? "");
-      if (hostName !== "127.0.0.1" && hostName !== "localhost" && hostName !== "[::1]" && hostName !== "::1") {
-        socket.write("HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nForbidden host");
-        socket.destroy();
-        throw new Error(`Connection rejected: forbidden host ${hostHeader}`);
-      }
-    }
     const origin = request.headers.origin;
-    if (typeof origin === "string" && origin.length > 0) {
-      let okOrigin: boolean;
-      try {
-        const parsed = new URL(origin);
-        okOrigin = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "::1" || parsed.hostname === "[::1]";
-      } catch { // Note: handled: malformed Origin header fails closed
-        okOrigin = false;
-      }
-      if (!okOrigin) {
-        socket.write("HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nForbidden origin");
-        socket.destroy();
-        throw new Error(`Connection rejected: forbidden origin ${origin}`);
-      }
+    if (origin && !isAllowedRequestOrigin(origin, hostHeader, this.securityPolicy)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nForbidden origin");
+      socket.destroy();
+      throw new Error(`Connection rejected: forbidden origin ${origin}`);
+    }
+    if (!isValidServerHostHeader(hostHeader, this.securityPolicy)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nForbidden host");
+      socket.destroy();
+      throw new Error(`Connection rejected: forbidden host ${hostHeader ?? "<missing>"}`);
     }
     const currentIpCount = this.ipCounts.get(ip) ?? 0;
 

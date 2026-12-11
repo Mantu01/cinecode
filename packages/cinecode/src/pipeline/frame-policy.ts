@@ -1,6 +1,7 @@
 import { Canvas } from "@napi-rs/canvas";
-import { frameFromPixels } from "./frame-format.js";
+import { frameFromPixels, frameToRgba64Le } from "./frame-format.js";
 import { createError, ErrorCode } from "../errors/codes.js";
+import { deserializeWorkerError, type SerializedWorkerError } from "./worker-errors.js";
 
 export type FrameErrorPolicy = "auto" | "placeholder" | "repeat-previous" | "abort";
 export type ResolvedFrameErrorPolicy = Exclude<FrameErrorPolicy, "auto">;
@@ -45,14 +46,24 @@ export const DEFAULT_MAX_CONSECUTIVE_FAILURES = 5;
 
 /** Coded error for a chunk aborted by the frame policy (never for cancellation). */
 export function frameAbortError(
-  result: { readonly error?: string; readonly failures?: readonly FrameFailure[]; readonly diagnostics?: string },
+  result: {
+    readonly error?: string;
+    readonly failures?: readonly FrameFailure[];
+    readonly diagnostics?: string;
+    readonly serializedError?: SerializedWorkerError;
+  },
   policy: ResolvedFrameErrorPolicy,
 ) {
-  return createError(ErrorCode.CC4013, {
-    policy,
-    frame: result.failures?.[0]?.frame ?? "unknown",
-    reason: `${result.error ?? "frame rendering aborted"}${result.diagnostics ? `; ${result.diagnostics.replace(/\n/g, " | ")}` : ""}`,
-  });
+  const cause = result.serializedError ? deserializeWorkerError(result.serializedError) : undefined;
+  return createError(
+    ErrorCode.CC4013,
+    {
+      policy,
+      frame: result.failures?.[0]?.frame ?? "unknown",
+      reason: `${result.error ?? "frame rendering aborted"}${result.diagnostics ? `; ${result.diagnostics.replace(/\n/g, " | ")}` : ""}`,
+    },
+    cause ? { cause } : undefined,
+  );
 }
 
 /** One read out of the canvas; straight RGBA with its own transferable buffer. */
@@ -67,6 +78,7 @@ export function placeholderBuffer(
   height: number,
   message: string,
   background?: string,
+  bitDepth: 8 | 10 = 8,
 ): Buffer {
   const canvas = new Canvas(width, height);
   const ctx = canvas.getContext("2d");
@@ -84,6 +96,9 @@ export function placeholderBuffer(
   ctx.fillStyle = "rgba(255, 220, 220, 0.7)";
   const trimmed = message.length > 96 ? `${message.slice(0, 93)}...` : message;
   ctx.fillText(trimmed, width / 2, height / 2 + fontSize * 0.8);
+  if (bitDepth === 10) {
+    return frameToRgba64Le(canvas, { dither: "off" });
+  }
   return frameToBuffer(canvas);
 }
 

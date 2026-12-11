@@ -22,6 +22,8 @@ Shard 4 of 5 for `cinecode/effects`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `OverlayBlendMode` | type | `OverlayBlendMode` |
+| `OverlayContent` | interface | `OverlayContent` |
 | `overlayEffect` | const | `EffectProcessor` |
 | `OverlayParams` | interface | `OverlayParams` |
 | `parseAnsi` | function | `(text: string, palette?: readonly string[]): readonly Ans...` |
@@ -34,7 +36,7 @@ Shard 4 of 5 for `cinecode/effects`.
 | `ProceduralTextureType` | type | `ProceduralTextureType` |
 | `putData` | function | `(input: EffectInput, data: Uint8ClampedArray): void` |
 | `putImageData` | function | `(input: EffectInput, data: ImageData): void` |
-| `readNormalizedPixels` | function | `(canvas: Canvas): Float32Array` |
+| `readNormalizedPixels` | function | `(canvas: Canvas, scratch?: Float32Array): Float32Array` |
 | `recordEffectAllocation` | function | `(kind: "canvas" \| "buffer", count?: number): void` |
 | `Rect` | interface | `Rect` |
 | `registerOverlayFrames` | function | `(source: string, frames: readonly Canvas[]): void` |
@@ -82,6 +84,4 @@ Shard 4 of 5 for `cinecode/effects`.
 | `WeaveType` | type | `WeaveType` |
 | `withFramePixels` | function | `(input: EffectInput, fn: (data: Uint8ClampedArray, width:...` |
 | `WoodKnot` | interface | `WoodKnot` |
-| `WoodTextureParams` | interface | `WoodTextureParams` |
-| `WordRevealDirection` | type | `WordRevealDirection` |
 <!-- GENERATED:END -->

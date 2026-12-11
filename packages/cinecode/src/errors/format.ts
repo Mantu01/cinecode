@@ -1,4 +1,6 @@
 import type { CinecodeError } from "./codes.js";
+import { extractCodeFrame, stripAnsi } from "./code-frame.js";
+import { cleanStackTrace } from "./user-module.js";
 
 export function formatError(error: CinecodeError, verbose = false, color = true): string {
   const parts: string[] = [];
@@ -27,6 +29,17 @@ export function formatError(error: CinecodeError, verbose = false, color = true)
     parts.push(`  ${gray}at:${reset} runtime`);
   }
 
+  const liveFrame =
+    error.location?.file && error.location.line !== undefined
+      ? extractCodeFrame(error.location.file, error.location.line, error.location.column, { color })
+      : undefined;
+  const renderedFrame = liveFrame ?? (error.codeFrame ? (color ? error.codeFrame : stripAnsi(error.codeFrame)) : undefined);
+  if (renderedFrame) {
+    for (const line of renderedFrame.split("\n")) {
+      parts.push(`  ${line}`);
+    }
+  }
+
   if (error.fixHint) {
     parts.push(`  ${yellow}hint:${reset} ${error.fixHint}`);
   }
@@ -45,8 +58,12 @@ export function formatError(error: CinecodeError, verbose = false, color = true)
     }
   }
 
-  if (verbose && error.stack) {
-    parts.push(`\n${error.stack}`);
+  if (verbose) {
+    const causeStack = error.cause instanceof Error ? cleanStackTrace(error.cause.stack) : undefined;
+    const rawStack = causeStack ?? cleanStackTrace(error.stack);
+    if (rawStack) {
+      parts.push(`\n${rawStack}`);
+    }
   }
 
   return parts.join("\n");

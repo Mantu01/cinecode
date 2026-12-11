@@ -54,7 +54,13 @@ export async function selectLanguage(options: SelectLanguageOptions = {}): Promi
       }
     };
 
+    const restoreCursor = (): void => {
+      output.write(SHOW_CURSOR);
+    };
+
     const stop = (): void => {
+      process.off("exit", restoreCursor);
+      process.off("SIGINT", onSigint);
       input.off("data", onData);
       input.setRawMode(false);
       input.pause();
@@ -118,6 +124,12 @@ export async function selectLanguage(options: SelectLanguageOptions = {}): Promi
       }
     };
 
+    const onSigint = (): void => {
+      cancel();
+    };
+
+    process.once("exit", restoreCursor);
+    process.once("SIGINT", onSigint);
     input.setRawMode(true);
     input.resume();
     input.on("data", onData);

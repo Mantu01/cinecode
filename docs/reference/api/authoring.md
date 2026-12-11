@@ -21,5 +21,5 @@ related:
 
 <!-- GENERATED:START id="shards" -->
 - [Part 1](./authoring-1.md) (56 symbols)
-- [Part 2](./authoring-2.md) (21 symbols)
+- [Part 2](./authoring-2.md) (25 symbols)
 <!-- GENERATED:END -->

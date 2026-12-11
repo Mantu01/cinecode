@@ -1,6 +1,6 @@
 import { btn, clear, el, kvRow } from "./dom.js";
 
-// Unified inspector for composition metadata, raycast hits, clips and AIR sliders
+// Unified inspector for composition metadata, outputs, raycast hits, clips, degradations, profiler & dev AIR sliders
 export function createInspectorController({ inspectorEl, onPatchAir, onSaveAir }) {
   let raycastInfo = null;
   let airDoc = null;
@@ -35,8 +35,10 @@ export function createInspectorController({ inspectorEl, onPatchAir, onSaveAir }
       sec.appendChild(kvRow("FPS / Frames", `${c.fps} fps / ${c.frames}`));
       sec.appendChild(kvRow("Duration", `${c.duration}s`));
       sec.appendChild(kvRow("Tracks", Array.isArray(meta.tracks) ? meta.tracks.length : 0));
-      sec.appendChild(kvRow("Cameras", Array.isArray(meta.cameras) ? meta.cameras.length : 0));
-      sec.appendChild(kvRow("Lights", Array.isArray(meta.lights) ? meta.lights.length : 0));
+      sec.appendChild(kvRow("Cameras / Lights", `${Array.isArray(meta.cameras) ? meta.cameras.length : 0} / ${Array.isArray(meta.lights) ? meta.lights.length : 0}`));
+      if (Array.isArray(meta.outputs) && meta.outputs.length > 0) {
+        sec.appendChild(kvRow("Outputs", meta.outputs.map((o) => o.path ? `${o.path}${o.format ? ` (${o.format})` : ""}` : o.format).join(", ")));
+      }
     }
     inspectorEl.appendChild(sec);
   }
@@ -53,8 +55,7 @@ export function createInspectorController({ inspectorEl, onPatchAir, onSaveAir }
     }
     if (raycastInfo.material) {
       const m = raycastInfo.material;
-      sec.appendChild(kvRow("Metallic", Number(m.metallicFactor ?? 0).toFixed(2)));
-      sec.appendChild(kvRow("Roughness", Number(m.roughnessFactor ?? 1).toFixed(2)));
+      sec.appendChild(kvRow("Metallic / Rough", `${Number(m.metallicFactor ?? 0).toFixed(2)} / ${Number(m.roughnessFactor ?? 1).toFixed(2)}`));
       if (Array.isArray(m.baseColorFactor)) {
         sec.appendChild(kvRow("BaseColor", m.baseColorFactor.slice(0, 3).map((v) => v.toFixed(2)).join(", ")));
       }
@@ -62,11 +63,21 @@ export function createInspectorController({ inspectorEl, onPatchAir, onSaveAir }
     inspectorEl.appendChild(sec);
   }
 
+  function appendLoupePixelSection() {
+    if (!loupePixel) return;
+    const sec = el("section", "inspector-section");
+    sec.appendChild(el("div", "pane-title", "Pixel Sampler"));
+    sec.appendChild(kvRow("XY", `${loupePixel.x}, ${loupePixel.y}`));
+    sec.appendChild(kvRow("RGBA", `${loupePixel.r}, ${loupePixel.g}, ${loupePixel.b}, ${loupePixel.a}`));
+    sec.appendChild(kvRow("Hex", loupePixel.hex));
+    inspectorEl.appendChild(sec);
+  }
+
   function appendClipsSection(state) {
     const meta = state.nodeMeta;
     if (!meta || !Array.isArray(meta.tracks)) return;
     const fps = meta.composition?.fps || 30;
-    const nowSec = state.frame / fps;
+    const nowSec = (state.frame || 0) / fps;
     const activeClips = [];
     for (const track of meta.tracks) {
       for (const clip of track.clips || []) {
@@ -80,22 +91,42 @@ export function createInspectorController({ inspectorEl, onPatchAir, onSaveAir }
       sec.appendChild(el("div", "kv-key", "None at current frame"));
     } else {
       for (const entry of activeClips.slice(0, 6)) {
-        sec.appendChild(kvRow(`${entry.track}: ${entry.clip.name}`, entry.clip.type));
-        if (Array.isArray(entry.clip.effects) && entry.clip.effects.length > 0) {
-          sec.appendChild(kvRow("Effects", entry.clip.effects.map((f) => f.name).join(", ")));
+        const c = entry.clip;
+        sec.appendChild(kvRow(`${entry.track}: ${c.name}`, c.type));
+        const geom = [];
+        if (c.x !== undefined || c.y !== undefined) geom.push(`pos(${c.x ?? 0},${c.y ?? 0})`);
+        if (c.width !== undefined || c.height !== undefined) geom.push(`size(${c.width ?? "-"}x${c.height ?? "-"})`);
+        if (c.opacity !== undefined) geom.push(`alpha=${c.opacity}`);
+        if (c.blend) geom.push(`blend=${c.blend}`);
+        if (geom.length > 0) sec.appendChild(kvRow("Props", geom.join(" ")));
+        if (c.keyframesCount) sec.appendChild(kvRow("Keyframes", `${c.keyframesCount} curve(s)`));
+        if (Array.isArray(c.effects) && c.effects.length > 0) {
+          sec.appendChild(kvRow("Effects", c.effects.map((f) => f.name).join(", ")));
         }
       }
     }
     inspectorEl.appendChild(sec);
   }
 
-  function appendLoupePixelSection() {
-    if (!loupePixel) return;
+  function appendProfilerSummary(state) {
+    const last = state.profilerHistory?.[state.profilerHistory.length - 1];
+    if (!last) return;
     const sec = el("section", "inspector-section");
-    sec.appendChild(el("div", "pane-title", "Pixel Sampler"));
-    sec.appendChild(kvRow("XY", `${loupePixel.x}, ${loupePixel.y}`));
-    sec.appendChild(kvRow("RGBA", `${loupePixel.r}, ${loupePixel.g}, ${loupePixel.b}, ${loupePixel.a}`));
-    sec.appendChild(kvRow("Hex", loupePixel.hex));
+    sec.appendChild(el("div", "pane-title", "Frame Timing"));
+    sec.appendChild(kvRow("Last Frame", `F${last.frame}: ${Number(last.totalMs || 0).toFixed(1)} ms (${last.pass})`));
+    const topClip = last.profile?.clips?.[0];
+    if (topClip) sec.appendChild(kvRow("Heaviest Clip", `${topClip.name} (${Number(topClip.ms).toFixed(1)} ms)`));
+    inspectorEl.appendChild(sec);
+  }
+
+  function appendDegradationsSection(state) {
+    const list = state.nodeMeta?.degradations || [];
+    if (!Array.isArray(list) || list.length === 0) return;
+    const sec = el("section", "inspector-section");
+    sec.appendChild(el("div", "pane-title", `Degradations (${list.length})`));
+    for (const d of list.slice(0, 4)) {
+      sec.appendChild(kvRow(d.code || "CC9001", `${d.what || "render"}: ${d.instead || d.reason || ""}`));
+    }
     inspectorEl.appendChild(sec);
   }
 
@@ -113,9 +144,7 @@ export function createInspectorController({ inspectorEl, onPatchAir, onSaveAir }
       onPatchAir([{ op: "replace", path: "/fps", value: Number(fpsInput.value) || 30 }]);
     });
     const row = el("div", "chrome-group");
-    row.appendChild(fpsInput);
-    row.appendChild(applyBtn);
-    row.appendChild(btn("Save AIR", "Persist patched AIR to sourceDir", () => onSaveAir()));
+    row.append(fpsInput, applyBtn, btn("Save AIR", "Persist patched AIR to sourceDir", () => onSaveAir()));
     sec.appendChild(row);
     inspectorEl.appendChild(sec);
   }
@@ -126,6 +155,8 @@ export function createInspectorController({ inspectorEl, onPatchAir, onSaveAir }
     appendRaycastSection();
     appendLoupePixelSection();
     appendClipsSection(state);
+    appendProfilerSummary(state);
+    appendDegradationsSection(state);
     appendAirSection(state);
   }
 

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { extname, isAbsolute, resolve } from "node:path";
+import { createError, ErrorCode } from "../../errors/index.js";
 import { isSupportedVideoExtension, probeMediaFile } from "../../media/inspector.js";
 import type { VisualClip } from "../../core/types/index.js";
 import { parseTimeArgument } from "../shared/shared.js";
@@ -36,6 +37,7 @@ interface InspectOptions {
   root?: string;
   json?: boolean;
   deep?: boolean;
+  depth?: number;
   format?: "dot" | "mermaid" | "ascii";
   artifact?: string;
   compareDigest?: string;
@@ -96,7 +98,15 @@ export async function inspectCommand(
   const totalFrames = compositionTotalFrames(composition);
 
   let targetFrame: number | null = null;
-  if (options.frame !== undefined) targetFrame = options.frame;
+  if (options.frame !== undefined && options.time !== undefined) {
+    throw createError(ErrorCode.CC0001, { reason: "error: option '--frame' cannot be used with option '--time'" });
+  }
+  if (options.frame !== undefined) {
+    if (!Number.isFinite(options.frame) || options.frame < 0) {
+      throw createError(ErrorCode.CC0001, { reason: `Frame index must be non-negative, got ${String(options.frame)}` });
+    }
+    targetFrame = options.frame;
+  }
   if (options.time) targetFrame = parseTimeArgument(options.time, fps);
 
   const references = resolution.manifest ? referenceWarnings(resolution.manifest.manifest) : [];
@@ -104,26 +114,36 @@ export async function inspectCommand(
 
   if (options.artifact) {
     const artPath = isAbsolute(options.artifact) ? options.artifact : resolve(resolution.root, options.artifact);
-    if (existsSync(artPath)) {
-      const digest = createHash("sha256").update(readFileSync(artPath)).digest("hex");
-      const matches = options.compareDigest ? digest === options.compareDigest : undefined;
-      const color = isSupportedVideoExtension(extname(artPath).slice(1))
-        ? (await probeMediaFile(artPath).catch(() => null))?.colorTags ?? null
-        : null;
-      runReport.result({ determinism: { artifact: artPath, digest, expectedDigest: options.compareDigest, matches }, color });
-      if (!options.json && !runReport.isMachine()) {
-        runReport.diagnostic(color
-          ? `Colour tags: matrix=${color.matrix ?? "—"} primaries=${color.primaries ?? "—"} transfer=${color.transfer ?? "—"} range=${color.range ?? "—"}`
-          : "Colour tags: none (not a video file or untagged)");
+    if (!existsSync(artPath)) {
+      throw createError(ErrorCode.CC2001, { path: artPath });
+    }
+    const digest = createHash("sha256").update(readFileSync(artPath)).digest("hex");
+    const matches = options.compareDigest ? digest === options.compareDigest : undefined;
+    let color = null;
+    if (isSupportedVideoExtension(extname(artPath).slice(1))) {
+      try {
+        color = (await probeMediaFile(artPath)).colorTags ?? null;
+      } catch (err) {
+        runReport.warn(
+          ErrorCode.CC2002,
+          `Unable to probe media artifact colour tags: ${err instanceof Error ? err.message : String(err)}`,
+          artPath,
+        );
       }
-      if (options.compareDigest && !matches) {
-        runReport.warn("CC1013", `Determinism check failed: expected ${options.compareDigest}, got ${digest}`);
-      }
+    }
+    runReport.result({ determinism: { artifact: artPath, digest, expectedDigest: options.compareDigest, matches }, color });
+    if (!options.json && !runReport.isMachine()) {
+      runReport.diagnostic(color
+        ? `Colour tags: matrix=${color.matrix ?? "—"} primaries=${color.primaries ?? "—"} transfer=${color.transfer ?? "—"} range=${color.range ?? "—"}`
+        : "Colour tags: none (not a video file or untagged)");
+    }
+    if (options.compareDigest && !matches) {
+      runReport.warn("CC1013", `Determinism check failed: expected ${options.compareDigest}, got ${digest}`);
     }
   }
 
   if (options.deep) {
-    const graphStr = generateDeepGraph(composition, options.format || "ascii");
+    const graphStr = generateDeepGraph(composition, options.format || "ascii", options.depth);
     if (options.json || runReport.isMachine()) {
       runReport.result({
         composition: composition.name,

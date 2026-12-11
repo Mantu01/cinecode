@@ -83,17 +83,19 @@ export function toPosixRelative(from: string, to: string): string {
   return relative(from, to).replace(/\\/g, "/");
 }
 
-/** Checks whether `child` is located inside `parent`, handling case-insensitivity on Windows. */
+const CASE_INSENSITIVE_OS = process.platform === "win32" || process.platform === "darwin";
+
+/** Checks whether `child` is located inside `parent`, handling case-insensitivity on Windows and macOS. */
 export function isPathInside(parent: string, child: string): boolean {
   const p = resolve(parent);
   const c = resolve(child);
-  const pNorm = process.platform === "win32" ? p.toLowerCase() : p;
-  const cNorm = process.platform === "win32" ? c.toLowerCase() : c;
+  const pNorm = CASE_INSENSITIVE_OS ? p.toLowerCase() : p;
+  const cNorm = CASE_INSENSITIVE_OS ? c.toLowerCase() : c;
   const rel = relative(pNorm, cNorm);
   return !rel.startsWith("..") && !isAbsolute(rel);
 }
 
-/** Canonical path identity for caching and indexing (resolved, lowercase on Windows, with optional mtime/size). */
+/** Canonical path identity for caching and indexing (resolved, lowercase on Windows/macOS, with optional mtime/size). */
 export function canonicalPathIdentity(
   filePath: string,
   statInfo?: { readonly mtimeMs?: number; readonly size?: number },
@@ -105,7 +107,7 @@ export function canonicalPathIdentity(
   } catch {
     // Note: fallback to lexical path if file does not exist yet
   }
-  if (process.platform === "win32") {
+  if (CASE_INSENSITIVE_OS) {
     resolved = resolved.toLowerCase();
   }
   const posix = resolved.replace(/\\/g, "/");

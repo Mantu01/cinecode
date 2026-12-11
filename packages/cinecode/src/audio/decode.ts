@@ -82,25 +82,26 @@ export async function decodeAudioFile(
   filePath: string,
   options: AudioDecodeOptions,
 ): Promise<DecodedAudio> {
-  const cacheKey = `audio-${filePath}-${options.targetSampleRate}-${options.targetChannels}`;
   const cache = options.cache;
-  const cached = cache ? await cache.getMetadata(cacheKey) : null;
-  if (cached && cached.duration > 0 && cache) {
-    const cachedBuffer = await cache.getFrame(cacheKey, 0);
-    if (cachedBuffer) {
-      const float32 = new Float32Array(cachedBuffer.buffer);
-      return {
-        buffer: {
-          sampleRate: options.targetSampleRate,
-          channels: options.targetChannels,
-          length: float32.length / options.targetChannels,
-          data: float32,
-        },
-        duration: cached.duration,
-        originalSampleRate: cached.sampleRate ?? options.targetSampleRate,
-        originalChannels: cached.channels ?? options.targetChannels,
-      };
-    }
+  const cachedAudio = cache
+    ? await cache.getAudioBuffer(filePath, options.targetSampleRate, options.targetChannels)
+    : null;
+  if (cachedAudio) {
+    const rawBuf = cachedAudio.buffer.byteOffset % 4 === 0
+      ? cachedAudio.buffer
+      : Buffer.from(cachedAudio.buffer);
+    const float32 = new Float32Array(rawBuf.buffer, rawBuf.byteOffset, rawBuf.byteLength / 4);
+    return {
+      buffer: {
+        sampleRate: options.targetSampleRate,
+        channels: options.targetChannels,
+        length: float32.length / options.targetChannels,
+        data: float32,
+      },
+      duration: cachedAudio.duration,
+      originalSampleRate: cachedAudio.originalSampleRate,
+      originalChannels: cachedAudio.originalChannels,
+    };
   }
 
   const info = await getAudioInfo(filePath);
@@ -154,17 +155,15 @@ export async function decodeAudioFile(
         originalChannels: info.channels,
       };
 
+      const rawAudioBytes = Buffer.from(float32.buffer, float32.byteOffset, float32.byteLength);
       await cache
-        ?.setMetadata(cacheKey, {
+        ?.setAudioBuffer(filePath, options.targetSampleRate, options.targetChannels, {
+          buffer: rawAudioBytes,
           duration: decoded.duration,
-          width: 0,
-          height: 0,
-          fps: 0,
-          hasAudio: true,
-          sampleRate: options.targetSampleRate,
+          originalSampleRate: info.sampleRate,
+          originalChannels: info.channels,
         })
         .catch(() => {});
-      await cache?.setFrame(cacheKey, 0, Buffer.from(float32.buffer)).catch(() => {});
 
       resolve(decoded);
     });

@@ -87,7 +87,7 @@ export async function renderSplitScreen(
   const targetCanvas = (context.session ?? getFallbackSession()).getRenderTarget(composition.width, composition.height);
   const targetCtx = createContext(targetCanvas);
   clearCanvas(targetCtx, composition.width, composition.height, context.flatten ? context.background : undefined);
-  await applySkybox(targetCtx, composition);
+  await applySkybox(targetCtx, composition, context.session);
   const [bufA] = (context.session ?? getFallbackSession()).getDrawBuffers(composition.width, composition.height);
 
   for (let regionIndex = 0; regionIndex < regions.length; regionIndex++) {

@@ -21,6 +21,6 @@ related:
 
 <!-- GENERATED:START id="shards" -->
 - [Part 1](./renderer-1.md) (66 symbols)
-- [Part 2](./renderer-2.md) (61 symbols)
-- [Part 3](./renderer-3.md) (24 symbols)
+- [Part 2](./renderer-2.md) (62 symbols)
+- [Part 3](./renderer-3.md) (34 symbols)
 <!-- GENERATED:END -->

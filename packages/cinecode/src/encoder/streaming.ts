@@ -7,6 +7,8 @@ import type { RenderFormat } from "../core/types/config.js";
 import type { VideoEncoding } from "../core/quality.js";
 import { frameInputPixFmt, outputPlanFor } from "../core/output-plan.js";
 import { buildVideoEncoderArgs, type EncoderOptions, type EncoderResult } from "./index.js";
+import { extractFfmpegErrorTail } from "./video-args.js";
+import { resolveVaapiDevice } from "./vaapi-device.js";
 import { createError, ErrorCode } from "../errors/index.js";
 
 export interface FrameRingBufferOptions {
@@ -93,6 +95,7 @@ export interface StreamingEncoderOptions {
   readonly highWaterMark?: number;
   readonly fragmented?: boolean;
   readonly bitrateKbps?: number;
+  readonly threads?: number;
 }
 
 export class StreamingEncoder {
@@ -154,15 +157,21 @@ export class StreamingEncoder {
       overwrite: this.options.overwrite ?? true,
       fragmented: this.options.fragmented !== false,
       bitrateKbps: this.options.bitrateKbps,
+      bitDepth: this.options.bitDepth,
+      threads: this.options.threads,
     };
+    const vaapiInput = this.options.encoding.backend === "vaapi" ? ["-vaapi_device", resolveVaapiDevice()] : [];
+    const vaapiFilter = this.options.encoding.backend === "vaapi" ? ["-vf", "format=nv12,hwupload"] : [];
     return [
       "-v", "error",
       "-y",
+      ...vaapiInput,
       "-f", "rawvideo",
       "-pix_fmt", this.options.bitDepth === 10 ? "rgba64le" : frameInputPixFmt(alpha),
       "-s", `${this.options.width}x${this.options.height}`,
       "-r", String(this.options.fps),
       "-i", "-",
+      ...vaapiFilter,
       ...buildVideoEncoderArgs(encoderOptions),
     ];
   }
@@ -187,20 +196,28 @@ export class StreamingEncoder {
       this.stderr += chunk.toString();
     });
     child.on("error", (error) => {
-      this.fail(new Error(`Failed to spawn ffmpeg: ${error.message}`));
+      this.fail(
+        createError(
+          ErrorCode.CC2203,
+          { reason: `Failed to spawn ffmpeg: ${error.message}` },
+          { location: { file: this.options.outputPath }, cause: error },
+        ),
+      );
     });
     child.on("close", (code) => {
       this.closed = true;
       if (code !== 0) {
-        const error = `[CC2203] Streaming encode failed: ${this.stderr.trim() || this.stdinError || `exit code ${code}`}`;
+        const reason = extractFfmpegErrorTail(this.stderr, this.stdinError || `exit code ${code}`);
+        const coded = createError(ErrorCode.CC2203, { reason }, { location: { file: this.options.outputPath } });
         this.resolveCompletion({
           success: false,
           outputPath: this.options.outputPath,
           duration: this.frameCount / this.options.fps,
           fileSize: 0,
-          error,
+          error: coded.message,
+          errorObject: coded,
         });
-        this.fail(new Error(error));
+        this.fail(coded);
         return;
       }
       this.resolveCompletion({
@@ -235,7 +252,8 @@ export class StreamingEncoder {
   async writeFrame(buffer: Buffer): Promise<void> {
     if (this.failure) throw this.failure;
     if (this.closed || !this.stdin) throw createError(ErrorCode.CC2204, { reason: "Streaming encoder is not accepting frames" });
-    const expected = this.options.width * this.options.height * 4;
+    const bytesPerPixel = this.options.bitDepth === 10 ? 8 : 4;
+    const expected = this.options.width * this.options.height * bytesPerPixel;
     if (buffer.length !== expected) {
       throw createError(ErrorCode.CC2205, { expected, actual: buffer.length });
     }
@@ -273,17 +291,48 @@ export class StreamingEncoder {
   }
 
   async cancel(): Promise<void> {
-    if (this.process && !this.process.killed) {
-      this.process.kill("SIGINT");
-      await new Promise<void>((resolve) => {
-        this.process!.once("close", () => resolve());
-        setTimeout(resolve, 1000);
+    if (this.stdin && !this.closed) {
+      try {
+        this.stdin.end();
+      } catch {
+        // Note: ignore closed pipe errors during cancellation
+      }
+    }
+    if (this.process && !this.process.killed && this.process.exitCode === null) {
+      const proc = this.process;
+      const firstSignal: NodeJS.Signals = process.platform === "win32" ? "SIGTERM" : "SIGINT";
+      try {
+        proc.kill(firstSignal);
+      } catch {
+        // Note: process may have exited concurrently
+      }
+      const exited = await new Promise<boolean>((resolve) => {
+        let settled = false;
+        const done = (ok: boolean): void => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(ok);
+        };
+        proc.once("close", () => done(true));
+        const timer = setTimeout(() => done(false), 350);
       });
+      if (!exited && proc.exitCode === null) {
+        try {
+          proc.kill("SIGKILL");
+        } catch {
+          // Note: process may already be terminated
+        }
+        await new Promise<void>((resolve) => {
+          proc.once("close", () => resolve());
+          setTimeout(resolve, 500);
+        });
+      }
     }
     this.closed = true;
-    this.failure ??= new Error("Streaming encode cancelled");
+    this.failure ??= createError(ErrorCode.CC4003, { details: "Streaming encode cancelled" });
     this.flushWaiters();
-    await rm(this.options.outputPath, { force: true });
+    await rm(this.options.outputPath, { force: true, maxRetries: 4, retryDelay: 50 }).catch(() => undefined);
   }
 }
 
@@ -303,6 +352,6 @@ export function createFrameStream(encoder: StreamingEncoder): Transform {
   });
 }
 
-export function streamingFrameBuffer(width: number, height: number, capacity = 16): FrameRingBuffer {
-  return new FrameRingBuffer({ frameBytes: width * height * 4, capacity });
+export function streamingFrameBuffer(width: number, height: number, capacity = 16, bitDepth: 8 | 10 = 8): FrameRingBuffer {
+  return new FrameRingBuffer({ frameBytes: width * height * (bitDepth === 10 ? 8 : 4), capacity });
 }

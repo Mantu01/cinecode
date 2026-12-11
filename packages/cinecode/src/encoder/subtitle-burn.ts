@@ -1,6 +1,13 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
 import type { Composition, SubtitleClip } from "../core/types/index.js";
-import { getSubtitleEntries, type SubtitleEntry } from "../subtitles/index.js";
+import { createConversion, timeInputToFrames } from "../core/time/convert.js";
+import { framesToSeconds } from "../core/time/timebase.js";
+import {
+  getSubtitleEntries,
+  resolveClipSubtitleData,
+  resolveSubtitleFilePath,
+  type SubtitleEntry,
+} from "../subtitles/index.js";
 
 export interface ActiveSubtitle extends SubtitleEntry {
   readonly clipIndex: number;
@@ -34,8 +41,8 @@ export async function preloadSubtitlesForRender(composition: Composition): Promi
   for (const track of composition.rootTimeline.tracks) {
     if (track.kind !== "subtitle") continue;
     for (const clip of track.clips) {
-      const subtitle = clip as SubtitleClip;
-      if (typeof subtitle.src === "string" && subtitle.src.length > 0) files.add(subtitle.src);
+      const filePath = resolveSubtitleFilePath(clip as SubtitleClip);
+      if (filePath !== undefined) files.add(filePath);
     }
   }
   await Promise.all([...files].map((file) => getSubtitleEntries(file).catch(() => [])));
@@ -46,15 +53,29 @@ export async function getActiveSubtitles(
   timeSeconds: number,
 ): Promise<ActiveSubtitle[]> {
   const active: ActiveSubtitle[] = [];
+  const conversion = createConversion(composition.fps);
   let clipIndex = 0;
   for (const track of composition.rootTimeline.tracks) {
     if (track.kind !== "subtitle") continue;
     for (const clip of track.clips) {
       const subtitle = clip as SubtitleClip;
       clipIndex += 1;
-      const entries = await getSubtitleEntries(subtitle.src).catch(() => []);
+      const isFile = resolveSubtitleFilePath(subtitle) !== undefined;
+      const spanStart = subtitle.start !== undefined
+        ? framesToSeconds(timeInputToFrames(subtitle.start, conversion), conversion)
+        : 0;
+      const hasExplicitEnd = subtitle.end !== undefined || subtitle.duration !== undefined;
+      const spanEnd = subtitle.end !== undefined
+        ? framesToSeconds(timeInputToFrames(subtitle.end, conversion), conversion)
+        : subtitle.duration !== undefined
+          ? spanStart + framesToSeconds(timeInputToFrames(subtitle.duration, conversion), conversion)
+          : Number.POSITIVE_INFINITY;
+      if (!isFile && (timeSeconds < spanStart || timeSeconds >= spanEnd)) continue;
+      const evalTime = isFile ? timeSeconds : timeSeconds - spanStart;
+      const inlineDuration = hasExplicitEnd ? Math.max(1e-3, spanEnd - spanStart) : Number.POSITIVE_INFINITY;
+      const { entries } = await resolveClipSubtitleData(subtitle, inlineDuration).catch(() => ({ entries: [] as SubtitleEntry[] }));
       for (const entry of entries) {
-        if (timeSeconds < entry.startTime || timeSeconds >= entry.endTime) continue;
+        if (evalTime < entry.startTime || evalTime >= entry.endTime) continue;
         active.push({
           ...entry,
           clipIndex,

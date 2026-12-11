@@ -97,6 +97,35 @@ function flattenSequence(seq: AirContainerNode, fps: number, pointer: string): A
   return out;
 }
 
+function resolveContainerTransitions(
+  node: AirNode,
+  fps: number,
+  pointer: string,
+  depth = 0,
+): AirNode[] {
+  if (depth > 32) {
+    throw createError(ErrorCode.CC1305, { pointer, reason: "container nesting exceeds maximum depth of 32" });
+  }
+  if (node.type === "transition") return [node];
+  if (!("children" in node)) {
+    validateClipTransitions(node, fps, pointer);
+    return [node];
+  }
+  if (node.type === "sequence") {
+    const flattened = flattenSequence(node, fps, pointer);
+    return flattened.flatMap((child, idx) =>
+      child.type !== "transition" && "children" in child
+        ? resolveContainerTransitions(child, fps, `${pointer}/children/${idx}`, depth + 1)
+        : [child],
+    );
+  }
+  validateClipTransitions(node, fps, pointer);
+  const children = node.children.flatMap((c, idx) =>
+    resolveContainerTransitions(c, fps, `${pointer}/children/${idx}`, depth + 1),
+  ) as typeof node.children;
+  return [{ ...node, children }];
+}
+
 /**
  * Resolves sequence transition nodes into overlapping track-level clips with frame-exact
  * transitionIn markers so the renderer's underlying compositor blends adjacent clips.
@@ -110,15 +139,7 @@ export function resolveTransitionsPass(air: AirDocument): AirDocument {
       if (node.type === "transition") {
         throw createError(ErrorCode.CC1305, { pointer: ptr, reason: "transition node is only valid inside a sequence" });
       }
-      if ("children" in node && node.type === "sequence") {
-        clips.push(...flattenSequence(node, air.fps, ptr));
-      } else {
-        validateClipTransitions(node, air.fps, ptr);
-        if ("children" in node) {
-          node.children.forEach((c, idx) => validateClipTransitions(c, air.fps, `${ptr}/children/${idx}`));
-        }
-        clips.push(node);
-      }
+      clips.push(...resolveContainerTransitions(node, air.fps, ptr));
     }
     return { ...tr, clips };
   });

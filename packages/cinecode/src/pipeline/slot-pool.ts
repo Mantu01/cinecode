@@ -43,8 +43,10 @@ export class SharedSlotPool {
       buffers.push(this.pool.acquire());
     }
     this.slots = buffers;
-    this.headerSab = this.shared ? new SharedArrayBuffer(this.slotCount * 4) : null;
-    this.states = this.headerSab ? new Int32Array(this.headerSab) : new Int32Array(this.slotCount);
+    // Note: trailing Int32 words store [releaseEpoch, disposedFlag] for lock-free Atomics.waitAsync wakeups
+    const headerWords = this.slotCount + 2;
+    this.headerSab = this.shared ? new SharedArrayBuffer(headerWords * 4) : null;
+    this.states = this.headerSab ? new Int32Array(this.headerSab) : new Int32Array(headerWords);
   }
 
   private constructorFromDescriptor(desc: SlotPoolDescriptor): void {
@@ -117,12 +119,18 @@ export class SharedSlotPool {
     if (slotIndex < 0 || slotIndex >= this.slotCount) return;
     if (this.shared) {
       Atomics.store(this.states, slotIndex, SLOT_FREE);
-      Atomics.notify(this.states, slotIndex);
+      Atomics.notify(this.states, slotIndex, 1);
+      Atomics.add(this.states, this.slotCount, 1);
+      Atomics.notify(this.states, this.slotCount);
     } else {
       this.states[slotIndex] = SLOT_FREE;
     }
     const waiter = this.releaseWaiters.shift();
     if (waiter) waiter();
+  }
+
+  freeCount(): number {
+    return this.slotCount - this.inUseCount();
   }
 
   releaseAll(): void {
@@ -145,6 +153,11 @@ export class SharedSlotPool {
   }
 
   dispose(): void {
+    if (this.shared) {
+      Atomics.store(this.states, this.slotCount + 1, 1);
+      Atomics.add(this.states, this.slotCount, 1);
+      Atomics.notify(this.states, this.slotCount);
+    }
     if (this.pool) {
       for (const buf of this.slots) this.pool.release(buf);
       this.pool.dispose();
@@ -161,12 +174,50 @@ export class WorkerSlotView {
   readonly frameBytes: number;
   private readonly states: Int32Array;
   private readonly slots: readonly Buffer[];
+  private readonly notifyIndex: number;
+  private readonly disposedIndex: number;
+  private readonly portWaiters: Array<() => void> = [];
+  private portCleanup: (() => void) | null = null;
 
   constructor(desc: SlotPoolDescriptor) {
     this.slotCount = desc.slotCount;
     this.frameBytes = desc.frameBytes;
     this.states = new Int32Array(desc.header);
     this.slots = desc.buffers.map((sab) => Buffer.from(sab, 0, desc.frameBytes));
+    this.notifyIndex = desc.slotCount;
+    this.disposedIndex = desc.slotCount + 1;
+  }
+
+  attachPort(port: {
+    on(event: "message", listener: (msg: unknown) => void): unknown;
+    off?(event: "message", listener: (msg: unknown) => void): unknown;
+  }): void {
+    this.portCleanup?.();
+    const onMessage = (msg: unknown): void => {
+      if (typeof msg === "object" && msg !== null && (msg as { type?: string }).type === "slot-freed") {
+        this.notifyFreed();
+      }
+    };
+    port.on("message", onMessage);
+    this.portCleanup = () => {
+      port.off?.("message", onMessage);
+    };
+  }
+
+  notifyFreed(): void {
+    while (this.portWaiters.length > 0) {
+      this.portWaiters.shift()?.();
+    }
+  }
+
+  dispose(): void {
+    this.portCleanup?.();
+    this.portCleanup = null;
+    this.notifyFreed();
+  }
+
+  private isDisposed(): boolean {
+    return this.states.length > this.disposedIndex && Atomics.load(this.states, this.disposedIndex) === 1;
   }
 
   tryAcquireFree(): number {
@@ -179,11 +230,52 @@ export class WorkerSlotView {
   }
 
   async acquireFree(isCancelled?: () => boolean): Promise<number> {
-    while (!isCancelled?.()) {
+    const waitAsyncFn = (Atomics as {
+      waitAsync?: (
+        typedArray: Int32Array,
+        index: number,
+        value: number,
+        timeout?: number,
+      ) => { readonly async: boolean; readonly value: Promise<"ok" | "not-equal" | "timed-out"> | "not-equal" | "timed-out" };
+    }).waitAsync;
+
+    while (!isCancelled?.() && !this.isDisposed()) {
+      const epoch = this.states.length > this.notifyIndex ? Atomics.load(this.states, this.notifyIndex) : 0;
       const idx = this.tryAcquireFree();
       if (idx >= 0) return idx;
-      // Note: yield to event loop while waiting for main thread to release a slot
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (isCancelled?.() || this.isDisposed()) return -1;
+
+      if (typeof waitAsyncFn === "function" && this.states.length > this.notifyIndex) {
+        const waitResult = waitAsyncFn(this.states, this.notifyIndex, epoch, isCancelled ? 100 : undefined);
+        if (waitResult.async) {
+          let portCb: (() => void) | null = null;
+          const portSignal = new Promise<void>((resolve) => {
+            portCb = resolve;
+            this.portWaiters.push(resolve);
+          });
+          try {
+            await Promise.race([waitResult.value, portSignal]);
+          } finally {
+            if (portCb) {
+              const pos = this.portWaiters.indexOf(portCb);
+              if (pos >= 0) this.portWaiters.splice(pos, 1);
+            }
+          }
+        }
+      } else {
+        await new Promise<void>((resolve) => {
+          const onSignal = (): void => {
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(() => {
+            const pos = this.portWaiters.indexOf(onSignal);
+            if (pos >= 0) this.portWaiters.splice(pos, 1);
+            resolve();
+          }, 50);
+          this.portWaiters.push(onSignal);
+        });
+      }
     }
     return -1;
   }

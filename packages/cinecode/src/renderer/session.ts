@@ -15,7 +15,7 @@ import type { Model3dRenderer } from "../model-3d/renderer.js";
 import type { CompositionIndex } from "./engine-types.js";
 import type { Rect } from "./layout/engine.js";
 import { getProcessCacheRegistry, releaseSessionCaches } from "./cache-registry.js";
-import { clearMultiCameraCache } from "./multi-camera.js";
+import { createHotBufferPool, type HotBufferPool } from "./hot-buffers.js";
 import type { StaticLayerEntry } from "./static-cache.js";
 
 export function canvasBytes(canvas: Canvas): number {
@@ -42,6 +42,7 @@ export interface RenderSession {
 
   readonly imageCache: ByteBoundedCache<string, Canvas>;
   readonly rgbaBufferCache: ByteBoundedCache<string, Uint8ClampedArray>;
+  readonly hotBuffers: HotBufferPool;
   readonly videoFrameCache: ByteBoundedCache<string, ExtractedFrame>;
   readonly videoFrameOrigin: Map<string, string>;
   readonly drawBufferCache: ByteBoundedCache<string, [Canvas, Canvas]>;
@@ -61,6 +62,7 @@ export interface RenderSession {
   readonly tempCanvasPool: Canvas[];
   readonly imageDataPool: Map<string, ImageData>;
   readonly indexCache: WeakMap<object, CompositionIndex>;
+  readonly assetDigests: Map<string, string>;
 
   mediaCache: MediaCache | null;
   disableLocalVideoDecode: boolean;
@@ -96,17 +98,25 @@ export function resetLiveSessionCount(): void {
 
 let sessionCounter = 0;
 
-export function createRenderSession(id?: string): RenderSession {
-  const isJob = id !== "fallback";
+export interface CreateRenderSessionOptions {
+  readonly id?: string;
+  readonly mediaCache?: MediaCache | null;
+  readonly disableLocalVideoDecode?: boolean;
+  readonly assetDigests?: ReadonlyMap<string, string>;
+}
+
+export function createRenderSession(idOrOptions?: string | CreateRenderSessionOptions): RenderSession {
+  const opts = typeof idOrOptions === "string" ? { id: idOrOptions } : (idOrOptions ?? {});
+  const isJob = opts.id !== "fallback";
   if (isJob) liveSessionCount++;
-  const sessionId = id ?? `session-${++sessionCounter}`;
+  const sessionId = opts.id ?? `session-${++sessionCounter}`;
 
   const registry = getProcessCacheRegistry();
   const globalService = registry.getService();
   const totalMax = globalService.maxBytes;
 
   const imageLimit = Math.max(16 * 1024 * 1024, Math.floor(totalMax * 0.20));
-  const videoLimit = Math.max(32 * 1024 * 1024, Math.floor(totalMax * 0.35));
+  const videoLimit = Math.max(32 * 1024 * 1024, Math.floor(totalMax * 0.30));
   const rgbaLimit = Math.max(8 * 1024 * 1024, Math.floor(totalMax * 0.10));
   const canvasLimit = Math.max(32 * 1024 * 1024, Math.floor(totalMax * 0.25));
 
@@ -130,8 +140,10 @@ export function createRenderSession(id?: string): RenderSession {
   const matteCanvasPool = new Map<string, Canvas>();
   const tempCanvasPool: Canvas[] = [];
   const boundedLayerPool = createCanvasPool(8);
+  const hotBuffers = createHotBufferPool();
   const imageDataPool = new Map<string, ImageData>();
   const indexCache = new WeakMap<object, CompositionIndex>();
+  const assetDigests = new Map<string, string>(opts.assetDigests);
 
   const allCaches = [
     imageCache,
@@ -159,6 +171,7 @@ export function createRenderSession(id?: string): RenderSession {
 
     imageCache,
     rgbaBufferCache,
+    hotBuffers,
     videoFrameCache,
     videoFrameOrigin,
     drawBufferCache,
@@ -178,9 +191,10 @@ export function createRenderSession(id?: string): RenderSession {
     tempCanvasPool,
     imageDataPool,
     indexCache,
+    assetDigests,
 
-    mediaCache: null,
-    disableLocalVideoDecode: false,
+    mediaCache: opts.mediaCache ?? null,
+    disableLocalVideoDecode: opts.disableLocalVideoDecode ?? false,
 
     getRenderTarget(width, height) {
       const key = `${width}x${height}`;
@@ -316,6 +330,7 @@ export function createRenderSession(id?: string): RenderSession {
       if (isJob) liveSessionCount = Math.max(0, liveSessionCount - 1);
       this.lastFrameSurface = null;
       this.lastFrameSignature = null;
+      hotBuffers.dispose();
       for (const c of allCaches) {
         c.clear();
         unregisterByteCache(c);
@@ -335,7 +350,7 @@ export function createRenderSession(id?: string): RenderSession {
       tempCanvasPool.length = 0;
       boundedLayerPool.clear();
       imageDataPool.clear();
-      clearMultiCameraCache();
+      assetDigests.clear();
       releaseSessionCaches(sessionId);
       this.mediaCache = null;
     },

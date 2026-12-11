@@ -22,6 +22,8 @@ Shard 5 of 6 for `cinecode/audio`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `MUX_AUDIO_CODECS` | const | `Readonly<Record<"flac" \| "aac" \| "ac3" \| "eac3" \| "opus" ...` |
+| `MuxAudioFormat` | interface | `MuxAudioFormat` |
 | `MuxAudioPlan` | interface | `MuxAudioPlan` |
 | `muxAudioVideo` | function | `(options: MuxerOptions): Promise<MuxResult>` |
 | `muxAudioVideoWithFfmpeg` | function | `(videoPath: string, audioBuffer: AudioBuffer, outputPath:...` |
@@ -76,6 +78,4 @@ Shard 5 of 6 for `cinecode/audio`.
 | `separateStems` | function | `(audioPath: string, options?: StemOptions): Promise<StemR...` |
 | `setVisualizerMediaCache` | function | `(cache: MediaCache): void` |
 | `sidechainCompress` | function | `(input: Float32Array, sidechainEnvelope: Float32Array, pa...` |
-| `SidechainCompressParams` | interface | `SidechainCompressParams` |
-| `SidechainConfig` | interface | `SidechainConfig` |
 <!-- GENERATED:END -->

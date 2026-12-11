@@ -26,6 +26,7 @@ Import from `cinecode/subtitles` (20 exported symbol(s)).
 | `clearSubtitleCache` | function | `(): void` |
 | `computeSubtitleDisplay` | function | `(entry: SubtitleEntry, currentTime: number, charReveal?: ...` |
 | `detectSubtitleFormat` | function | `(filePath: string): SubtitleFormat` |
+| `getSubtitleData` | function | `(filePath: string): Promise<SubtitleCacheData>` |
 | `getSubtitleEntries` | function | `(filePath: string): Promise<SubtitleEntry[]>` |
 | `isSubtitleCached` | function | `(filePath: string): boolean` |
 | `loadSubtitles` | function | `(filePath: string): Promise<SubtitleEntry[]>` |
@@ -36,6 +37,9 @@ Import from `cinecode/subtitles` (20 exported symbol(s)).
 | `parseVttCueStyles` | function | `(raw: string): SubtitleCueStyle \| undefined` |
 | `renderSubtitle` | function | `(ctx: SKRSContext2D, entry: SubtitleEntry, bounds: { read...` |
 | `renderSubtitles` | function | `(ctx: SKRSContext2D, clips: readonly SubtitleClip[], time...` |
+| `resolveClipSubtitleData` | function | `(clip: Pick<SubtitleClip, "src" \| "text">, inlineDuration...` |
+| `resolveSubtitleFilePath` | function | `(clip: Pick<SubtitleClip, "src" \| "text">): string \| unde...` |
+| `SubtitleCacheData` | interface | `SubtitleCacheData` |
 | `SubtitleCueStyle` | interface | `SubtitleCueStyle` |
 | `SubtitleDisplayState` | interface | `SubtitleDisplayState` |
 | `SubtitleEntry` | interface | `SubtitleEntry` |

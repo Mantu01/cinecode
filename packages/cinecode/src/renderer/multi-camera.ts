@@ -8,6 +8,7 @@ import {
 } from "../core/clips/multi-camera.js";
 
 import { evictOldestWithDispose } from "./pool.js";
+import type { RenderSession } from "./session.js";
 
 export interface MultiCameraRenderOptions {
   readonly frame: number;
@@ -15,6 +16,7 @@ export interface MultiCameraRenderOptions {
   readonly width: number;
   readonly height: number;
   readonly environment?: CubeTexture;
+  readonly session?: RenderSession;
 }
 
 export interface MultiCameraPreviewOptions extends MultiCameraRenderOptions {
@@ -28,10 +30,11 @@ export interface MultiCameraPreviewOptions extends MultiCameraRenderOptions {
 }
 
 const MULTI_CAMERA_MODEL_CACHE_MAX = 8;
-const modelCache = new Map<string, import("../model-3d/renderer.js").Model3dRenderer>();
+const legacyModelCache = new Map<string, import("../model-3d/renderer.js").Model3dRenderer>();
 
-export function clearMultiCameraCache(): void {
-  for (const renderer of modelCache.values()) {
+export function clearMultiCameraCache(session?: RenderSession): void {
+  const target = session ? session.model3dRendererCache : legacyModelCache;
+  for (const renderer of target.values()) {
     try {
       renderer.dispose();
     // Note: handled: best-effort operation; failure is non-fatal
@@ -39,17 +42,23 @@ export function clearMultiCameraCache(): void {
       // Note: best-effort disposal
     }
   }
-  modelCache.clear();
+  target.clear();
 }
 
-async function getRenderer(src: string): Promise<import("../model-3d/renderer.js").Model3dRenderer> {
-  const cached = modelCache.get(src);
-  if (cached) return cached;
-  evictOldestWithDispose(modelCache, MULTI_CAMERA_MODEL_CACHE_MAX);
+async function getRenderer(src: string, session?: RenderSession): Promise<import("../model-3d/renderer.js").Model3dRenderer> {
+  const cache = session ? session.model3dRendererCache : legacyModelCache;
+  const key = session ? `multicamera:${src}` : src;
+  const cached = cache.get(key);
+  if (cached) {
+    cache.delete(key);
+    cache.set(key, cached);
+    return cached;
+  }
+  evictOldestWithDispose(cache, MULTI_CAMERA_MODEL_CACHE_MAX);
   const { Model3dRenderer } = await import("../model-3d/renderer.js");
   const renderer = new Model3dRenderer();
   await renderer.loadModel(src);
-  modelCache.set(src, renderer);
+  cache.set(key, renderer);
   return renderer;
 }
 
@@ -58,7 +67,7 @@ export async function renderMultiCameraView(
   view: CameraViewState,
   options: MultiCameraRenderOptions,
 ): Promise<Canvas> {
-  const renderer = await getRenderer(clip.src);
+  const renderer = await getRenderer(clip.src, options.session);
   return renderer.renderFrame(options.frame, options.fps, {
     src: clip.src,
     width: options.width,
@@ -216,6 +225,7 @@ async function renderTile(
       width,
       height,
       environment: options.environment,
+      session: options.session,
     },
   );
 }

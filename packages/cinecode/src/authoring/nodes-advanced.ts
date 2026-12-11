@@ -1,4 +1,6 @@
 import type { CanvasDrawContext } from "../core/types/index.js";
+import type { ComponentDef } from "../core/define/definitions.js";
+import { resolveComponentDef } from "../core/define/component-expand.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { assertKnownKeys, resolveMediaSrc, wrapNode } from "./chain.js";
 import { COMMON_KEYS } from "./nodes-containers.js";
@@ -164,4 +166,67 @@ export function sound(ref: string, options: Record<string, unknown> = {}): Chain
 export function tts(content: string, options: Record<string, unknown> = {}): ChainableNode {
   assertKnownKeys(options, TTS_KEYS, "tts");
   return wrapNode({ type: "tts", text: content, ...options } as never);
+}
+
+/** Declarative reusable component clip backed by `defineComponent`. */
+export function component<P = Record<string, unknown>>(
+  refOrDef: string | ComponentDef<P>,
+  props?: P,
+  options: Record<string, unknown> = {},
+): ChainableNode {
+  assertKnownKeys(options, COMMON_KEYS, "component");
+  const resolvedProps = (props ?? {}) as Record<string, unknown>;
+  if (typeof refOrDef === "object" && refOrDef !== null && refOrDef.kind === "component") {
+    const timeline = refOrDef.build(resolvedProps as P);
+    return wrapNode({ type: "component", ref: refOrDef.name, props: resolvedProps, timeline, ...options } as never);
+  }
+  const ref = String(refOrDef);
+  const def = resolveComponentDef(ref);
+  const timeline = def?.build(resolvedProps);
+  return wrapNode({ type: "component", ref, props: resolvedProps, ...(timeline ? { timeline } : {}), ...options } as never);
+}
+
+/** Declarative kinetic / animated typography node powered by built-in typography effects. */
+export function typography(
+  content: string,
+  options: { readonly preset?: string; readonly width?: number | string; readonly height?: number | string } & Record<string, unknown> = {},
+): ChainableNode {
+  const { preset = "typewriter", width, height, ...params } = options;
+  return wrapNode({
+    type: "solid",
+    color: "rgba(0,0,0,0)",
+    ...(width !== undefined ? { width } : {}),
+    ...(height !== undefined ? { height } : {}),
+    effects: Object.freeze([Object.freeze({ name: "typography", params: { preset, text: content, ...params } })]),
+  } as never);
+}
+
+/** Declarative procedural surface texture layer (`marble`, `wood`, `metal`, `fabric`, `concrete`, `water`). */
+export function proceduralTexture(
+  kind: "marble" | "wood" | "metal" | "fabric" | "concrete" | "water" | string,
+  options: { readonly width?: number | string; readonly height?: number | string } & Record<string, unknown> = {},
+): ChainableNode {
+  const { width, height, ...params } = options;
+  return wrapNode({
+    type: "solid",
+    color: "rgba(0,0,0,0)",
+    ...(width !== undefined ? { width } : {}),
+    ...(height !== undefined ? { height } : {}),
+    effects: Object.freeze([Object.freeze({ name: "procedural-texture", params: { texture: kind, ...params } })]),
+  } as never);
+}
+
+/** Declarative UI frame/terminal/editor overlay layer (`browser-chrome`, `terminal`, `code-editor`, `mobile-frame`). */
+export function uiOverlay(
+  preset: "browser-chrome" | "terminal" | "code-editor" | "mobile-frame" | string,
+  options: { readonly width?: number | string; readonly height?: number | string } & Record<string, unknown> = {},
+): ChainableNode {
+  const { width, height, ...params } = options;
+  return wrapNode({
+    type: "solid",
+    color: "rgba(0,0,0,0)",
+    ...(width !== undefined ? { width } : {}),
+    ...(height !== undefined ? { height } : {}),
+    effects: Object.freeze([Object.freeze({ name: "ui-overlay", params: { preset, ...params } })]),
+  } as never);
 }

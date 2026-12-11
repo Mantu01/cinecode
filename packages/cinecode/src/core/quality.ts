@@ -11,7 +11,7 @@ import type {
 import { codecPixFmt, STILL_FORMATS } from "./output-plan.js";
 import { createError, ErrorCode } from "../errors/codes.js";
 import { DEFAULT_IMAGES } from "../config/defaults.js";
-import { recordNote } from "../errors/degradations.js";
+import { recordNote, recordWarning } from "../errors/degradations.js";
 import {
   HARDWARE_ENCODER_SPECS,
   HARDWARE_QUALITY_PROFILES,
@@ -192,6 +192,7 @@ export interface ResolveEncodingOptions {
   /** Explicit override from the CLI (`--quality`). */
   readonly quality?: QualitySetting;
   readonly cacheDir?: string;
+  readonly strict?: boolean;
 }
 
 /**
@@ -213,7 +214,12 @@ export function resolveVideoEncoding(options: ResolveEncodingOptions = {}): Vide
     && requestedAccel !== "auto"
     && chosenBackend === "software"
   ) {
-    recordNote(`Hardware acceleration "${requestedAccel}" unavailable or not supported for codec "${codec}"; using software encoding`);
+    const msg = `Hardware acceleration "${requestedAccel}" unavailable or not supported for codec "${codec}"; using software encoding`;
+    if (options.strict === true) {
+      throw createError(ErrorCode.CC4002, { details: msg }, { fixHint: "Pass --hardware-acceleration off or omit --strict to allow software fallback." });
+    }
+    recordNote(msg);
+    recordWarning({ code: ErrorCode.CC4002, message: msg, input: codec });
   }
 
   const hwDefaults = chosenBackend !== "software" ? HARDWARE_QUALITY_PROFILES[chosenBackend][profile] : undefined;

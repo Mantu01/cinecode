@@ -108,3 +108,49 @@ test("6.T2 ModuleGraph & StudioCapabilities classify 3d, vector, dataViz, audio,
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("P7.T1 StudioCapabilities detects singleStill, outputs, chapters, subtitles, text3d & multiCamera", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "cinecode-caps-p7-")));
+  mkdirSync(join(dir, "src"), { recursive: true });
+  try {
+    writeFileSync(join(dir, "src", "still.ts"), "export default {};\n");
+    writeFileSync(join(dir, "src", "stage3d.ts"), "export default {};\n");
+    const config = getDefaultConfig();
+    const project: ManifestProject = {
+      rootDir: dir,
+      entryPath: join(dir, "main.ts"),
+      config,
+      hasManifest: true,
+      manifest: {
+        images: [{ id: "poster", name: "Poster Image", file: "./src/still.ts", format: "png" }],
+        scenes: [{ id: "cam3d", name: "MultiCam 3D", file: "./src/stage3d.ts" }],
+      },
+    };
+    const stillComp: Composition = {
+      ...makeComp("poster", [{ type: "svg", content: "<svg/>", start: 0, duration: 1 / 30 }]),
+      duration: 1 / 30,
+      outputs: [{ path: "poster.svg", format: "svg" }],
+    };
+    const multiComp: Composition = {
+      ...makeComp("cam3d", [
+        { type: "multiCamera", src: "rig.glb", cameras: { main: {}, side: {} }, start: 0, duration: 2 },
+        { type: "text3d", content: "3D", fontSize: 48, start: 0, duration: 2 },
+        { type: "subtitle", text: "Hello", start: 0, duration: 2 },
+      ]),
+      chapters: [{ time: 0, title: "Intro" }],
+      outputs: [{ path: "cam3d.mp4", format: "mp4" }],
+    };
+    const graph = new ModuleGraph(project, dir, new Map([["poster", stillComp], ["cam3d", multiComp]]));
+    const posterNode = graph.get("poster");
+    const camNode = graph.get("cam3d");
+    assert.equal(posterNode?.capabilities?.isSingleStill, true);
+    assert.equal(camNode?.capabilities?.isSingleStill, false);
+    assert.equal(camNode?.capabilities?.hasMultiCamera, true);
+    assert.equal(camNode?.capabilities?.hasText3d, true);
+    assert.equal(camNode?.capabilities?.hasSubtitles, true);
+    assert.equal(camNode?.capabilities?.chapters.length, 1);
+    assert.ok((camNode?.capabilities?.outputs.length ?? 0) >= 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

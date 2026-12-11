@@ -133,7 +133,8 @@ export function assertWriteBoundary(
 
   // Writing inside source root is forbidden
   if (sourceRoot && (resolved === sourceRoot || containsPath(sourceRoot, resolved))) {
-    throw createError(ErrorCode.CC1004, {
+    throw createError(ErrorCode.CC1003, {
+      key: "outputDir",
       path: resolved,
       reason: `Write boundary violation: cannot write inside source tree: ${resolved}`,
     });
@@ -144,7 +145,8 @@ export function assertWriteBoundary(
   if (resolved === cacheRoot || containsPath(cacheRoot, resolved)) return;
 
   // Otherwise outside boundary
-  throw createError(ErrorCode.CC1004, {
+  throw createError(ErrorCode.CC1003, {
+    key: "outputDir",
     path: resolved,
     reason: `Write boundary violation: target path '${resolved}' is outside output (${outputRoot}) and cache (${cacheRoot})`,
   });
@@ -182,12 +184,23 @@ export async function runPreflight(
 
   const needsProject = spec.requiredProject && !(spec.name === "render" && validatedOptions.listPresets === true);
 
+  const isReadOnlyCommand =
+    spec.name === "preview" ||
+    (spec.name === "dev" &&
+      (validatedOptions.readOnly === true || validatedOptions.readonly === true || validatedOptions.preview === true));
+
   if (needsProject) {
     const rawFile = validatedOptions.__raw_file ?? validatedOptions.file;
     const fileArg = rawFile
       ? String(rawFile)
       : ((spec.usage?.includes("[file]") || spec.usage?.includes("[entry]")) && typeof positionalArgs[0] === "string")
         ? positionalArgs[0]
+        : undefined;
+
+    const setOverrides = Array.isArray(validatedOptions.set)
+      ? validatedOptions.set.map(String)
+      : typeof validatedOptions.set === "string"
+        ? [validatedOptions.set]
         : undefined;
 
     resolver = createProjectResolver({
@@ -207,41 +220,81 @@ export async function runPreflight(
       codec: validatedOptions.codec as VideoCodec | undefined,
       quality: validatedOptions.quality as QualitySetting | undefined,
       alpha: validatedOptions.alpha as boolean | undefined,
+      readOnly: isReadOnlyCommand,
+      setOverrides,
     });
 
-    resolution = await resolver.resolve();
-    mode = resolution.mode;
-    root = resolution.root;
-    configPath = resolution.configPath;
-    manifestPath = resolution.manifestPath;
-    config = resolution.config;
-    explicit = resolution.context.explicit;
-    trace = resolution.context.trace;
-    roots = resolution.context.roots;
-    rootsWritability = checkRootsWritability(roots);
-    manifest = resolution.manifest;
+    try {
+      resolution = await resolver.resolve();
+      mode = resolution.mode;
+      root = resolution.root;
+      configPath = resolution.configPath;
+      manifestPath = resolution.manifestPath;
+      config = resolution.config;
+      explicit = resolution.context.explicit;
+      trace = resolution.context.trace;
+      roots = resolution.context.roots;
+      rootsWritability = checkRootsWritability(roots);
+      manifest = resolution.manifest;
 
-    // Report resolution to runReport and reporter
-    reportResolution(resolution, validatedOptions.verbose === true);
+      // Report resolution to runReport and reporter
+      reportResolution(resolution, validatedOptions.verbose === true);
 
-    // Note: validate collects target and composition errors itself across every entry
-    if (spec.name !== "validate") {
-      const rawTargets = await resolution.targets();
-      targets = rawTargets.map((t) => ({
-        id: t.id,
-        kind: t.kind === "image" || t.kind === "audio" ? "composition" : t.kind,
-        name: t.composition?.name ?? t.id,
-        width: t.geometry.width,
-        height: t.geometry.height,
-        fps: t.geometry.fps,
-        duration: t.geometry.duration,
-        composition: t.composition,
-      }));
+      // Note: validate collects target and composition errors itself across every entry
+      if (spec.name !== "validate") {
+        const rawTargets = await resolution.targets();
+        targets = rawTargets.map((t) => ({
+          id: t.id,
+          kind: t.kind === "image" || t.kind === "audio" ? "composition" : t.kind,
+          name: t.composition?.name ?? t.id,
+          width: t.geometry.width,
+          height: t.geometry.height,
+          fps: t.geometry.fps,
+          duration: t.geometry.duration,
+          composition: t.composition,
+        }));
+      }
+    } catch (error) {
+      if ((spec.name !== "dev" && spec.name !== "preview") || dryRun) {
+        throw error;
+      }
+      // Note: Wait-for-Valid startup binds HTTP/WS with error:overlay and recovers on fix save
+      mode = "project";
+      root = optionBaseDir;
+      configPath = typeof validatedOptions.config === "string" ? path.resolve(optionBaseDir, validatedOptions.config) : path.join(optionBaseDir, "cinecode.config.ts");
+      manifestPath = path.join(optionBaseDir, "main.ts");
+      config = getDefaultConfig();
+      roots = resolveProjectRoots(root, config);
+      manifest = {
+        rootDir: root,
+        entryPath: manifestPath,
+        config,
+        manifest: { timelines: [] },
+        hasManifest: false,
+      };
+      resolution = {
+        mode: "project",
+        root,
+        configPath,
+        config,
+        source: "defaults" as unknown as ProjectResolution["source"],
+        context: { root, configPath, source: "defaults" as unknown as ProjectResolution["context"]["source"], config, explicit: new Set(), roots },
+        manifestPath,
+        manifest,
+        selection: { kind: "none", ids: [] },
+        compositions: [],
+        media: () => resolver!.media(),
+        selected: async () => [],
+        all: async () => [],
+        validateCompositions: async () => [],
+        targets: async () => [],
+        startupError: error,
+      };
     }
   }
 
-  // Sweep spools only for project-scoped commands, after the root is known, never on a dry run.
-  if (needsProject && mode !== "none" && !dryRun) {
+  // Sweep spools only for project-scoped write/normal commands, never in dry-run or read-only preview.
+  if (needsProject && mode !== "none" && !dryRun && !isReadOnlyCommand) {
     sweepSpools(roots.cache);
   }
 
@@ -286,6 +339,7 @@ export async function runPreflight(
   const escapes: string[] = [];
   if (validatedOptions.dest) escapes.push(String(validatedOptions.dest));
   if (validatedOptions.out) escapes.push(String(validatedOptions.out));
+  if (validatedOptions.reportHtml) escapes.push(String(validatedOptions.reportHtml));
 
   const reporter = runReport.getReporter();
   reporter.setSelection(

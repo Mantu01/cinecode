@@ -1,14 +1,17 @@
 import { btn, clear, el, triggerDownload } from "./dom.js";
 
-const EXPORT_FORMATS = [
+const STREAM_FORMATS = [
+  "png", "jpg", "webp", "avif", "svg", "pdf", "glb", "wav", "mp3", "flac", "mp4", "csv",
+];
+const DISK_EXPORT_FORMATS = [
   "mp4", "webm", "webm-alpha", "prores", "gif", "apng", "png", "jpg", "webp", "svg", "pdf", "wav", "glb",
 ];
 
-// Token-guarded 1-click export modal for REST triggers and asset downloads
+// Export modal: streams RAM exports cleanly in read-only mode and optionally triggers disk writes in dev mode
 export function createExportModalController({ modalRootEl, getWriteToken, setWriteToken }) {
   let visible = false;
   let statusText = "";
-  let initialFormat = "mp4";
+  let initialFormat = "png";
 
   function open(presetFormat) {
     if (presetFormat) initialFormat = presetFormat;
@@ -26,22 +29,24 @@ export function createExportModalController({ modalRootEl, getWriteToken, setWri
   }
 
   function render(state) {
-    modalRootEl.hidden = !visible || state.readOnly;
+    modalRootEl.hidden = !visible;
     if (modalRootEl.hidden) return;
     clear(modalRootEl);
 
+    const ro = state.readOnly !== false;
+    const formats = ro ? STREAM_FORMATS : [...new Set([...STREAM_FORMATS, ...DISK_EXPORT_FORMATS])];
     const card = el("div", "modal-card");
-    card.appendChild(el("div", "pane-title", "Export Studio Asset"));
+    card.appendChild(el("div", "pane-title", ro ? "Stream Download (Zero Disk Writes)" : "Export Studio Asset"));
 
     const fmtSelect = el("select");
-    for (const fmt of EXPORT_FORMATS) {
+    for (const fmt of formats) {
       const opt = el("option", "", fmt.toUpperCase());
       opt.value = fmt;
       if (fmt === initialFormat) opt.selected = true;
       fmtSelect.appendChild(opt);
     }
     const qualSelect = el("select");
-    for (const q of ["low", "medium", "high", "ultra"]) {
+    for (const q of ["draft", "preview", "medium", "high", "final"]) {
       const opt = el("option", "", q);
       opt.value = q;
       if (q === "high") opt.selected = true;
@@ -49,60 +54,65 @@ export function createExportModalController({ modalRootEl, getWriteToken, setWri
     }
 
     const nodeId = state.selected ? state.selected.id : "main";
-    const outInput = el("input");
-    outInput.value = `${nodeId}.${fmtSelect.value}`;
-    fmtSelect.addEventListener("change", () => {
-      outInput.value = `${nodeId}.${fmtSelect.value}`;
-    });
-
-    const tokInput = el("input");
-    tokInput.type = "password";
-    tokInput.placeholder = "Paste dev X-Cinecode-Token";
-    tokInput.value = getWriteToken();
-    tokInput.addEventListener("input", () => setWriteToken(tokInput.value.trim()));
-
     const addField = (label, ctrl) => {
       const row = el("div", "form-row");
       row.appendChild(el("span", "kv-key", label));
       row.appendChild(ctrl);
       card.appendChild(row);
     };
-    addField(`Target Node: ${nodeId}`, el("span"));
+    addField(`Target Node: ${nodeId} (Frame ${state.frame || 0})`, el("span"));
     addField("Format", fmtSelect);
     addField("Quality", qualSelect);
-    addField("Output Path (inside outputDir)", outInput);
-    addField("Dev Write Token (X-Cinecode-Token)", tokInput);
+
+    let outInput = null;
+    let tokInput = null;
+    if (!ro) {
+      outInput = el("input");
+      outInput.value = `${nodeId}.${fmtSelect.value}`;
+      fmtSelect.addEventListener("change", () => { outInput.value = `${nodeId}.${fmtSelect.value}`; });
+
+      tokInput = el("input");
+      tokInput.type = "password";
+      tokInput.placeholder = "Paste dev X-Cinecode-Token";
+      tokInput.value = getWriteToken();
+      tokInput.addEventListener("input", () => setWriteToken(tokInput.value.trim()));
+
+      addField("Disk Output Path (dev outputDir)", outInput);
+      addField("Dev Write Token (X-Cinecode-Token)", tokInput);
+    }
 
     const statusEl = el("div", "kv-key", statusText);
     card.appendChild(statusEl);
 
     const actions = el("div", "chrome-group");
-    actions.appendChild(btn("Start Export", "Run POST /api/studio/export", async () => {
-      const format = fmtSelect.value;
-      if (format === "glb") {
-        triggerDownload(`${nodeId}.glb`, `/api/studio/nodes/${encodeURIComponent(nodeId)}/scene.glb`);
-        statusEl.textContent = "Downloaded GLB directly.";
-        return;
-      }
-      const token = tokInput.value.trim();
-      setWriteToken(token);
-      statusEl.textContent = "Submitting export job...";
-      try {
-        const res = await fetch("/api/studio/export", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Cinecode-Token": token },
-          body: JSON.stringify({ node: nodeId, format, quality: qualSelect.value, out: outInput.value }),
-        });
-        const json = await res.json();
-        statusEl.textContent = res.ok ? `Queued ${json.jobId} -> ${json.outputPath}` : `${json.code ?? res.status}: ${json.error}`;
-      } catch (err) {
-        statusEl.textContent = err instanceof Error ? err.message : String(err);
-      }
+    actions.appendChild(btn("Download Stream", "Download via GET /api/studio/export/stream (0 project writes)", () => {
+      const fmt = fmtSelect.value;
+      const url = `/api/studio/export/stream?target=${encodeURIComponent(nodeId)}&format=${encodeURIComponent(fmt)}&frame=${state.frame || 0}&quality=${encodeURIComponent(qualSelect.value)}`;
+      triggerDownload(`${nodeId}.${fmt}`, url);
+      statusEl.textContent = `Streaming ${nodeId}.${fmt} in RAM (0 project writes).`;
     }, "btn-primary"));
-    actions.appendChild(btn("Close", "Close modal", () => {
-      close();
-    }));
 
+    if (!ro && outInput && tokInput) {
+      actions.appendChild(btn("Write to outputDir", "Submit POST /api/studio/export", async () => {
+        const format = fmtSelect.value;
+        const token = tokInput.value.trim();
+        setWriteToken(token);
+        statusEl.textContent = "Submitting disk export job...";
+        try {
+          const res = await fetch("/api/studio/export", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Cinecode-Token": token },
+            body: JSON.stringify({ node: nodeId, format, quality: qualSelect.value, out: outInput.value }),
+          });
+          const json = await res.json();
+          statusEl.textContent = res.ok ? `Queued ${json.jobId} -> ${json.outputPath}` : `${json.code ?? res.status}: ${json.error}`;
+        } catch (err) {
+          statusEl.textContent = err instanceof Error ? err.message : String(err);
+        }
+      }));
+    }
+
+    actions.appendChild(btn("Close", "Close modal", () => close()));
     card.appendChild(actions);
     modalRootEl.appendChild(card);
   }

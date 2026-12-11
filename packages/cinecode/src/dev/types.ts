@@ -1,4 +1,5 @@
 import type { CinecodeConfig, Composition } from "../core/types/index.js";
+import type { FrameRenderProfile } from "../renderer/profiler.js";
 import type { EffectsPreviewMode } from "../renderer/preview-engine.js";
 import type { ManifestProject } from "../manifest/index.js";
 import type { StudioCapabilities } from "./capabilities.js";
@@ -47,10 +48,23 @@ export interface DevServerOptions {
   readonly allowNetwork?: boolean;
   readonly configPath: string;
   readonly mode?: DevServerMode;
+  readonly readOnly?: boolean;
+  readonly memoryBudgetMb?: number;
   readonly overrideComposition?: Composition;
   readonly effectsMode?: EffectsPreviewMode;
   readonly maxHmrRevisions?: number;
   readonly onHmrRecycle?: (info: HmrRecycleInfo) => void;
+  readonly quiet?: boolean;
+  readonly json?: boolean;
+  readonly events?: boolean;
+  readonly noColor?: boolean;
+  readonly startupError?: unknown;
+}
+
+/** Resolves whether PreviewHost must forbid all disk writes inside the project tree. */
+export function resolveDevReadOnly(options: Pick<DevServerOptions, "mode" | "readOnly">): boolean {
+  if (typeof options.readOnly === "boolean") return options.readOnly;
+  return options.mode !== "dev";
 }
 
 export interface PreviewFrame {
@@ -62,5 +76,6 @@ export interface PreviewFrame {
   readonly pass?: "draft" | "final";
   readonly effectsMode?: EffectsPreviewMode;
   readonly renderTimeMs?: number;
+  readonly profile?: FrameRenderProfile;
   version?: number;
 }

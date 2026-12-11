@@ -22,6 +22,7 @@ Shard 2 of 3 for `cinecode`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `exitCodeForError` | function | `(code: ErrorCode \| string): number` |
 | `fade` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |
 | `fadeWhite` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |
 | `FIX_HINTS` | const | `Record<ErrorCode, string>` |
@@ -62,6 +63,7 @@ Shard 2 of 3 for `cinecode`.
 | `PluginHooks` | type | `PluginHooks` |
 | `PluginKind` | type | `PluginKind` |
 | `PluginManifest` | interface | `PluginManifest` |
+| `proceduralTexture` | function | `(kind: "marble" \| "wood" \| "metal" \| "fabric" \| "concrete...` |
 | `push` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |
 | `recordDegradation` | function | `(degradation: Degradation): void` |
 | `render` | function | `(options: RenderApiOptions): Promise<TypedRenderJob>` |
@@ -79,6 +81,4 @@ Shard 2 of 3 for `cinecode`.
 | `SceneDefOptions` | interface | `SceneDefOptions<P>` |
 | `seconds` | function | `(value: number): number` |
 | `sequence` | const | `(children: readonly ChildInput[], options?: Record<string...` |
-| `shape` | function | `(kind: "rectangle" \| "rounded-rectangle" \| "ellipse" \| "l...` |
-| `slide` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |
 <!-- GENERATED:END -->

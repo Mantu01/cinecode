@@ -22,12 +22,22 @@ Shard 3 of 3 for `cinecode/renderer`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `releaseSessionCaches` | function | `(sessionId: string): void` |
+| `renderMultiCameraFrame` | function | `(clip: MultiCameraClip, timeSeconds: number, options: Mul...` |
+| `renderMultiCameraPreview` | function | `(clip: MultiCameraClip, timeSeconds: number, options: Mul...` |
+| `renderMultiCameraView` | function | `(clip: MultiCameraClip, view: CameraViewState, options: M...` |
+| `RenderSession` | interface | `RenderSession` |
+| `resetBoundsMissCounts` | function | `(): void` |
+| `resetLiveSessionCount` | function | `(): void` |
+| `resolveColorManagementConfig` | function | `(config?: ColorManagementConfig): ResolvedColorManagement` |
 | `ResolvedColorManagement` | interface | `ResolvedColorManagement` |
 | `Rgba` | interface | `Rgba` |
 | `RgbTriplet` | type | `RgbTriplet` |
 | `rotateQuaternion` | function | `(orientation: Quat, axis: Vec3, degrees: number): Quat` |
 | `SessionEntryRecord` | interface | `SessionEntryRecord` |
 | `setUseSystemFonts` | function | `(enabled: boolean): void` |
+| `Skeleton` | type | `Skeleton` |
+| `SkeletonAnchor` | interface | `SkeletonAnchor` |
 | `slerpQuaternion` | function | `(from: Quat, to: Quat, t: number): Quat` |
 | `targetFrom2d` | function | `(target: FollowTarget2D, planeDepth?: number): Vec3` |
 | `TextLayoutOptions` | interface | `TextLayoutOptions` |

@@ -22,6 +22,11 @@ Shard 2 of 3 for `cinecode/renderer`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `getFallbackSession` | function | `(): RenderSession` |
+| `getFontKey` | function | `(style: TextStyle): string` |
+| `getIncrementalBounds` | function | `(clip: VisualClip, context: BoundsContext): BoundsResult` |
+| `getLiveSessionCount` | function | `(): number` |
+| `getProcessCacheRegistry` | function | `(totalBudget?: number): ProcessCacheRegistry` |
 | `getReferenceProfileMetadata` | function | `(space: ColorSpace): { readonly label: string; readonly w...` |
 | `getRegisteredBundledFonts` | function | `(): readonly BundledFontRecord[]` |
 | `getTextLayoutCacheStats` | function | `(): { size: number; hits: number; misses: number; }` |
@@ -33,12 +38,14 @@ Shard 2 of 3 for `cinecode/renderer`.
 | `graphemes` | function | `(text: string, locale?: string): string[]` |
 | `hasCursiveScript` | function | `(text: string): boolean` |
 | `Hsla` | interface | `Hsla` |
+| `humanoidSkeleton` | function | `(scale?: number): Skeleton` |
 | `IccProfileInfo` | interface | `IccProfileInfo` |
 | `inspectIccProfile` | function | `(input: Buffer \| string): IccProfileInfo` |
 | `interpolateGradient` | function | `(from: Gradient, to: Gradient, t: number): Gradient` |
 | `intersectBounds` | function | `(a: Bounds, b: Bounds): Bounds \| null` |
 | `isBundledFontFamily` | function | `(family: string): boolean` |
 | `isLinearSpace` | function | `(space: WorkingColorSpace \| ColorSpace): boolean` |
+| `JointPositions` | type | `Readonly<Record<string, Point>>` |
 | `layoutTextLetters` | function | `(word: string, style: TextMeasureStyle): TextLetterLayout` |
 | `lighten` | function | `(color: string \| Rgba, amount: number): Rgba` |
 | `LinearGradient` | interface | `LinearGradient` |
@@ -63,6 +70,8 @@ Shard 2 of 3 for `cinecode/renderer`.
 | `Paint` | type | `Paint` |
 | `parseColor` | function | `(input: string): Rgba` |
 | `PerspectiveProjection` | interface | `PerspectiveProjection` |
+| `Pose` | type | `Readonly<Record<string, number>>` |
+| `poseSkeleton` | function | `(skeleton: Skeleton, pose?: Pose, anchor?: SkeletonAnchor...` |
 | `preflightText` | function | `(composition: Composition, options?: TextPreflightOptions...` |
 | `PreparedText` | interface | `PreparedText` |
 | `prepareText` | function | `(options: TextLayoutOptions): PreparedText` |
@@ -75,12 +84,4 @@ Shard 2 of 3 for `cinecode/renderer`.
 | `RadialGradient` | interface | `RadialGradient` |
 | `registerBundledFonts` | function | `(): readonly BundledFontRecord[]` |
 | `registerFont` | function | `(face: FontFace): void` |
-| `releaseSessionCaches` | function | `(sessionId: string): void` |
-| `renderMultiCameraFrame` | function | `(clip: MultiCameraClip, timeSeconds: number, options: Mul...` |
-| `renderMultiCameraPreview` | function | `(clip: MultiCameraClip, timeSeconds: number, options: Mul...` |
-| `renderMultiCameraView` | function | `(clip: MultiCameraClip, view: CameraViewState, options: M...` |
-| `RenderSession` | interface | `RenderSession` |
-| `resetBoundsMissCounts` | function | `(): void` |
-| `resetLiveSessionCount` | function | `(): void` |
-| `resolveColorManagementConfig` | function | `(config?: ColorManagementConfig): ResolvedColorManagement` |
 <!-- GENERATED:END -->

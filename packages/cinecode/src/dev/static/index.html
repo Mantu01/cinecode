@@ -22,11 +22,13 @@
     </section>
   </aside>
   <section id="studio-viewport" aria-label="Studio Viewport">
+    <div id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Studio Workspaces"></div>
     <div id="viewport-toolbar" class="viewport-toolbar"></div>
     <div id="viewport-stage" class="viewport-stage">
       <div id="empty-state" class="empty">Select a target to preview</div>
       <img id="frame" alt="Cinecode frame output" hidden />
       <canvas id="gl-canvas" hidden></canvas>
+      <div id="pdf-gallery" class="pdf-pages-viewport" hidden></div>
       <canvas id="loupe-canvas" hidden></canvas>
       <div id="subtitle-overlay" class="subtitle-overlay" hidden></div>
       <div id="hud-readout" class="hud-readout" hidden></div>
@@ -37,6 +39,7 @@
   <aside id="studio-inspector" aria-label="Property Inspector"></aside>
 </main>
 <footer id="studio-dock" class="studio-dock"></footer>
+<div id="error-overlay" class="err-overlay-backdrop" hidden></div>
 <div id="modal-root" class="modal-backdrop" hidden></div>
 <script src="/assets/studio-shell.js" nonce="{{NONCE}}" type="module"></script>
 </body>

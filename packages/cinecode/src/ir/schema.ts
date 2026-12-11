@@ -11,6 +11,7 @@ import {
   AirAudioVisualizerClipSchema,
   AirCanvasClipSchema,
   AirChromaKeyClipSchema,
+  AirComponentClipSchema,
   AirDataVizClipSchema,
   AirGradientMeshClipSchema,
   AirMeshWarpClipSchema,
@@ -164,26 +165,42 @@ export const AirLeafNodeSchema = z.discriminatedUnion("type", [
   AirChromaKeyClipSchema,
   AirSoundClipSchema,
   AirTtsClipSchema,
+  AirComponentClipSchema,
 ]);
 
-export const AirContainerChildSchema = z.union([AirLeafNodeSchema, AirTransitionNodeSchema]);
+export type AirContainerChild = AirLeafNode | AirContainerNode | AirTransitionNode;
 
-export const AirContainerNodeSchema = z.object({
-  ...BaseNodeProps,
-  type: z.enum(["scene", "sequence", "parallel", "stack", "row", "column", "grid", "group"]),
-  width: AirUnitValueSchema.optional(),
-  height: AirUnitValueSchema.optional(),
-  gap: AirUnitValueSchema.optional(),
-  padding: AirUnitValueSchema.optional(),
-  alignment: z.enum(["start", "center", "end", "stretch"]).optional(),
-  justify: z.enum(["start", "center", "end", "space-between", "space-around"]).optional(),
-  wrap: z.boolean().optional(),
-  stagger: AirTimeValueSchema.optional(),
-  columns: z.number().int().positive().optional(),
-  children: z.array(AirContainerChildSchema),
-}).strict();
+export interface AirContainerNode extends Readonly<Omit<z.infer<ReturnType<typeof createBaseContainerShape>>, "children">> {
+  readonly children: readonly AirContainerChild[];
+}
 
-export const AirNodeSchema = z.union([AirLeafNodeSchema, AirContainerNodeSchema, AirTransitionNodeSchema]);
+function createBaseContainerShape() {
+  return z.object({
+    ...BaseNodeProps,
+    type: z.enum(["scene", "sequence", "parallel", "stack", "row", "column", "grid", "group"]),
+    width: AirUnitValueSchema.optional(),
+    height: AirUnitValueSchema.optional(),
+    gap: AirUnitValueSchema.optional(),
+    padding: AirUnitValueSchema.optional(),
+    alignment: z.enum(["start", "center", "end", "stretch"]).optional(),
+    justify: z.enum(["start", "center", "end", "space-between", "space-around"]).optional(),
+    wrap: z.boolean().optional(),
+    stagger: AirTimeValueSchema.optional(),
+    columns: z.number().int().positive().optional(),
+  });
+}
+
+export const AirContainerChildSchema: z.ZodType<AirContainerChild> = z.lazy(() =>
+  z.union([AirLeafNodeSchema, AirContainerNodeSchema, AirTransitionNodeSchema]),
+);
+
+export const AirContainerNodeSchema: z.ZodType<AirContainerNode> = z.lazy(() =>
+  createBaseContainerShape().extend({
+    children: z.array(AirContainerChildSchema),
+  }).strict(),
+);
+
+export const AirNodeSchema: z.ZodType<AirNode> = z.union([AirLeafNodeSchema, AirContainerNodeSchema, AirTransitionNodeSchema]);
 
 export const AirTrackSchema = z.object({
   id: z.string().min(1),
@@ -245,9 +262,7 @@ export type AirEditOp = z.infer<typeof AirEditOpSchema>;
 export type AirTransitionNode = z.infer<typeof AirTransitionNodeSchema>;
 export type AirAudioClip = z.infer<typeof AirAudioClipSchema>;
 export type AirLeafNode = z.infer<typeof AirLeafNodeSchema>;
-export type AirContainerChild = z.infer<typeof AirContainerChildSchema>;
-export type AirContainerNode = z.infer<typeof AirContainerNodeSchema>;
-export type AirNode = z.infer<typeof AirNodeSchema>;
+export type AirNode = AirLeafNode | AirContainerNode | AirTransitionNode;
 export type AirTrack = z.infer<typeof AirTrackSchema>;
 export type AirOutputDescriptor = z.infer<typeof AirOutputDescriptorSchema>;
 export type AirDocument = z.infer<typeof AirDocumentSchema>;

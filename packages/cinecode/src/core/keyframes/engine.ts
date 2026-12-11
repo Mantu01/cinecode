@@ -2,6 +2,7 @@ import { authoringIssue, AUTHORING_CODES } from "../validation/errors.js";
 import type { AnimatableValue } from "../types/animatable.js";
 import type { EasingDescriptor } from "../types/easing.js";
 import { type FrameConversion, timeInputToFrames, createConversion } from "../time/convert.js";
+import { type FramesMarker } from "../time/values.js";
 import { mixColors, parseColor } from "../easing/colors.js";
 import { interpolateKeyframeValue, keyframeProgress } from "./interpolate.js";
 import { namedEasingDescriptor } from "../easing/curve.js";
@@ -154,15 +155,31 @@ export function resolveClipKeyframes<T extends object>(clip: T, frame: number, f
   const overrides: Record<string, unknown> = {};
   for (const [prop, tuples] of entries) {
     if (!Array.isArray(tuples) || tuples.length === 0) continue;
-    const engineKfs = tuples.map((t: readonly [time: number, value: unknown, easing?: unknown]) => {
-      const atTime = typeof t[0] === "number" ? t[0] : 0;
-      const atFrames = typeof t[0] === "number" && t[0] <= 1000 && !Number.isInteger(t[0])
-        ? Math.round(t[0] * fps)
-        : typeof t[0] === "string"
-          ? timeInputToFrames(t[0], conversion)
-          : Math.round(atTime * (atTime <= 60 ? fps : 1));
-      return createEngineKeyframe(atFrames, t[1] as AnimatableValue, resolveEasingInput(t[2]));
-    });
+    const engineKfs = tuples.map(
+      (
+        entry:
+          | readonly [time: number | string | FramesMarker, value: unknown, easing?: unknown]
+          | { readonly at?: number | string | FramesMarker; readonly atFrames?: number; readonly value: unknown; readonly easing?: unknown },
+      ) => {
+        let atFrames: number;
+        let value: unknown;
+        let easing: unknown;
+        if (Array.isArray(entry)) {
+          const tuple = entry as readonly [number | string | FramesMarker, unknown, unknown?];
+          atFrames = timeInputToFrames(tuple[0], conversion);
+          value = tuple[1];
+          easing = tuple[2];
+        } else {
+          const obj = entry as { readonly at?: number | string | FramesMarker; readonly atFrames?: number; readonly value: unknown; readonly easing?: unknown };
+          atFrames = obj.atFrames !== undefined
+            ? Math.round(obj.atFrames)
+            : timeInputToFrames(obj.at ?? 0, conversion);
+          value = obj.value;
+          easing = obj.easing;
+        }
+        return createEngineKeyframe(atFrames, value as AnimatableValue, resolveEasingInput(easing));
+      },
+    );
     const sorted = sortKeyframes(engineKfs as readonly EngineKeyframe[]) as readonly EngineKeyframe[];
     overrides[prop] = interpolateProperty(sorted, localFrame, ctx);
   }

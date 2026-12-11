@@ -1,5 +1,6 @@
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile, readdir, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { writeFileAtomic } from "./atomic-write.js";
 import type { FrameCacheIndex } from "./cache.js";
 import { objectPath } from "./cache.js";
 
@@ -23,8 +24,9 @@ export interface CacheGcResult {
   readonly dryRun: boolean;
 }
 
-export const DEFAULT_CACHE_MAX_BYTES = 10 * 1024 * 1024 * 1024;
+export const DEFAULT_CACHE_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const SIBLING_CACHE_DIRS = ["preprocessed", "chunks", "checkpoints", "tts", "tmp"] as const;
 
 interface IndexFileState {
   readonly path: string;
@@ -58,10 +60,27 @@ async function loadIndexFiles(cacheDir: string): Promise<IndexFileState[]> {
 }
 
 async function writeIndexAtomically(path: string, index: FrameCacheIndex): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  const temp = `${path}.${process.pid}.gc.tmp`;
-  await writeFile(temp, JSON.stringify(index));
-  await rename(temp, path);
+  await writeFileAtomic(path, JSON.stringify(index));
+}
+
+async function listSiblingFiles(cacheDir: string): Promise<Array<{ readonly path: string; readonly size: number; readonly mtimeMs: number }>> {
+  const out: Array<{ readonly path: string; readonly size: number; readonly mtimeMs: number }> = [];
+  const walk = async (dir: string): Promise<void> => {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      const fullPath = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await walk(fullPath);
+      } else if (entry.isFile()) {
+        const st = await stat(fullPath).catch(() => null);
+        if (st) out.push({ path: fullPath, size: st.size, mtimeMs: st.mtimeMs });
+      }
+    }
+  };
+  for (const sub of SIBLING_CACHE_DIRS) {
+    await walk(join(cacheDir, sub));
+  }
+  return out;
 }
 
 async function listObjectFiles(cacheDir: string): Promise<Map<string, { path: string; size: number }>> {
@@ -97,7 +116,7 @@ function pruneIndexReferences(index: FrameCacheIndex, drop: (hash: string, frame
       const remaining = chunk.frames.filter((frameIndex) => index.frames[String(frameIndex)] !== undefined);
       if (remaining.length === chunk.frames.length) continue;
       if (remaining.length === 0) delete index.chunks[chunkKey];
-      else index.chunks[chunkKey] = { frames: remaining, timestamp: chunk.timestamp };
+      else index.chunks[chunkKey] = { ...chunk, frames: remaining };
     }
   }
   return changed;
@@ -203,6 +222,28 @@ export async function collectFrameCacheGarbage(options: CacheGcOptions): Promise
     if (evicted.has(hash)) continue;
     retainedBytes += entry.size;
     void hash;
+  }
+
+  const siblingFiles = await listSiblingFiles(options.cacheDir);
+  if (maxAgeDays !== undefined) {
+    const cutoff = now - maxAgeDays * DAY_MS;
+    for (const file of siblingFiles) {
+      if (file.mtimeMs >= cutoff) continue;
+      removedObjects += 1;
+      removedBytes += file.size;
+      if (!dryRun) await rm(file.path, { force: true }).catch(() => undefined);
+    }
+  }
+  let totalRetained = retainedBytes + siblingFiles.reduce((sum, f) => sum + f.size, 0);
+  if (totalRetained > maxSizeBytes) {
+    for (const file of [...siblingFiles].sort((a, b) => a.mtimeMs - b.mtimeMs)) {
+      if (totalRetained <= maxSizeBytes) break;
+      totalRetained -= file.size;
+      removedObjects += 1;
+      removedBytes += file.size;
+      if (!dryRun) await rm(file.path, { force: true }).catch(() => undefined);
+    }
+    retainedBytes = Math.max(0, totalRetained);
   }
 
   return { removedObjects, removedBytes, removedIndexes, removedOrphans, orphanBytes, retainedBytes, scannedObjects, dryRun };

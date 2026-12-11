@@ -98,6 +98,34 @@ export class RunReport {
     this.getReporter().setMachine(machine);
   }
 
+  setQuiet(quiet: boolean): void {
+    this.getReporter().setQuiet(quiet);
+  }
+
+  isQuiet(): boolean {
+    return this.getReporter().isQuiet();
+  }
+
+  setNoColor(noColor: boolean): void {
+    this.getReporter().setNoColor(noColor);
+  }
+
+  setLogLevel(level: "silent" | "error" | "warn" | "info" | "debug"): void {
+    this.getReporter().setLogLevel(level);
+  }
+
+  setEvents(target: string | boolean | undefined, cwd?: string): void {
+    this.getReporter().setEvents(target, cwd);
+  }
+
+  startSpinner(label: string): void {
+    this.getReporter().startSpinner(label);
+  }
+
+  stopSpinner(finalLine?: string): void {
+    this.getReporter().stopSpinner(finalLine);
+  }
+
   isMachine(): boolean {
     return this.getReporter().isMachine();
   }

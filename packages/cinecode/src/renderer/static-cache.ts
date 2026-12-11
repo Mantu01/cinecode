@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import type { Canvas, SKRSContext2D } from "@napi-rs/canvas";
+import { canonicalPath } from "../loader/resolve-specifier.js";
 import type { Composition, VisualClip } from "../core/types/index.js";
 import { serializeStable } from "../core/clips/serialize.js";
 import { intersectBounds, measureClipBounds } from "./bounds/index.js";
@@ -54,6 +55,7 @@ const STATIC_SAFE_EFFECTS = new Set([
 export function isClipStatic(clip: VisualClip, context: RenderContext): boolean {
   if (NON_STATIC_CLIP_TYPES.has(clip.type)) return false;
   if (clip.transitionIn || clip.transitionOut) return false;
+  if (clip.matte !== undefined) return false;
   if (clip.keyframes && Object.keys(clip.keyframes).length > 0) return false;
 
   if (clip.type === "text") {
@@ -89,16 +91,30 @@ function omitRecordKeys(source: Record<string, unknown>, omitted: ReadonlySet<st
 const STATIC_LAYER_OMIT = new Set(["start", "duration", "end", "id", "name", "opacity", "effects"]);
 const STATIC_FRAME_OMIT = new Set(["start", "duration", "end", "effects", "keyframes", "transitionIn", "transitionOut"]);
 
-function computeAssetHash(clip: VisualClip): string {
+const dynamicDigestCache = new Map<string, { readonly mtimeMs: number; readonly size: number; readonly digest: string }>();
+
+function computeAssetHash(clip: VisualClip, context?: RenderContext): string {
   const src = (clip as { src?: unknown }).src;
   if (typeof src !== "string" || src.length === 0) return "";
+  const precomputed = context?.session.assetDigests;
+  const canonical = canonicalPath(src);
+  const hit = precomputed?.get(src) ?? precomputed?.get(canonical);
+  if (hit !== undefined) return hit;
+
   if (src.startsWith("data:") || src.startsWith("http://") || src.startsWith("https://")) {
     return createHash("sha1").update(src).digest("hex");
   }
   if (!existsSync(src)) return `missing:${src}`;
   try {
+    const info = statSync(src);
+    const dynamicHit = dynamicDigestCache.get(canonical);
+    if (dynamicHit && dynamicHit.mtimeMs === info.mtimeMs && dynamicHit.size === info.size) {
+      return dynamicHit.digest;
+    }
     const bytes = readFileSync(src);
-    return createHash("sha1").update(bytes).digest("hex");
+    const digest = createHash("sha1").update(bytes).digest("hex");
+    dynamicDigestCache.set(canonical, { mtimeMs: info.mtimeMs, size: info.size, digest });
+    return digest;
   } catch { // Note: handled: unreadable local asset falls back to path marker
     return `unreadable:${src}`;
   }
@@ -119,7 +135,7 @@ export function buildStaticLayerKey(
     clip: contentProps,
     activeEffects,
     fontVersion: getFontRegistryVersion(),
-    assetHash: computeAssetHash(clip),
+    assetHash: computeAssetHash(clip, context),
     scale: `${context.width}x${context.height}`,
     bounds,
   });
@@ -245,16 +261,20 @@ export function computeFrameSignature(
       blend: item.track?.blend,
       props: resolvedProps,
       activeEffects,
-      assetHash: computeAssetHash(clip),
+      assetHash: computeAssetHash(clip, context),
     });
   }
 
   const payload = serializeStable({
     width: context.width,
     height: context.height,
+    resolutionScale: context.resolutionScale ?? 1,
     fps: composition.fps,
     background: context.background,
     flatten: context.flatten,
+    precision: context.precision ?? "standard",
+    dither: context.dither ?? "auto",
+    bitDepth: context.bitDepth ?? 8,
     seed,
     fontVersion: getFontRegistryVersion(),
     postEffects: postEffects.map((e) => ({ name: e.name, params: e.params ?? {} })),

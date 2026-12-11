@@ -37,9 +37,12 @@ const EXPECTED_EFFECTS = [
   "neon-glow",
   "noise",
   "overlay",
+  "procedural-texture",
   "rgb-curves",
   "saturation",
   "sharpen",
+  "typography",
+  "ui-overlay",
   "vignette",
 ];
 

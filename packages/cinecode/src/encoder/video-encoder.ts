@@ -6,8 +6,10 @@ import { normalizeQuality, resolveVideoEncoding, type VideoEncoding } from "../c
 import { frameInputPixFmt, outputPlanFor } from "../core/output-plan.js";
 import type { SdrTransfer } from "./color-args.js";
 import type { ResolvedContentType } from "./hw-args.js";
+import { createError, ErrorCode } from "../errors/index.js";
 import {
   buildVideoEncoderArgs,
+  extractFfmpegErrorTail,
   type EncoderOptions,
   type EncoderResult,
   type HdrMetadata,
@@ -60,7 +62,7 @@ export class VideoEncoder {
 
     const stdin = this.process.stdin;
     if (!stdin) {
-      throw new Error("Failed to get stdin from ffmpeg process");
+      throw createError(ErrorCode.CC2202, {}, { location: { file: this.options.outputPath } });
     }
     this.stdin = stdin;
     // Note: prevent unhandled EPIPE crash on stdin when ffmpeg exits early with an encoder error
@@ -76,12 +78,15 @@ export class VideoEncoder {
       if (this.resolved) return;
       this.resolved = true;
       if (code !== 0) {
+        const details = extractFfmpegErrorTail(this.stderr, this.lastStdinError || `ffmpeg exited with code ${code}`);
+        const coded = createError(ErrorCode.CC4002, { details }, { location: { file: this.options.outputPath } });
         this.resolvePromise({
           success: false,
           outputPath: this.options.outputPath,
           duration: 0,
           fileSize: 0,
-          error: `ffmpeg encoding failed: ${this.stderr}`,
+          error: coded.message,
+          errorObject: coded,
         });
       } else {
         this.resolvePromise({
@@ -96,24 +101,37 @@ export class VideoEncoder {
     this.process.on("error", (err) => {
       if (this.resolved) return;
       this.resolved = true;
+      const coded = createError(
+        ErrorCode.CC4002,
+        { details: `Failed to spawn ffmpeg: ${err.message}` },
+        { location: { file: this.options.outputPath }, cause: err },
+      );
       this.resolvePromise({
         success: false,
         outputPath: this.options.outputPath,
         duration: 0,
         fileSize: 0,
-        error: `Failed to spawn ffmpeg: ${err.message}`,
+        error: coded.message,
+        errorObject: coded,
       });
     });
   }
 
   async addFrame(buffer: Buffer): Promise<void> {
     if (!this.stdin) {
-      throw new Error("Encoder not started or stdin closed");
+      throw createError(ErrorCode.CC2204, { reason: "Encoder not started or stdin closed" }, { location: { file: this.options.outputPath } });
     }
     return new Promise((resolve, reject) => {
       this.stdin!.write(buffer, (err) => {
         if (err) {
-          reject(new Error(`ffmpeg stdin write failed: ${err.message}${this.stderr ? ` | ffmpeg: ${this.stderr.trim()}` : ""}${this.lastStdinError ? ` | stdin: ${this.lastStdinError}` : ""}`));
+          const tail = extractFfmpegErrorTail(this.stderr, this.lastStdinError || err.message);
+          reject(
+            createError(
+              ErrorCode.CC2206,
+              { reason: `ffmpeg stdin write failed: ${err.message} (${tail})` },
+              { location: { file: this.options.outputPath }, cause: err },
+            ),
+          );
         } else {
           this.frameCount++;
           resolve();
@@ -154,7 +172,7 @@ export class VideoEncoder {
       this.resolved = true;
       await rm(this.options.outputPath, { force: true }).catch(() => undefined);
       this.promise.catch(() => undefined);
-      this.rejectPromise(new Error("Encoding cancelled"));
+      this.rejectPromise(createError(ErrorCode.CC4003, { details: "Encoding cancelled" }));
     }
   }
 
@@ -181,6 +199,7 @@ export interface CreateEncoderInput {
   readonly pass?: 1 | 2;
   readonly passLogFile?: string;
   readonly content?: ResolvedContentType;
+  readonly threads?: number;
 }
 
 /** Creates an encoder from an already-resolved `VideoEncoding` profile. */
@@ -208,6 +227,7 @@ export function createVideoEncoderWithEncoding(input: CreateEncoderInput): Video
     passLogFile: input.passLogFile,
     content: input.content,
     profile: input.encoding.profile,
+    threads: input.threads,
   });
 }
 

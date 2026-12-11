@@ -30,6 +30,7 @@ Import from `cinecode/pdf` (26 exported symbol(s)).
 | `drawRect` | function | `(page: PDFPage, rect: { readonly x: number; readonly y: n...` |
 | `generatePdf` | function | `(pages: PdfPageContent[][], options?: PdfOptions): Promis...` |
 | `hexToRgb` | function | `(hex: string): ReturnType<typeof rgb>` |
+| `hexToRgba` | function | `(hex: string): { readonly color: ReturnType<typeof rgb>; ...` |
 | `HybridPdfBuildResult` | interface | `HybridPdfBuildResult` |
 | `HybridPdfOptions` | interface | `HybridPdfOptions` |
 | `isClipActive` | function | `(clip: { readonly start?: number \| string; readonly durat...` |

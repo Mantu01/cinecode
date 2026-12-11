@@ -45,9 +45,10 @@ export async function verifyContainerOutput(
     readonly width?: number;
     readonly height?: number;
     readonly strict?: boolean;
+    readonly existingProbe?: Awaited<ReturnType<typeof probeMediaFile>>;
   },
 ): Promise<ContainerVerificationOutcome> {
-  const probe = await probeMediaFile(filePath);
+  const probe = expected.existingProbe ?? await probeMediaFile(filePath);
   const mismatches: string[] = [];
 
   if (expected.codec && probe.videoCodec) {
@@ -112,7 +113,7 @@ export async function verifyMuxedOutput(
     readonly width: number;
     readonly height: number;
   },
-): Promise<void> {
+): Promise<Awaited<ReturnType<typeof probeMediaFile>>> {
   const probe = await probeMediaFile(filePath);
   if (!probe.videoCodec) {
     throw muxError(`muxed artifact has no video stream (${probe.streamCount} streams)`, expected.outputPath);
@@ -146,6 +147,7 @@ export async function verifyMuxedOutput(
       expected.outputPath,
     );
   }
+  return probe;
 }
 
 export async function processPipelineAudio(params: {

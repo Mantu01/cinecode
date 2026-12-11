@@ -5,13 +5,11 @@ import type { MediaCache } from "../media/cache.js";
 import type { AudioBuffer, AudioTrackState } from "./types.js";
 import { decodeAudioFile } from "./decode.js";
 import { separateStems, type StemName } from "./stem-separation.js";
-import { spatialPanBuffer } from "./spatial/panning.js";
-import { spatialAttenuation, type SpatialPosition } from "./spatial/attenuation.js";
+import type { SpatialPosition } from "./spatial/attenuation.js";
+import { createStreamingTrackEvaluator } from "./streaming-blocks.js";
 import { recordDegradation } from "../errors/degradations.js";
 import { createError, ErrorCode } from "../errors/codes.js";
 import { frameToSeconds, timeInputToFrames, type FrameConversion } from "../core/time/index.js";
-
-const LOOP_SEAM_SECONDS = 0.01;
 
 interface AuthoredAudioClip {
   readonly buffer?: AudioBuffer;
@@ -94,93 +92,6 @@ async function sourceBuffer(
   return decoded.buffer;
 }
 
-function slice(source: AudioBuffer, fromFrame: number, frameCount: number): AudioBuffer {
-  if (fromFrame === 0 && frameCount === source.length) return source;
-  const channels = source.channels;
-  const data = new Float32Array(frameCount * channels);
-  data.set(source.data.subarray(fromFrame * channels, (fromFrame + frameCount) * channels));
-  return { sampleRate: source.sampleRate, channels, length: frameCount, data };
-}
-
-/** Linear resampling: speed 2 halves duration, speed 0.5 doubles it. */
-function resample(source: AudioBuffer, speed: number, maxFrames = Number.POSITIVE_INFINITY): AudioBuffer {
-  if (speed === 1) return source;
-  const length = Math.max(1, Math.min(Math.floor(source.length / speed), maxFrames));
-  const data = new Float32Array(length * source.channels);
-  for (let i = 0; i < length; i += 1) {
-    const position = i * speed;
-    const index = Math.floor(position);
-    const next = Math.min(index + 1, source.length - 1);
-    const weight = position - index;
-    for (let c = 0; c < source.channels; c += 1) {
-      const a = source.data[index * source.channels + c] ?? 0;
-      const b = source.data[next * source.channels + c] ?? 0;
-      data[i * source.channels + c] = a + (b - a) * weight;
-    }
-  }
-  return { sampleRate: source.sampleRate, channels: source.channels, length, data };
-}
-
-function reverse(source: AudioBuffer): AudioBuffer {
-  const data = new Float32Array(source.length * source.channels);
-  for (let i = 0; i < source.length; i += 1) {
-    const from = (source.length - 1 - i) * source.channels;
-    data.set(source.data.subarray(from, from + source.channels), i * source.channels);
-  }
-  return { sampleRate: source.sampleRate, channels: source.channels, length: source.length, data };
-}
-
-/** Folds the source tail into its head so the loop seam has no click. */
-function foldLoopSeam(source: AudioBuffer, sampleRate: number): AudioBuffer {
-  const seam = Math.min(Math.round(sampleRate * LOOP_SEAM_SECONDS), Math.floor(source.length / 4));
-  if (seam < 2) return source;
-  const length = source.length - seam;
-  const channels = source.channels;
-  const data = new Float32Array(length * channels);
-  data.set(source.data.subarray(0, length * channels));
-  for (let i = 0; i < seam; i += 1) {
-    const weight = (i + 1) / (seam + 1);
-    for (let c = 0; c < channels; c += 1) {
-      const head = source.data[i * channels + c]!;
-      const tail = source.data[(length + i) * channels + c]!;
-      data[i * channels + c] = tail + (head - tail) * weight;
-    }
-  }
-  return { sampleRate: source.sampleRate, channels, length, data };
-}
-
-function loopTo(source: AudioBuffer, frameCount: number): AudioBuffer {
-  if (frameCount <= source.length) return slice(source, 0, frameCount);
-  const data = new Float32Array(frameCount * source.channels);
-  for (let i = 0; i < frameCount; i += 1) {
-    const from = (i % source.length) * source.channels;
-    data.set(source.data.subarray(from, from + source.channels), i * source.channels);
-  }
-  return { sampleRate: source.sampleRate, channels: source.channels, length: frameCount, data };
-}
-
-function applyFades(buffer: AudioBuffer, fadeInFrames: number, fadeOutFrames: number): AudioBuffer {
-  if (fadeInFrames === 0 && fadeOutFrames === 0) return buffer;
-  const data = new Float32Array(buffer.data);
-  for (let i = 0; i < fadeInFrames && i < buffer.length; i += 1) {
-    const gain = i / fadeInFrames;
-    for (let c = 0; c < buffer.channels; c += 1) data[i * buffer.channels + c]! *= gain;
-  }
-  for (let i = 0; i < fadeOutFrames && i < buffer.length; i += 1) {
-    const frame = buffer.length - 1 - i;
-    const gain = i / fadeOutFrames;
-    for (let c = 0; c < buffer.channels; c += 1) data[frame * buffer.channels + c]! *= gain;
-  }
-  return { ...buffer, data };
-}
-
-function attenuate(buffer: AudioBuffer, position: SpatialPosition): AudioBuffer {
-  const gain = spatialAttenuation(position).gain;
-  const data = new Float32Array(buffer.data.length);
-  for (let i = 0; i < buffer.data.length; i += 1) data[i] = buffer.data[i]! * gain;
-  return { ...buffer, data };
-}
-
 function hasSignal(buffer: AudioBuffer): boolean {
   for (let i = 0; i < buffer.data.length; i += 1) {
     if (Math.abs(buffer.data[i]!) > 1e-6) return true;
@@ -201,7 +112,8 @@ export function assertSidechainSources(tracks: readonly AudioTrackState[]): void
         reason: `sidechain source track "${source}" does not exist`,
       });
     }
-    if (controller.muted || !hasSignal(controller.buffer)) {
+    const silent = controller.muted || (controller.blockSource ? !controller.blockSource.hasSignal() : !hasSignal(controller.buffer));
+    if (silent) {
       throw createError(ErrorCode.CC5001, {
         name: clipId,
         reason: `sidechain source track "${source}" is silent`,
@@ -210,10 +122,29 @@ export function assertSidechainSources(tracks: readonly AudioTrackState[]): void
   }
 }
 
+/** Linear sample-rate conform for decoded sources when sample rate differs from target. */
+function conformSampleRate(source: AudioBuffer, targetRate: number): AudioBuffer {
+  const speed = source.sampleRate / targetRate;
+  if (speed === 1) return source;
+  const length = Math.max(1, Math.floor(source.length / speed));
+  const data = new Float32Array(length * source.channels);
+  for (let i = 0; i < length; i += 1) {
+    const position = i * speed;
+    const index = Math.floor(position);
+    const next = Math.min(index + 1, source.length - 1);
+    const weight = position - index;
+    for (let c = 0; c < source.channels; c += 1) {
+      const a = source.data[index * source.channels + c] ?? 0;
+      const b = source.data[next * source.channels + c] ?? 0;
+      data[i * source.channels + c] = a + (b - a) * weight;
+    }
+  }
+  return { sampleRate: targetRate, channels: source.channels, length, data };
+}
+
 /**
- * Turns authored audio clips into mixer-ready tracks: source resolution and rate
- * conform, trim, speed, reverse, loop seam, fades, then position. Gain, pan and
- * sidechain ducking apply in the mixer.
+ * Turns authored audio clips into streaming-capable mixer tracks without allocating
+ * full-duration intermediate PCM arrays. `.buffer` materializes lazily if read directly.
  */
 export async function prepareAudioTracks(
   clips: readonly (AudioClip | SoundClip | TtsClip)[],
@@ -226,7 +157,7 @@ export async function prepareAudioTracks(
     const clip = clips[clipIndex]!;
     const synthesized = clip.type === "tts";
     const authored: AuthoredAudioClip = synthesized
-      ? { ...(clip as TtsClip), buffer: await synthesizeTts(clip as TtsClip) }
+      ? { ...(clip as TtsClip), buffer: await synthesizeTts(clip as TtsClip, { cacheDir: options.stemCacheDir }) }
       : (clip as AuthoredAudioClip);
     const clipId = authored.name ?? authored.src ?? `audio clip ${clipIndex}`;
     const speed = synthesized ? 1 : (authored.speed ?? 1);
@@ -244,8 +175,7 @@ export async function prepareAudioTracks(
     }
     const decoded = await sourceBuffer(authored, options);
     if (!decoded) continue;
-    const source =
-      decoded.sampleRate === sampleRate ? decoded : resample(decoded, decoded.sampleRate / sampleRate);
+    const source = decoded.sampleRate === sampleRate ? decoded : conformSampleRate(decoded, sampleRate);
 
     const start = Math.max(0, toSeconds(authored.start, 0, options.conversion));
     const startSample = Math.round(start * sampleRate);
@@ -283,11 +213,6 @@ export async function prepareAudioTracks(
       });
     }
 
-    let processed = resample(slice(source, fromFrame, toFrame - fromFrame), speed, requested);
-    if (authored.reverse) processed = reverse(processed);
-    if (authored.loop) processed = loopTo(foldLoopSeam(processed, sampleRate), requested);
-    else processed = slice(processed, 0, Math.min(requested, processed.length));
-
     if ((authored.pan ?? 0) !== 0 && options.channels < 2) {
       recordDegradation({
         code: "CC5001",
@@ -307,24 +232,31 @@ export async function prepareAudioTracks(
       });
     }
 
-    const faded = applyFades(
-      processed,
-      Math.round(Math.max(0, toSeconds(authored.fadeIn, 0, options.conversion)) * sampleRate),
-      Math.round(Math.max(0, toSeconds(authored.fadeOut, 0, options.conversion)) * sampleRate),
-    );
-    const buffer = authored.position3d
-      ? options.channels >= 2
-        ? spatialPanBuffer(faded, authored.position3d, 2)
-        : attenuate(faded, authored.position3d)
-      : faded;
+    const streaming = createStreamingTrackEvaluator({
+      source,
+      sampleRate,
+      outputChannels: options.channels,
+      fromFrame,
+      toFrame,
+      speed,
+      reverse: authored.reverse === true,
+      loop: authored.loop === true,
+      requested,
+      fadeInFrames: Math.round(Math.max(0, toSeconds(authored.fadeIn, 0, options.conversion)) * sampleRate),
+      fadeOutFrames: Math.round(Math.max(0, toSeconds(authored.fadeOut, 0, options.conversion)) * sampleRate),
+      position3d: authored.position3d,
+    });
 
     tracks.push({
       id: authored.name ? `${authored.name}-${clipIndex}` : `audio-${clipIndex}`,
       name: authored.name,
       sidechainFrom: authored.sidechainFrom,
-      buffer,
+      blockSource: streaming,
+      get buffer(): AudioBuffer {
+        return streaming.materializeBuffer();
+      },
       startSample,
-      endSample: startSample + buffer.length,
+      endSample: startSample + streaming.length,
       volume: authored.volume ?? 1,
       pan: authored.position3d ? 0 : (authored.pan ?? 0),
       muted: (options.trackMuted ?? false) || (authored.muted ?? false),

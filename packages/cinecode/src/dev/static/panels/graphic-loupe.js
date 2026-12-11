@@ -1,6 +1,6 @@
 import { btn, clear, el, kvRow, triggerDownload } from "./dom.js";
 
-// Graphic pixel loupe, eyedropper cursor, overlay guides, SVG tree audit & seed explorer
+// Graphic pixel loupe, eyedropper cursor, painted-rect guides, SVG inspector & seed explorer
 export function createGraphicLoupeController({
   stageEl,
   frameEl,
@@ -8,7 +8,7 @@ export function createGraphicLoupeController({
   subpanelEl,
   hudEl,
   onSamplePixel,
-  onSeekFrame,
+  onStepSeed,
 }) {
   let active = false;
   let zoom = 1;
@@ -16,11 +16,38 @@ export function createGraphicLoupeController({
   let guides = false;
   let seedValue = 0;
   let svgStats = null;
+  let highlightedSvgEl = null;
   let currentNodeId = null;
   let samplerCanvas = null;
+  let samplerDirty = false;
+  let lastFrame = 0;
+
+  function getPaintedFrameRect() {
+    const stageRect = stageEl.getBoundingClientRect();
+    const imgRect = frameEl.getBoundingClientRect();
+    if (!imgRect.width || !imgRect.height || !stageRect.width || !stageRect.height) return null;
+    const natW = frameEl.naturalWidth || imgRect.width;
+    const natH = frameEl.naturalHeight || imgRect.height;
+    const boxRatio = imgRect.width / imgRect.height;
+    const natRatio = natW / Math.max(1, natH);
+    let contentW = imgRect.width;
+    let contentH = imgRect.height;
+    let offsetX = imgRect.left - stageRect.left;
+    let offsetY = imgRect.top - stageRect.top;
+    if (Math.abs(boxRatio - natRatio) > 0.01) {
+      if (natRatio > boxRatio) {
+        contentH = imgRect.width / natRatio;
+        offsetY += (imgRect.height - contentH) / 2;
+      } else {
+        contentW = imgRect.height * natRatio;
+        offsetX += (imgRect.width - contentW) / 2;
+      }
+    }
+    return { left: imgRect.left + (offsetX - (imgRect.left - stageRect.left)), top: imgRect.top + (offsetY - (imgRect.top - stageRect.top)), offsetX, offsetY, width: contentW, height: contentH, natW, natH };
+  }
 
   function drawOverlay() {
-    const showOverlay = active && (guides || zoom >= 4);
+    const showOverlay = active && (guides || zoom >= 4 || Boolean(highlightedSvgEl));
     loupeCanvasEl.hidden = !showOverlay;
     if (!showOverlay) return;
     const w = Math.max(2, stageEl.clientWidth);
@@ -31,27 +58,46 @@ export function createGraphicLoupeController({
     if (!ctx) return;
     ctx.clearRect(0, 0, w, h);
 
+    const painted = getPaintedFrameRect();
+    const rx = painted ? painted.offsetX : 0;
+    const ry = painted ? painted.offsetY : 0;
+    const rw = painted ? painted.width : w;
+    const rh = painted ? painted.height : h;
+
     if (guides) {
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
       ctx.lineWidth = 1;
       for (const f of [1 / 3, 2 / 3]) {
         ctx.beginPath();
-        ctx.moveTo(w * f, 0); ctx.lineTo(w * f, h);
-        ctx.moveTo(0, h * f); ctx.lineTo(w, h * f);
+        ctx.moveTo(rx + rw * f, ry); ctx.lineTo(rx + rw * f, ry + rh);
+        ctx.moveTo(rx, ry + rh * f); ctx.lineTo(rx + rw, ry + rh * f);
         ctx.stroke();
       }
-      ctx.strokeStyle = "rgba(245, 181, 68, 0.45)";
-      ctx.strokeRect(w * 0.05, h * 0.05, w * 0.9, h * 0.9);
-      ctx.strokeRect(w * 0.1, h * 0.1, w * 0.8, h * 0.8);
+      ctx.strokeStyle = "rgba(245, 181, 68, 0.55)";
+      ctx.strokeRect(rx + rw * 0.05, ry + rh * 0.05, rw * 0.9, rh * 0.9);
+      ctx.strokeRect(rx + rw * 0.1, ry + rh * 0.1, rw * 0.8, rh * 0.8);
     }
 
     if (zoom >= 4) {
-      const step = zoom * 2;
+      const step = Math.max(2, zoom * 2);
       ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
       ctx.beginPath();
-      for (let x = 0; x < w; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
-      for (let y = 0; y < h; y += step) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+      for (let x = rx; x < rx + rw; x += step) { ctx.moveTo(x, ry); ctx.lineTo(x, ry + rh); }
+      for (let y = ry; y < ry + rh; y += step) { ctx.moveTo(rx, y); ctx.lineTo(rx + rw, y); }
       ctx.stroke();
+    }
+
+    if (highlightedSvgEl && svgStats) {
+      const vb = svgStats.viewBox;
+      const sx = rw / Math.max(1, vb.width);
+      const sy = rh / Math.max(1, vb.height);
+      const bx = rx + (highlightedSvgEl.x - vb.x) * sx;
+      const by = ry + (highlightedSvgEl.y - vb.y) * sy;
+      const bw = Math.max(8, highlightedSvgEl.width * sx);
+      const bh = Math.max(8, highlightedSvgEl.height * sy);
+      ctx.strokeStyle = "#f5b544";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx, by, bw, bh);
     }
   }
 
@@ -61,22 +107,31 @@ export function createGraphicLoupeController({
     drawOverlay();
   }
 
-  function refreshSamplerBuffer() {
+  function syncLazySampler() {
+    if (!samplerDirty) return;
+    samplerDirty = false;
     if (!frameEl.naturalWidth || !frameEl.naturalHeight) return;
-    samplerCanvas = document.createElement("canvas");
-    samplerCanvas.width = frameEl.naturalWidth;
-    samplerCanvas.height = frameEl.naturalHeight;
+    if (!samplerCanvas) samplerCanvas = document.createElement("canvas");
+    if (samplerCanvas.width !== frameEl.naturalWidth || samplerCanvas.height !== frameEl.naturalHeight) {
+      samplerCanvas.width = frameEl.naturalWidth;
+      samplerCanvas.height = frameEl.naturalHeight;
+    }
     const ctx = samplerCanvas.getContext("2d");
     if (ctx) ctx.drawImage(frameEl, 0, 0);
   }
 
-  frameEl.addEventListener("load", refreshSamplerBuffer);
-  frameEl.addEventListener("pointermove", (ev) => {
-    if (!active || !samplerCanvas) return;
-    const rect = frameEl.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const x = Math.max(0, Math.min(samplerCanvas.width - 1, Math.floor(((ev.clientX - rect.left) / rect.width) * samplerCanvas.width)));
-    const y = Math.max(0, Math.min(samplerCanvas.height - 1, Math.floor(((ev.clientY - rect.top) / rect.height) * samplerCanvas.height)));
+  const onFrameLoad = () => {
+    samplerDirty = true;
+    if (active && (guides || zoom >= 4 || highlightedSvgEl)) drawOverlay();
+  };
+  const onPointerMove = (ev) => {
+    if (!active) return;
+    syncLazySampler();
+    if (!samplerCanvas) return;
+    const painted = getPaintedFrameRect();
+    if (!painted || !painted.width || !painted.height) return;
+    const x = Math.max(0, Math.min(samplerCanvas.width - 1, Math.floor(((ev.clientX - painted.left) / painted.width) * samplerCanvas.width)));
+    const y = Math.max(0, Math.min(samplerCanvas.height - 1, Math.floor(((ev.clientY - painted.top) / painted.height) * samplerCanvas.height)));
     const ctx = samplerCanvas.getContext("2d");
     if (!ctx) return;
     const px = ctx.getImageData(x, y, 1, 1).data;
@@ -84,7 +139,23 @@ export function createGraphicLoupeController({
     hudEl.hidden = false;
     hudEl.textContent = `${x},${y} rgba(${px[0]},${px[1]},${px[2]},${px[3]}) ${hex}`;
     onSamplePixel({ x, y, r: px[0], g: px[1], b: px[2], a: px[3], hex });
-  });
+  };
+  frameEl.addEventListener("load", onFrameLoad);
+  frameEl.addEventListener("pointermove", onPointerMove);
+
+  function parseSvgElementBounds(svgEl) {
+    const tag = svgEl.tagName.toLowerCase();
+    const num = (attr, fallback = 0) => {
+      const v = Number(svgEl.getAttribute(attr));
+      return Number.isFinite(v) ? v : fallback;
+    };
+    if (tag === "rect") return { tag, id: svgEl.id || tag, x: num("x"), y: num("y"), width: num("width", 32), height: num("height", 32) };
+    if (tag === "circle") {
+      const r = num("r", 16);
+      return { tag, id: svgEl.id || tag, x: num("cx") - r, y: num("cy") - r, width: r * 2, height: r * 2 };
+    }
+    return { tag, id: svgEl.id || tag, x: num("x", 0), y: num("y", 0), width: num("width", 64), height: num("height", 64) };
+  }
 
   async function inspectSvg(nodeId, frame) {
     try {
@@ -92,9 +163,12 @@ export function createGraphicLoupeController({
       if (!res.ok) { svgStats = null; return; }
       const text = await res.text();
       const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+      const rootSvg = doc.querySelector("svg");
+      const vbParts = (rootSvg?.getAttribute("viewBox") || "0 0 100 100").trim().split(/\s+/).map(Number);
+      const viewBox = { x: vbParts[0] || 0, y: vbParts[1] || 0, width: vbParts[2] || 100, height: vbParts[3] || 100 };
       const paths = doc.querySelectorAll("path").length;
-      const nodes = doc.querySelectorAll("*").length;
-      svgStats = { bytes: new Blob([text]).size, paths, elements: nodes, raw: text };
+      const nodes = [...doc.querySelectorAll("path, rect, circle, ellipse, text, polygon")].slice(0, 16).map(parseSvgElementBounds);
+      svgStats = { bytes: new Blob([text]).size, paths, elements: doc.querySelectorAll("*").length, raw: text, viewBox, items: nodes };
     // Note: handled: optional SVG inspection skipped if non-composition
     } catch {
       svgStats = null;
@@ -119,29 +193,46 @@ export function createGraphicLoupeController({
     const applySeed = btn("Step Seed", "Preview next deterministic seed", () => {
       seedValue = (Number(seedInput.value) || 0) + 1;
       seedInput.value = String(seedValue);
-      onSeekFrame(state.frame);
+      onStepSeed?.(seedValue);
     });
     row.append(el("span", "kv-key", "Seed"), seedInput, applySeed);
     if (svgStats && currentNodeId) {
-      row.appendChild(btn("Export .SVG", "Download SVG vector output", () => {
-        triggerDownload(`${currentNodeId}.svg`, new Blob([svgStats.raw], { type: "image/svg+xml" }));
+      row.appendChild(btn("Export .SVG", "Stream download SVG vector output", () => {
+        triggerDownload(`${currentNodeId}.svg`, `/api/studio/export/stream?target=${encodeURIComponent(currentNodeId)}&format=svg&frame=${lastFrame}`);
       }, "btn-primary"));
     }
     subpanelEl.appendChild(row);
+
+    if (svgStats?.items?.length) {
+      const domRow = el("div", "chrome-group");
+      domRow.appendChild(el("span", "kv-key", "SVG DOM:"));
+      for (const item of svgStats.items) {
+        const chip = btn(`<${item.tag}>`, `${item.id} (${item.width}x${item.height})`, () => {
+          highlightedSvgEl = highlightedSvgEl === item ? null : item;
+          drawOverlay();
+          renderSubpanel(state);
+        }, highlightedSvgEl === item ? "active" : "");
+        domRow.appendChild(chip);
+      }
+      subpanelEl.appendChild(domRow);
+    }
   }
 
   async function activate(state, vectorFocused) {
     active = true;
     currentNodeId = state.selected ? state.selected.id : null;
+    lastFrame = state.frame || 0;
+    highlightedSvgEl = null;
     stageEl.classList.toggle("checker", checker);
     applyZoomCss();
-    if (vectorFocused && currentNodeId) await inspectSvg(currentNodeId, state.frame);
+    if (vectorFocused && currentNodeId) await inspectSvg(currentNodeId, lastFrame);
     else svgStats = null;
     renderSubpanel(state);
   }
 
   function deactivate() {
     active = false;
+    highlightedSvgEl = null;
     hudEl.hidden = true;
     loupeCanvasEl.hidden = true;
     stageEl.classList.remove("checker");
@@ -169,5 +260,11 @@ export function createGraphicLoupeController({
     renderSubpanel(state);
   }
 
-  return { activate, deactivate, renderToolbar, redrawOverlay: drawOverlay };
+  function dispose() {
+    frameEl.removeEventListener("load", onFrameLoad);
+    frameEl.removeEventListener("pointermove", onPointerMove);
+    samplerCanvas = null;
+  }
+
+  return { activate, deactivate, renderToolbar, redrawOverlay: drawOverlay, dispose };
 }

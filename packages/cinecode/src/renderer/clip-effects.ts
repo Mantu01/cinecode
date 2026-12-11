@@ -86,8 +86,28 @@ export function applyEffects(canvas: Canvas, clip: VisualClip, context: RenderCo
         clipLocation(context.composition, clip, context),
       );
     }
-    const input = createEffectInput(current, createContext(current), context.time, context.seed);
-    effect.apply(input, scaleEffectParams(effectRef.params ?? {}, scale));
+    const span = computeClipSpan(clip, context.conversion);
+    const clipStartSeconds = span.startFrames / context.conversion.fpsFloat;
+    const clipDurationSeconds = Math.max(1e-6, (span.endFrames - span.startFrames) / context.conversion.fpsFloat);
+    const rawParams = effectRef.params ?? {};
+    const scaledParams = scaleEffectParams(rawParams, scale);
+    const effectiveParams =
+      effectRef.name === "ken-burns" && scaledParams.durationSeconds === undefined && scaledParams.duration === undefined
+        ? { ...scaledParams, durationSeconds: clipDurationSeconds }
+        : scaledParams;
+    const effectTime =
+      effectRef.name === "ken-burns" ? Math.max(0, context.time - clipStartSeconds) : context.time;
+    const input = createEffectInput(current, createContext(current), effectTime, context.seed);
+    const fxStart = context.profiler ? performance.now() : 0;
+    effect.apply(input, effectiveParams);
+    if (context.profiler) {
+      const fxClip = clip as { id?: string; name?: string };
+      context.profiler.recordEffect({
+        name: effectRef.name,
+        clipId: fxClip.id ?? fxClip.name ?? clip.type,
+        ms: performance.now() - fxStart,
+      });
+    }
     current = input.canvas;
   }
   return current;

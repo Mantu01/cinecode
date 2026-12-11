@@ -97,8 +97,20 @@ export async function renderFrameForSession(
     return;
   }
 
-  const seq = requestOptions?.requestSeq ?? ((session.requestSeq ?? 0) + 1);
-  if ((session.requestSeq ?? 0) < seq) session.requestSeq = seq;
+  const clientSeq = requestOptions?.requestSeq;
+  if (clientSeq !== undefined && (session.requestSeq ?? 0) < clientSeq) {
+    session.requestSeq = clientSeq;
+  }
+  const serverSeq = (session.serverSeq ?? 0) + 1;
+  session.serverSeq = serverSeq;
+  session.activeRenderAbort?.abort();
+  const abortController = new AbortController();
+  session.activeRenderAbort = abortController;
+  const isSuperseded = (): boolean =>
+    context.sessions.get(session.client.id) !== session ||
+    abortController.signal.aborted ||
+    (clientSeq !== undefined && (session.requestSeq ?? 0) > clientSeq) ||
+    (session.serverSeq ?? 0) > serverSeq;
   const started = Date.now();
 
   try {
@@ -135,17 +147,24 @@ export async function renderFrameForSession(
       session.idleRefineTimer = setTimeout(() => {
         session.idleRefineTimer = null;
         if (context.sessions.get(session.client.id) !== session) return;
-        if ((session.requestSeq ?? 0) !== seq) return;
-        context.requestFrame(session, frame, 1, { pass: "final", requestSeq: seq });
+        if (clientSeq !== undefined && (session.requestSeq ?? 0) !== clientSeq) return;
+        if ((session.serverSeq ?? 0) !== serverSeq) return;
+        context.requestFrame(session, frame, 1, { pass: "final", requestSeq: clientSeq });
       }, IDLE_REFINE_DEBOUNCE_MS);
     }
 
-    const cacheKey = formatFrameCacheKey(node.id, frame, plan.scale, session.camera, plan.effectsMode, plan.pass, session.layerState);
+    const seed = session.ephemeralOverrides?.seedOffset ?? 0;
+    const rev = context.graphRevision ?? 0;
+    const cacheKey = formatFrameCacheKey(node.id, frame, plan.scale, session.camera, plan.effectsMode, plan.pass, session.layerState, {
+      format: plan.format,
+      revision: rev,
+      seed,
+    });
     const cachedEntry = session.frameCache.get(cacheKey);
     if (cachedEntry) {
       session.frameCache.delete(cacheKey);
       session.frameCache.set(cacheKey, cachedEntry);
-      if ((session.requestSeq ?? 0) > seq) return;
+      if (isSuperseded()) return;
       const fmt = cachedEntry.format ?? plan.format;
       const binFormat = fmt === "jpeg" ? FRAME_FORMAT_JPEG : FRAME_FORMAT_PNG;
       const msg: ServerFrameMessage = {
@@ -160,13 +179,15 @@ export async function renderFrameForSession(
         height: cachedEntry.height,
         cached: true,
         pass: cachedEntry.pass ?? plan.pass,
-        requestSeq: seq,
+        ...(clientSeq !== undefined ? { requestSeq: clientSeq } : {}),
+        serverSeq,
         effectsMode: cachedEntry.effectsMode ?? plan.effectsMode,
         format: fmt,
         renderTimeMs: Date.now() - started,
+        ...(cachedEntry.profile ? { profile: cachedEntry.profile } : {}),
       };
       context.send(session.client, msg);
-      session.client.sendBinary(encodeFrameBinary(cachedEntry.frame, cachedEntry.width, cachedEntry.height, binFormat, cachedEntry.buffer, { pass: msg.pass, requestSeq: seq }));
+      session.client.sendBinary(encodeFrameBinary(cachedEntry.frame, cachedEntry.width, cachedEntry.height, binFormat, cachedEntry.buffer, { pass: msg.pass, requestSeq: clientSeq ?? serverSeq }));
       return;
     }
 
@@ -176,9 +197,11 @@ export async function renderFrameForSession(
       effectsMode: plan.effectsMode,
       layerState: session.layerState,
       format: plan.format,
+      seed,
+      abortSignal: abortController.signal,
       overrideComposition: context.overrideComposition,
     });
-    if (context.sessions.get(session.client.id) !== session || (session.requestSeq ?? 0) > seq) return;
+    if (isSuperseded()) return;
 
     const frameIndex = preview.frame ?? 0;
     const width = preview.width ?? 0;
@@ -197,6 +220,7 @@ export async function renderFrameForSession(
       effectsMode: plan.effectsMode,
       format: actualFormat,
       renderTimeMs: elapsed,
+      ...(preview.profile ? { profile: preview.profile } : {}),
     });
 
     const msg: ServerFrameMessage = {
@@ -211,16 +235,19 @@ export async function renderFrameForSession(
       height,
       cached: false,
       pass: plan.pass,
-      requestSeq: seq,
+      ...(clientSeq !== undefined ? { requestSeq: clientSeq } : {}),
+      serverSeq,
       effectsMode: plan.effectsMode,
       format: actualFormat,
       renderTimeMs: elapsed,
+      ...(preview.profile ? { profile: preview.profile } : {}),
     };
     context.send(session.client, msg);
-    session.client.sendBinary(encodeFrameBinary(frameIndex, width, height, binFormat, preview.buffer, { pass: plan.pass, requestSeq: seq }));
+    session.client.sendBinary(encodeFrameBinary(frameIndex, width, height, binFormat, preview.buffer, { pass: plan.pass, requestSeq: clientSeq ?? serverSeq }));
     runReport.debug(`[preview] frame ${frameIndex} (${plan.pass}) rendered in ${elapsed}ms (scale: ${plan.scale}, fx: ${plan.effectsMode})`);
   } catch (err: unknown) {
     const code = (err as { code?: string } | null)?.code ?? "CC4001";
+    if (code === "CC4003" || abortController.signal.aborted) return;
     context.send(session.client, {
       type: "error",
       version: PROTOCOL_VERSION,
@@ -229,6 +256,9 @@ export async function renderFrameForSession(
       message: err instanceof Error ? err.message : String(err),
     });
   } finally {
+    if (session.activeRenderAbort === abortController) {
+      session.activeRenderAbort = null;
+    }
     session.isRendering = false;
     if (context.sessions.get(session.client.id) !== session) {
       session.pendingFrame = null;

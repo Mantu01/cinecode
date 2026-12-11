@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { resolve, extname } from "node:path";
+import { compositionTotalFrames } from "../../core/time/index.js";
 import { renderStill, setMediaCacheForRenderer } from "../../renderer/engine.js";
 import { exportCompositionToSvg } from "../../svg/exporter.js";
 import { renderCompositionToHybridPdf } from "../../pdf/index.js";
@@ -59,8 +60,10 @@ export async function stillCommand(options: StillOptions, context?: import("../g
   const composition = (await project.selected())[0]!;
 
   const fps = composition.fps || 30;
-  const durationSec = typeof composition.duration === "number" ? composition.duration : typeof composition.duration === "string" ? parseFloat(composition.duration) : (composition.contentDuration ?? 5);
-  const totalFrames = Math.max(1, Math.round(durationSec * fps));
+  const totalFrames = Math.max(1, compositionTotalFrames(composition));
+  if (options.frame !== undefined && options.time !== undefined) {
+    throw createError(ErrorCode.CC0001, { reason: "error: option '--frame' cannot be used with option '--time'" });
+  }
   if (options.frame !== undefined) {
     if (isNaN(options.frame) || options.frame < 0) {
       throw createError(ErrorCode.CC0001, { reason: `Frame index must be a non-negative integer, got ${options.frame}` });
@@ -85,10 +88,17 @@ export async function stillCommand(options: StillOptions, context?: import("../g
   });
   if (fontResult.errors.length > 0) {
     const font = fontResult.errors[0]!;
-    throw createError(ErrorCode.CC3006, { font: font.family, text: "font file" }, {
-      location: { file: font.path },
-      fixHint: font.message,
-    });
+    throw createError(
+      ErrorCode.CC3006,
+      { family: font.family, missing: font.message || "font file unavailable" },
+      {
+        location: { file: font.path },
+        fixHint: "Fix the font entry path or use a supported .ttf/.otf/.ttc file inside the media root.",
+      },
+    );
+  }
+  for (const warn of fontResult.warnings) {
+    runReport.warn(ErrorCode.CC3006, warn.message ?? `Font warning for '${warn.family}'`, warn.path);
   }
 
   const { parameters, explain } = resolveRenderParameters({

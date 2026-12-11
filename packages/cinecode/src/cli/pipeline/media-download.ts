@@ -310,7 +310,13 @@ export async function mediaDownloadCommand(
         (downloaded, total) => {
           const line = formatProgress(downloaded, total);
           if (line !== lastProgressLine) {
-            runReport.progress({ current: downloaded, total, message: `${fileName}: ${line}` });
+            runReport.progress({
+              phase: "download",
+              current: downloaded,
+              total: total || downloaded || 1,
+              unit: total > 0 ? "bytes" : undefined,
+              message: `${fileName}: ${line}`,
+            });
             lastProgressLine = line;
           }
         },

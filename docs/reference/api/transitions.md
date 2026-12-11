@@ -24,6 +24,7 @@ Import from `cinecode/transitions` (39 exported symbol(s)).
 | --- | --- | --- |
 | `BUILTIN_TRANSITION_NAMES` | const | `readonly string[]` |
 | `BUILTIN_TRANSITIONS` | const | `TransitionProcessor[]` |
+| `createSoftMaskedCanvas` | function | `(source: Canvas, width: number, height: number, paintMask...` |
 | `crossfade` | function | `(ctx: SKRSContext2D, context: TransitionContext): void` |
 | `curveWipe` | function | `(ctx: SKRSContext2D, context: TransitionContext, curveAmo...` |
 | `curveWipeTransition` | const | `TransitionProcessor` |

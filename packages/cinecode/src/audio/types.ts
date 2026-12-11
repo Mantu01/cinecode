@@ -103,12 +103,22 @@ export interface SurroundPosition {
   readonly lfeSend?: number;
 }
 
+export interface AudioTrackBlockSource {
+  readonly sampleRate: number;
+  readonly channels: number;
+  readonly length: number;
+  readBlock(startFrame: number, frames: number, out: Float32Array): void;
+  hasFiniteSamples(): boolean;
+  hasSignal(): boolean;
+}
+
 export interface AudioTrackState {
   readonly id: string;
   readonly name?: string;
   readonly sidechainFrom?: string;
   readonly surroundPosition?: SurroundPosition;
   readonly buffer: AudioBuffer;
+  readonly blockSource?: AudioTrackBlockSource;
   readonly startSample: number;
   readonly endSample: number;
   readonly volume: number;

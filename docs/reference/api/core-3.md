@@ -54,6 +54,8 @@ Shard 3 of 7 for `cinecode/core`.
 | `encodingCacheKey` | function | `(encoding: VideoEncoding): string` |
 | `EngineKeyframe` | interface | `EngineKeyframe` |
 | `evaluateMultiCamera` | function | `(clip: Pick<MultiCameraClip, "cameras" \| "switches" \| "de...` |
+| `expandComponentClip` | function | `(clip: ComponentClip, depth?: number): ExpandedComponent ...` |
+| `ExpandedComponent` | interface | `ExpandedComponent` |
 | `findTimelineOvershoots` | function | `(timeline: Timeline, conversion: FrameConversion, duratio...` |
 | `FitMode` | type | `FitMode` |
 | `FontEntry` | type | `{ family: string; src: string; weight?: string \| number; ...` |
@@ -88,7 +90,4 @@ Shard 3 of 7 for `cinecode/core`.
 | `image` | function | `(src: string, options?: ImageOptions): ImageClip` |
 | `ImageBuildContext` | interface | `ImageBuildContext` |
 | `ImageClip` | interface | `ImageClip` |
-| `ImageConfig` | type | `{ defaultFormat: "png" \| "jpg" \| "webp" \| "avif"; quality...` |
-| `ImageDef` | interface | `ImageDef<C>` |
-| `ImageDefOptions` | interface | `ImageDefOptions<C>` |
 <!-- GENERATED:END -->

@@ -22,6 +22,7 @@ Shard 4 of 6 for `cinecode/audio`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `extractVisualizerSample` | function | `(buffer: AudioBuffer, startSample: number, windowSize: nu...` |
 | `Fades` | interface | `Fades` |
 | `FadeShape` | type | `FadeShape` |
 | `featureValue` | function | `(frame: ReactiveAnalysisFrame, binding: AudioReactiveBind...` |
@@ -33,7 +34,7 @@ Shard 4 of 6 for `cinecode/audio`.
 | `FrequencySelectiveDuckingOptions` | interface | `FrequencySelectiveDuckingOptions` |
 | `fromDb` | function | `(db: number): number` |
 | `gateGainCurve` | function | `(envelope: Float32Array, sampleRate: number, options?: No...` |
-| `getAnalysisBuffer` | function | `(src: string): Promise<AudioBuffer \| undefined>` |
+| `getAnalysisBuffer` | function | `(src: string, cache?: MediaCache \| null): Promise<AudioBu...` |
 | `getAudioInfo` | function | `(filePath: string): Promise<{ duration: number; sampleRat...` |
 | `getChannelLayout` | function | `(name: ChannelLayoutName): ChannelLayout` |
 | `hashAudioFile` | function | `(audioPath: string): Promise<string>` |
@@ -79,6 +80,4 @@ Shard 4 of 6 for `cinecode/audio`.
 | `MixResult` | interface | `MixResult` |
 | `mixTrackBlock` | function | `(track: AudioTrackState, block: Float32Array, blockStart:...` |
 | `monoToStereo` | function | `(buffer: AudioBuffer): AudioBuffer` |
-| `MUX_AUDIO_CODECS` | const | `Readonly<Record<"flac" \| "aac" \| "ac3" \| "eac3" \| "opus" ...` |
-| `MuxAudioFormat` | interface | `MuxAudioFormat` |
 <!-- GENERATED:END -->

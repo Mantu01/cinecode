@@ -22,6 +22,13 @@ Shard 7 of 7 for `cinecode/core`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `SvgClip` | interface | `SvgClip` |
+| `syncDriftFrames` | function | `(totalFrames: number, conversion: FrameConversion, sample...` |
+| `tempoDuration` | function | `(regions: readonly TempoRegion[], fallbackDuration: numbe...` |
+| `TempoMap` | interface | `TempoMap` |
+| `TempoRegion` | interface | `TempoRegion` |
+| `text` | function | `(content: string, fontSize: number, options?: TextOptions...` |
+| `text3dClip` | function | `(props: Omit<Text3dClip, "type">): Text3dClip` |
 | `Text3dClip` | interface | `Text3dClip` |
 | `TextClip` | interface | `TextClip` |
 | `TextOptions` | interface | `TextOptions` |

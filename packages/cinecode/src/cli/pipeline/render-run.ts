@@ -1,8 +1,7 @@
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { join, dirname, resolve, isAbsolute, extname } from "node:path";
-import type { AudioPlacement, Composition, QualitySetting, VideoCodec, RenderFormat } from "../../core/types/index.js";
+import type { AudioPlacement, Composition } from "../../core/types/index.js";
 import { resolveVideoEncoding } from "../../core/quality.js";
-import type { AudioMuxCodec } from "../../audio/muxer.js";
 import { ensureDir, resolveOutputPath, startCompositionRender } from "../shared/shared.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { runReport } from "../output/run-report.js";
@@ -13,88 +12,19 @@ import { assertRenderableFormat } from "../gate/format-preflight.js";
 import type { ProjectResolution } from "../resolve/project-resolver.js";
 import { runValidation } from "../gate/validation-engine.js";
 import { pendingDegradations, recordDegradation } from "../../errors/degradations.js";
-
-export interface RenderCliOptions {
-  file?: string;
-  composition?: string;
-  timeline?: string;
-  scene?: string;
-  all: boolean;
-  preview: boolean;
-  fps?: number;
-  resolution?: string;
-  width?: number;
-  height?: number;
-  range?: string;
-  out?: string;
-  from?: string;
-  to?: string;
-  config?: string;
-  root?: string;
-  concurrency?: number | "auto";
-  noCache: boolean;
-  cache?: boolean;
-  fresh: boolean;
-  resume: boolean;
-  overwrite: boolean;
-  dryRun: boolean;
-  explain?: boolean;
-  seed?: number;
-  /** Override render quality; supersedes config and --preview. */
-  quality?: QualitySetting;
-  codec?: VideoCodec;
-  crf?: number;
-  /** Output format: mp4, webm, gif, png, pdf. */
-  format?: RenderFormat;
-  alpha?: boolean;
-  twoPass?: boolean;
-  bitrate?: string;
-  /** Keep an audio stream even when the mix is silent. */
-  withAudio?: boolean;
-  /** Audio codec for the muxed stream. */
-  audioCodec?: AudioMuxCodec;
-  /** Audio bitrate in kbps for lossy codecs. */
-  audioBitrate?: number;
-  colorManagement?: "srgb" | "linear";
-  /** Render memory budget (e.g. "1GB", "512MB" or numeric MB). */
-  memoryBudget?: string | number;
-  /** Print budget, worker and transport diagnostics to stderr. */
-  verbose?: boolean;
-  /** Continue with fatal timeline validation issues, recording a degradation. */
-  allowInvalid?: boolean;
-  /** Fail when a glyph falls back to another font family. */
-  strict?: boolean;
-  /** GIF quality 1-8 (controls palette size). Default: 8 */
-  gifQuality?: number;
-  /** GIF dithering mode. Default: floyd-steinberg */
-  gifDither?: "floyd-steinberg" | "sierra-2" | "atkinson" | "none";
-  /** Maximum frames in GIF output. Default: unlimited */
-  gifMaxFrames?: number;
-  /** Path to a .cube LUT file for color grading */
-  lut?: string;
-  /** Disable all effects (fastest render) */
-  noEffects?: boolean;
-  /** Comma-separated list of effects to apply */
-  effects?: string;
-  /** Named platform preset applied to resolution, fps, codec, CRF and format. */
-  preset?: string;
-  /** Frames per worker chunk; overrides the heuristic. */
-  chunkSize?: number;
-  /** Encoder backend: auto, nvenc, videotoolbox, qsv or off. */
-  hardwareAcceleration?: import("../../core/types/index.js").HardwareAcceleration;
-  listPresets?: boolean;
-  encoderPreset?: string;
-}
-
+import { normalizeColorManagement } from "../shared/color-management.js";
+import { expandRenderTargets } from "./render-outputs.js";
 import {
   applyPostProcessingOverrides,
   assertFormatFlags,
   attachProgress,
+  buildProfileTargetEntry,
+  emitProfileSummary,
+  type RenderCliOptions,
   type RenderTargetItem,
 } from "./render-run-aux.js";
-import { normalizeColorManagement } from "../shared/color-management.js";
 
-export { assertFormatFlags, type RenderTargetItem };
+export { assertFormatFlags, type RenderCliOptions, type RenderTargetItem };
 
 export async function orchestrateRender(
   resolution: ProjectResolution,
@@ -108,9 +38,16 @@ export async function orchestrateRender(
   const audioPlacements: AudioPlacement[] = [];
   const overwrite = options.overwrite ?? config.render?.overwrite ?? config.overwrite ?? false;
 
-  for (const target of targets) {
+  const expandedTargets = expandRenderTargets(targets, options, root);
+
+  for (const target of expandedTargets) {
+    const targetFlags = {
+      ...options,
+      ...(target.crf !== undefined && options.crf === undefined ? { crf: target.crf } : {}),
+      ...(target.defaultSingleFrame ? { from: options.from ?? "0", to: options.to ?? "1" } : {}),
+    };
     const { parameters, preset } = resolveRenderParameters({
-      flags: options,
+      flags: targetFlags,
       selection: {
         id: target.id, name: target.name, width: target.width, height: target.height,
         fps: target.fps, format: target.format, codec: target.codec, quality: target.quality,
@@ -126,7 +63,7 @@ export async function orchestrateRender(
       toFrame: parameters.frameWindow.value.to,
       preset: preset?.id,
     });
-    assertFormatFlags(parameters.format.value, options);
+    assertFormatFlags(parameters.format.value, targetFlags);
   }
 
   let explicitOutDir: string | undefined;
@@ -134,7 +71,7 @@ export async function orchestrateRender(
 
   if (options.out) {
     const rawOut = isAbsolute(options.out) ? options.out : resolve(root, options.out);
-    if (targets.length > 1) {
+    if (expandedTargets.length > 1) {
       if (existsSync(rawOut) && statSync(rawOut).isFile()) {
         throw createError(ErrorCode.CC1003, {
           key: "out",
@@ -144,7 +81,7 @@ export async function orchestrateRender(
       }
       explicitOutDir = rawOut;
       await ensureDir(explicitOutDir);
-    } else if (targets.length === 1) {
+    } else if (expandedTargets.length === 1) {
       if (existsSync(rawOut) && statSync(rawOut).isDirectory()) {
         throw createError(ErrorCode.CC1003, {
           key: "out",
@@ -157,9 +94,9 @@ export async function orchestrateRender(
   }
 
   if ("all" in resolution && typeof (resolution as { all?: unknown }).all === "function") {
-    const validationReport = await runValidation(resolution, { mode: "all" });
-    if (!validationReport.ok) {
-      if (options.allowInvalid) {
+    const validationReport = await runValidation(resolution, { mode: "all", strict: options.strict === true });
+    if (!validationReport.ok || (options.strict === true && validationReport.warnings.length > 0)) {
+      if (options.allowInvalid && validationReport.errors.length > 0) {
         recordDegradation({
           code: ErrorCode.CC4001,
           what: "rendering with validation errors",
@@ -168,26 +105,33 @@ export async function orchestrateRender(
           instead: "render proceeding because --allow-invalid was set",
         });
       } else {
+        const problems = [...validationReport.errors, ...(options.strict === true ? validationReport.warnings : [])];
         throw createError(
           ErrorCode.CC1013,
-          { count: validationReport.errors.length },
+          { count: problems.length },
           {
             location: { file: resolution.configPath },
-            fixHint: `Fix reported validation errors: ${validationReport.errors.map(e => `[${e.code}] ${e.message}`).join("; ")}`,
+            fixHint: `Fix reported validation issues: ${problems.map(e => `[${e.code}] ${e.message}`).join("; ")}`,
           },
         );
       }
     }
   }
 
-  for (const target of targets) {
+  const profileTargets: Array<Record<string, unknown>> = [];
+  for (const target of expandedTargets) {
     if (!runReport.isMachine()) {
       runReport.diagnostic(`\n▶ ${target.kind === "scene" ? "Scene" : target.kind === "timeline" ? "Timeline" : "Composition"}: ${target.id} — ${target.name ?? target.id}`);
     }
     audioPlacements.push(...(target.composition.audioPlacements ?? []));
 
+    const targetFlags = {
+      ...options,
+      ...(target.crf !== undefined && options.crf === undefined ? { crf: target.crf } : {}),
+      ...(target.defaultSingleFrame ? { from: options.from ?? "0", to: options.to ?? "1" } : {}),
+    };
     const { parameters, explain, preset } = resolveRenderParameters({
-      flags: options,
+      flags: targetFlags,
       selection: {
         id: target.id,
         name: target.name,
@@ -214,13 +158,15 @@ export async function orchestrateRender(
       toFrame: parameters.frameWindow.value.to,
       preset: preset?.id,
     });
-    assertFormatFlags(parameters.format.value, options);
+    assertFormatFlags(parameters.format.value, targetFlags);
 
     const plan = outputPlanFor(parameters.format.value);
     const previewSuffix = options.preview || parameters.quality.value === "preview" ? ".preview" : "";
     let targetOutputPath: string;
 
-    if (explicitOutDir) {
+    if (target.explicitOutputPath) {
+      targetOutputPath = target.explicitOutputPath;
+    } else if (explicitOutDir) {
       const filename = `${target.id}${previewSuffix}${plan.extension}`;
       targetOutputPath = join(explicitOutDir, filename);
     } else if (singleOutFile) {
@@ -269,6 +215,7 @@ export async function orchestrateRender(
       overwrite,
       fresh: options.fresh,
       resume: options.resume,
+      cache: options.cache,
       noCache: options.cache === false || options.noCache === true,
       encoding: {
         ...resolveVideoEncoding({
@@ -283,6 +230,7 @@ export async function orchestrateRender(
         }),
       },
       format: parameters.format.value,
+      maxPages: options.maxPages ?? target.defaultMaxPages,
       content: config.render?.content,
       fromFrame: parameters.frameWindow.value.from,
       toFrame: parameters.frameWindow.value.to,
@@ -298,14 +246,23 @@ export async function orchestrateRender(
       projectRoot: root,
       mediaDir: config.mediaDir ?? "media",
       strictFonts: options.strict === true,
+      terminalProgress: false,
       gifQuality: options.gifQuality,
       gifDither: options.gifDither,
       gifMaxFrames: options.gifMaxFrames,
       verbose: options.verbose === true,
       entryContent,
+      entryPath: manifestPath,
+      configPath,
     });
     attachProgress(job);
+    const renderStartMs = Date.now();
     const result = await job.promise;
+    if (options.profile === true) {
+      profileTargets.push(
+        buildProfileTargetEntry(target.id, parameters.format.value, parameters.fps.value, Date.now() - renderStartMs, result),
+      );
+    }
     runReport.artifact({
       kind: plan.strategy === "sequence" ? "sequence" : "video",
       path: result.outputPath,
@@ -343,6 +300,7 @@ export async function orchestrateRender(
   const sampleRate = config.audio?.sampleRate ?? 48000;
   const channels = config.audio?.channels ?? 2;
   runReport.result({ audioPlacements, audio: { sampleRate, channels } });
+  if (options.profile === true) emitProfileSummary(profileTargets);
 
   if (options.strict === true && pendingDegradations().length > 0) {
     const degs = pendingDegradations();

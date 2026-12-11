@@ -13,11 +13,13 @@ See per-command leaves under [reference/cli/index.md](./reference/cli/index.md).
 | [`cinecode export`](./reference/cli/export.md) | product | Export a composition to 3D, vector, PDF, audio, HTML, or JSON |
 | [`cinecode init`](./reference/cli/init.md) | product | Scaffold a new Cinecode project |
 | [`cinecode inspect`](./reference/cli/inspect.md) | product | Print the resolved timeline for a composition |
+| [`cinecode license`](./reference/cli/license.md) | maintenance | Display license and SPDX identifier |
 | [`cinecode media`](./reference/cli/media.md) | resource | List, search, download, or inspect project media assets |
 | [`cinecode plugin`](./reference/cli/plugin.md) | resource | Manage installed plugins |
 | [`cinecode preview`](./reference/cli/preview.md) | product | Start the read-only live preview server |
 | [`cinecode render`](./reference/cli/render.md) | product | Render timelines or a composition to a video |
 | [`cinecode schema`](./reference/cli/schema.md) | maintenance | Print the Cinecode JSON Schema (config or AIR) |
 | [`cinecode still`](./reference/cli/still.md) | product | Render a single frame to PNG, JPEG, or WebP |
+| [`cinecode test`](./reference/cli/test.md) | product | Run deterministic golden frame and snapshot tests across compositions |
 | [`cinecode upgrade`](./reference/cli/upgrade.md) | maintenance | Migrate config schema and check for Cinecode upgrades |
 | [`cinecode validate`](./reference/cli/validate.md) | product | Validate configuration, compositions, media, fonts, and ignore rules |

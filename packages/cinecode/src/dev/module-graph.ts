@@ -7,9 +7,8 @@ import { isInsideDir, resolveProjectRelativePath } from "../loader/resolve-speci
 import type { ManifestProject } from "../manifest/index.js";
 import { classifyDevNode, computeStudioCapabilities, type StudioCapabilities } from "./capabilities.js";
 import type { DevNode, DevNodeKind } from "./types.js";
-
-const IMPORT_REGEX = /(?:import|export)\s+(?:.*?from\s+)?['"](\.[^'"]+)['"]|require\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g;
-const MEDIA_REGEX = /['"`]([^'"`]+\.(?:png|jpg|jpeg|webp|avif|mp4|mov|webm|wav|mp3|aac|svg|gif))['"`]/gi;
+import { extractAstModuleDependencies } from "./ast-deps.js";
+import { recordPendingImportWaiter, VIRTUAL_MEDIA_URL } from "../loader/index.js";
 
 export class ModuleGraph {
   readonly nodes: DevNode[];
@@ -161,22 +160,25 @@ export class ModuleGraph {
 
         try {
           const source = readFileSync(current, "utf-8");
-          let match: RegExpExecArray | null;
-          IMPORT_REGEX.lastIndex = 0;
-          while ((match = IMPORT_REGEX.exec(source)) !== null) {
-            const specifier = match[1] ?? match[2];
-            if (!specifier) continue;
+          const deps = extractAstModuleDependencies(current, source, rootDir);
+          for (const specifier of deps.specifiers) {
+            if (specifier === "cinecode:media") {
+              this.addReverseEdge(VIRTUAL_MEDIA_URL, current);
+              continue;
+            }
+            if (!specifier.startsWith("./") && !specifier.startsWith("../") && specifier !== "." && specifier !== "..") {
+              continue;
+            }
             const resolvedPath = resolveProjectRelativePath(current, specifier);
             if (resolvedPath && isInsideDir(rootDir, resolvedPath)) {
               this.addReverseEdge(resolvedPath, current);
               if (!visited.has(resolvedPath)) queue.push(resolvedPath);
+            } else if (!resolvedPath) {
+              recordPendingImportWaiter(current, specifier);
             }
           }
-          let mediaMatch: RegExpExecArray | null;
-          MEDIA_REGEX.lastIndex = 0;
-          while ((mediaMatch = MEDIA_REGEX.exec(source)) !== null) {
-            const raw = mediaMatch[1];
-            if (raw) this.registerMediaReference(raw, node.id);
+          for (const rawMedia of deps.mediaRefs) {
+            this.registerMediaReference(rawMedia, node.id);
           }
         // Note: handled: best-effort operation; failure is non-fatal
         } catch {

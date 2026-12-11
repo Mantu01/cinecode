@@ -112,6 +112,7 @@ import { normalizeColorManagement, type ColorManagementInput } from "./color-man
 export interface StartRenderOptions {
   readonly composition: Composition;
   readonly outputPath: string;
+  readonly cacheDir?: string;
   readonly config: CinecodeConfig;
   readonly seed?: number;
   readonly concurrency?: number | "auto";
@@ -120,8 +121,12 @@ export interface StartRenderOptions {
   readonly overwrite?: boolean;
   readonly fresh?: boolean;
   readonly noCache?: boolean;
+  readonly cache?: boolean;
+  readonly cacheFrames?: boolean;
   readonly resume?: boolean;
   readonly quality?: QualitySetting;
+  readonly stillQuality?: number;
+  readonly maxPages?: number;
   readonly encoding?: VideoEncoding;
   readonly format?: RenderFormat;
   readonly content?: import("../../core/types/index.js").RenderContent;
@@ -146,8 +151,11 @@ export interface StartRenderOptions {
   readonly mediaDir?: string;
   readonly strictFonts?: boolean;
   readonly strict?: boolean;
+  readonly terminalProgress?: boolean;
   readonly frameErrorPolicy?: "auto" | "placeholder" | "repeat-previous" | "abort";
   readonly entryContent?: string | Buffer;
+  readonly entryPath?: string;
+  readonly configPath?: string;
 }
 
 /** Wires a composition into the multi-worker render pipeline. */
@@ -164,21 +172,30 @@ export function startCompositionRender(options: StartRenderOptions): RenderJob {
   const job = createRenderJob({
     composition: options.composition,
     outputPath: options.outputPath,
-    cacheDir: resolve(options.projectRoot, options.config.cacheDir ?? ".cinecode/cache"),
+    cacheDir: options.cacheDir
+      ? resolve(options.projectRoot, options.cacheDir)
+      : resolve(options.projectRoot, options.config.cacheDir ?? ".cinecode/cache"),
     seed: options.seed ?? 0,
     concurrency,
     chunkSize: options.chunkSize ?? options.config.render?.chunkSize ?? DEFAULT_RENDER.chunkSize,
     memoryBudgetMb: options.memoryBudgetMb ?? options.config.render?.memoryBudgetMb,
     encoding,
     quality: options.quality,
+    stillQuality: options.stillQuality,
+    maxPages: options.maxPages,
     format: options.format ?? options.config.render?.format ?? "mp4",
     overwrite: options.overwrite ?? options.config.overwrite ?? false,
     fresh: options.fresh ?? false,
     noCache: options.noCache ?? false,
+    cacheFrames:
+      options.noCache === true || options.cache === false
+        ? false
+        : (options.cacheFrames ?? options.config.render?.cache?.frames ?? (options.resume === true || options.cache === true ? true : true)),
     resume: options.resume ?? false,
     fromFrame: options.fromFrame ?? 0,
     toFrame: options.toFrame,
     silent: options.silent ?? false,
+    terminalProgress: options.terminalProgress,
     verbose: options.verbose ?? false,
     onProgress: options.onProgress,
     twoPass: options.twoPass ?? (options.config.render?.twoPass === true),
@@ -204,6 +221,10 @@ export function startCompositionRender(options: StartRenderOptions): RenderJob {
     strict: options.strict,
     frameErrorPolicy: options.frameErrorPolicy ?? options.config.render?.frameErrorPolicy,
     entryContent: options.entryContent,
+    entryPath: options.entryPath,
+    configPath: options.configPath,
+    useSystemFonts: options.config.render?.useSystemFonts,
+    planner: options.config.render?.planner,
     binaries: options.config.binaries,
   });
 

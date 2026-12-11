@@ -48,6 +48,7 @@ related:
 | `--gif-quality <n>` | Format & Encoding | unset | GIF palette quality (1-8) |
 | `--gif-dither <mode>` | Format & Encoding | unset | GIF dithering mode: floyd-steinberg, sierra-2, atkinson, none |
 | `--gif-max-frames <n>` | Format & Encoding | unset | Maximum frames for GIF output |
+| `--max-pages <n>` | Format & Encoding | unset | Maximum pages for multi-page PDF output |
 | `--list` | Format & Encoding | `false` | List supported output formats and platform presets |
 | `--concurrency <n\|auto>` | Execution & Cache | unset | Worker thread concurrency |
 | `--chunk-size <n>` | Execution & Cache | unset | Frames per worker chunk |
@@ -62,10 +63,8 @@ related:
 | `--allow-invalid` | Execution & Cache | `false` | Proceed despite timeline validation errors |
 | `--dry-run` | Execution & Cache | `false` | Print render plan without rendering |
 | `--explain` | Execution & Cache | `false` | Print resolved parameters and their origins without rendering |
+| `--profile` | Execution & Cache | `false` | Collect and report per-target timing and performance breakdown |
 | `--with-audio` | Audio & Color | `false` | Include audio stream even when mix is silent |
 | `--audio-codec <codec>` | Audio & Color | unset | Audio mux codec: aac, ac3, eac3, flac, opus, pcm_s24le |
 | `--audio-bitrate <kbps>` | Audio & Color | unset | Audio bitrate in kbps |
-| `--color-management <space>` | Audio & Color | unset | Color pipeline space: srgb, linear |
-| `--lut <path>` | Audio & Color | unset | Path to a .cube LUT file for color grading |
-| `--no-effects` | Audio & Color | unset | Disable all post-processing effects |
 <!-- GENERATED:END -->

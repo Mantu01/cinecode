@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { isAbsolute, relative } from "node:path";
 import { pc } from "../output/palette.js";
+import { isCinecodeError } from "../../errors/codes.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { runReport } from "../output/run-report.js";
 import { createProjectResolver, type ProjectResolution } from "../resolve/project-resolver.js";
@@ -40,7 +41,7 @@ function isColorEnabled(noColorOption?: boolean): boolean {
   if (noColorOption) return false;
   if (!colorEnabled()) return false;
   if (process.argv.includes("--no-color")) return false;
-  return Boolean(process.stdout?.isTTY) && pc.isColorSupported;
+  return Boolean(process.stderr?.isTTY) && pc.isColorSupported;
 }
 
 function formatStatus(status: HealthSectionStatus, useColor: boolean): string {
@@ -64,14 +65,23 @@ export async function doctorCommand(
   preflightContext?: import("../gate/preflight.js").PreflightContext,
 ): Promise<void> {
   let activeProject: ProjectResolution | null = preflightContext?.resolution ?? null;
+  let projectError: unknown;
 
   if (!activeProject) {
     try {
       const resolver = createProjectResolver({ root: options.root, config: options.config });
       activeProject = await resolver.resolve();
-    // Note: handled: default value used when optional input is unreadable
-    } catch {
+    } catch (err) {
       activeProject = null;
+      const isNoProject =
+        !options.config &&
+        !options.root &&
+        isCinecodeError(err) &&
+        (err.code === ErrorCode.CC1001 ||
+          (err.code === ErrorCode.CC1005 && /No cinecode (config|configuration) found/.test(err.message)));
+      if (!isNoProject) {
+        projectError = err;
+      }
     }
   }
 
@@ -87,7 +97,8 @@ export async function doctorCommand(
 
   if (options.fix && activeProject) {
     const created: string[] = [];
-    for (const dir of [activeProject.context.roots.output, activeProject.context.roots.cache]) {
+    const r = activeProject.context.roots;
+    for (const dir of [r.source, r.media, r.output, r.cache]) {
       const rel = relative(activeProject.root, dir);
       if (rel.length === 0 || rel.startsWith("..") || isAbsolute(rel)) continue;
       if (!existsSync(dir)) {
@@ -111,7 +122,24 @@ export async function doctorCommand(
     fix = { created, gitignoreAdded, changed: [] };
   }
 
-  const report = fix ? await collectHealthReport(activeProject, { cacheDir: options.cache }) : before;
+  const collected = fix ? await collectHealthReport(activeProject, { cacheDir: options.cache }) : before;
+  const report = projectError
+    ? (() => {
+        const msg = projectError instanceof Error ? projectError.message : String(projectError);
+        const fixHint = isCinecodeError(projectError)
+          ? projectError.fixHint
+          : "Fix syntax or configuration errors in cinecode.config.ts / main.ts";
+        return {
+          ...collected,
+          passed: false,
+          issues: [msg, ...collected.issues],
+          checks: [
+            { name: "Project", status: "FAIL" as const, message: msg, fixHint },
+            ...collected.checks,
+          ],
+        };
+      })()
+    : collected;
   if (fix) {
     fix = {
       ...fix,

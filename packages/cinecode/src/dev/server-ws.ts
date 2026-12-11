@@ -24,6 +24,7 @@ import {
   putSessionFrameCache,
   renderFrameForSession,
 } from "./server-session.js";
+import { resolveDevReadOnly } from "./types.js";
 import type { ClientSession, MutableLayerState, PreviewServerContext } from "./server-types.js";
 import { startStudioExportJob } from "./studio-export.js";
 import type { WsClient } from "./transport.js";
@@ -95,13 +96,14 @@ export async function processWsMessage(
   data: unknown,
 ): Promise<void> {
   const mode = context.options.mode ?? "preview";
-  const parsed = parseClientMessage(data, mode);
+  const effectiveMode = resolveDevReadOnly(context.options) || context.readOnly === true ? "preview" : mode;
+  const parsed = parseClientMessage(data, effectiveMode);
   if (!parsed.ok) {
     context.reject(client, parsed.code, parsed.type, parsed.message);
     return;
   }
   const message: ClientMessage = parsed.message;
-  const allowlist = MODE_ALLOWLISTS[mode];
+  const allowlist = MODE_ALLOWLISTS[effectiveMode];
   if (!allowlist.includes(message.type)) {
     context.reject(client, PROTOCOL_READ_ONLY, message.type, `Read-only preview rejects '${message.type}'.`);
     return;
@@ -110,7 +112,7 @@ export async function processWsMessage(
   const session = ensureSession(context, client);
 
   switch (message.type) {
-    case "hello":
+    case "hello": {
       context.send(client, {
         type: "welcome",
         version: PROTOCOL_VERSION,
@@ -118,11 +120,15 @@ export async function processWsMessage(
           id: n.id, kind: n.kind, name: n.name,
           ...(n.manifestKind ? { manifestKind: n.manifestKind } : {}),
           ...(n.primaryMode ? { primaryMode: n.primaryMode } : {}),
+          ...(n.capabilities ? { capabilities: n.capabilities } : {}),
         })),
         capabilities: context.graph.capabilities,
       });
       context.send(client, context.getStatus(session));
+      const overlay = context.hmrEngine?.getActiveOverlay();
+      if (overlay) context.send(client, overlay);
       return;
+    }
     case "status:request": context.send(client, context.getStatus(session)); return;
     case "ping":
       context.send(client, { type: "pong", version: PROTOCOL_VERSION, timestamp: typeof message.timestamp === "number" ? message.timestamp : Date.now() });
@@ -243,18 +249,49 @@ export async function processWsMessage(
       sendLayersState(context, session, ls);
       return;
     }
+    case "effects":
     case "effects:mode": {
       const requested = message.mode as string;
       if (!VALID_EFFECTS_MODES.has(requested)) {
-        context.reject(client, "CC1014", "effects:mode", `Invalid effects mode '${requested}'. Expected auto, full, fast, or off.`);
+        context.reject(client, "CC1014", message.type, `Invalid effects mode '${requested}'. Expected auto, full, fast, or off.`);
         return;
       }
       const nextMode = requested as EffectsPreviewMode;
       session.effectsMode = nextMode;
-      context.setEffectsMode?.(nextMode);
+      if (!context.readOnly) context.setEffectsMode?.(nextMode);
       invalidateSessionNode(session, session.selectedNodeId);
       context.send(client, { type: "effects:ack", version: PROTOCOL_VERSION, mode: nextMode });
       context.requestFrame(session, session.currentFrame, undefined, { pass: nextMode === "fast" ? "draft" : "final" });
+      return;
+    }
+    case "seed": {
+      const overrides = (session.ephemeralOverrides ??= {});
+      const base = overrides.seedOffset ?? 0;
+      const nextSeed = typeof message.seed === "number"
+        ? Math.round(message.seed)
+        : base + (typeof message.delta === "number" ? Math.round(message.delta) : 1);
+      overrides.seedOffset = nextSeed;
+      invalidateSessionNode(session, session.selectedNodeId);
+      context.send(client, { type: "view:ack", version: PROTOCOL_VERSION, state: { seed: nextSeed } });
+      context.requestFrame(session, session.currentFrame, undefined, { interactive: message.interactive === true });
+      return;
+    }
+    case "audio:bus": {
+      const overrides = (session.ephemeralOverrides ??= {});
+      overrides.audioBus ??= {};
+      const bus = message.bus as string;
+      if (typeof message.gain === "number") overrides.audioBus[bus] = message.gain;
+      else if (typeof message.volume === "number") overrides.audioBus[bus] = message.volume;
+      if (typeof message.muted === "boolean") {
+        if (message.muted) session.layerState!.mutedTrackIds.add(bus);
+        else session.layerState!.mutedTrackIds.delete(bus);
+      }
+      if (typeof message.solo === "boolean") {
+        if (message.solo) session.layerState!.soloTrackIds.add(bus);
+        else session.layerState!.soloTrackIds.delete(bus);
+      }
+      sendLayersState(context, session, session.layerState!);
+      context.send(client, { type: "view:ack", version: PROTOCOL_VERSION, state: { audioBus: { ...overrides.audioBus } } });
       return;
     }
     case "preview:frame":

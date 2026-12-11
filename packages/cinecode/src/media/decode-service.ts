@@ -1,7 +1,9 @@
-import type { ChildProcess } from "node:child_process";
+import { execFile, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Composition } from "../core/types/index.js";
+import { resolveBinary } from "../binary/resolver.js";
+import { recordProcessSpawn } from "./instrumentation.js";
 import { createError, ErrorCode } from "../errors/codes.js";
 import { createScopedTempDirSync, type ScopedTempDir } from "../pipeline/temp-dir.js";
 import type { MediaCache, MediaMetadata } from "./cache.js";
@@ -97,10 +99,57 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
     return this.activePipes.size;
   }
 
+  private async probeIdrKeyframes(src: string, fps: number): Promise<number[] | null> {
+    let ffprobePath: string;
+    try {
+      ffprobePath = resolveBinary("ffprobe").path;
+    } catch {
+      return null;
+    }
+    return new Promise((resolvePromise) => {
+      recordProcessSpawn();
+      execFile(
+        ffprobePath,
+        ["-v", "error", "-select_streams", "v:0", "-show_packets", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", src],
+        { windowsHide: true, timeout: 10000, maxBuffer: 4 * 1024 * 1024 },
+        (error, stdout) => {
+          if (error || !stdout) {
+            resolvePromise(null);
+            return;
+          }
+          const keyframes = new Set<number>([0]);
+          for (const rawLine of stdout.split(/\r?\n/)) {
+            const line = rawLine.trim();
+            if (!line) continue;
+            const [ptsStr, flags = ""] = line.split(",");
+            if (!flags.includes("K")) continue;
+            const pts = Number.parseFloat(ptsStr ?? "");
+            if (Number.isFinite(pts) && pts >= 0) {
+              keyframes.add(Math.max(0, Math.round(pts * fps)));
+            }
+          }
+          const sorted = [...keyframes].sort((a, b) => a - b);
+          resolvePromise(sorted.length > 0 ? sorted : null);
+        },
+      );
+    });
+  }
+
   async getKeyframeIndex(src: string): Promise<readonly number[]> {
     const cached = this.keyframeCache.get(src);
     if (cached) return cached;
     const metadata = await this.getMetadata(src);
+    if (metadata.keyframes && metadata.keyframes.length > 0) {
+      const existing = [...metadata.keyframes];
+      this.keyframeCache.set(src, existing);
+      return existing;
+    }
+    const probed = await this.probeIdrKeyframes(src, metadata.fps);
+    if (probed && probed.length > 0) {
+      this.keyframeCache.set(src, probed);
+      await this.mediaCache.setMetadata(src, { ...metadata, keyframes: probed }).catch(() => undefined);
+      return probed;
+    }
     const gop = Math.max(1, Math.round(metadata.fps));
     const totalFrames = Math.max(1, Math.round(metadata.duration * metadata.fps));
     const list: number[] = [];

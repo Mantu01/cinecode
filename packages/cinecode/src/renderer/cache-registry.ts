@@ -1,14 +1,14 @@
-import { getGlobalCacheService, type GlobalCacheService, type GlobalCacheStats } from "../pipeline/global-cache.js";
+import { GlobalCacheService, type GlobalCacheStats } from "../pipeline/global-cache.js";
 
 export type CacheCategory = "images" | "video-frames" | "rgba" | "canvases" | "3d" | "general";
 
-const CATEGORY_QUOTA_RATIOS: Record<CacheCategory, number> = {
-  "images": 0.20,
-  "video-frames": 0.35,
-  "rgba": 0.10,
+export const CATEGORY_QUOTA_RATIOS: Record<CacheCategory, number> = {
+  "video-frames": 0.30,
   "canvases": 0.25,
+  "images": 0.20,
+  "rgba": 0.10,
   "3d": 0.10,
-  "general": 0.10,
+  "general": 0.05,
 };
 
 export interface SessionEntryRecord {
@@ -28,13 +28,16 @@ export class ProcessCacheRegistry {
   private initGlobalService(totalBytes: number): GlobalCacheService {
     const limits: Record<string, number> = {};
     for (const [cat, ratio] of Object.entries(CATEGORY_QUOTA_RATIOS)) {
-      limits[cat] = Math.max(1024 * 1024, Math.floor(totalBytes * ratio));
+      limits[cat] = Math.max(1024, Math.floor(totalBytes * ratio));
     }
-    return getGlobalCacheService(totalBytes);
+    return new GlobalCacheService(totalBytes, limits);
   }
 
   configureBudget(totalBudgetBytes: number): void {
     if (totalBudgetBytes <= 0) return;
+    if (this.globalService.maxBytes === totalBudgetBytes) return;
+    // Note: keep existing GlobalCacheService while active render jobs hold live entries
+    if (this.sessionEntries.size > 0 || this.globalService.size > 0) return;
     this.globalService = this.initGlobalService(totalBudgetBytes);
   }
 

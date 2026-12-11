@@ -25,6 +25,7 @@ Shard 1 of 2 for `cinecode/media`.
 | `addMediaResolverToChain` | function | `(resolver: MediaResolver): void` |
 | `assertOutputFormat` | function | `(format: string, kind: FormatKind): void` |
 | `assertPathInsideRoot` | function | `(rootDir: string, targetPath: string, key?: string): string` |
+| `CachedAudioResult` | interface | `CachedAudioResult` |
 | `CacheEntry` | interface | `CacheEntry<T>` |
 | `calculateClipDuration` | function | `(sourceInfo: MediaSourceInfo, compositionInfo: Compositio...` |
 | `calculateSourceFrame` | function | `(compositionFrame: number, sourceInfo: MediaSourceInfo, c...` |
@@ -32,7 +33,7 @@ Shard 1 of 2 for `cinecode/media`.
 | `CompositionInfo` | interface | `CompositionInfo` |
 | `ConformedFrame` | interface | `ConformedFrame` |
 | `ConformParams` | interface | `ConformParams` |
-| `createMediaCache` | function | `(cacheDir: string, maxFrames?: number): MediaCache` |
+| `createMediaCache` | function | `(cacheDir: string): MediaCache` |
 | `createMediaResolver` | function | `(options: ResolverOptions): MediaCatalog` |
 | `createSharedDecodeService` | function | `(options: SharedDecodeServiceOptions): SharedDecodeService` |
 | `DecodedFrame` | interface | `DecodedFrame` |
@@ -51,7 +52,7 @@ Shard 1 of 2 for `cinecode/media`.
 | `FormatStatus` | type | `FormatStatus` |
 | `FormatSupport` | interface | `FormatSupport` |
 | `formatSupportIssues` | function | `(): string[]` |
-| `FrameCacheEntry` | interface | `FrameCacheEntry` |
+| `FrameCacheKeyOptions` | interface | `FrameCacheKeyOptions` |
 | `FrameExtractorOptions` | interface | `FrameExtractorOptions` |
 | `FramingParams` | interface | `FramingParams` |
 | `getConformReport` | function | `(sourceInfo: MediaSourceInfo, compositionInfo: Compositio...` |
@@ -78,5 +79,4 @@ Shard 1 of 2 for `cinecode/media`.
 | `isVideoExtension` | function | `(ext: string): boolean` |
 | `listFormatSupport` | function | `(kind?: FormatKind, status?: FormatStatus): readonly Form...` |
 | `mapCompositionFrameToSource` | function | `(compositionFrame: number, sourceInfo: MediaSourceInfo, c...` |
-| `MediaCache` | class | `typeof MediaCache` |
 <!-- GENERATED:END -->

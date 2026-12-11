@@ -22,5 +22,5 @@ related:
 <!-- GENERATED:START id="shards" -->
 - [Part 1](./root-1.md) (58 symbols)
 - [Part 2](./root-2.md) (59 symbols)
-- [Part 3](./root-3.md) (28 symbols)
+- [Part 3](./root-3.md) (32 symbols)
 <!-- GENERATED:END -->

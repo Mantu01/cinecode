@@ -40,6 +40,7 @@
 - [CLI Reference](reference/cli/index.md): All canonical cinecode CLI commands, global flags, and exit codes.
 - [cinecode init](reference/cli/init.md): Scaffold a new Cinecode project
 - [cinecode inspect](reference/cli/inspect.md): Print the resolved timeline for a composition
+- [cinecode license](reference/cli/license.md): Display license and SPDX identifier
 - [cinecode media](reference/cli/media.md): List, search, download, or inspect project media assets
 - [cinecode plugin](reference/cli/plugin.md): Manage installed plugins
 - [cinecode preview](reference/cli/preview.md): Start the read-only live preview server
@@ -48,6 +49,7 @@
 - [cinecode render](reference/cli/render.md): Render timelines or a composition to a video
 - [cinecode schema](reference/cli/schema.md): Print the Cinecode JSON Schema (config or AIR)
 - [cinecode still](reference/cli/still.md): Render a single frame to PNG, JPEG, or WebP
+- [cinecode test](reference/cli/test.md): Run deterministic golden frame and snapshot tests across compositions
 - [cinecode upgrade](reference/cli/upgrade.md): Migrate config schema and check for Cinecode upgrades
 - [cinecode validate](reference/cli/validate.md): Validate configuration, compositions, media, fonts, and ignore rules
 - [Audio, Plugins & Media Config](reference/config/audio-plugins-media.md): Audio loudness, plugin loading, binary overrides, and media limits.
@@ -55,6 +57,7 @@
 - [Project & Roots Config](reference/config/project.md): Entry, Four Roots, inheritance, and agent bootloader settings.
 - [Render Encoding Config](reference/config/render-encoding.md): Format, codec, CRF, bitrate, alpha, two-pass, and platform presets.
 - [Render Pipeline & Cache Config (1/1)](reference/config/render-pipeline-1.md): Concurrency, chunk size, memory budget, color, motion blur, and cache.
+- [Render Pipeline & Cache Config (2/2)](reference/config/render-pipeline-2.md): Concurrency, chunk size, memory budget, color, motion blur, and cache.
 - [Render Pipeline & Cache Config](reference/config/render-pipeline.md): Concurrency, chunk size, memory budget, color, motion blur, and cache.
 - [Video, Images, Fonts & Dev Config](reference/config/video-dev.md): Composition defaults, still settings, fonts, and HMR dev server.
 - [Reference Index](reference/index.md): Complete contract-driven API, CLI, configuration, and schema reference.

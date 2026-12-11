@@ -222,7 +222,7 @@ export function buildStoryPlayerScript(): string {
     });
     function initGlbViewer() {
       var gl = glCanvas.getContext("webgl");
-      if (!gl) return;
+      if (!gl || !gltfSafeParse()) return;
       var binStr = atob(story.scene3dGlbBase64);
       var bytes = new Uint8Array(binStr.length);
       for (var i = 0; i < binStr.length; i += 1) bytes[i] = binStr.charCodeAt(i);
@@ -232,12 +232,16 @@ export function buildStoryPlayerScript(): string {
       var gltf = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLen)));
       var binStart = 20 + jsonLen + 8;
       var bin = bytes.subarray(binStart);
-      var prim = gltf.meshes && gltf.meshes[0] && gltf.meshes[0].primitives && gltf.meshes[0].primitives[0];
-      if (!prim || prim.attributes.POSITION === undefined) return;
-      var accPos = gltf.accessors[prim.attributes.POSITION];
-      var bvPos = gltf.bufferViews[accPos.bufferView];
-      var posArr = new Float32Array(bin.buffer, bin.byteOffset + (bvPos.byteOffset || 0) + (accPos.byteOffset || 0), accPos.count * 3);
-      var vsSrc = "attribute vec3 p; uniform mat4 m; varying vec3 v; void main(){ v=p; gl_Position=m*vec4(p,1.0); }";
+      function gltfSafeParse() { return typeof story.scene3dGlbBase64 === "string" && story.scene3dGlbBase64.length > 20; }
+      function sliceAccessorBytes(acc, byteStride) {
+        var bv = gltf.bufferViews && gltf.bufferViews[acc.bufferView];
+        if (!bv) return null;
+        var start = (bv.byteOffset || 0) + (acc.byteOffset || 0);
+        var len = acc.count * byteStride;
+        if (start < 0 || start + len > bin.length) return null;
+        return bin.slice(start, start + len);
+      }
+      var vsSrc = "attribute vec3 p; uniform mat4 m; uniform vec3 t; varying vec3 v; void main(){ v=p; gl_Position=m*vec4(p+t,1.0); }";
       var fsSrc = "precision mediump float; varying vec3 v; void main(){ vec3 c=normalize(abs(v)+0.25); gl_FragColor=vec4(c,1.0); }";
       function sh(t, s) { var o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; }
       var pr = gl.createProgram();
@@ -245,25 +249,69 @@ export function buildStoryPlayerScript(): string {
       gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fsSrc));
       gl.linkProgram(pr);
       gl.useProgram(pr);
-      var buf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.bufferData(gl.ARRAY_BUFFER, posArr, gl.STATIC_DRAW);
       var loc = gl.getAttribLocation(pr, "p");
       gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
-      var idxBuf = null;
-      var count = accPos.count;
-      var idxType = gl.UNSIGNED_SHORT;
-      if (prim.indices !== undefined) {
-        var accIdx = gltf.accessors[prim.indices];
-        var bvIdx = gltf.bufferViews[accIdx.bufferView];
-        var rawIdx = bytes.subarray(binStart + (bvIdx.byteOffset || 0) + (accIdx.byteOffset || 0), binStart + (bvIdx.byteOffset || 0) + (accIdx.byteOffset || 0) + accIdx.count * (accIdx.componentType === 5125 ? 4 : 2));
-        idxBuf = gl.createBuffer();
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(Array.from(accIdx.componentType === 5125 ? new Uint32Array(rawIdx.buffer, rawIdx.byteOffset, accIdx.count) : new Uint16Array(rawIdx.buffer, rawIdx.byteOffset, accIdx.count))), gl.STATIC_DRAW);
-        count = accIdx.count;
-      }
       var uMat = gl.getUniformLocation(pr, "m");
+      var uTrans = gl.getUniformLocation(pr, "t");
+      var uintExt = gl.getExtension("OES_element_index_uint");
+      var drawables = [];
+      var maxAbs = 0.001;
+      function addPrimitive(prim, offset) {
+        if (!prim || !prim.attributes || prim.attributes.POSITION === undefined) return;
+        var accPos = gltf.accessors[prim.attributes.POSITION];
+        var posBytes = sliceAccessorBytes(accPos, 12);
+        if (!posBytes) return;
+        var posArr = new Float32Array(posBytes.buffer);
+        for (var k = 0; k < posArr.length; k += 1) {
+          var a = Math.abs(posArr[k]);
+          if (a > maxAbs) maxAbs = a;
+        }
+        var buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, posArr, gl.STATIC_DRAW);
+        var idxBuf = null;
+        var count = accPos.count;
+        var idxType = gl.UNSIGNED_SHORT;
+        if (prim.indices !== undefined) {
+          var accIdx = gltf.accessors[prim.indices];
+          var elemSize = accIdx.componentType === 5125 ? 4 : accIdx.componentType === 5121 ? 1 : 2;
+          var rawBytes = sliceAccessorBytes(accIdx, elemSize);
+          if (rawBytes) {
+            idxBuf = gl.createBuffer();
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+            if (accIdx.componentType === 5125) {
+              var u32 = new Uint32Array(rawBytes.buffer);
+              if (uintExt) {
+                gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, u32, gl.STATIC_DRAW);
+                idxType = gl.UNSIGNED_INT;
+              } else {
+                gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(Array.from(u32)), gl.STATIC_DRAW);
+              }
+            } else if (accIdx.componentType === 5121) {
+              gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(Array.from(rawBytes)), gl.STATIC_DRAW);
+            } else {
+              gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(rawBytes.buffer), gl.STATIC_DRAW);
+            }
+            count = accIdx.count;
+          }
+        }
+        drawables.push({ buf: buf, idxBuf: idxBuf, count: count, idxType: idxType, offset: offset });
+      }
+      var nodes = gltf.nodes || [];
+      if (nodes.length > 0 && gltf.meshes && gltf.meshes.length > 0) {
+        nodes.forEach(function (node) {
+          if (node.mesh === undefined || !gltf.meshes[node.mesh]) return;
+          var tr = node.translation || [0, 0, 0];
+          (gltf.meshes[node.mesh].primitives || []).forEach(function (prim) { addPrimitive(prim, tr); });
+        });
+      }
+      if (drawables.length === 0 && gltf.meshes) {
+        gltf.meshes.forEach(function (mesh) {
+          (mesh.primitives || []).forEach(function (prim) { addPrimitive(prim, [0, 0, 0]); });
+        });
+      }
+      if (drawables.length === 0) return;
+      dist = Math.max(dist, maxAbs * 2.2);
       gl.enable(gl.DEPTH_TEST);
       function draw3d() {
         gl.viewport(0, 0, glCanvas.width, glCanvas.height);
@@ -278,8 +326,17 @@ export function buildStoryPlayerScript(): string {
           0, 0, 0, 1
         ]);
         gl.uniformMatrix4fv(uMat, false, mat);
-        if (idxBuf) gl.drawElements(gl.TRIANGLES, count, idxType, 0);
-        else gl.drawArrays(gl.TRIANGLES, 0, count);
+        drawables.forEach(function (d) {
+          gl.uniform3f(uTrans, d.offset[0] || 0, d.offset[1] || 0, d.offset[2] || 0);
+          gl.bindBuffer(gl.ARRAY_BUFFER, d.buf);
+          gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+          if (d.idxBuf) {
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, d.idxBuf);
+            gl.drawElements(gl.TRIANGLES, d.count, d.idxType, 0);
+          } else {
+            gl.drawArrays(gl.TRIANGLES, 0, d.count);
+          }
+        });
         if (mode3d) requestAnimationFrame(draw3d);
       }
       draw3d();

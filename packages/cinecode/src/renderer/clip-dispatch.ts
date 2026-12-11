@@ -1,25 +1,22 @@
-import type { Canvas, SKRSContext2D } from "@napi-rs/canvas";
+import type { SKRSContext2D } from "@napi-rs/canvas";
 import type {
   VisualClip,
   SceneClip,
-  Timeline,
-  Clip,
-  AudioClip,
-  SoundClip,
-  TtsClip,
   SubtitleClip,
   Model3dClip,
   MultiCameraClip,
   GradientMeshClip,
   MeshWarpClip,
   Text3dClip,
-  GroupClip,
+  ComponentClip,
 } from "../core/types/index.js";
-import { computeClipSpan, CLIP_TYPES } from "../core/validation/timeline.js";
-import { resolveClipKeyframes } from "../core/keyframes/engine.js";
+import { expandComponentClip, listComponentDefs } from "../core/define/component-expand.js";
+import { CLIP_TYPES } from "../core/validation/timeline.js";
 import { createError, ErrorCode } from "../errors/index.js";
-import { applyBlendMode, applyTransform, createDefaultTransform, type ShapeDrawParams, type Rect } from "./shapes/index.js";
-import { createCanvas, createContext, clearCanvas, compositeLayers } from "./composite/engine.js";
+import { applyBlendMode, applyTransform, type ShapeDrawParams } from "./shapes/index.js";
+import { applyMaskToContext } from "./composite/mask.js";
+import { drawGroupClip, drawSceneClip, type GroupRender } from "./clip-containers.js";
+export { drawGroupClip, drawSceneClip, type GroupRender };
 import { renderSubtitles } from "../subtitles/render.js";
 import {
   type RenderContext,
@@ -36,12 +33,11 @@ import {
   getClipStroke,
   getClipShadow,
   getMask,
-  getMatte,
 } from "./shapes-render.js";
 import { drawSolidOrShapeClip } from "./clip-shapes.js";
 import { drawImageClip, drawVideoClip, drawSvgClip } from "./clip-visual.js";
 import { drawTextClip } from "./clip-text.js";
-import { measureClipDrawBounds, measureGroupLocalBounds } from "./bounds/index.js";
+import { measureClipDrawBounds } from "./bounds/index.js";
 import { drawModel3dClip, drawMultiCameraClip, drawText3dClip } from "./clip-3d.js";
 import { drawAudioVisualizerClip } from "./clip-audio-reactive.js";
 import {
@@ -54,153 +50,9 @@ import {
   drawMeshWarpClip,
 } from "./clip-generators.js";
 import { drawCanvasClip } from "./clip-canvas.js";
-import { applyEffects, evaluateClipVisual } from "./clip-effects.js";
 
-export function isAudioClip(clip: { type: string }): clip is AudioClip | SoundClip | TtsClip {
+export function isAudioClip(clip: { type: string }): clip is VisualClip & { type: "audio" | "sound" | "tts" } {
   return clip.type === "audio" || clip.type === "sound" || clip.type === "tts";
-}
-
-export interface GroupRender {
-  readonly canvas: Canvas;
-  readonly x: number;
-  readonly y: number;
-}
-
-export async function drawGroupClip(
-  ctx: SKRSContext2D,
-  clip: VisualClip & { children: readonly VisualClip[] },
-  context: RenderContext,
-  seed: number,
-): Promise<GroupRender> {
-  const fullWidth = Math.max(1, Math.round(context.width));
-  const fullHeight = Math.max(1, Math.round(context.height));
-  const local = measureGroupLocalBounds(clip as GroupClip, {
-    width: context.width,
-    height: context.height,
-    frame: context.frame,
-    time: context.time,
-    session: context.session,
-    composition: context.composition,
-  });
-  const box = local ?? { x: 0, y: 0, width: fullWidth, height: fullHeight };
-  const width = Math.max(1, Math.round(box.width));
-  const height = Math.max(1, Math.round(box.height));
-  const groupCanvas = createCanvas(width, height);
-  const groupCtx = createContext(groupCanvas);
-  clearCanvas(groupCtx, width, height);
-  groupCtx.save();
-  groupCtx.translate(-box.x, -box.y);
-
-  const groupStart = computeClipSpan(clip, context.conversion).startFrames;
-  const relativeFrame = context.frame - groupStart;
-  const childContext: RenderContext = {
-    ...context,
-    frame: relativeFrame,
-    time: relativeFrame / context.conversion.fpsFloat,
-  };
-
-  for (const child of clip.children) {
-    if (isAudioClip(child)) continue;
-    const span = computeClipSpan(child as Clip, context.conversion);
-    if (relativeFrame < span.startFrames || relativeFrame >= span.endFrames) continue;
-    const activeChild = resolveClipKeyframes(child as VisualClip, relativeFrame, context.composition.fps);
-    // Note: child opacity is composited here; drawClip paints at full opacity
-    const childCanvas = createCanvas(fullWidth, fullHeight);
-    const childCtx = createContext(childCanvas);
-    clearCanvas(childCtx, fullWidth, fullHeight);
-    await drawClip(childCtx, activeChild, childContext, seed);
-    groupCtx.save();
-    applyBlendMode(groupCtx, resolveBlendMode(activeChild.blend));
-    groupCtx.globalAlpha = activeChild.opacity ?? 1;
-    groupCtx.drawImage(childCanvas, 0, 0);
-    groupCtx.restore();
-  }
-  groupCtx.restore();
-
-  return { canvas: groupCanvas, x: box.x, y: box.y };
-}
-
-export async function drawSceneClip(
-  ctx: SKRSContext2D,
-  clip: SceneClip,
-  bounds: Rect,
-  params: ShapeDrawParams,
-  context: RenderContext,
-  seed: number,
-): Promise<void> {
-  const nestedTimeline =
-    clip.timeline ??
-    (context.composition.scenes ? (context.composition.scenes as Record<string, Timeline>)[clip.ref] : undefined);
-  if (!nestedTimeline) {
-    throw createError(ErrorCode.CC3007, {
-      reason: `Scene "${clip.ref}" not found in composition scenes`,
-    });
-  }
-  const width = Math.max(1, Math.round(clip.width ?? bounds.width));
-  const height = Math.max(1, Math.round(clip.height ?? bounds.height));
-  const span = computeClipSpan(clip, context.conversion);
-  const speed = nestedTimeline.speed ?? 1;
-  const offsetSeconds = typeof nestedTimeline.offset === "number"
-    ? nestedTimeline.offset
-    : typeof nestedTimeline.offset === "string"
-      ? parseFloat(nestedTimeline.offset) || 0
-      : 0;
-  const offsetFrames = Math.round(offsetSeconds * context.conversion.fpsFloat);
-  const nestedFrame = Math.max(0, Math.floor((context.frame - span.startFrames) * speed) + offsetFrames);
-  const nestedContext: RenderContext = {
-    ...context,
-    frame: nestedFrame,
-    time: (nestedFrame / context.conversion.fpsFloat) * speed + offsetSeconds,
-    width,
-    height,
-  };
-
-  const sceneCanvas = createCanvas(width, height);
-  const sceneCtx = createContext(sceneCanvas);
-  clearCanvas(sceneCtx, width, height);
-  const clipBuffer = createCanvas(width, height);
-
-  for (const track of nestedTimeline.tracks) {
-    if (track.kind === "audio" || track.kind === "subtitle") continue;
-    if (track.muted === true) continue;
-    const ordered = track.clips
-      .map((c, order) => ({ clip: c, order, span: computeClipSpan(c as Clip, context.conversion) }))
-      .filter((e) => e.span.startFrames <= nestedFrame && nestedFrame < e.span.endFrames)
-      .sort((a, b) => a.span.startFrames - b.span.startFrames || a.order - b.order);
-
-    for (const { clip: nestedClip } of ordered) {
-      if (isAudioClip(nestedClip as { type: string })) continue;
-      const activeClip = resolveClipKeyframes(nestedClip as VisualClip, nestedFrame, context.composition.fps);
-      const clipCtx = createContext(clipBuffer);
-      clearCanvas(clipCtx, width, height);
-      await drawClip(clipCtx, activeClip, nestedContext, seed);
-      const withEffects = applyEffects(clipBuffer, activeClip, nestedContext);
-      const finalCanvas = evaluateClipVisual({ clipCanvas: withEffects, clip: activeClip, context: nestedContext, underlying: null });
-      const mask = getMask(activeClip, width, height);
-      const matte = getMatte(activeClip, width, height);
-      const trackOpacity = typeof track.opacity === "number" ? track.opacity : 1;
-      compositeLayers(
-        sceneCtx,
-        [{
-          canvas: finalCanvas,
-          opacity: (activeClip.opacity ?? 1) * trackOpacity,
-          blendMode: resolveBlendMode(activeClip.blend ?? track.blend),
-          transform: createDefaultTransform(),
-          mask,
-          matte,
-        }],
-        width,
-        height,
-      );
-    }
-  }
-
-  ctx.save();
-  if (params.transform) {
-    applyTransform(ctx, { ...createDefaultTransform(), ...params.transform }, bounds.width, bounds.height);
-  }
-  ctx.drawImage(sceneCanvas, 0, 0, bounds.width, bounds.height);
-  ctx.restore();
 }
 
 export async function drawClip(
@@ -219,7 +71,7 @@ export async function drawClip(
   });
   const transform = getClipTransform(clip, bounds.width, bounds.height);
   const blendMode = resolveBlendMode(clip.blend);
-  const fill = toRgba(getClipFill(clip), 1);
+  const fill = toRgba(getClipFill(clip, context.session), 1);
   const stroke = toStroke(getClipStroke(clip));
   const shadow = toShadow(getClipShadow(clip));
   const params: ShapeDrawParams = { transform, opacity: 1, blendMode, fill, stroke, shadow };
@@ -236,35 +88,16 @@ export async function drawClip(
   }
 
   if (mask) {
-    ctx.beginPath();
-    if (mask.shape.kind === "rectangle") {
-      ctx.rect(mask.shape.x, mask.shape.y, mask.shape.width, mask.shape.height);
-    } else if (mask.shape.kind === "ellipse") {
-      ctx.ellipse(
-        mask.shape.cx,
-        mask.shape.cy,
-        mask.shape.radiusX,
-        mask.shape.radiusY,
-        0,
-        0,
-        Math.PI * 2,
-      );
-    }
-    if (mask.invert) {
-      ctx.rect(0, 0, bounds.width, bounds.height);
-      ctx.clip("evenodd");
-    } else {
-      ctx.clip();
-    }
+    applyMaskToContext(ctx, mask, bounds.width, bounds.height);
   }
 
   switch (clip.type) {
     case "solid":
     case "shape":
-      await drawSolidOrShapeClip(ctx, clip, bounds, params);
+      await drawSolidOrShapeClip(ctx, clip, bounds, params, context.session);
       break;
     case "text":
-      drawTextClip(ctx, clip, bounds, transform, 1, context.composition.lang);
+      drawTextClip(ctx, clip, bounds, transform, 1, context.composition.lang, context.session);
       break;
     case "image":
       await drawImageClip(ctx, clip as VisualClip & { src: string }, bounds, params, context);
@@ -278,22 +111,57 @@ export async function drawClip(
         clip as VisualClip & { children: readonly VisualClip[] },
         context,
         seed,
+        drawClip,
       );
-      ctx.save();
-      applyTransform(ctx, transform, bounds.width, bounds.height);
-      ctx.drawImage(group.canvas, group.x, group.y);
-      ctx.restore();
+      try {
+        ctx.save();
+        applyTransform(ctx, transform, bounds.width, bounds.height);
+        ctx.drawImage(group.canvas, group.x, group.y);
+        ctx.restore();
+      } finally {
+        group.release?.();
+      }
       break;
     }
     case "scene":
-      await drawSceneClip(ctx, clip as SceneClip, bounds, params, context, seed);
+      await drawSceneClip(ctx, clip as SceneClip, bounds, params, context, seed, drawClip);
       break;
-    case "component":
-      throw createError(ErrorCode.CC3007, {
-        reason: `Unsupported clip type "component" (clip "${clip.name ?? "unnamed"}"): flatten the component into the timeline or render it directly`,
-      });
+    case "component": {
+      const expanded = expandComponentClip(clip as ComponentClip);
+      if (!expanded) {
+        const compName = clip.name ?? (clip as { ref: string }).ref;
+        throw createError(
+          ErrorCode.CC3007,
+          {
+            kind: "component",
+            id: `${compName} (ref "${(clip as { ref: string }).ref}")`,
+            available: listComponentDefs().join(", ") || "none",
+          },
+          {
+            location: clip.name ? { clip: clip.name } : undefined,
+            fixHint: "Register with defineComponent(), flatten the component into the timeline, or render it directly.",
+          },
+        );
+      }
+      const rendered = await drawGroupClip(
+        ctx,
+        expanded.group as VisualClip & { children: readonly VisualClip[] },
+        context,
+        seed,
+        drawClip,
+      );
+      try {
+        ctx.save();
+        applyTransform(ctx, transform, bounds.width, bounds.height);
+        ctx.drawImage(rendered.canvas, rendered.x, rendered.y);
+        ctx.restore();
+      } finally {
+        rendered.release?.();
+      }
+      break;
+    }
     case "subtitle":
-      await renderSubtitles(ctx, [clip as SubtitleClip], context.time, bounds.width, bounds.height);
+      await renderSubtitles(ctx, [clip as SubtitleClip], context.time, bounds.width, bounds.height, context.composition.fps);
       break;
     case "model3d":
       await drawModel3dClip(ctx, clip as Model3dClip, bounds, params, context);
@@ -329,7 +197,7 @@ export async function drawClip(
       await drawMeshWarpClip(ctx, clip as MeshWarpClip, bounds, params, context);
       break;
     case "text3d":
-      drawText3dClip(ctx, clip as Text3dClip, bounds, params);
+      await drawText3dClip(ctx, clip as Text3dClip, bounds, params, context);
       break;
     case "canvas":
       await drawCanvasClip(ctx, clip, bounds, params, context, seed);

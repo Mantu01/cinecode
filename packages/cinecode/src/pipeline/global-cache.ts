@@ -47,6 +47,31 @@ export interface PartitionStats {
  * Byte-bounded cache service with named partitions and single global LRU eviction.
  * Eviction is cross-partition so large partitions cannot starve others beyond the global budget.
  */
+const CANVAS_SUBPARTITIONS = new Set([
+  "draw-buffers",
+  "render-targets",
+  "group-canvases",
+  "transition-buffers",
+  "transparent-canvases",
+  "particle-canvases",
+  "noise-textures",
+  "video-canvas-pool",
+  "chromakey",
+  "scaled-surfaces",
+  "static-layers",
+  "canvases",
+]);
+
+function categoryForPartition(partition: string): string {
+  const colon = partition.lastIndexOf(":");
+  const suffix = colon >= 0 ? partition.slice(colon + 1) : partition;
+  if (suffix === "images" || suffix === "video-frames" || suffix === "rgba" || suffix === "3d") {
+    return suffix;
+  }
+  if (CANVAS_SUBPARTITIONS.has(suffix)) return "canvases";
+  return "general";
+}
+
 export class GlobalCacheService {
   private readonly totalMaxBytes: number;
   private currentBytes = 0;
@@ -111,14 +136,22 @@ export class GlobalCacheService {
     options: {
       formatVersion?: number;
       onEvict?: (key: string, value: T) => void;
+      suppressReplaceEvict?: boolean;
     } = {},
   ): void {
     const fullKey = `${partition}::${key}`;
     const size = Math.max(0, Math.floor(byteSize));
     const formatVersion = options.formatVersion ?? CACHE_FORMAT_VERSION;
 
-    if (this.entries.has(fullKey)) {
-      this.delete(partition, key);
+    const existing = this.entries.get(fullKey);
+    if (existing) {
+      this.entries.delete(fullKey);
+      this.lruOrder.delete(fullKey);
+      this.currentBytes -= existing.byteSize;
+      this.partitionBytes.set(partition, Math.max(0, (this.partitionBytes.get(partition) ?? 0) - existing.byteSize));
+      if (options.suppressReplaceEvict !== true) {
+        existing.onEvict?.(existing.key, existing.value);
+      }
     }
 
     const entry: GlobalCacheEntry<unknown> = {
@@ -138,8 +171,8 @@ export class GlobalCacheService {
     this.currentBytes += size;
     this.partitionBytes.set(partition, (this.partitionBytes.get(partition) ?? 0) + size);
 
-    // Evict within partition if local partition limit is configured and exceeded
-    const pLimit = this.partitionLimits.get(partition);
+    // Evict within partition if local partition or category limit is configured and exceeded
+    const pLimit = this.partitionLimits.get(partition) ?? this.partitionLimits.get(categoryForPartition(partition));
     if (pLimit !== undefined && (this.partitionBytes.get(partition) ?? 0) > pLimit) {
       this.evictPartition(partition, pLimit);
     }

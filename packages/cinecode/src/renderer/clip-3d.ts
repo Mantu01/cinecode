@@ -5,11 +5,12 @@ import { createDefaultTransform, applyTransform } from "./shapes/index.js";
 import { loadCubeMap, loadEquirectangular, type CubeTexture } from "../model-3d/environment/cubeMap.js";
 import { createProceduralSkybox, renderSkybox } from "../model-3d/environment/skybox.js";
 import { renderMultiCameraFrame } from "./multi-camera.js";
-import { extrudeTextGeometry } from "../text-3d/mesh.js";
+import { extrudeText3dClipMesh } from "../text-3d/vector-mesh.js";
 import { createTextStyle3d } from "../text-3d/material.js";
 import { renderTextMesh } from "../text-3d/render.js";
+import { parseDurationInput } from "../core/time-input.js";
 import { evictOldest, evictOldestWithDispose } from "./pool.js";
-import { type RenderSession, getFallbackSession } from "./session.js";
+import type { RenderSession } from "./session.js";
 import type { PreviewCameraState } from "./preview-engine.js";
 import type { RenderContext } from "./engine-types.js";
 
@@ -18,9 +19,11 @@ const SKYBOX_CACHE_MAX = 8;
 export function resolveSkyboxTexture(composition: Composition, session?: RenderSession): Promise<CubeTexture> | null {
   const config = composition.skybox;
   if (!config) return null;
-  const s = session ?? getFallbackSession();
+  if (!session) {
+    throw new Error("RenderSession is required to resolve skybox texture");
+  }
   const key = JSON.stringify(config);
-  const cached = s.skyboxCache.get(key);
+  const cached = session.skyboxCache.get(key);
   if (cached) return cached;
   const loading = (async () => {
     if (config.type === "procedural") return createProceduralSkybox();
@@ -38,16 +41,17 @@ export function resolveSkyboxTexture(composition: Composition, session?: RenderS
     }
     return createProceduralSkybox();
   })();
-  s.skyboxCache.set(key, loading);
-  evictOldest(s.skyboxCache, SKYBOX_CACHE_MAX);
+  session.skyboxCache.set(key, loading);
+  evictOldest(session.skyboxCache, SKYBOX_CACHE_MAX);
   return loading;
 }
 
 export async function applySkybox(
   ctx: SKRSContext2D,
   composition: Composition,
+  session?: RenderSession,
 ): Promise<CubeTexture | null> {
-  const texture = await resolveSkyboxTexture(composition);
+  const texture = await resolveSkyboxTexture(composition, session);
   if (!texture) return null;
   renderSkybox(ctx, texture, composition.width, composition.height, {
     exposure: composition.skybox?.exposure,
@@ -76,7 +80,10 @@ export async function drawModel3dClip(
   const inlineScene = (clip as { scene3d?: import("../model-3d/scene-builder.js").Scene3dDescriptor }).scene3d;
   const key = model3dCacheKey(inlineScene ? `scene3d:${inlineScene.name}` : clip.src, clip.materialOverrides);
   let renderer = cache.get(key);
-  if (!renderer) {
+  if (renderer) {
+    cache.delete(key);
+    cache.set(key, renderer);
+  } else {
     evictOldestWithDispose(cache, 8);
     renderer = new Model3dRenderer();
     if (inlineScene) {
@@ -130,7 +137,11 @@ export async function drawModel3dClip(
       !previewCam && camera?.orbit === true
         ? {
             type: "orbit",
-            duration: composition.duration !== undefined ? Number(composition.duration) || 1 : 1,
+            duration: (() => {
+              if (composition.duration === undefined) return 1;
+              const parsed = parseDurationInput(composition.duration, composition.fps);
+              return parsed.ok ? parsed.seconds : 1;
+            })(),
             orbitRadius: camera.radius ?? 5,
             orbitSpeed: camera.speed ?? 0.5,
           }
@@ -170,6 +181,7 @@ export async function drawMultiCameraClip(
     width: Math.max(1, Math.round(clip.width ?? bounds.width)),
     height: Math.max(1, Math.round(clip.height ?? bounds.height)),
     environment: environment ?? undefined,
+    session: context.session,
   });
   ctx.save();
   if (params.transform)
@@ -183,27 +195,15 @@ export async function drawMultiCameraClip(
   ctx.restore();
 }
 
-export function drawText3dClip(
+export async function drawText3dClip(
   ctx: SKRSContext2D,
   clip: Text3dClip,
   bounds: Rect,
   params: ShapeDrawParams,
-): void {
-  const mesh = extrudeTextGeometry(
-    clip.content,
-    {
-      fontFamily: clip.fontFamily,
-      fontSize: clip.fontSize,
-      fontWeight: clip.fontWeight,
-      fontStyle: clip.fontStyle,
-    },
-    {
-      depth: clip.extrusionDepth ?? 20,
-      bevel: clip.bevel === true,
-      bevelDepth: clip.bevelDepth,
-      maxWidth: Math.max(64, Math.round(bounds.width)),
-    },
-  );
+  context?: RenderContext,
+): Promise<void> {
+  const strictFonts = Boolean((context?.composition as { strictFonts?: boolean } | undefined)?.strictFonts);
+  const mesh = await extrudeText3dClipMesh(clip, strictFonts);
   const material = createTextStyle3d(clip.frontColor ?? "#ffffff", clip.sideColor, clip.backColor);
   const scale = Math.min(1, bounds.width / Math.max(1, mesh.width));
 

@@ -15,7 +15,11 @@ function isEntryPoint(): boolean {
   const entry = process.argv[1];
   if (!entry) return false;
   try {
-    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+    const a = realpathSync(entry);
+    const b = realpathSync(fileURLToPath(import.meta.url));
+    return process.platform === "win32" || process.platform === "darwin"
+      ? a.toLowerCase() === b.toLowerCase()
+      : a === b;
   // Note: handled: probe treats unreadable input as unsupported
   } catch {
     return false;

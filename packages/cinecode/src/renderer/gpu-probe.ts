@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
+import { writeFileAtomicSync } from "../pipeline/atomic-write.js";
 
 export type GpuBackendApi = "vulkan" | "metal" | "d3d12";
 
@@ -33,17 +34,27 @@ function detectDriverIdentity(): { readonly driverIdentity: string; readonly gpu
         ["-NoProfile", "-Command", "Get-CimInstance Win32_VideoController | ForEach-Object { \"$($_.Name)|$($_.DriverVersion)\" }"],
         { encoding: "utf8", timeout: 1500, windowsHide: true },
       );
-      const lines = (res.stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-      if (lines.length > 0) {
-        return {
-          driverIdentity: `${platform}:${os.arch()}:${lines.join(";")}`,
-          gpuNames: lines.map((l) => l.split("|")[0] ?? "GPU"),
-        };
+      if (res.status === 0) {
+        const lines = (res.stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        if (lines.length > 0) {
+          return {
+            driverIdentity: `${platform}:${os.arch()}:${lines.join(";")}`,
+            gpuNames: lines.map((l) => l.split("|")[0] ?? "GPU"),
+          };
+        }
       }
     } else if (platform === "darwin") {
       const res = spawnSync("system_profiler", ["SPDisplaysDataType", "-json"], { encoding: "utf8", timeout: 1500 });
       if (res.status === 0 && res.stdout) {
-        return { driverIdentity: `${platform}:${os.arch()}:${os.release()}`, gpuNames: ["Apple GPU"] };
+        try {
+          const parsed = JSON.parse(res.stdout) as { SPDisplaysDataType?: Array<{ sppci_model?: string; _name?: string }> };
+          const names = (parsed.SPDisplaysDataType ?? [])
+            .map((d) => d.sppci_model ?? d._name)
+            .filter((n): n is string => typeof n === "string" && n.trim().length > 0);
+          return { driverIdentity: `${platform}:${os.arch()}:${names.join(";") || os.release()}`, gpuNames: names.length > 0 ? names : ["Apple GPU"] };
+        } catch {
+          return { driverIdentity: `${platform}:${os.arch()}:${os.release()}`, gpuNames: ["Apple GPU"] };
+        }
       }
     } else {
       const res = spawnSync("vulkaninfo", ["--summary"], { encoding: "utf8", timeout: 1500 });
@@ -144,8 +155,7 @@ export async function probeGpuAdapters(options: {
 
   if (cachePath) {
     try {
-      mkdirSync(options.cacheDir!, { recursive: true });
-      writeFileSync(cachePath, JSON.stringify(report, null, 2));
+      writeFileAtomicSync(cachePath, JSON.stringify(report, null, 2));
     } catch { // Note: handled: read-only cacheDir does not fail probe
     }
   }

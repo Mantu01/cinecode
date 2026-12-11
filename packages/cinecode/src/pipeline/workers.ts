@@ -1,12 +1,8 @@
-import { Worker } from "node:worker_threads";
-import { cpus } from "node:os";
+import type { Worker } from "node:worker_threads";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { FontEntry } from "../core/types/index.js";
 import type { ByteBudget } from "./memory.js";
 import { createError, ErrorCode } from "../errors/codes.js";
-import { attachCacheChannel, type CacheProvider, type BatchCacheProvider } from "./cache-channel.js";
-import type { FrameErrorPolicy } from "./frame-worker.js";
 import type { ChunkIdentity, FrameChunk } from "./chunk-identity.js";
 import type {
   ActiveWorker,
@@ -17,32 +13,33 @@ import type {
   WorkerStartupMeasurement,
   WorkerThroughputMeasurement,
 } from "./worker-types.js";
-import { bootstrapWorker, stripAudioForWorkers } from "./worker-lifecycle.js";
-import { SharedSlotPool } from "./slot-pool.js";
+import { stripAudioForWorkers } from "./worker-lifecycle.js";
+import type { SharedSlotPool } from "./slot-pool.js";
 import { planChunks } from "./worker-chunks.js";
 import { ChunkReservations } from "./worker-reservations.js";
 import { bindWorkerEvents } from "./worker-events.js";
 import { shutdownWorkerPool } from "./worker-shutdown.js";
 import { executeWorkQueue } from "./worker-runner.js";
-import { buildWorkerSpawnOptions } from "./worker-exec.js";
+import { resolveConcurrency, resolveWorkerSlotCount, spawnWorkerPool } from "./worker-slot-config.js";
 
 export * from "./chunk-identity.js";
 export * from "./worker-types.js";
+export { resolveConcurrency };
 
 const WORKER_FILENAME = "frame-worker.js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const getWorkerPath = (): string => {
-  return join(__dirname, WORKER_FILENAME);
-};
+const getWorkerPath = (): string => join(__dirname, WORKER_FILENAME);
 
 export class WorkerManager {
   private readonly workers: Worker[] = [];
-  private concurrency: number;
-  private compositionJson: string;
-  private seed: number;
-  private cacheDir: string;
+  private readonly options: WorkerManagerOptions;
+  private readonly compositionJson: string;
+  private readonly frameWidth: number;
+  private readonly frameHeight: number;
+  private readonly projectRoot: string;
+  private readonly mediaDir: string;
   private workQueue: QueuedChunk[] = [];
   private runnerPromise: Promise<void> | null = null;
   private budgetNotifier?: () => void;
@@ -50,24 +47,7 @@ export class WorkerManager {
   private readonly reservations: ChunkReservations;
   private initialized = false;
   private terminated = false;
-  private budget: ByteBudget | undefined;
-  private maxChunkBytes: number | undefined;
-  private onMemoryWarning: ((usageBytes: number, budgetBytes: number) => void) | undefined;
   private warned = false;
-  private frameWidth: number;
-  private frameHeight: number;
-  private alpha: boolean; private motionBlur?: import("../core/types/index.js").MotionBlurSetting; private precision?: import("../core/types/index.js").RenderPrecision; private dither?: import("../core/types/index.js").DitherMode; private bitDepth?: import("../core/types/index.js").RenderBitDepth;
-  private errorPolicy: FrameErrorPolicy;
-  private cacheProvider: CacheProvider;
-  private batchCacheProvider?: BatchCacheProvider;
-  private fonts: readonly FontEntry[] | undefined;
-  private projectRoot: string;
-  private mediaDir: string;
-  private crashOnFrame: number | undefined;
-  private plugins: readonly import("./worker-types.js").PluginWorkerBootstrap[] | undefined;
-  private extensions: import("../plugin/descriptor.js").ExtensionDescriptor | undefined;
-  private binaries: { readonly ffmpegPath?: string; readonly ffprobePath?: string } | undefined;
-  private verbose: boolean;
   private readonly startup: number[] = [];
   private startupMs = 0;
   private renderedFrames = 0;
@@ -81,37 +61,27 @@ export class WorkerManager {
   private readonly chunkSlots = new Map<string, { worker: Worker; slots: readonly number[] }>();
 
   constructor(options: WorkerManagerOptions) {
-    this.concurrency = options.concurrency;
+    this.options = options;
     this.compositionJson = JSON.stringify(stripAudioForWorkers(options.composition));
-    this.seed = options.seed;
-    this.cacheDir = options.cacheDir;
-    this.budget = options.budget;
-    this.maxChunkBytes = options.maxChunkBytes;
-    this.onMemoryWarning = options.onMemoryWarning;
     this.frameWidth = options.composition.width;
     this.frameHeight = options.composition.height;
-    this.alpha = options.alpha === true; this.motionBlur = options.motionBlur; this.precision = options.precision; this.dither = options.dither; this.bitDepth = options.bitDepth;
-    this.errorPolicy = options.errorPolicy ?? "placeholder";
-    this.cacheProvider = options.cacheProvider ?? (async () => undefined);
-    this.batchCacheProvider = options.batchCacheProvider;
-    this.fonts = options.fonts;
     this.projectRoot = options.projectRoot ?? process.cwd();
     this.mediaDir = options.mediaDir ?? "media";
-    this.crashOnFrame = options.crashOnFrame;
-    this.plugins = options.plugins;
-    this.extensions = options.extensions;
-    this.binaries = options.binaries;
-    this.verbose = options.verbose === true;
     this.reservations = new ChunkReservations(
       {
-        budget: () => this.budget,
-        maxChunkBytes: () => this.maxChunkBytes,
+        budget: () => this.options.budget,
+        maxChunkBytes: () => this.options.maxChunkBytes,
         onTight: () => this.warnIfTight(),
         notifyBudget: () => this.notifyBudget(),
       },
       this.frameWidth,
       this.frameHeight,
+      options.bitDepth ?? 8,
     );
+  }
+
+  private get budget(): ByteBudget | undefined {
+    return this.options.budget;
   }
 
   isTerminated(): boolean {
@@ -122,7 +92,7 @@ export class WorkerManager {
     if (!this.budget || this.warned) return;
     if (this.budget.usedBytes > this.budget.limitBytes * 0.8) {
       this.warned = true;
-      this.onMemoryWarning?.(this.budget.usedBytes, this.budget.limitBytes);
+      this.options.onMemoryWarning?.(this.budget.usedBytes, this.budget.limitBytes);
     }
   }
 
@@ -141,7 +111,15 @@ export class WorkerManager {
       const pool = this.slotPools.get(tracked.worker);
       if (pool) {
         for (const slot of tracked.slots) pool.release(slot);
+        if (!this.terminated) {
+          try {
+            tracked.worker.postMessage({ type: "slot-freed" });
+          } catch {
+            // Note: worker may already be exiting during shutdown
+          }
+        }
       }
+      this.notifyBudget();
     }
     this.reservations.release(target);
   }
@@ -184,58 +162,59 @@ export class WorkerManager {
     });
   }
 
-  private async initWorkers(): Promise<void> {
+  private async initWorkers(minSlotsRequired = 0): Promise<void> {
     if (this.terminated) throw createError(ErrorCode.CC4003, { details: "worker pool already terminated" });
     if (this.initialized) return;
     this.initialized = true;
-    const frameBytes = Math.max(1, this.frameWidth * this.frameHeight * 4);
-    const slotCount = Math.max(4, Math.min(32, Math.floor((this.maxChunkBytes ?? 128 * 1024 * 1024) / frameBytes)));
-    const bootstraps: Promise<void>[] = [];
-    for (let i = 0; i < this.concurrency; i++) {
-      const worker = new Worker(getWorkerPath(), buildWorkerSpawnOptions(this.projectRoot, this.mediaDir));
-      const slotPool = new SharedSlotPool({ width: this.frameWidth, height: this.frameHeight, slotCount, shared: true, bytesPerPixel: this.bitDepth === 10 ? 8 : 4 });
-      this.slotPools.set(worker, slotPool);
-      const detach = attachCacheChannel(worker, { single: this.cacheProvider, batch: this.batchCacheProvider });
-      this.cacheChannelCleanups.push(detach);
-      this.bindEvents(worker);
-      this.workers.push(worker);
-      bootstraps.push(
-        bootstrapWorker(
-          worker,
-          {
-            compositionJson: this.compositionJson,
-            seed: this.seed,
-            cacheDir: this.cacheDir,
-            errorPolicy: this.errorPolicy,
-            frameWidth: this.frameWidth,
-            frameHeight: this.frameHeight,
-            alpha: this.alpha,
-            motionBlur: this.motionBlur,
-            precision: this.precision,
-            dither: this.dither,
-            bitDepth: this.bitDepth,
-            fonts: this.fonts,
-            projectRoot: this.projectRoot,
-            mediaDir: this.mediaDir,
-            crashOnFrame: this.crashOnFrame,
-            plugins: this.plugins,
-            extensions: this.extensions,
-            binaries: this.binaries,
-            verbose: this.verbose,
-            slotPool: slotPool.getDescriptor(),
-          },
-          this.startup,
-        ).then((ms) => {
-          this.startupMs += ms;
-        }),
-      );
-    }
-    try {
-      await Promise.all(bootstraps);
-    } catch (error) {
-      await Promise.allSettled(bootstraps);
-      throw error;
-    }
+    const slotCount = resolveWorkerSlotCount({
+      width: this.frameWidth,
+      height: this.frameHeight,
+      bitDepth: this.options.bitDepth,
+      concurrency: this.options.concurrency,
+      chunkSize: this.options.chunkSize,
+      minSlotsRequired,
+      maxChunkBytes: this.options.maxChunkBytes,
+      budgetLimitBytes: this.budget?.limitBytes,
+    });
+    await spawnWorkerPool({
+      workerPath: getWorkerPath(),
+      concurrency: this.options.concurrency,
+      slotCount,
+      projectRoot: this.projectRoot,
+      mediaDir: this.mediaDir,
+      frameWidth: this.frameWidth,
+      frameHeight: this.frameHeight,
+      bitDepth: this.options.bitDepth,
+      cacheProvider: this.options.cacheProvider ?? (async () => undefined),
+      batchCacheProvider: this.options.batchCacheProvider,
+      startup: this.startup,
+      payloadBase: {
+        compositionJson: this.compositionJson,
+        seed: this.options.seed,
+        cacheDir: this.options.cacheDir,
+        errorPolicy: this.options.errorPolicy ?? "placeholder",
+        alpha: this.options.alpha === true,
+        motionBlur: this.options.motionBlur,
+        precision: this.options.precision,
+        dither: this.options.dither,
+        colorTransform: this.options.colorTransform,
+        fonts: this.options.fonts,
+        crashOnFrame: this.options.crashOnFrame,
+        plugins: this.options.plugins,
+        extensions: this.options.extensions,
+        binaries: this.options.binaries,
+        verbose: this.options.verbose === true,
+      },
+      onWorker: (worker, slotPool, detach) => {
+        this.slotPools.set(worker, slotPool);
+        this.cacheChannelCleanups.push(detach);
+        this.bindEvents(worker);
+        this.workers.push(worker);
+      },
+      onBootstrapMs: (ms) => {
+        this.startupMs += ms;
+      },
+    });
   }
 
   getStartupMeasurement(): WorkerStartupMeasurement {
@@ -295,11 +274,23 @@ export class WorkerManager {
     onBeforeChunk?: (chunk: FrameChunk) => Promise<void> | void,
   ): Promise<WorkerResult[]> {
     if (this.terminated) throw createError(ErrorCode.CC4003, { details: "worker pool terminated" });
-    await this.initWorkers();
-    if (this.terminated) throw createError(ErrorCode.CC4003, { details: "worker pool terminated" });
-
-    const planned = planChunks(chunks, this.frameWidth, this.frameHeight, this.maxChunkBytes, this.budget);
+    const existingSlots = this.slotPools.size > 0
+      ? Math.min(...[...this.slotPools.values()].map((pool) => pool.slotCount))
+      : undefined;
+    const planned = planChunks(
+      chunks,
+      this.frameWidth,
+      this.frameHeight,
+      this.options.maxChunkBytes,
+      this.budget,
+      this.options.bitDepth ?? 8,
+      existingSlots,
+    );
     for (const chunk of planned) this.reservations.assertFits(this.reservations.estimate(chunk));
+
+    const maxPlannedFrames = planned.reduce((max, chunk) => Math.max(max, chunk.frames.length), 0);
+    await this.initWorkers(maxPlannedFrames);
+    if (this.terminated) throw createError(ErrorCode.CC4003, { details: "worker pool terminated" });
 
     const promises: Promise<WorkerResult>[] = [];
     for (const chunk of planned) {
@@ -354,6 +345,11 @@ export class WorkerManager {
       setBudgetNotifier: (cb) => {
         this.budgetNotifier = cb;
       },
+      maxActiveWorkers: this.options.maxActiveWorkers,
+      canAcceptChunk: (worker, chunk) => {
+        const pool = this.slotPools.get(worker);
+        return !pool || pool.freeCount() >= chunk.frames.length;
+      },
     });
     this.renderDurationMs += duration;
   }
@@ -389,11 +385,4 @@ export class WorkerManager {
 
 export function createWorkerManager(options: WorkerManagerOptions): WorkerManager {
   return new WorkerManager(options);
-}
-
-export function resolveConcurrency(concurrency: number | "auto"): number {
-  if (concurrency === "auto") {
-    return Math.max(1, cpus().length - 1);
-  }
-  return Math.max(1, concurrency);
 }

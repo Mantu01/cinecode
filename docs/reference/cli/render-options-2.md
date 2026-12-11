@@ -20,5 +20,8 @@ related:
 <!-- GENERATED:START id="options" -->
 | Flags | Group | Default | Description |
 | --- | --- | --- | --- |
+| `--color-management <space>` | Audio & Color | unset | Color pipeline space: srgb, linear |
+| `--lut <path>` | Audio & Color | unset | Path to a .cube LUT file for color grading |
+| `--no-effects` | Audio & Color | unset | Disable all post-processing effects |
 | `--effects <names>` | Audio & Color | unset | Comma-separated list of effects to apply |
 <!-- GENERATED:END -->

@@ -1,9 +1,11 @@
 import { createColors } from "picocolors";
 import { colorEnabled, isVerbose } from "./invocation-context.js";
 
-const pc = createColors(colorEnabled());
+const colorOn = createColors(true);
+const colorOff = createColors(false);
+const getPc = (): ReturnType<typeof createColors> => (colorEnabled() ? colorOn : colorOff);
 
-export type LogLevel = "debug" | "info" | "warn" | "error";
+export type LogLevel = "silent" | "error" | "warn" | "info" | "debug";
 export type LogFormat = "text" | "json";
 
 export interface LogEntry {
@@ -28,6 +30,7 @@ const LEVEL_WEIGHT: Record<LogLevel, number> = {
   info: 1,
   warn: 2,
   error: 3,
+  silent: 4,
 };
 
 export class StructuredLogger {
@@ -88,6 +91,7 @@ export class StructuredLogger {
     if (this.format === "json") {
       process.stderr.write(JSON.stringify(entry) + "\n");
     } else {
+      const pc = getPc();
       const time = pc.dim(entry.timestamp.substring(11, 19));
       const comp = pc.cyan(`[${component}]`);
       let lvlStr = pc.blue("INFO");

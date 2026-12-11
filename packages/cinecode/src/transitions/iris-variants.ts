@@ -1,5 +1,5 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
-import { defineTransition, type TransitionContext, type TransitionProcessor } from "./engine.js";
+import { createSoftMaskedCanvas, defineTransition, type TransitionContext, type TransitionProcessor } from "./engine.js";
 
 export type IrisShape = "circle" | "rect";
 
@@ -37,16 +37,35 @@ export function irisOpen(
   options: IrisOptions = {},
 ): void {
   const { progress, from, to, width, height } = context;
+  const p = Math.max(0, Math.min(1, progress));
   ctx.save();
-  ctx.drawImage(progress <= 0 ? from : to, 0, 0);
-  if (progress <= 0) {
+  ctx.drawImage(p <= 0 ? from : to, 0, 0);
+  if (p <= 0) {
     ctx.restore();
     return;
   }
   ctx.fillStyle = "#000000";
   ctx.fillRect(0, 0, width, height);
+  const feather = Math.max(0, options.softness ?? 0);
+  if (feather > 0 && options.shape !== "rect") {
+    const cx = options.centerX ?? width / 2;
+    const cy = options.centerY ?? height / 2;
+    const maxRadius = Math.hypot(Math.max(cx, width - cx), Math.max(cy, height - cy));
+    const outerRadius = Math.max(0.001, p * (maxRadius + feather));
+    const innerRadius = Math.max(0, outerRadius - feather);
+    const masked = createSoftMaskedCanvas(to, width, height, (maskCtx) => {
+      const grad = maskCtx.createRadialGradient(cx, cy, innerRadius, cx, cy, outerRadius);
+      grad.addColorStop(0, "rgba(0,0,0,1)");
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      maskCtx.fillStyle = grad;
+      maskCtx.fillRect(0, 0, width, height);
+    });
+    ctx.drawImage(masked, 0, 0);
+    ctx.restore();
+    return;
+  }
   ctx.save();
-  aperturePath(ctx, width, height, progress, options);
+  aperturePath(ctx, width, height, p, options);
   ctx.clip();
   ctx.drawImage(to, 0, 0);
   ctx.restore();

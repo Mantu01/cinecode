@@ -1,7 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { generateSchemaJson } from "../../config/json-schema.js";
 import { createError, ErrorCode } from "../../errors/index.js";
+import { generateAirSchemaJson } from "../../ir/schema.js";
 import { runReport } from "../output/run-report.js";
 import { processStdout } from "../output/streams.js";
 
@@ -24,9 +26,14 @@ export async function schemaCommand(kindOrOpts: string | Record<string, unknown>
   const kindInput = typeof kindOrOpts === "string" ? kindOrOpts : "config";
   const kind = kindInput.trim().toLowerCase() || "config";
   let fileName: string;
-  if (kind === "config" || kind === "cinecode") fileName = "cinecode.schema.json";
-  else if (kind === "air" || kind === "ir") fileName = "cinecode.air.schema.json";
-  else {
+  let canonicalKind: "config" | "air";
+  if (kind === "config" || kind === "cinecode") {
+    fileName = "cinecode.schema.json";
+    canonicalKind = "config";
+  } else if (kind === "air" || kind === "ir") {
+    fileName = "cinecode.air.schema.json";
+    canonicalKind = "air";
+  } else {
     throw createError(ErrorCode.CC1014, {
       kind: "schema kind",
       name: kindInput,
@@ -35,8 +42,13 @@ export async function schemaCommand(kindOrOpts: string | Record<string, unknown>
   }
 
   const schemaPath = resolveSchemaPath(fileName);
-  const raw = JSON.parse(readFileSync(schemaPath, "utf8")) as Record<string, unknown>;
-  runReport.result({ kind: kind === "air" || kind === "ir" ? "air" : "config", schema: raw });
+  const rawText = existsSync(schemaPath)
+    ? readFileSync(schemaPath, "utf8")
+    : canonicalKind === "air"
+      ? generateAirSchemaJson()
+      : generateSchemaJson();
+  const raw = JSON.parse(rawText) as Record<string, unknown>;
+  runReport.result({ kind: canonicalKind, schema: raw });
   if (!runReport.isMachine()) {
     processStdout(`${JSON.stringify(raw, null, 2)}\n`);
   }

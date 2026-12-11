@@ -32,12 +32,14 @@ Shared contracts: [Global Options](./global-options.md) · [Exit Codes](./exit-c
 | [`export`](./export.md) | product | Export a composition to 3D, vector, PDF, audio, HTML, or JSON |
 | [`init`](./init.md) | product | Scaffold a new Cinecode project |
 | [`inspect`](./inspect.md) | product | Print the resolved timeline for a composition |
+| [`license`](./license.md) | maintenance | Display license and SPDX identifier |
 | [`media`](./media.md) | resource | List, search, download, or inspect project media assets |
 | [`plugin`](./plugin.md) | resource | Manage installed plugins |
 | [`preview`](./preview.md) | product | Start the read-only live preview server |
 | [`render`](./render.md) | product | Render timelines or a composition to a video |
 | [`schema`](./schema.md) | maintenance | Print the Cinecode JSON Schema (config or AIR) |
 | [`still`](./still.md) | product | Render a single frame to PNG, JPEG, or WebP |
+| [`test`](./test.md) | product | Run deterministic golden frame and snapshot tests across comp... |
 | [`upgrade`](./upgrade.md) | maintenance | Migrate config schema and check for Cinecode upgrades |
 | [`validate`](./validate.md) | product | Validate configuration, compositions, media, fonts, and ignor... |
 <!-- GENERATED:END -->

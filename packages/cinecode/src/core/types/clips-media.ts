@@ -103,6 +103,7 @@ export interface ComponentClip extends VisualProps {
   readonly type: "component";
   readonly ref: string;
   readonly props?: Record<string, unknown>;
+  readonly timeline?: Timeline;
 }
 
 export type AudioStemName = "vocals" | "drums" | "bass" | "other";
@@ -136,7 +137,8 @@ export interface TtsClip extends TimeRange, AudioLikeProps {
 
 export interface SubtitleClip extends VisualProps {
   readonly type: "subtitle";
-  readonly src: string;
+  readonly src?: string;
+  readonly text?: string;
   readonly style?: {
     readonly fontSize?: number;
     readonly fontFamily?: string;

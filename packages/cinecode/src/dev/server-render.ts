@@ -1,4 +1,6 @@
 import type { AudioBuffer } from "../audio/types.js";
+import { measureTruePeakDb } from "../audio/limiter.js";
+import { measureLoudness } from "../audio/loudness.js";
 import type { Composition } from "../core/types/index.js";
 import {
   assembleTimelineComposition,
@@ -19,13 +21,20 @@ import {
 } from "../renderer/preview-engine.js";
 import type { ResolutionScale } from "../renderer/scale.js";
 
+export type PreviewImageFormat = "png" | "jpeg" | "webp" | "avif";
+
 export interface ServerPreviewOptions {
   readonly scale?: ResolutionScale;
   readonly camera?: PreviewCameraState;
   readonly effectsMode?: EffectsPreviewMode;
   readonly layerState?: PreviewLayerState;
-  readonly format?: "png" | "jpeg";
+  readonly format?: PreviewImageFormat;
+  readonly quality?: number;
   readonly overrideComposition?: Composition;
+  readonly mediaCache?: import("../media/cache.js").MediaCache | null;
+  readonly engine?: PreviewEngine;
+  readonly abortSignal?: AbortSignal;
+  readonly seed?: number;
 }
 
 function resolveManifestKind(
@@ -44,18 +53,26 @@ function resolveManifestKind(
   return node.kind;
 }
 
-function encodeCanvasFrame(
+export function encodeCanvasFrame(
   canvas: unknown,
-  format: "png" | "jpeg",
+  format: PreviewImageFormat,
+  quality = 85,
 ): { readonly buffer: Buffer; readonly contentType: string } {
   const target = canvas as { toBuffer(mime: string, quality?: number): Buffer };
+  const clampedQ = Math.max(0.01, Math.min(1, (quality > 1 ? quality / 100 : quality)));
   if (format === "jpeg") {
     try {
-      return { buffer: target.toBuffer("image/jpeg", 0.8), contentType: "image/jpeg" };
+      return { buffer: target.toBuffer("image/jpeg", clampedQ), contentType: "image/jpeg" };
     // Note: handled: fall back to PNG if JPEG encoding is unavailable
     } catch {
       return { buffer: target.toBuffer("image/png"), contentType: "image/png" };
     }
+  }
+  if (format === "webp") {
+    return { buffer: target.toBuffer("image/webp", clampedQ), contentType: "image/webp" };
+  }
+  if (format === "avif") {
+    return { buffer: target.toBuffer("image/avif", clampedQ), contentType: "image/avif" };
   }
   return { buffer: target.toBuffer("image/png"), contentType: "image/png" };
 }
@@ -67,9 +84,17 @@ export interface AudioWaveformSummary {
   readonly buckets: number;
   readonly peaks: readonly number[];
   readonly minMax: readonly (readonly [number, number])[];
+  readonly integratedLufs: number;
+  readonly shortTermLufs: number;
+  readonly truePeakDb: number;
 }
 
-/** Downsamples an AudioBuffer into normalized waveform peaks for Studio DAW UIs. */
+function finiteDb(value: number, fallbackDb: number): number {
+  if (Number.isFinite(value)) return Number(Math.max(-96, value).toFixed(2));
+  return Number(Math.max(-96, fallbackDb).toFixed(2));
+}
+
+/** Downsamples an AudioBuffer into waveform peaks plus upfront LUFS and dBTP meters. */
 export function computeAudioWaveform(buffer: AudioBuffer, requestedBuckets = 128): AudioWaveformSummary {
   const buckets = Math.max(16, Math.min(2048, Math.floor(requestedBuckets)));
   const duration = buffer.sampleRate > 0 ? buffer.length / buffer.sampleRate : 0;
@@ -77,6 +102,8 @@ export function computeAudioWaveform(buffer: AudioBuffer, requestedBuckets = 128
   const minMax: [number, number][] = [];
   const framesPerBucket = Math.max(1, Math.floor(buffer.length / buckets));
 
+  let sumSq = 0;
+  let totalSamples = 0;
   for (let b = 0; b < buckets; b += 1) {
     const startFrame = b * framesPerBucket;
     const endFrame = b === buckets - 1 ? buffer.length : Math.min(buffer.length, startFrame + framesPerBucket);
@@ -87,6 +114,8 @@ export function computeAudioWaveform(buffer: AudioBuffer, requestedBuckets = 128
       const idx = f * buffer.channels;
       for (let c = 0; c < buffer.channels; c += 1) {
         const sample = buffer.data[idx + c] ?? 0;
+        sumSq += sample * sample;
+        totalSamples += 1;
         if (sample < min) min = sample;
         if (sample > max) max = sample;
         const abs = Math.abs(sample);
@@ -96,7 +125,16 @@ export function computeAudioWaveform(buffer: AudioBuffer, requestedBuckets = 128
     peaks.push(Number(peak.toFixed(4)));
     minMax.push([Number(min.toFixed(4)), Number(max.toFixed(4))]);
   }
-  return { sampleRate: buffer.sampleRate, channels: buffer.channels, duration, buckets, peaks, minMax };
+
+  const rms = totalSamples > 0 ? Math.sqrt(sumSq / totalSamples) : 0;
+  const rmsDb = rms > 1e-6 ? -0.691 + 20 * Math.log10(rms) : -96;
+  const loudness = measureLoudness(buffer);
+  const lastShort = loudness.shortTermLufs.at(-1)?.lufs ?? loudness.momentaryLufs.at(-1)?.lufs ?? loudness.integratedLufs;
+  const integratedLufs = finiteDb(loudness.integratedLufs, rmsDb);
+  const shortTermLufs = finiteDb(lastShort, integratedLufs);
+  const truePeakDb = finiteDb(measureTruePeakDb(buffer), -96);
+
+  return { sampleRate: buffer.sampleRate, channels: buffer.channels, duration, buckets, peaks, minMax, integratedLufs, shortTermLufs, truePeakDb };
 }
 
 export async function produceServerPreview(
@@ -114,25 +152,48 @@ export async function produceServerPreview(
   const camera = opts.camera ?? cameraArg;
   const effectsMode = opts.effectsMode ?? "full";
   const format = opts.format ?? "png";
+  const quality = opts.quality ?? 85;
   const overrideComposition = opts.overrideComposition ?? overrideArg;
   const safeFrame = Number.isFinite(frame) && frame >= 0 ? Math.floor(frame) : 0;
   const effectiveKind = resolveManifestKind(project, node);
+
+  if (opts.abortSignal?.aborted) {
+    throw createError(ErrorCode.CC4003, { reason: "Preview frame request superseded" });
+  }
 
   switch (effectiveKind) {
     case "image": {
       const resolvedImage = await resolveImageClip(project, node.id);
       const width = Math.max(1, Math.round(resolvedImage.width * scale));
       const height = Math.max(1, Math.round(resolvedImage.height * scale));
-      const buffer = await renderImageBuffer(resolvedImage.clips, {
+      const imgFormat = format === "jpeg" ? "jpg" : format === "webp" ? "webp" : "png";
+      const rawBuffer = await renderImageBuffer(resolvedImage.clips, {
         width,
         height,
         background: resolvedImage.background,
-        format: format === "jpeg" ? "jpg" : "png",
+        format: imgFormat,
+        quality: quality > 1 ? Math.round(quality) : Math.round(quality * 100),
         scaleFactor: scale,
       });
+      if (format === "avif") {
+        const { loadImage, Canvas } = await import("@napi-rs/canvas");
+        const img = await loadImage(rawBuffer);
+        const c = new Canvas(img.width, img.height);
+        c.getContext("2d").drawImage(img, 0, 0);
+        const encoded = encodeCanvasFrame(c, "avif", quality);
+        return {
+          buffer: encoded.buffer,
+          contentType: encoded.contentType,
+          width,
+          height,
+          frame: 0,
+          pass: scale >= 1 && effectsMode === "full" ? "final" : "draft",
+          effectsMode,
+        };
+      }
       return {
-        buffer,
-        contentType: format === "jpeg" ? "image/jpeg" : "image/png",
+        buffer: rawBuffer,
+        contentType: format === "jpeg" ? "image/jpeg" : format === "webp" ? "image/webp" : "image/png",
         width,
         height,
         frame: 0,
@@ -149,30 +210,53 @@ export async function produceServerPreview(
       const composition = effectiveKind === "timeline"
         ? (overrideComposition ?? await assembleTimelineComposition(project, node.id))
         : await composeSceneComposition(project, node.id);
-      const engine = new PreviewEngine(composition, {
-        scale,
-        effectsMode,
-        camera,
-        layerState: opts.layerState,
-      });
-      const renderResult = await engine.render(safeFrame);
-      const encoded = encodeCanvasFrame(renderResult.canvas, format);
-      const width = renderResult.canvas.width;
-      const height = renderResult.canvas.height;
-      engine.dispose();
-      return {
-        buffer: encoded.buffer,
-        contentType: encoded.contentType,
-        width,
-        height,
-        frame: safeFrame,
-        pass: scale >= 1 && effectsMode !== "fast" ? "final" : "draft",
-        effectsMode,
-        renderTimeMs: renderResult.renderTimeMs,
-      };
+      let engine = opts.engine;
+      let ownsEngine = false;
+      if (engine) {
+        engine.setScale(scale);
+        engine.setEffectsMode(effectsMode);
+        engine.setCamera(camera);
+        engine.setLayerState(opts.layerState);
+      } else {
+        engine = new PreviewEngine(composition, {
+          scale,
+          effectsMode,
+          camera,
+          layerState: opts.layerState,
+          mediaCache: opts.mediaCache ?? null,
+          seed: opts.seed,
+        });
+        ownsEngine = true;
+      }
+      try {
+        const renderResult = await engine.render(safeFrame);
+        if (opts.abortSignal?.aborted) {
+          throw createError(ErrorCode.CC4003, { reason: "Preview frame request superseded" });
+        }
+        const encoded = encodeCanvasFrame(renderResult.canvas, format, quality);
+        const width = renderResult.canvas.width;
+        const height = renderResult.canvas.height;
+        return {
+          buffer: encoded.buffer,
+          contentType: encoded.contentType,
+          width,
+          height,
+          frame: safeFrame,
+          pass: scale >= 1 && effectsMode !== "fast" ? "final" : "draft",
+          effectsMode,
+          renderTimeMs: renderResult.renderTimeMs,
+          ...(renderResult.profile ? { profile: renderResult.profile } : {}),
+        };
+      } finally {
+        if (ownsEngine) engine.dispose();
+      }
     }
     default:
-      throw createError(ErrorCode.CC4001, { reason: `Node kind '${node.kind}' is not previewable.` });
+      throw createError(ErrorCode.CC4001, {
+        frame: safeFrame,
+        source: node.id,
+        reason: `Node kind '${node.kind}' is not previewable.`,
+      });
   }
 }
 
@@ -189,4 +273,45 @@ export async function resolveServerComposition(
   if (effectiveKind === "scene") return composeSceneComposition(project, node.id);
   if (effectiveKind === "timeline") return assembleTimelineComposition(project, node.id);
   return null;
+}
+
+/** Renders a preview frame using pooled long-lived PreviewEngine instances keyed by node and revision. */
+export async function producePooledServerPreview(params: {
+  readonly project: ManifestProject;
+  readonly node: DevNode;
+  readonly frame: number;
+  readonly scale: ResolutionScale;
+  readonly revision: number;
+  readonly pooledEngines: Map<string, { readonly revision: number; readonly engine: PreviewEngine }>;
+  readonly options: ServerPreviewOptions;
+  readonly overrideComposition?: Composition;
+}): Promise<PreviewFrame> {
+  for (const [key, entry] of params.pooledEngines.entries()) {
+    if (entry.revision !== params.revision) {
+      entry.engine.dispose();
+      params.pooledEngines.delete(key);
+    }
+  }
+  let pooled = params.pooledEngines.get(params.node.id);
+  const comp = params.options.overrideComposition ?? await resolveServerComposition(
+    params.project,
+    params.node,
+    params.overrideComposition,
+  );
+  if (comp && !pooled) {
+    const engine = new PreviewEngine(comp, {
+      scale: params.options.scale ?? params.scale,
+      effectsMode: params.options.effectsMode ?? "full",
+      camera: params.options.camera,
+      layerState: params.options.layerState,
+      mediaCache: params.options.mediaCache ?? null,
+      seed: params.options.seed ?? 0,
+    });
+    pooled = { revision: params.revision, engine };
+    params.pooledEngines.set(params.node.id, pooled);
+  }
+  return produceServerPreview(params.project, params.node, params.frame, {
+    ...params.options,
+    ...(pooled ? { engine: pooled.engine } : {}),
+  });
 }

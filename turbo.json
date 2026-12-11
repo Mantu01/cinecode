@@ -33,7 +33,10 @@
     "CINECODE_LOG_FORMAT",
     "CINECODE_EXPLAIN_PLAN",
     "CINECODE_PROJECT_ROOT",
-    "CINECODE_MEDIA_DIR"
+    "CINECODE_MEDIA_DIR",
+    "CINECODE_VAAPI_DEVICE",
+    "PATH",
+    "PATHEXT"
   ],
   "tasks": {
     "build": {

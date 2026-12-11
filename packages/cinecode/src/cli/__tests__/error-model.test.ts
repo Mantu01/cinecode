@@ -171,3 +171,84 @@ test("every coded failure carries a location, a hint and an optional cause", () 
   assert.ok(error.fixHint);
   assert.equal(error.severity, "error");
 });
+
+test("CLI UserModuleError renders CC1006/CC1009/CC1010, 5-line code frame, verbose stack, and JSON envelope", async () => {
+  const { runCli } = await import("../program.js");
+
+  const enumDir = project({
+    "cinecode.config.json": CONFIG,
+    "main.ts": [
+      "const header = 'cinecode';",
+      "enum NonErasable { A = 1 }",
+      "export default { header, NonErasable };",
+    ].join("\n"),
+  });
+  const enumErr: string[] = [];
+  const enumOut: string[] = [];
+  const enumCode = await runCli(["node", "cinecode", "validate", "--root", enumDir, "--config", join(enumDir, "cinecode.config.json")], {
+    cwd: enumDir,
+    stderrIsTTY: false,
+    stdout: (s) => enumOut.push(s),
+    stderr: (s) => enumErr.push(s),
+  });
+  assert.equal(enumCode, EXIT_CODES.validation);
+  const enumStderr = enumErr.join("\n");
+  assert.match(enumStderr, /\[CC1006\]/);
+  assert.equal(enumStderr.includes("\x1b["), false, "non-TTY stderr must omit ANSI codes");
+
+  const runtimeDir = project({
+    "cinecode.config.json": CONFIG,
+    "main.ts": [
+      "const a = 1;",
+      "const b = 2;",
+      'throw new Error("manifest runtime boom");',
+      "const c = 3;",
+      "export default { a, b, c };",
+    ].join("\n"),
+  });
+  const errBuf: string[] = [];
+  const runtimeCode = await runCli(["node", "cinecode", "validate", "--root", runtimeDir, "--config", join(runtimeDir, "cinecode.config.json"), "--verbose"], {
+    cwd: runtimeDir,
+    stderrIsTTY: false,
+    stdout: () => {},
+    stderr: (s) => errBuf.push(s),
+  });
+  assert.equal(runtimeCode, EXIT_CODES.validation);
+  const human = errBuf.join("\n");
+  assert.match(human, /\[CC1010\]/);
+  assert.match(human, /main\.ts:3:/);
+  assert.match(human, /3 \| throw new Error\("manifest runtime boom"\);/);
+  assert.match(human, /\^~~~/);
+  assert.match(human, /manifest runtime boom/);
+  assert.equal(human.includes("\x1b["), false);
+
+  const jsonRes = run(runtimeDir, ["check", "--json", "--config", "cinecode.config.json"]);
+  assert.equal(jsonRes.status, EXIT_CODES.validation);
+  const env = parseMachine(jsonRes.out);
+  assert.equal(env.error?.code, "CC1010");
+  assert.ok(env.error?.codeFrame?.includes('throw new Error("manifest runtime boom")'));
+  assert.equal((env.error?.location as { line?: number } | undefined)?.line, 3);
+
+  const importDir = project({
+    "cinecode.config.json": CONFIG,
+    "main.ts": 'import { missingThing } from "./nonexistent.js";\nexport default missingThing;\n',
+  });
+  const importRes = run(importDir, ["check", "--json", "--config", "cinecode.config.json"]);
+  assert.equal(importRes.status, EXIT_CODES.validation);
+  const importEnv = parseMachine(importRes.out);
+  assert.equal(importEnv.error?.code, "CC1009");
+
+  const fileDir = project({
+    "comp.ts": 'const ok = 1;\nenum Bad { X = 1 }\nexport default { ok, Bad };\n',
+  });
+  const fileErr: string[] = [];
+  const fileCode = await runCli(["node", "cinecode", "still", "--file", join(fileDir, "comp.ts")], {
+    cwd: fileDir,
+    stderrIsTTY: false,
+    stdout: () => {},
+    stderr: (s) => fileErr.push(s),
+  });
+  assert.equal(fileCode, EXIT_CODES.validation);
+  assert.match(fileErr.join("\n"), /\[CC1006\]/);
+  assert.match(fileErr.join("\n"), /enum Bad/);
+});

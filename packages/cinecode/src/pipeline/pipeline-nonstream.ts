@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import type { Composition, RenderFormat } from "../core/types/index.js";
 import type { OutputPlan } from "../core/output-plan.js";
-import { createError, ErrorCode } from "../errors/codes.js";
+import { createError, ErrorCode, type CinecodeError } from "../errors/codes.js";
 import { withAtomicOutput } from "../encoder/output.js";
 import { buildInteractiveStoryBundle } from "../encoder/story-bundler.js";
 import { exportCompositionToSvg } from "../svg/exporter.js";
@@ -165,6 +165,19 @@ export async function executeNonStreamStrategy(params: NonStreamExecutionParams)
     };
   }
 
+  const resolvedStillQuality =
+    options.stillQuality ??
+    (typeof options.quality === "number"
+      ? options.quality
+      : options.quality === "draft"
+        ? 60
+        : options.quality === "preview"
+          ? 75
+          : options.quality === "final"
+            ? 92
+            : options.quality === "lossless"
+              ? 100
+              : undefined);
   const strategySink = createStrategySink({
     plan,
     format: (options.format ?? format) as RenderFormat,
@@ -174,11 +187,16 @@ export async function executeNonStreamStrategy(params: NonStreamExecutionParams)
     gifQuality: options.gifQuality,
     gifDither: options.gifDither,
     gifMaxFrames: options.gifMaxFrames,
+    stillQuality: resolvedStillQuality,
+    maxPages: options.maxPages,
   });
   if (!strategySink) throw createError(ErrorCode.CC4002, { details: `Unsupported strategy ${plan.strategy}` });
   const sinkResult = await params.runProducer(strategySink);
   reporter.setStage("encoding");
-  if (!sinkResult.success) throw createError(ErrorCode.CC4002, { details: sinkResult.error ?? "Encoding failed" });
+  if (!sinkResult.success) {
+    const coded = (sinkResult as { errorObject?: CinecodeError }).errorObject;
+    throw coded ?? createError(ErrorCode.CC4002, { details: sinkResult.error ?? "Encoding failed" });
+  }
   const outputDuration = totalFrames / Math.max(1, composition.fps);
   const resultTimeTaken = Date.now() - startTime;
   const cacheReuseFrames = params.getCacheReuseFrames();
@@ -204,7 +222,7 @@ export async function executeNonStreamStrategy(params: NonStreamExecutionParams)
     cacheReuse,
     totalFrames,
     frames: plan.strategy === "still" ? 1 : totalFrames,
-    pages: plan.strategy === "document" ? totalFrames : undefined,
+    pages: plan.strategy === "document" ? Math.min(totalFrames, options.maxPages ?? totalFrames) : undefined,
     budgetStats: params.getFinalBudgetStats(),
     failedFrames: params.getFailedFrames(),
   };

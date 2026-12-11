@@ -1,5 +1,6 @@
-import type { Clip, Composition, VisualClip } from "../types/index.js";
+import type { Clip, ComponentClip, Composition, VisualClip } from "../types/index.js";
 import { createConversion } from "../time/index.js";
+import { expandComponentClip } from "../define/component-expand.js";
 import { listEffects, listTransitions } from "../../extensions/index.js";
 import { AUTHORING_CODES, authoringIssue, type ValidationIssue } from "./errors.js";
 import { CLIP_TYPES, computeClipSpan } from "./timeline.js";
@@ -153,21 +154,43 @@ export function validateComposition(
       }
 
       if (type === "component") {
-        errors.push(
-          issueAt(
-            authoringIssue(
-              AUTHORING_CODES.invalidComposition,
-              `Unsupported clip type "component" (clip "${name}"): flatten the component into the timeline or render it directly`,
-              {
-                hint: "Flatten the component into the timeline or render it directly.",
-              },
+        const expanded = expandComponentClip(clip as ComponentClip);
+        if (!expanded) {
+          errors.push(
+            issueAt(
+              authoringIssue(
+                AUTHORING_CODES.invalidComposition,
+                `Unsupported clip type "component" (clip "${name}"): flatten the component into the timeline or render it directly`,
+                {
+                  hint: "Register with defineComponent(), flatten the component into the timeline, or render it directly.",
+                },
+              ),
+              name,
+              track.name,
+              span.startFrames,
+              fps,
             ),
-            name,
-            track.name,
-            span.startFrames,
-            fps,
-          ),
-        );
+          );
+          continue;
+        }
+        for (const child of expanded.group.children) {
+          const childType = (child as { type: unknown }).type;
+          const childName = clipNameOf(child);
+          if (typeof childType !== "string" || !CLIP_TYPES.has(childType)) {
+            errors.push(issueAt(authoringIssue(AUTHORING_CODES.invalidComposition, `Component "${name}" child "${childName}" has unknown type "${String(childType)}"`), name, track.name, span.startFrames, fps));
+          }
+          for (const ef of (child as VisualClip).effects ?? []) {
+            if (!effectSet.has(ef.name)) {
+              errors.push(issueAt(authoringIssue(AUTHORING_CODES.invalidComposition, `Clip "${childName}" references unknown effect "${ef.name}"`), childName, track.name, span.startFrames, fps));
+            }
+          }
+          for (const key of ["transitionIn", "transitionOut"] as const) {
+            const ref = (child as VisualClip)[key];
+            if (ref && !transitionSet.has(ref.name)) {
+              errors.push(issueAt(authoringIssue(AUTHORING_CODES.invalidComposition, `Clip "${childName}" references unknown ${key} "${ref.name}"`), childName, track.name, span.startFrames, fps));
+            }
+          }
+        }
         continue;
       }
 

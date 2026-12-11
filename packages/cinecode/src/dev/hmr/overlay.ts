@@ -1,114 +1,148 @@
-import { fileURLToPath } from "node:url";
-import { isCinecodeError } from "../../errors/index.js";
-import { UserModuleError } from "../../loader/index.js";
-import { PROTOCOL_VERSION } from "../protocol.js";
+import { extractCodeFrame } from "../../errors/code-frame.js";
+import { cleanStackTrace, isCinecodeError, mapUserModuleError } from "../../errors/index.js";
+import type { TypecheckDiagnosticItem } from "./typecheck-worker.js";
+
+export type OverlaySourceKind = "hmr" | "typecheck" | "startup" | "render" | "plugin";
+
+export interface OverlayDiagnosticEntry {
+  readonly code: string;
+  readonly severity: "error" | "warning";
+  readonly message: string;
+  readonly fixHint: string;
+  readonly docs: string;
+  readonly location?: {
+    readonly file?: string;
+    readonly line?: number;
+    readonly column?: number;
+  };
+  readonly file?: string;
+  readonly line?: number;
+  readonly column?: number;
+  readonly codeFrame?: string;
+  readonly stack?: string;
+}
 
 export interface ErrorOverlayPayload {
   readonly type: "error:overlay";
   readonly version: number;
   readonly code: string;
   readonly message: string;
-  readonly path?: string;
   readonly file?: string;
   readonly line?: number;
   readonly column?: number;
-  readonly location?: { readonly file?: string; readonly line?: number; readonly column?: number };
+  readonly location?: {
+    readonly file?: string;
+    readonly line?: number;
+    readonly column?: number;
+  };
+  readonly codeFrame?: string;
+  readonly stack?: string;
   readonly fixHint?: string;
+  readonly docs: string;
+  readonly recoverable: boolean;
+  readonly source: OverlaySourceKind;
+  readonly timestamp: number;
+  readonly errors: readonly OverlayDiagnosticEntry[];
 }
 
-function parseStackLocation(stack: string | undefined): { file?: string; line?: number; column?: number } {
-  if (!stack) return {};
-  for (const rawLine of stack.split("\n")) {
-    const fileUrlMatch = rawLine.match(/(file:\/\/[^\s:)]+):(\d+)(?::(\d+))?/);
-    if (fileUrlMatch) {
-      let filePath = fileUrlMatch[1]!;
-      try {
-        filePath = fileURLToPath(filePath);
-      // Note: handled: keep raw path if URL decoding fails
-      } catch {
-        // Note: fallback to matched string
-      }
-      return {
-        file: filePath,
-        line: Number.parseInt(fileUrlMatch[2]!, 10),
-        column: fileUrlMatch[3] ? Number.parseInt(fileUrlMatch[3], 10) : undefined,
-      };
-    }
-    const osPathMatch = rawLine.trim().match(/^((?:[a-zA-Z]:[\\/]|\/)[^:\n]+?\.(?:[cm]?[tj]sx?|json)):(\d+)(?::(\d+))?/);
-    if (osPathMatch) {
-      return {
-        file: osPathMatch[1]!,
-        line: Number.parseInt(osPathMatch[2]!, 10),
-        column: osPathMatch[3] ? Number.parseInt(osPathMatch[3], 10) : undefined,
-      };
-    }
-  }
-  return {};
+function docsPathForCode(code: string): string {
+  return `messages/${code.toLowerCase()}.md`;
 }
 
-function resolveUserModuleCode(err: UserModuleError): string {
-  if (err.code === "USER_MODULE_UNSUPPORTED_SYNTAX") return "CC1006";
-  if (err.code === "USER_MODULE_NOT_FOUND" || err.code === "USER_MODULE_IMPORT_NOT_FOUND") return "CC1009";
-  if (err.cause instanceof SyntaxError) return "CC1006";
-  return "CC1010";
-}
+/** Converts any user module, runtime, or manifest error into a rich Studio error:overlay payload. */
+export function toErrorOverlay(
+  error: unknown,
+  fallbackFile?: string,
+  source: OverlaySourceKind = "hmr",
+  recoverable = true,
+): ErrorOverlayPayload {
+  const mapped = mapUserModuleError(error, fallbackFile);
+  const message = isCinecodeError(error) || mapped === error
+    ? mapped.message
+    : error instanceof Error
+      ? error.message
+      : String(error);
+  const fixHint = mapped.fixHint ?? "Fix the syntax or runtime error and save again.";
+  const file = mapped.location?.file ?? fallbackFile;
+  const line = mapped.location?.line;
+  const column = mapped.location?.column;
+  const codeFrame = (file && line !== undefined
+    ? extractCodeFrame(file, line, column, { contextLines: 4, color: false })
+    : undefined) ?? mapped.codeFrame;
+  const stack = cleanStackTrace(
+    mapped.cause instanceof Error ? (mapped.cause.stack ?? mapped.stack) : mapped.stack,
+  );
+  const docs = docsPathForCode(mapped.code);
+  const location = file || line !== undefined || column !== undefined
+    ? { ...(file ? { file } : {}), ...(line !== undefined ? { line } : {}), ...(column !== undefined ? { column } : {}) }
+    : undefined;
 
-function unwrapCauseChain(error: unknown): Error[] {
-  const chain: Error[] = [];
-  let curr: unknown = error;
-  for (let depth = 0; depth < 6 && curr instanceof Error; depth += 1) {
-    chain.push(curr);
-    curr = (curr as { cause?: unknown }).cause;
-  }
-  return chain;
-}
-
-/** Converts any HMR/loader/validation error into a structured ErrorOverlayPayload. */
-export function toErrorOverlay(error: unknown, fallbackFile?: string): ErrorOverlayPayload {
-  const chain = unwrapCauseChain(error);
-  const userErr = chain.find((e): e is UserModuleError => e instanceof UserModuleError);
-
-  let code = "CC1010";
-  let fixHint: string | undefined = "Fix the syntax or runtime error and save again.";
-  let locFile: string | undefined;
-  let line: number | undefined;
-  let column: number | undefined;
-
-  if (isCinecodeError(error)) {
-    code = error.code;
-    fixHint = error.fixHint ?? fixHint;
-    locFile = error.location?.file;
-    line = error.location?.line;
-    column = error.location?.column;
-  }
-  if (userErr) {
-    if (!isCinecodeError(error) || code === "CC1010") code = resolveUserModuleCode(userErr);
-    if (!locFile) locFile = userErr.file;
-  }
-
-  for (let i = chain.length - 1; i >= 0; i -= 1) {
-    const parsed = parseStackLocation(chain[i]!.stack);
-    if (parsed.file && (line === undefined || i > 0)) {
-      locFile = parsed.file;
-      line = parsed.line;
-      column = parsed.column;
-      break;
-    }
-  }
-
-  const file = locFile ?? fallbackFile;
-  const message = error instanceof Error ? error.message : String(error);
+  const entry: OverlayDiagnosticEntry = {
+    code: mapped.code,
+    severity: "error",
+    message,
+    fixHint,
+    docs,
+    ...(location ? { location } : {}),
+    ...(file ? { file } : {}),
+    ...(line !== undefined ? { line } : {}),
+    ...(column !== undefined ? { column } : {}),
+    ...(codeFrame ? { codeFrame } : {}),
+    ...(stack ? { stack } : {}),
+  };
 
   return {
     type: "error:overlay",
-    version: PROTOCOL_VERSION,
-    code,
+    version: 1,
+    code: mapped.code,
     message,
-    path: file,
-    file,
-    line,
-    column,
-    location: { file, line, column },
+    ...(location ? { location } : {}),
+    ...(file ? { file } : {}),
+    ...(line !== undefined ? { line } : {}),
+    ...(column !== undefined ? { column } : {}),
+    ...(codeFrame ? { codeFrame } : {}),
+    ...(stack ? { stack } : {}),
     fixHint,
+    docs,
+    recoverable,
+    source,
+    timestamp: Date.now(),
+    errors: [entry],
+  };
+}
+
+/** Converts background TypeScript diagnostics into a structured error:overlay payload. */
+export function diagnosticsToErrorOverlay(diagnostics: readonly TypecheckDiagnosticItem[]): ErrorOverlayPayload | null {
+  const first = diagnostics.find((d) => d.severity === "error") ?? diagnostics[0];
+  if (!first) return null;
+  const errors: OverlayDiagnosticEntry[] = diagnostics.map((d) => ({
+    code: d.code,
+    severity: d.severity,
+    message: d.message,
+    fixHint: d.fixHint,
+    docs: docsPathForCode(d.code),
+    location: { file: d.file, ...(d.line !== undefined ? { line: d.line } : {}), ...(d.column !== undefined ? { column: d.column } : {}) },
+    file: d.file,
+    ...(d.line !== undefined ? { line: d.line } : {}),
+    ...(d.column !== undefined ? { column: d.column } : {}),
+    ...(d.codeFrame ? { codeFrame: d.codeFrame } : {}),
+  }));
+  const primary = errors[0]!;
+  return {
+    type: "error:overlay",
+    version: 1,
+    code: primary.code,
+    message: primary.message,
+    location: primary.location,
+    file: primary.file,
+    ...(primary.line !== undefined ? { line: primary.line } : {}),
+    ...(primary.column !== undefined ? { column: primary.column } : {}),
+    ...(primary.codeFrame ? { codeFrame: primary.codeFrame } : {}),
+    fixHint: primary.fixHint,
+    docs: primary.docs,
+    recoverable: true,
+    source: "typecheck",
+    timestamp: Date.now(),
+    errors,
   };
 }

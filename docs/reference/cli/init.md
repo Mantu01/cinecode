@@ -40,7 +40,7 @@ Scaffold a new Cinecode project
 | `--js` | Format & Encoding | unset | Use JavaScript |
 | `--fps <number>` | Format & Encoding | `30` | Frames per second |
 | `--resolution <preset\|WxH>` | Format & Encoding | `"1920x1080"` | Resolution preset or WxH |
-| `--pm <pm>` | Execution & Cache | unset | Package manager: pnpm, npm, bun |
+| `--pm <pm>` | Execution & Cache | unset | Package manager: pnpm, npm, yarn, bun |
 | `--install-binaries` | Execution & Cache | `false` | Install verified binaries into .cinecode/bin after scaffold |
 | `-y, --yes` | Execution & Cache | `false` | Skip interactive questionnaire and use defaults |
 | `--no-git` | Execution & Cache | `false` | Skip git initialization |

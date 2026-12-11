@@ -39,7 +39,7 @@ Cinecode runs user `.ts` and `.mts` files directly using Node's native type stri
 
 To guarantee reproducible renders across machines without global host pollution:
 
-- **FFmpeg / FFprobe:** Cinecode installs and verifies isolated media binaries inside `.cinecode/bin` per project via `cinecode doctor --install-binaries` (or `create-cinecode --install-binaries`). System `PATH` binaries are skipped unless explicitly permitted via `binaries.allowSystemBinaries: true`.
+- **FFmpeg / FFprobe (`>= 6.0`):** Cinecode installs and verifies isolated `>= 6.0` binaries inside `.cinecode/bin` per project via `cinecode doctor --install-binaries` (or `create-cinecode --install-binaries`). Disable system `PATH` fallback with `binaries.allowSystemBinaries: false`.
 - **Fonts:** Cinecode bundles OFL fonts (`Cinecode Sans`, `JetBrains Mono`, `Space Grotesk`) inside the installed package and loads project fonts configured under `fonts` in `cinecode.config.ts`.
 - **Network Privacy:** Cinecode sends zero telemetry. Network requests occur only when explicitly confirmed via `cinecode upgrade --confirm` or `cinecode media download --confirm`.
 

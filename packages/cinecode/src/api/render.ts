@@ -6,17 +6,15 @@ import type {
   RenderFormat,
   VideoCodec,
 } from "../core/types/index.js";
+import type { AirDocument } from "../ir/index.js";
 import { createError, ErrorCode } from "../errors/index.js";
-import { createProjectResolver } from "../cli/resolve/project-resolver.js";
-import { runValidation } from "../cli/gate/validation-engine.js";
 import { resolveRenderParameters } from "../cli/resolve/precedence.js";
 import { assertRenderableFormat } from "../cli/gate/format-preflight.js";
 import { resolveOutputPath, startCompositionRender } from "../cli/shared/shared.js";
 import { outputPlanFor } from "../core/output-plan.js";
 import { resolveVideoEncoding } from "../core/quality.js";
-import { getPluginRegistry } from "../plugin/registry.js";
-import { loadProjectPlugins } from "../plugin/loader.js";
 import type { RenderJob, RenderResult } from "../pipeline/pipeline-types.js";
+import { resolveRenderApiTarget } from "./render-input.js";
 
 const VALID_QUALITIES = new Set<string>([
   "draft",
@@ -31,13 +29,20 @@ const VALID_QUALITIES = new Set<string>([
 export interface RenderApiOptions {
   readonly entry?: string;
   readonly file?: string;
-  readonly composition?: string;
+  /** Composition id string, or an in-memory `Composition` object. */
+  readonly composition?: string | Composition;
+  /** In-memory compiled AIR document to render directly without an entry file. */
+  readonly air?: AirDocument;
+  /** In-memory `Composition` or `AirDocument` input (alias for `composition`/`air`). */
+  readonly input?: Composition | AirDocument;
   readonly timeline?: string;
   readonly scene?: string;
   readonly preview?: boolean;
   readonly fps?: number;
   readonly resolution?: { readonly width: number; readonly height: number };
   readonly out?: string;
+  /** Output file path (alias for `out`). */
+  readonly output?: string;
   readonly from?: string | number;
   readonly to?: string | number;
   readonly concurrency?: number | "auto";
@@ -48,6 +53,10 @@ export interface RenderApiOptions {
   readonly cacheDir?: string;
   /** Override render quality; supersedes config and preview flag. */
   readonly quality?: QualitySetting;
+  /** Compression quality (1-100) for lossy still image formats (jpg, webp, avif). */
+  readonly stillQuality?: number;
+  /** Maximum pages to emit for document outputs (pdf). */
+  readonly maxPages?: number;
   readonly format?: RenderFormat;
   readonly codec?: VideoCodec;
   /** Chunk size in frames for worker parallelism. */
@@ -93,7 +102,7 @@ export interface TypedRenderJob extends Omit<RenderJob, "promise"> {
  *
  * @example
  * ```ts
- * import { render } from "cinecode";
+ * import { render } from "cinecode/api";
  * const job = await render({ entry: "./main.ts", out: "./output/out.mp4" });
  * const result = await job.promise;
  * ```
@@ -108,54 +117,26 @@ export async function render(options: RenderApiOptions): Promise<TypedRenderJob>
     });
   }
 
-  const resolver = createProjectResolver({
-    root: options.root ?? options.projectRoot ?? options.cwd,
-    config: options.config,
-    file: options.file ?? options.entry,
-    composition: options.composition,
-    timeline: options.timeline,
-    scene: options.scene,
-    requireSelection: true,
-  });
-  const resolution = await resolver.resolve();
-
-  if ("all" in resolution && typeof (resolution as { all?: unknown }).all === "function") {
-    const validationReport = await runValidation(resolution, { mode: "all" });
-    if (!validationReport.ok && !options.allowInvalid) {
-      throw createError(
-        ErrorCode.CC1013,
-        { count: validationReport.errors.length },
-        {
-          location: { file: resolution.configPath },
-          fixHint: `Fix reported validation errors: ${validationReport.errors.map((e) => `[${e.code}] ${e.message}`).join("; ")}`,
-        },
-      );
-    }
-  }
-
-  const registry = getPluginRegistry();
-  await loadProjectPlugins(resolution.config, registry, resolution.root);
-
-  const targets = await resolution.selected();
-  const target = targets[0];
-  if (!target) {
-    throw createError(ErrorCode.CC1009, { reason: "No target selected for rendering" });
-  }
+  const resolved = await resolveRenderApiTarget(options);
+  const { target, root, configPath, manifestPath, mode, config, roots, explicit } = resolved;
+  const rawOut = options.out ?? options.output;
+  const primaryOutput = target.outputs?.[0];
 
   const { parameters, preset } = resolveRenderParameters({
     flags: {
       fps: options.fps,
       width: options.resolution?.width,
       height: options.resolution?.height,
-      out: options.out,
+      out: rawOut ?? primaryOutput?.path,
       from: options.from,
       to: options.to,
       concurrency: options.concurrency,
       memoryBudget: options.memoryBudgetMb,
       preview: options.preview,
-      quality: options.quality,
-      format: options.format,
+      quality: options.quality ?? primaryOutput?.quality,
+      format: options.format ?? primaryOutput?.format,
       codec: options.codec,
+      crf: primaryOutput?.crf,
       overwrite: options.overwrite,
     },
     selection: {
@@ -166,15 +147,15 @@ export async function render(options: RenderApiOptions): Promise<TypedRenderJob>
       duration: target.duration,
     },
     project: {
-      root: resolution.root,
-      configPath: resolution.configPath,
-      manifestPath: resolution.manifestPath,
-      config: resolution.config,
-      mode: resolution.mode,
+      root,
+      configPath,
+      manifestPath,
+      config,
+      mode,
       selection: `composition ${target.name}`,
-      roots: resolution.context.roots,
+      roots,
     },
-    explicit: resolution.context.explicit,
+    explicit,
   });
 
   assertRenderableFormat({
@@ -186,8 +167,9 @@ export async function render(options: RenderApiOptions): Promise<TypedRenderJob>
   });
 
   const plan = outputPlanFor(parameters.format.value);
-  const targetOutputPath = options.out
-    ? (isAbsolute(options.out) ? options.out : resolve(resolution.root, options.out))
+  const chosenOut = rawOut ?? primaryOutput?.path;
+  const targetOutputPath = chosenOut
+    ? (isAbsolute(chosenOut) ? chosenOut : resolve(root, chosenOut))
     : parameters.outputPath.value;
   const outputPath = await resolveOutputPath(targetOutputPath, options.overwrite ?? false);
 
@@ -201,28 +183,31 @@ export async function render(options: RenderApiOptions): Promise<TypedRenderJob>
   const job = startCompositionRender({
     composition: resolvedComposition,
     outputPath,
-    config: resolution.config,
+    cacheDir: roots.cache,
+    config,
     seed: options.seed ?? 0,
     concurrency: parameters.concurrency.value,
     chunkSize: options.chunkSize ?? parameters.chunkSize.value,
-    memoryBudgetMb: parameters.memoryBudgetMb.value,
+    memoryBudgetMb: options.memoryBudgetMb ?? parameters.memoryBudgetMb.value,
     overwrite: options.overwrite ?? false,
     fresh: options.fresh ?? false,
     noCache: options.noCache ?? false,
+    stillQuality: options.stillQuality,
+    maxPages: options.maxPages,
     encoding: {
       ...resolveVideoEncoding({
         render: {
-          ...resolution.config.render,
+          ...config.render,
           codec: parameters.codec.value,
           crf: parameters.crf.value,
           hardwareAcceleration: parameters.hardwareAcceleration.value,
         },
         quality: parameters.quality.value,
-        cacheDir: resolution.context.roots.cache,
+        cacheDir: roots.cache,
       }),
     },
     format: parameters.format.value,
-    content: resolution.config.render?.content,
+    content: config.render?.content,
     fromFrame: parameters.frameWindow.value.from,
     toFrame: parameters.frameWindow.value.to,
     twoPass: parameters.twoPass.value,
@@ -230,9 +215,9 @@ export async function render(options: RenderApiOptions): Promise<TypedRenderJob>
     bitrateKbps: parameters.bitrate.value ? parseInt(parameters.bitrate.value, 10) : undefined,
     colorManagement: parameters.colorManagement.value,
     allowInvalidTimeline: options.allowInvalid === true,
-    fonts: options.fonts ?? resolution.config.fonts,
-    projectRoot: resolution.root,
-    mediaDir: options.mediaDir ?? resolution.config.mediaDir ?? "media",
+    fonts: options.fonts ?? config.fonts,
+    projectRoot: root,
+    mediaDir: options.mediaDir ?? config.mediaDir ?? "media",
     strictFonts: options.strict === true,
     strict: options.strict === true,
   });

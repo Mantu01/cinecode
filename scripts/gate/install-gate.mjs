@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -174,23 +174,59 @@ try {
     throw new Error(`Scaffolded AGENTS.md invalid or exceeds 120 tokens (${agentsTokens})`);
   }
 
-  if (isFullMode) {
-    const scaffoldNodeModules = path.join(scaffoldDir, "node_modules");
-    cpSync(path.join(consumerDir, "node_modules"), scaffoldNodeModules, { recursive: true, dereference: true });
-    const scaffoldCli = path.join(scaffoldNodeModules, "cinecode", "dist", "esm", "cli", "main.js");
-    const ext = process.platform === "win32" ? ".exe" : "";
-    const fallbackFfmpeg = path.join(repoRoot, "examples", "dog-in-space", ".cinecode", "bin", `ffmpeg${ext}`);
-    const fallbackFfprobe = path.join(repoRoot, "examples", "dog-in-space", ".cinecode", "bin", `ffprobe${ext}`);
-    if (existsSync(fallbackFfmpeg) && existsSync(fallbackFfprobe)) {
-      const installerMod = await import(pathToFileURL(path.join(installedCinecode, "dist", "esm", "binary", "installer.js")).href);
-      await installerMod.installProjectBinaries({
-        projectRoot: scaffoldDir,
-        sources: { ffmpeg: fallbackFfmpeg, ffprobe: fallbackFfprobe },
-      });
-    }
+  const scaffoldNodeModules = path.join(scaffoldDir, "node_modules");
+  cpSync(path.join(consumerDir, "node_modules"), scaffoldNodeModules, { recursive: true, dereference: true });
+  const scaffoldCli = path.join(scaffoldNodeModules, "cinecode", "dist", "esm", "cli", "main.js");
 
-    const validateEnv = JSON.parse(execFileSync(process.execPath, [scaffoldCli, "validate", "--json"], { cwd: scaffoldDir, encoding: "utf8" }));
-    if (!validateEnv.ok) throw new Error("Clean-room scaffold validate failed");
+  const envFfmpeg = process.env.CINECODE_TEST_FFMPEG || process.env.CINECODE_FFMPEG_PATH;
+  const envFfprobe = process.env.CINECODE_TEST_FFPROBE || process.env.CINECODE_FFPROBE_PATH;
+  const probeMod = await import(pathToFileURL(path.join(installedCinecode, "dist", "esm", "binary", "probe.js")).href);
+  const resolvedFfmpeg = envFfmpeg || probeMod.systemPath("ffmpeg");
+  const resolvedFfprobe = envFfprobe || probeMod.systemPath("ffprobe");
+  const hasRealBinaries = Boolean(
+    resolvedFfmpeg && resolvedFfprobe && existsSync(resolvedFfmpeg) && existsSync(resolvedFfprobe),
+  );
+
+  if (hasRealBinaries) {
+    const installerMod = await import(pathToFileURL(path.join(installedCinecode, "dist", "esm", "binary", "installer.js")).href);
+    await installerMod.installProjectBinaries({
+      projectRoot: scaffoldDir,
+      sources: { ffmpeg: resolvedFfmpeg, ffprobe: resolvedFfprobe },
+    });
+  }
+
+  const validateEnv = JSON.parse(
+    execFileSync(process.execPath, [scaffoldCli, "validate", "--json"], { cwd: scaffoldDir, encoding: "utf8" }),
+  );
+  if (!validateEnv.ok) throw new Error("Clean-room scaffold validate failed");
+
+  const doctorProc = spawnSync(process.execPath, [scaffoldCli, "doctor", "--json"], {
+    cwd: scaffoldDir,
+    encoding: "utf8",
+  });
+  const doctorRaw = String(doctorProc.stdout ?? "").trim();
+  const doctorEnv = JSON.parse(doctorRaw);
+  const checks = doctorEnv.result?.checks ?? [];
+  const coreNonBinaryFailed = hasRealBinaries
+    ? checks.filter((c) => c.status === "FAIL")
+    : checks.filter(
+        (c) =>
+          c.status === "FAIL" &&
+          !["Binaries", "Encoders", "Hardware", "Hardware Acceleration", "Hardware Encoders"].includes(c.name),
+      );
+  if (coreNonBinaryFailed.length > 0) {
+    throw new Error(`Clean-room doctor core checks failed: ${coreNonBinaryFailed.map((c) => c.name).join(", ")}`);
+  }
+  if (hasRealBinaries && (!doctorEnv.ok || doctorProc.status !== 0)) {
+    throw new Error(`Clean-room scaffold doctor failed with binaries installed: ${doctorRaw}`);
+  }
+
+  if (isFullMode) {
+    if (!hasRealBinaries) {
+      throw new Error(
+        "install-gate --full requires ffmpeg & ffprobe: set CINECODE_TEST_FFMPEG and CINECODE_TEST_FFPROBE or install binaries on PATH.",
+      );
+    }
 
     const stillPath = path.join(scaffoldDir, "output", "still-0.png");
     const stillEnv = JSON.parse(execFileSync(process.execPath, [scaffoldCli, "still", "--frame", "0", "--out", stillPath, "--json"], { cwd: scaffoldDir, encoding: "utf8" }));

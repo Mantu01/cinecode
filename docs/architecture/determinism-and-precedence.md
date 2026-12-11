@@ -26,8 +26,8 @@ Two runs with identical inputs, configuration, seed, and Cinecode version always
 Every render, still, and export command resolves configuration parameters through one shared resolver in strict order (highest priority first):
 
 1. **CLI Flags:** Explicit `--format`, `--codec`, `--fps`, `--width`, `--height`, `--quality`, `--crf`, `--seed`, `--out`.
-2. **Project Config:** Explicit authored keys present in `cinecode.config.ts` / `cinecode.json` (tracked via `explicitPathsOf`).
-3. **Selection / Composition:** Dimensions, `fps`, and duration declared on the selected timeline, scene, or composition.
+2. **Project Config + `--set`:** Authored `cinecode.config.ts` / `cinecode.json` keys with repeatable `--set <path=value>` CLI overrides applied on top (clearing conflicting aliases).
+3. **Selection / Composition:** Dimensions, `fps`, duration, and `compose({ outputs })` targets declared on the selected entry.
 4. **Platform Preset:** Preset defaults applied when `--preset` or `render.platformPreset` is set.
 5. **Framework Defaults:** Fallback values from `DEFAULTS` (`1920x1080`, `30` fps, `mp4`, `h264`, `medium`, `slow`).
 
@@ -49,6 +49,6 @@ export default compose({ name: "seeded", size: "1080p", fps: 30, duration: "2s" 
 ]);
 ```
 
-## Cache Identity & Zero-Copy Transport
+## Cache Identity, Closures & Zero-Copy Transport
 
-Chunk cache keys hash normalized config, source AST/file digests, asset hashes, seed, and framework version. Rendered RGBA frames travel between worker threads via pooled zero-copy `ArrayBuffer` transfers bounded by `render.memoryBudget` (`1GB` default).
+Chunk and layer cache keys (`render.cache.{frames,staticLayers,boundedLayers,frameReuse}`) hash normalized config, source file digests, asset hashes, seed, and framework version. Custom `canvas({ module, exportName })` nodes fingerprint cleanly across workers and HMR, whereas opaque inline closure callbacks bypass cross-module static caching. Rendered RGBA frames travel via pooled zero-copy `ArrayBuffer` transfers bounded by `render.memoryBudget` (`1GB` default).

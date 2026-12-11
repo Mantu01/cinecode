@@ -109,7 +109,7 @@ export function parseClientMessage(
         ok: false,
         code: PROTOCOL_READ_ONLY,
         type,
-        message: `Read-only preview rejects '${type}': transport, scrubbing, and layer changes are forbidden.`,
+        message: `Read-only preview rejects '${type}': file writes, IR edits, and disk exports are forbidden.`,
       };
     }
   }
@@ -179,9 +179,11 @@ export interface ServerFrameMessage {
   readonly cached: boolean;
   readonly pass?: FramePass;
   readonly requestSeq?: number;
+  readonly serverSeq?: number;
   readonly effectsMode?: "auto" | "full" | "fast" | "off";
   readonly format?: "png" | "jpeg" | "webp" | "raw";
   readonly renderTimeMs?: number;
+  readonly profile?: import("../renderer/profiler.js").FrameRenderProfile;
 }
 
 export interface ServerUnavailableMessage {

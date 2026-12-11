@@ -1,7 +1,16 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { CinecodeConfig } from "../../core/types/index.js";
-import { getDefaultConfig, loadConfigDocument, type ConfigFieldTrace } from "../../config/schema.js";
+import {
+  deepFreeze,
+  explicitPathsOf,
+  getDefaultConfig,
+  loadConfigDocument,
+  normalizeConfig,
+  type ConfigFieldTrace,
+} from "../../config/schema.js";
+import { validateAuthoringConfig } from "../../config/validator.js";
+import { applySetOverrides } from "../parse/set-overrides.js";
 import { resolveProjectLocation, type ConfigSource } from "../../config/project.js";
 import { resolveProjectRoots, type ProjectRoots } from "../../config/roots.js";
 
@@ -26,6 +35,7 @@ export interface ProjectContextOptions {
   /** File/API mode without a config: the root is the given cwd. */
   readonly allowStandalone?: boolean;
   readonly allowErrors?: boolean;
+  readonly setOverrides?: readonly string[];
 }
 
 export function createProjectContext(
@@ -60,8 +70,24 @@ export async function loadProjectContext(options: ProjectContextOptions = {}): P
   }
   const hasConfig = location.configPath !== "" && existsSync(location.configPath);
   if (!hasConfig) {
-    return createProjectContext(location, getDefaultConfig());
+    if (!options.setOverrides || options.setOverrides.length === 0) {
+      return createProjectContext(location, getDefaultConfig());
+    }
+    const applied = applySetOverrides({}, options.setOverrides);
+    if (!options.allowErrors) {
+      const authoringErrors = validateAuthoringConfig(applied.config, location.configPath || location.root).errors;
+      if (authoringErrors.length > 0) throw authoringErrors[0];
+    }
+    const normalized = normalizeConfig(applied.config);
+    const explicit = explicitPathsOf(applied.config);
+    deepFreeze(normalized);
+    return createProjectContext(location, normalized, explicit);
   }
-  const loaded = await loadConfigDocument(location.configPath, { fresh: options.fresh, root: location.root, allowErrors: options.allowErrors });
+  const loaded = await loadConfigDocument(location.configPath, {
+    fresh: options.fresh,
+    root: location.root,
+    allowErrors: options.allowErrors,
+    setOverrides: options.setOverrides,
+  });
   return createProjectContext(location, loaded.config, loaded.explicit, loaded.trace);
 }

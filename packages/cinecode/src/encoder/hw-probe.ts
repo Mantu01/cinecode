@@ -1,9 +1,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { release } from "node:os";
 import { join } from "node:path";
 import { probeFfmpegCapabilities, type FfmpegCapabilities } from "../binary/capabilities.js";
 import { resolveBinary } from "../binary/resolver.js";
+import { writeFileAtomicSync } from "../pipeline/atomic-write.js";
 import {
   HARDWARE_ENCODER_SPECS,
   VENDOR_PRIORITY,
@@ -21,6 +22,7 @@ import {
 } from "../core/hardware-specs.js";
 import { registerHardwareProber } from "../core/quality.js";
 import { recordProcessSpawn } from "../media/instrumentation.js";
+import { resolveVaapiDevice } from "./vaapi-device.js";
 
 export {
   HARDWARE_ENCODER_SPECS,
@@ -84,7 +86,7 @@ export function buildTrialEncodeArgs(spec: HwEncoderSpec): string[] {
     "-frames:v", "1",
   ];
   if (spec.vendor === "vaapi") {
-    return [...base, "-vaapi_device", "/dev/dri/renderD128", "-vf", "format=nv12,hwupload", "-c:v", spec.encoder, "-f", "null", "-"];
+    return [...base, "-vaapi_device", resolveVaapiDevice(), "-vf", "format=nv12,hwupload", "-c:v", spec.encoder, "-f", "null", "-"];
   }
   return [...base, "-pix_fmt", "yuv420p", "-c:v", spec.encoder, "-f", "null", "-"];
 }
@@ -182,8 +184,7 @@ export function probeHardwareEncoders(options: ProbeHardwareOptions = {}): HwPro
   memoryCache.set(cacheKey, profile);
   if (options.cacheDir) {
     try {
-      mkdirSync(options.cacheDir, { recursive: true });
-      writeFileSync(join(options.cacheDir, "hw-profile.json"), JSON.stringify(profile, null, 2), "utf8");
+      writeFileAtomicSync(join(options.cacheDir, "hw-profile.json"), JSON.stringify(profile, null, 2));
     } catch { // Note: handled: cache write failure does not block execution
     }
   }

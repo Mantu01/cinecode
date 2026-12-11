@@ -19,6 +19,10 @@ export interface RenderOptions {
   readonly encoding?: VideoEncoding;
   /** Legacy quality shim; ignored when `encoding` is supplied. */
   readonly quality?: QualitySetting | "preview";
+  /** Compression quality (1-100) for lossy still image formats (jpg, webp, avif). */
+  readonly stillQuality?: number;
+  /** Maximum pages to write for document outputs (pdf). */
+  readonly maxPages?: number;
   /** Container format; defaults to mp4. */
   readonly format?: RenderFormat;
   readonly content?: RenderContent;
@@ -43,6 +47,8 @@ export interface RenderOptions {
   readonly toFrame?: number;
   readonly onProgress?: ProgressHandler;
   readonly silent?: boolean;
+  /** Disable direct ANSI progress writes from ProgressReporter (when CLI TerminalRenderer owns stderr). */
+  readonly terminalProgress?: boolean;
   /** Per-phase fault-isolation policy (retry/skip/abort + fallback frames). */
   readonly recovery?: RecoveryPolicy;
   /** Per-frame worker fault policy: auto, placeholder, repeat-previous, or abort. */
@@ -96,6 +102,13 @@ export interface RenderOptions {
   readonly signal?: AbortSignal;
   /** Content of entry file for cache invalidation. */
   readonly entryContent?: string | Buffer;
+  /** Entry/config paths for transitive dependency hashing in Tier 1 cache identity. */
+  readonly entryPath?: string;
+  readonly configPath?: string;
+  readonly pluginSources?: readonly (string | undefined)[];
+  readonly forceCache?: boolean;
+  readonly useSystemFonts?: boolean;
+  readonly planner?: "direct" | "legacy";
   /** Write a poster image selected from the rendered composition. */
   readonly generateThumbnail?:
     | boolean

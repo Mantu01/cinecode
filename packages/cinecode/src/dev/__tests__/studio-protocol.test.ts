@@ -73,8 +73,8 @@ test("7.T1 parseClientMessage enforces dev vs preview mode allowlists and valida
   assert.equal(parseClientMessage({ type: "fps", fps: "fast" }, "dev").ok, false);
   assert.equal(parseClientMessage({ type: "seek", frame: 1, extraField: 99 }, "dev").ok, false);
 
-  // Read-only preview mode (explicit & omitted default) rejects dev-only mutations with CC1014
-  const forbiddenInPreview = [
+  // Read-only preview mode (explicit & omitted default) allows ephemeral navigation/playback/seed/effects
+  const allowedInPreview = [
     { type: "play" },
     { type: "pause" },
     { type: "seek", frame: 3 },
@@ -85,7 +85,23 @@ test("7.T1 parseClientMessage enforces dev vs preview mode allowlists and valida
     { type: "layer:visibility", targetId: "t1", visible: false },
     { type: "layer:solo", targetId: "t1", solo: true },
     { type: "effects:mode", mode: "fast" },
+    { type: "effects", mode: "fast" },
+    { type: "seed", seed: 42 },
+    { type: "audio:bus", bus: "bgm", gain: 0.5 },
+  ];
+  for (const msg of allowedInPreview) {
+    assert.equal(parseClientMessage(msg, "preview").ok, true, `expected read-only allowance for ${JSON.stringify(msg)}`);
+    assert.equal(parseClientMessage(msg).ok, true, `expected default read-only allowance for ${JSON.stringify(msg)}`);
+  }
+
+  // Write/disk mutations MUST stay blocked in read-only preview with CC1014
+  const forbiddenInPreview = [
+    { type: "ir/patch", patch: [] },
+    { type: "ir/save", path: "x.json" },
     { type: "export/start", format: "mp4" },
+    { type: "clip:update", clipId: "c1" },
+    { type: "layer:update", targetId: "t1" },
+    { type: "persist" },
   ];
   for (const msg of forbiddenInPreview) {
     const resExplicit = parseClientMessage(msg, "preview");
@@ -202,12 +218,14 @@ test("7.T1 PreviewHost WS dev mode handles transport, camera, layers, effects an
     await host.dispatchWsMessage(client, { type: "export/start", format: "svg", token: "wrong" });
     assert.equal(sent.at(-1)?.code, "CC6001");
 
-    // Default read-only PreviewHost (mode omitted) blocks mutations over WS and /persist /export over HTTP
+    // Default read-only PreviewHost allows ephemeral play while blocking write mutations (/persist, POST export, export/start)
     const roHost = new PreviewHost({ config, project, rootDir: dir, port: 0, host: "127.0.0.1", hmr: false, configPath: "", overrideComposition: comp });
     try {
       const roSent: Record<string, unknown>[] = [];
       const roClient: WsClient = { id: 2, ip: "127.0.0.1", send: (m) => roSent.push(m as Record<string, unknown>), sendBinary() {}, close() {} };
       await roHost.dispatchWsMessage(roClient, { type: "play" });
+      assert.equal(roSent.filter((m) => m.type === "transport:state").at(-1)?.playing, true);
+      await roHost.dispatchWsMessage(roClient, { type: "export/start", format: "svg" });
       assert.equal(roSent.at(-1)?.code, "CC1014");
       const { req, res, getResponse } = makeReqRes("POST", "/api/studio/export", JSON.stringify({ format: "svg" }));
       await roHost.dispatchRequest(req, res);

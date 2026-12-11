@@ -33,6 +33,7 @@ Shard 1 of 2 for `cinecode/authoring`.
 | `clip` | function | `(src: MediaInput, options?: Record<string, unknown>): Cha...` |
 | `column` | const | `(children: readonly ChildInput[], options?: Record<string...` |
 | `COMMON_KEYS` | const | `readonly ["id", "at", "for", "after", "during", "start", ...` |
+| `component` | function | `<P = Record<string, unknown>>(refOrDef: string \| Componen...` |
 | `compose` | function | `(options?: ComposeOptions, children?: readonly ComposeChi...` |
 | `ComposeChild` | type | `ComposeChild` |
 | `ComposeOptions` | interface | `ComposeOptions` |
@@ -70,12 +71,11 @@ Shard 1 of 2 for `cinecode/authoring`.
 | `OverlayOptions` | interface | `OverlayOptions` |
 | `parallel` | const | `(children: readonly ChildInput[], options?: Record<string...` |
 | `particle` | function | `(params: Record<string, unknown>, options?: Record<string...` |
+| `proceduralTexture` | function | `(kind: "marble" \| "wood" \| "metal" \| "fabric" \| "concrete...` |
 | `push` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |
 | `row` | const | `(children: readonly ChildInput[], options?: Record<string...` |
 | `scanMediaCatalog` | function | `(mediaDir: string): MediaCatalogResult` |
 | `scene` | const | `(children: readonly ChildInput[], options?: Record<string...` |
 | `sequence` | const | `(children: readonly ChildInput[], options?: Record<string...` |
 | `setActiveMediaDir` | function | `(mediaDir: string): void` |
-| `shape` | function | `(kind: "rectangle" \| "rounded-rectangle" \| "ellipse" \| "l...` |
-| `slide` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |
 <!-- GENERATED:END -->

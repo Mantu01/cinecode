@@ -41,6 +41,7 @@ export interface ExportCliOptions {
   readonly embedAssets?: boolean;
   readonly optimize?: boolean;
   readonly pages?: string;
+  readonly maxPages?: number;
   readonly dpi?: number;
   readonly overwrite?: boolean;
   readonly dryRun?: boolean;
@@ -53,6 +54,7 @@ export interface ExportTargetContext {
   readonly outputPath: string;
   readonly options: ExportCliOptions;
   readonly reportStats?: (stats: Record<string, number>) => void;
+  readonly writeExtraArtifact?: (targetPath: string, data: string | Buffer, unitLabel?: string) => Promise<void>;
 }
 
 export type ExportTargetHandler = (ctx: ExportTargetContext) => Promise<string | Buffer>;
@@ -147,6 +149,12 @@ async function writeAtomicExport(targetPath: string, data: string | Buffer): Pro
 }
 
 export async function exportCommand(options: ExportCliOptions = {}, context?: PreflightContext): Promise<void> {
+  if (options.target && !(EXPORT_TARGET_FORMATS as readonly string[]).includes(options.target)) {
+    throw createError(ErrorCode.CC1008, {
+      format: String(options.target),
+      supported: EXPORT_TARGET_FORMATS.join(", "),
+    });
+  }
   const resolution = context?.resolution ?? await createProjectResolver({
     root: options.root,
     config: options.config,
@@ -219,16 +227,24 @@ export async function exportCommand(options: ExportCliOptions = {}, context?: Pr
 
   runReport.expectArtifact("artifact");
   let assetStats: Record<string, number> | undefined;
+  const extraPaths: string[] = [];
   const payload = await handler({
     composition,
     resolution,
     outputPath,
     options,
     reportStats: (stats) => { assetStats = stats; },
+    writeExtraArtifact: async (extraPath, data, unitLabel = "file") => {
+      context?.checkWriteBoundary(extraPath);
+      const resolvedExtra = options.overwrite === true ? extraPath : await resolveOutputPath(extraPath, false);
+      await writeAtomicExport(resolvedExtra, data);
+      extraPaths.push(resolvedExtra);
+      runReport.artifact({ kind: "export", path: resolvedExtra, units: 1, unit: unitLabel });
+    },
   });
   const bytes = await writeAtomicExport(outputPath, payload);
   runReport.artifact({ kind: "export", path: outputPath, units: 1, unit: "file" });
-  runReport.result({ ...planSummary, bytes, ...(assetStats ? { assetStats } : {}) });
+  runReport.result({ ...planSummary, bytes, ...(extraPaths.length > 0 ? { extraOutputs: extraPaths } : {}), ...(assetStats ? { assetStats } : {}) });
   if (!runReport.isMachine()) {
     runReport.diagnostic(`Exported ${target} (${bytes} bytes) to ${outputPath}`);
   }

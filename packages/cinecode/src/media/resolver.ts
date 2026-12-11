@@ -50,7 +50,7 @@ export class MediaResolutionErrorImpl extends Error {
     this.code = code;
     this.suggestions = suggestions;
     this.location = path ? { file: path } : undefined;
-    this.fixHint = code === "CC2001" ? "Verify the resolved path exists; run `cinecode media:list`." : "Check the file with `ffmpeg -i <file>` and re-export it if corrupted.";
+    this.fixHint = code === "CC2001" ? "Verify the resolved path exists; run `cinecode media list`." : "Check the file with `ffmpeg -i <file>` and re-export it if corrupted.";
   }
 }
 

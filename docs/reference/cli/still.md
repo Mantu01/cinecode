@@ -50,6 +50,7 @@ Render a single frame to PNG, JPEG, or WebP
 | `--seed <number>` | Execution & Cache | unset | Deterministic seed |
 | `--dry-run` | Execution & Cache | `false` | Print render plan without rendering |
 | `--explain` | Execution & Cache | `false` | Print resolved parameters and their origins without rendering |
+| `--profile` | Execution & Cache | `false` | Collect and report per-target timing and performance breakdown |
 <!-- GENERATED:END -->
 
 ## Example

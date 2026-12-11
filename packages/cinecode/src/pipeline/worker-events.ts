@@ -1,8 +1,9 @@
 import type { Worker } from "node:worker_threads";
-import { createError, ErrorCode } from "../errors/codes.js";
+import { createError, ErrorCode, isCinecodeError } from "../errors/codes.js";
 import type { ChunkIdentity } from "./chunk-identity.js";
 import type { SharedSlotPool } from "./slot-pool.js";
 import type { ActiveWorker, TransportOutput } from "./worker-types.js";
+import { deserializeWorkerError } from "./worker-errors.js";
 import { normalizeWorkerResult } from "./worker-lifecycle.js";
 
 export interface WorkerSocketHost {
@@ -37,6 +38,17 @@ export function bindWorkerEvents(worker: Worker, host: WorkerSocketHost): void {
     }
 
     if (msgType === "chunk-done") {
+      if (output.aborted && output.serializedError && (!output.failures || output.failures.length === 0)) {
+        host.countFailure();
+        host.dropReservation(active.identity, active.estimatedBytes);
+        active.internalReject(
+          deserializeWorkerError(output.serializedError, {
+            code: ErrorCode.CC4001,
+            params: { frame: active.chunkIndex, source: "worker" },
+          }),
+        );
+        return;
+      }
       const slots = active.collectedSlots.map((s) => s.slotIndex);
       if (slots.length > 0) host.trackChunkSlots?.(active.identity.id, worker, slots);
       active.internalResolve({
@@ -47,7 +59,20 @@ export function bindWorkerEvents(worker: Worker, host: WorkerSocketHost): void {
         failures: output.failures,
         aborted: output.aborted,
         diagnostics: output.diagnostics,
+        serializedError: output.serializedError,
       });
+      return;
+    }
+
+    if (output.aborted && output.serializedError && (!output.failures || output.failures.length === 0)) {
+      host.countFailure();
+      host.dropReservation(active.identity, active.estimatedBytes);
+      active.internalReject(
+        deserializeWorkerError(output.serializedError, {
+          code: ErrorCode.CC4001,
+          params: { frame: active.chunkIndex, source: "worker" },
+        }),
+      );
       return;
     }
 
@@ -63,11 +88,13 @@ export function bindWorkerEvents(worker: Worker, host: WorkerSocketHost): void {
     if (active) {
       host.dropReservation(active.identity, active.estimatedBytes);
       active.internalReject(
-        createError(
-          ErrorCode.CC4001,
-          { frame: active.chunkIndex, source: "worker", reason: error.message },
-          { cause: error },
-        ),
+        isCinecodeError(error)
+          ? error
+          : createError(
+              ErrorCode.CC4001,
+              { frame: active.chunkIndex, source: "worker", reason: error.message },
+              { cause: error },
+            ),
       );
     }
   });

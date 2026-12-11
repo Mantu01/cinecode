@@ -1,7 +1,9 @@
 import { Canvas } from "@napi-rs/canvas";
 import type { CanvasRenderingContext2D } from "@napi-rs/canvas";
 import type { Rgba, Gradient } from "../color/types.js";
-import { getDefaultFontFallbackResolver } from "./font-fallback.js";
+import { createGradient } from "../shapes/primitives.js";
+import { getDefaultFontFallbackResolver, getUseSystemFonts } from "./font-fallback.js";
+import { getFontRegistryVersion } from "./fonts.js";
 import { resolveTextLang } from "./lang.js";
 import { graphemes } from "./segment.js";
 
@@ -178,9 +180,9 @@ function getAlignOffset(width: number, align: TextStyle["align"], maxWidth: numb
 }
 
 export function prepareText(options: TextLayoutOptions): PreparedText {
-  const { style, text, characterAccess, wordAccess } = options;
+  const { style, text, characterAccess, wordAccess, lineAccess } = options;
   const lang = resolveTextLang(text, style.lang);
-  const cacheKey = `${text}::${lang}::${style.fontFamily}::${style.fontSize}::${style.fontWeight}::${style.fontStyle}::${style.letterSpacing ?? 0}::${style.lineHeight ?? 1.2}::${style.maxWidth ?? 0}::${style.align ?? "left"}::${characterAccess ? 1 : 0}::${wordAccess ? 1 : 0}`;
+  const cacheKey = `${text}::${lang}::${style.fontFamily}::${style.fontSize}::${style.fontWeight}::${style.fontStyle}::${style.letterSpacing ?? 0}::${style.lineHeight ?? 1.2}::${style.maxWidth ?? 0}::${style.align ?? "left"}::${style.autoFit ? 1 : 0}::${characterAccess ? 1 : 0}::${wordAccess ? 1 : 0}::${lineAccess ? 1 : 0}::v${getFontRegistryVersion()}::sys${getUseSystemFonts() ? 1 : 0}`;
 
   let entry = textLayoutCache.get(cacheKey);
   if (entry) {
@@ -262,6 +264,15 @@ export function prepareText(options: TextLayoutOptions): PreparedText {
     if (style.fill) {
       if ("r" in style.fill) {
         drawCtx.fillStyle = `rgba(${style.fill.r}, ${style.fill.g}, ${style.fill.b}, ${style.fill.a})`;
+      } else if ("type" in style.fill) {
+        drawCtx.fillStyle = createGradient(
+          drawCtx,
+          style.fill,
+          Math.max(1, metrics.width),
+          Math.max(1, metrics.height),
+          x,
+          y,
+        );
       }
     }
     for (let i = 0; i < metrics.lines.length; i++) {

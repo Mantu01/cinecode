@@ -14,6 +14,7 @@ import { appendVectorPage, compositionToVectorPdf } from "../pdf/vector.js";
 import { extractCompositionScene3d } from "../model-3d/export-scene-extract.js";
 import { exportSceneToGlb } from "../model-3d/exporters/glb.js";
 import type { PreviewServerContext } from "./server-types.js";
+import { buildRichNodeMeta } from "./studio-meta.js";
 import type { DevNode } from "./types.js";
 
 export type StudioGlbSerializer = (composition: Composition, node: DevNode) => Promise<Buffer | null>;
@@ -52,7 +53,9 @@ export async function resolveNodeAudioBuffer(context: PreviewServerContext, node
   const audioTracks = comp.rootTimeline.tracks.filter((t) => t.kind === "audio" && t.clips.length > 0);
   if (audioTracks.length === 0) return createSilentBuffer(sampleRate, channels, duration);
 
-  const cache = createMediaCache(resolve(context.options.rootDir, context.options.config.cacheDir ?? ".cinecode/cache", "media"));
+  const cache = context.readOnly && context.memoryCache
+    ? (context.memoryCache as unknown as ReturnType<typeof createMediaCache>)
+    : createMediaCache(resolve(context.options.rootDir, context.options.config.cacheDir ?? ".cinecode/cache", "media"));
   await cache.initialize();
   const conversion = compositionConversion(comp);
   const trackNames = audioTracks.map((t, i) => t.name ?? `audio-${i}`);
@@ -99,72 +102,7 @@ function collectClipsRecursive(clips: readonly Clip[], out: Clip[]): void {
 }
 
 export async function buildNodeMeta(context: PreviewServerContext, node: DevNode): Promise<Record<string, unknown>> {
-  const comp = await context.resolveComposition(node);
-  if (!comp) {
-    return { node, composition: null, tracks: [], cameras: [], materials: [], lights: [], audioBuses: null };
-  }
-  const cameras: unknown[] = [];
-  const materials: unknown[] = [];
-  const lights: unknown[] = [];
-  const tracks = comp.rootTimeline.tracks.map((track, index) => {
-    const flatClips: Clip[] = [];
-    collectClipsRecursive(track.clips as readonly Clip[], flatClips);
-    for (const clip of flatClips) {
-      const rec = clip as unknown as Record<string, unknown>;
-      const clipLabel = typeof rec.name === "string" ? rec.name : clip.type;
-      if (rec.camera) cameras.push({ clip: clipLabel, camera: rec.camera });
-      if (rec.cameras) cameras.push({ clip: clipLabel, cameras: rec.cameras, defaultCameraId: rec.defaultCameraId });
-      if (rec.lighting) lights.push({ clip: clipLabel, lighting: rec.lighting });
-      if (Array.isArray(rec.materialOverrides)) materials.push(...rec.materialOverrides);
-    }
-    return {
-      index,
-      id: track.name ?? `track-${index}`,
-      name: track.name ?? `track-${index}`,
-      kind: track.kind ?? "visual",
-      muted: track.muted === true,
-      volume: track.volume,
-      opacity: track.opacity,
-      blend: track.blend,
-      clips: track.clips.map((c, clipIdx) => {
-        const rec = c as unknown as Record<string, unknown>;
-        const clipName = typeof rec.name === "string" ? rec.name : c.type;
-        return {
-          id: (typeof rec.id === "string" ? rec.id : undefined) ?? clipName ?? `${c.type}-${clipIdx}`,
-          name: clipName,
-          type: c.type,
-          start: c.start ?? 0,
-          duration: c.duration,
-          end: c.end,
-          effects: "effects" in c ? c.effects : undefined,
-        };
-      }),
-    };
-  });
-
-  return {
-    node,
-    composition: {
-      name: comp.name,
-      width: comp.width,
-      height: comp.height,
-      fps: comp.fps,
-      duration: comp.duration ?? comp.contentDuration ?? 0,
-      frames: Math.max(1, compositionTotalFrames(comp)),
-      background: comp.background,
-    },
-    tracks,
-    cameras,
-    materials,
-    lights,
-    audioBuses: {
-      sampleRate: comp.audio?.sampleRate ?? 48000,
-      channels: comp.audio?.channels ?? 2,
-      masterVolume: comp.audio?.masterVolume ?? 1,
-      placements: comp.audioPlacements ?? [],
-      sidechains: comp.audio?.sidechains ?? [],
-    },
-  };
+  return buildRichNodeMeta(context, node);
 }
 
 export async function resolveNodeGlb(context: PreviewServerContext, node: DevNode): Promise<Buffer | null> {
@@ -208,11 +146,36 @@ export async function renderNodePdfBuffer(context: PreviewServerContext, node: D
     const page = doc.addPage([preview.width ?? comp.width, preview.height ?? comp.height]);
     const img = await doc.embedPng(preview.buffer);
     page.drawImage(img, { x: 0, y: 0, width: page.getWidth(), height: page.getHeight() });
-    return Buffer.from(await doc.save());
+    const saved = await doc.save();
+    return Buffer.from(saved.buffer, saved.byteOffset, saved.byteLength);
   // Note: handled: incomplete studio composition falls back to vector PDF layers
   } catch {
     await appendVectorPage(doc, comp, frame, { width: comp.width, height: comp.height });
-    return Buffer.from(await doc.save());
+    const saved = await doc.save();
+    return Buffer.from(saved.buffer, saved.byteOffset, saved.byteLength);
   }
+}
+
+export async function renderNodePdfPageBuffer(
+  context: PreviewServerContext,
+  node: DevNode,
+  pageIndex: number,
+): Promise<{ readonly buffer: Buffer; readonly totalPages: number; readonly width: number; readonly height: number } | null> {
+  const comp = await context.resolveComposition(node);
+  if (!comp) return null;
+  const totalPages = Math.max(1, compositionTotalFrames(comp));
+  if (pageIndex < 0 || pageIndex >= totalPages) return null;
+  const preview = await context.producePreview(node, pageIndex, {
+    scale: 1,
+    effectsMode: "full",
+    format: "png",
+    overrideComposition: context.overrideComposition,
+  });
+  return {
+    buffer: preview.buffer,
+    totalPages,
+    width: preview.width ?? comp.width,
+    height: preview.height ?? comp.height,
+  };
 }
 

@@ -1,4 +1,5 @@
 import { createResourcePlan, type ResourcePlan } from "./resource-planner.js";
+import type { EncoderBackendKind } from "./scheduler.js";
 
 export type MemoryStatus = "ok" | "warning" | "over-budget";
 
@@ -182,10 +183,12 @@ export interface TransportBudgetInput {
   readonly width: number;
   readonly height: number;
   readonly frameCount?: number;
-  readonly concurrency: number;
+  readonly concurrency: number | "auto";
   readonly chunkSize: number;
   readonly maxBytes?: number;
   readonly availableBytes?: number;
+  readonly bitDepth?: 8 | 10;
+  readonly backend?: EncoderBackendKind;
 }
 
 /**
@@ -201,6 +204,8 @@ export function resolveTransportBudget(input: TransportBudgetInput): TransportBu
     chunkSize: input.chunkSize,
     memoryBudgetMb: input.maxBytes === undefined ? undefined : input.maxBytes / (1024 * 1024),
     availableMemoryBytes: input.availableBytes,
+    bitDepth: input.bitDepth,
+    backend: input.backend,
   });
   return {
     totalBytes: plan.totalBudget,
@@ -265,7 +270,7 @@ export class MemoryTracker {
 }
 
 export function estimateFrameBytes(width: number, height: number, bitDepth: 8 | 10 = 8): number {
-  return Math.max(1, width) * Math.max(1, height) * (bitDepth === 10 ? 8 : 4);
+  return Math.max(1, Math.floor(width)) * Math.max(1, Math.floor(height)) * (bitDepth === 10 ? 8 : 4);
 }
 
 export function estimateChunkBytes(
@@ -273,8 +278,9 @@ export function estimateChunkBytes(
   width: number,
   height: number,
   compositionJsonBytes = 0,
+  bitDepth: 8 | 10 = 8,
 ): number {
-  return frameCount * estimateFrameBytes(width, height) + compositionJsonBytes;
+  return frameCount * estimateFrameBytes(width, height, bitDepth) + compositionJsonBytes;
 }
 
 export function splitChunkFrames(
@@ -282,9 +288,10 @@ export function splitChunkFrames(
   width: number,
   height: number,
   budget: MemoryBudget,
+  bitDepth: 8 | 10 = 8,
 ): number[][] {
   if (frames.length === 0) return [];
-  const frameBytes = estimateChunkBytes(1, width, height);
+  const frameBytes = estimateChunkBytes(1, width, height, 0, bitDepth);
   const maxFrames = Math.max(1, Math.floor(budget.maxBytesPerChunk / frameBytes));
   if (frames.length <= maxFrames) return [Array.from(frames)];
   const groups: number[][] = [];

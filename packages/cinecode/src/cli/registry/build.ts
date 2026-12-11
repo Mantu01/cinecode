@@ -13,6 +13,7 @@ const GLOBAL_LONG_FLAGS = new Set([
   "--events",
   "--set",
   "--licence",
+  "--license",
   "--help",
 ]);
 

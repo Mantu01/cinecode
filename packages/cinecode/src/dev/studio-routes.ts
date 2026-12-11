@@ -4,8 +4,9 @@ import { encodeWavBuffer } from "../audio/muxer.js";
 import { serializeFrameToSvg } from "../svg/serializer.js";
 import { computeAudioWaveform } from "./server-render.js";
 import type { PreviewServerContext } from "./server-types.js";
-import { buildNodeMeta, renderNodePdfBuffer, resolveNodeAudioBuffer, resolveNodeGlb, sliceAudioBuffer } from "./studio-assets.js";
-import { startStudioExportJob, type StudioExportRequest } from "./studio-export.js";
+import { buildNodeMeta, renderNodePdfBuffer, renderNodePdfPageBuffer, resolveNodeAudioBuffer, resolveNodeGlb, sliceAudioBuffer } from "./studio-assets.js";
+import { buildNodeSceneState } from "./studio-meta.js";
+import { startStudioExportJob, streamStudioExport, type StudioExportRequest } from "./studio-export.js";
 
 const MAX_POST_BODY_BYTES = 64 * 1024;
 
@@ -58,22 +59,42 @@ export async function handleStudioRequest(
   const pathname = url.pathname;
   if (!pathname.startsWith("/api/studio/")) return false;
   const mode = context.options.mode ?? "preview";
+  const readOnly = context.readOnly;
 
   if (pathname === "/api/studio/capabilities" && (method === "GET" || method === "HEAD")) {
     sendJson(res, method, 200, {
       ...context.graph.capabilities,
       mode,
-      readOnly: mode === "preview",
-      hasWriteToken: mode === "dev",
+      readOnly,
+      hasWriteToken: !readOnly && Boolean(context.writeToken),
       effectsMode: context.effectsMode ?? "auto",
       nodes: context.graph.nodes,
     });
     return true;
   }
 
+  if (pathname === "/api/studio/export/stream" && (method === "GET" || method === "HEAD")) {
+    try {
+      const result = await streamStudioExport(context, url);
+      res.writeHead(200, {
+        "Content-Type": result.contentType,
+        "Content-Disposition": `attachment; filename="${result.filename}"`,
+        "Content-Length": String(result.buffer.length),
+        "Cache-Control": "no-store",
+      });
+      if (method === "HEAD") res.end();
+      else res.end(result.buffer);
+    } catch (err: unknown) {
+      const code = (err as { code?: string } | null)?.code ?? "CC4002";
+      const status = code === "CC3007" ? 404 : code === "CC1008" ? 400 : 500;
+      sendJson(res, method, status, { code, error: err instanceof Error ? err.message : String(err) });
+    }
+    return true;
+  }
+
   if (pathname === "/api/studio/export" && method === "POST") {
-    if (mode !== "dev") {
-      sendJson(res, method, 405, { code: "CC6001", error: "Preview server is read-only. Export requires dev mode." });
+    if (readOnly) {
+      sendJson(res, method, 405, { code: "CC6001", error: "Server is read-only. Use GET /api/studio/export/stream to download in memory." });
       return true;
     }
     if (!isValidWriteToken(req.headers["x-cinecode-token"], context.writeToken)) {
@@ -97,14 +118,15 @@ export async function handleStudioRequest(
     return true;
   }
 
-  const nodeMatch = pathname.match(/^\/api\/studio\/nodes\/([^/]+)\/(meta|audio\.wav|waveform|scene\.glb|svg|pdf)$/);
+  const nodeMatch = pathname.match(/^\/api\/studio\/nodes\/([^/]+)\/(meta|audio\.wav|waveform|scene\.glb|scene-state|svg|pdf|pdf-page\/[^/]+)$/);
   if (!nodeMatch || (method !== "GET" && method !== "HEAD")) {
     sendJson(res, method, 404, { code: "CC1014", error: `Unknown studio endpoint: ${pathname}` });
     return true;
   }
 
   const nodeId = decodePath(nodeMatch[1]!);
-  const action = nodeMatch[2]!;
+  const rawAction = nodeMatch[2]!;
+  const action = rawAction.startsWith("pdf-page/") ? "pdf-page" : rawAction;
   const node = context.graph.get(nodeId);
   if (!node) {
     sendJson(res, method, 404, { code: "CC3007", error: `Unknown node: ${nodeId}` });
@@ -144,6 +166,39 @@ export async function handleStudioRequest(
     }
     const frameParam = url.searchParams.get("frame");
     const frame = frameParam !== null && Number.isFinite(Number(frameParam)) ? Math.max(0, Math.floor(Number(frameParam))) : 0;
+    if (action === "scene-state") {
+      const sceneState = await buildNodeSceneState(context, node, frame);
+      if (!sceneState) {
+        sendJson(res, method, 400, { code: "CC1008", error: "Node has no 3D composition scene state." });
+        return true;
+      }
+      sendJson(res, method, 200, sceneState);
+      return true;
+    }
+    if (action === "pdf-page") {
+      const pageStr = rawAction.slice("pdf-page/".length);
+      if (!/^\d+$/.test(pageStr)) {
+        sendJson(res, method, 400, { code: "CC1008", error: `Invalid PDF page index '${pageStr}'.` });
+        return true;
+      }
+      const pageIndex = Number.parseInt(pageStr, 10);
+      const rendered = await renderNodePdfPageBuffer(context, node, pageIndex);
+      if (!rendered) {
+        sendJson(res, method, 404, { code: "CC3007", error: `PDF page ${pageIndex} unavailable for '${node.id}'.` });
+        return true;
+      }
+      res.writeHead(200, {
+        "Content-Type": "image/png",
+        "Cache-Control": "no-store",
+        "X-Cinecode-Page": String(pageIndex),
+        "X-Cinecode-Total-Pages": String(rendered.totalPages),
+        "X-Cinecode-Width-Pt": String(rendered.width),
+        "X-Cinecode-Height-Pt": String(rendered.height),
+      });
+      if (method === "HEAD") res.end();
+      else res.end(rendered.buffer);
+      return true;
+    }
     if (action === "svg") {
       const comp = await context.resolveComposition(node);
       if (!comp) {

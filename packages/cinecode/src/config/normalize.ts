@@ -186,6 +186,7 @@ export function normalizeConfig(raw: Record<string, unknown>): CinecodeConfig {
       open: rawDev.open ?? DEFAULT_DEV.open,
       hmr: rawDev.hmr ?? DEFAULT_DEV.hmr,
       ...(rawDev.maxHmrRevisions !== undefined ? { maxHmrRevisions: rawDev.maxHmrRevisions } : {}),
+      ...(rawDev.memoryBudgetMb !== undefined ? { memoryBudgetMb: rawDev.memoryBudgetMb } : {}),
     },
     sourceDir,
     mediaDir,

@@ -1,5 +1,6 @@
 import type { MaskProps } from "../core/types/clips.js";
 import type { BlendMode } from "../core/types/visual.js";
+import { isFrames, type TimeInput } from "../core/time/values.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import type { AirEditOp, AirNode, AirTimeValue } from "../ir/schema.js";
 import type { ChainableNode, DuckOptions, KeyframeSpec, MediaInput, MotionSpec, OverlayOptions, SpeedRangeOptions } from "./types.js";
@@ -68,7 +69,31 @@ export function wrapNode<T extends AirNode>(raw: T): ChainableNode<T> {
         },
       });
     },
-    animate: (_property: string, _frames: readonly KeyframeSpec[]) => cloneWith({}),
+    animate: (property: string, frames: readonly KeyframeSpec[]) => {
+      if (typeof property !== "string" || property.trim().length === 0) {
+        throw createError(ErrorCode.CC1012, { reason: "animate() property must be a non-empty string" });
+      }
+      if (!Array.isArray(frames) || frames.length === 0) {
+        throw createError(ErrorCode.CC1012, { reason: `animate("${property}") requires at least one keyframe` });
+      }
+      const normalized = frames.map((kf) => {
+        assertKnownKeys(kf as Record<string, unknown>, ["at", "value", "easing"], "animate");
+        const rawAt = kf.at as TimeInput;
+        const atValue: AirTimeValue = isFrames(rawAt) ? `${rawAt.__cinecode_frames}f` : (rawAt as AirTimeValue);
+        return Object.freeze({
+          at: atValue,
+          value: kf.value,
+          ...(kf.easing !== undefined ? { easing: kf.easing } : {}),
+        });
+      });
+      const existingMap =
+        "keyframes" in frozen && frozen.keyframes && typeof frozen.keyframes === "object"
+          ? (frozen.keyframes as Record<string, readonly unknown[]>)
+          : {};
+      const merged = [...(existingMap[property] ?? []), ...normalized];
+      const nextMap = Object.freeze({ ...existingMap, [property]: Object.freeze(merged) });
+      return cloneWith({ keyframes: nextMap });
+    },
     effect: (name: string, params?: Readonly<Record<string, unknown>>) => {
       const existing = "effects" in frozen && Array.isArray(frozen.effects) ? frozen.effects : [];
       return cloneWith({

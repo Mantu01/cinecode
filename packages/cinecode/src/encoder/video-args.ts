@@ -1,4 +1,4 @@
-import { createError, ErrorCode } from "../errors/index.js";
+import { createError, ErrorCode, type CinecodeError } from "../errors/index.js";
 import type { RenderFormat, QualityPreset, VideoCodec } from "../core/types/config.js";
 import type { EncoderBackend } from "../core/quality.js";
 import { outputPlanFor, type OutputPlan } from "../core/output-plan.js";
@@ -34,6 +34,7 @@ export interface EncoderOptions {
   /** WebP/AVIF still-image quality (0-100 for WebP, 0-63 for AVIF). */
   readonly stillQuality?: number;
   readonly lossless?: boolean;
+  readonly threads?: number;
 }
 
 export interface HdrMetadata {
@@ -55,6 +56,17 @@ export interface EncoderResult {
   readonly duration: number;
   readonly fileSize: number;
   readonly error?: string;
+  readonly errorObject?: CinecodeError;
+}
+
+/** Extracts the last non-empty diagnostic lines from ffmpeg stderr. */
+export function extractFfmpegErrorTail(stderr: string, fallback: string, maxLines = 4): string {
+  const lines = stderr
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (lines.length === 0) return fallback;
+  return lines.slice(-maxLines).join(" | ");
 }
 
 /** Container comes from the output plan table, never from an ad-hoc guess. */
@@ -117,6 +129,7 @@ export function buildVideoEncoderArgs(options: EncoderOptions): string[] {
     hdr,
     profile: options.profile,
     av1Encoder: (options as { readonly av1Encoder?: unknown }).av1Encoder,
+    threads: options.threads,
   });
 
   if (pass !== undefined) {

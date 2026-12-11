@@ -7,7 +7,7 @@ import { computeClipSpan, validateComposition, compositionValidationError } from
 import { emitExplainPlan, planFrameClips, renderLayerClip, shouldExplainPlan } from "./render-plan.js";
 import { computeFrameSignature, renderStaticDirectClip, tryReuseFrameSurface } from "./static-cache.js";
 import { preflightText } from "./text/preflight.js";
-import { createCanvas, createContext, paintBackground } from "./composite/engine.js";
+import { createContext, paintBackground } from "./composite/engine.js";
 import { kernelDitherToUint8, readNormalizedPixels, resolveDitherMode } from "../effects/kernels/dither.js";
 import { getDefaultRenderRuntime, type RenderRuntime } from "./runtime.js";
 import { computeDirtyRect, isFullFrameRect, rectArea, rectsOverlap, type Rect } from "./layout/engine.js";
@@ -15,26 +15,13 @@ import { clampResolutionScale } from "./scale.js";
 import { type RenderSession, createRenderSession, getFallbackSession, getLiveSessionCount, resetLiveSessionCount } from "./session.js";
 import { getRendererCacheStats } from "./pool.js";
 import { type RenderContext, type RenderResult, type RenderFrameOptions, type VideoFrameRef, type CompositionIndex, EMPTY_CLIPS, REJECTED_CLIP_TYPES, SUPPORTED_VISUAL_CLIP_TYPES } from "./engine-types.js";
-import {
-  corePaintToRenderer,
-  isIncrementallySafe,
-  clipScreenRect,
-  hasSubtitleTracks,
-} from "./shapes-render.js";
+import { corePaintToRenderer, isIncrementallySafe, clipScreenRect, hasSubtitleTracks } from "./shapes-render.js";
 import { applySkybox } from "./clip-3d.js";
 import { drawClip, clipCoverageIssues } from "./clip-dispatch.js";
 import { applyPostProcessing } from "./clip-effects.js";
 import { renderSubtitleTracks } from "./clip-text.js";
 import { renderSplitScreen as renderSplitScreenImpl } from "./split-screen.js";
-import {
-  setDisableLocalVideoDecode,
-  setMediaCacheForRenderer,
-  hasVideoFrameCached,
-  storeRemoteVideoFrame,
-  getMediaCacheForRenderer,
-  videoFrameRefsFor,
-  primeVideoFramesForRange,
-} from "./video-cache.js";
+import { setDisableLocalVideoDecode, setMediaCacheForRenderer, hasVideoFrameCached, storeRemoteVideoFrame, getMediaCacheForRenderer, videoFrameRefsFor, primeVideoFramesForRange } from "./video-cache.js";
 
 const DIRTY_RECT_AREA_LIMIT = 0.6;
 
@@ -113,26 +100,16 @@ export async function renderFrame(
   return renderCompositionFrame(
     composition, frame, seed, options.runtime ?? getDefaultRenderRuntime(),
     session, options.alpha === true, options.planner, options.explainPlan, options.cache, scale,
-    options.motionBlur, options.previewMode, options.precision, options.dither, options.bitDepth,
+    options.motionBlur, options.previewMode, options.precision, options.dither, options.bitDepth, options.profiler,
   );
 }
 
 export async function renderCompositionFrame(
-  composition: Composition,
-  frame: number,
-  seed: number,
-  runtime: RenderRuntime,
-  session?: RenderSession,
-  alpha = false,
-  planner?: "direct" | "legacy",
-  explainPlan?: boolean,
-  cache?: RenderFrameOptions["cache"],
-  resolutionScale = 1,
-  motionBlur?: RenderFrameOptions["motionBlur"],
-  previewMode?: boolean,
-  precision?: RenderFrameOptions["precision"],
-  dither?: RenderFrameOptions["dither"],
-  bitDepth?: RenderFrameOptions["bitDepth"],
+  composition: Composition, frame: number, seed: number, runtime: RenderRuntime,
+  session?: RenderSession, alpha = false, planner?: "direct" | "legacy", explainPlan?: boolean,
+  cache?: RenderFrameOptions["cache"], resolutionScale = 1, motionBlur?: RenderFrameOptions["motionBlur"],
+  previewMode?: boolean, precision?: RenderFrameOptions["precision"], dither?: RenderFrameOptions["dither"],
+  bitDepth?: RenderFrameOptions["bitDepth"], profiler?: RenderFrameOptions["profiler"],
 ): Promise<RenderResult> {
   const s = session ?? getFallbackSession();
   s.clearTempCanvases();
@@ -144,7 +121,7 @@ export async function renderCompositionFrame(
       ? parseFloat(composition.rootTimeline.offset) || 0
       : 0;
   const time = frameToSeconds(frame, conversion) * rootSpeed + rootOffset;
-  const backgroundPaint = corePaintToRenderer(composition.background);
+  const backgroundPaint = corePaintToRenderer(composition.background, s);
   let backgroundForContext: string | Rgba | Gradient = "#000000";
   if (typeof backgroundPaint === "string") {
     backgroundForContext = backgroundPaint;
@@ -166,17 +143,7 @@ export async function renderCompositionFrame(
     height: composition.height,
     background,
     flatten,
-    runtime,
-    session: s,
-    planner,
-    explainPlan,
-    resolutionScale,
-    cache,
-    motionBlur,
-    previewMode,
-    precision,
-    dither,
-    bitDepth,
+    runtime, session: s, planner, explainPlan, resolutionScale, cache, motionBlur, previewMode, precision, dither, bitDepth, profiler,
   };
   if (composition.splitScreen) {
     return renderSplitScreen(composition, context, seed);
@@ -204,9 +171,10 @@ export async function renderStandardFrame(
   const physH = Math.max(1, Math.round(composition.height * scale));
   const index = getCompositionIndex(composition, context.session);
   const s = session ?? context.session;
+  const frameT0 = context.profiler ? performance.now() : 0;
 
   const highPrecision = context.precision === "high" || context.bitDepth === 10;
-  const targetCanvas = highPrecision ? createCanvas(physW, physH) : s.getRenderTarget(physW, physH);
+  const targetCanvas = highPrecision ? s.hotBuffers.getPrecisionCanvas(physW, physH) : s.getRenderTarget(physW, physH);
   const targetCtx = createContext(targetCanvas, highPrecision ? "float16" : "unorm8");
 
   const activeClips = index.activeByFrame.get(frame) ?? EMPTY_CLIPS;
@@ -231,10 +199,19 @@ export async function renderStandardFrame(
   );
   if (shouldExplainPlan(context)) emitExplainPlan(frame, planned);
 
-  const canReuseFrame = context.planner !== "legacy" && context.cache?.frameReuse !== false && !composition.splitScreen;
+  const effectCount =
+    activeClips.reduce((n, c) => n + (c.effects?.length ?? 0), 0) +
+    (composition.postProcessing?.effects?.length ?? 0);
+  const ditherMode = resolveDitherMode(context.dither, context.precision ?? "standard", effectCount);
+  const canReuseFrame =
+    context.planner !== "legacy" &&
+    context.cache?.frameReuse !== false &&
+    !composition.splitScreen &&
+    !highPrecision &&
+    ditherMode === "off";
   const frameSignature = canReuseFrame ? computeFrameSignature(composition, planned, context, seed) : null;
   const reusedResult = tryReuseFrameSurface(s, composition, frame, targetCanvas, frameSignature, currentRects, context.time);
-  if (reusedResult) return reusedResult;
+  if (reusedResult) return context.profiler ? { ...reusedResult, profile: context.profiler.finalize(performance.now() - frameT0, true) } : reusedResult;
 
   const previousSurface = s.lastFrameSurface ?? null;
   const motionBlurPossible =
@@ -290,7 +267,7 @@ export async function renderStandardFrame(
     targetCtx.restore();
     targetCtx.setTransform(scale, 0, 0, scale, 0, 0);
     if (context.flatten) paintBackground(targetCtx, composition.width, composition.height, context.background);
-    await applySkybox(targetCtx, composition);
+    await applySkybox(targetCtx, composition, s);
   }
   const compositeClip = useIncremental ? dirtyRect : null;
 
@@ -300,62 +277,63 @@ export async function renderStandardFrame(
   let currentTrack = -1;
 
   for (const item of planned) {
-    if (item.trackIndex !== currentTrack) {
-      currentTrack = item.trackIndex;
-      underlying = null;
-    }
+    if (item.trackIndex !== currentTrack) { currentTrack = item.trackIndex; underlying = null; }
     const clipRect = clipScreenRect(item.rawClip, boundsContext);
-    if (compositeClip && clipRect && !rectsOverlap(clipRect, compositeClip)) {
-      underlying = null;
-      continue;
-    }
+    if (compositeClip && clipRect && !rectsOverlap(clipRect, compositeClip)) { underlying = null; continue; }
+    const clipT0 = context.profiler ? performance.now() : 0;
+    const rawMeta = item.activeClip as { id?: string; name?: string; effects?: readonly { name: string }[] };
+    const recordClipTiming = () => {
+      if (!context.profiler) return;
+      context.profiler.recordClip({
+        clipId: rawMeta.id ?? rawMeta.name ?? `${item.activeClip.type}-${item.trackIndex}`,
+        name: rawMeta.name ?? item.activeClip.type,
+        type: item.activeClip.type, trackIndex: item.trackIndex, mode: item.mode, ms: performance.now() - clipT0,
+        ...(rawMeta.effects?.length ? { effects: rawMeta.effects.map((e) => e.name) } : {}),
+      });
+    };
     if (item.mode === "direct") {
       if (scale === 1 && await renderStaticDirectClip(targetCtx, item.activeClip, item.opacity, context, seed, compositeClip)) {
-        underlying = null;
-        continue;
+        underlying = null; recordClipTiming(); continue;
       }
       targetCtx.save();
-      if (compositeClip) {
-        targetCtx.beginPath();
-        targetCtx.rect(compositeClip.x, compositeClip.y, compositeClip.width, compositeClip.height);
-        targetCtx.clip();
-      }
+      if (compositeClip) { targetCtx.beginPath(); targetCtx.rect(compositeClip.x, compositeClip.y, compositeClip.width, compositeClip.height); targetCtx.clip(); }
       if (item.opacity < 1) targetCtx.globalAlpha = item.opacity;
       await drawClip(targetCtx, item.activeClip, context, seed);
       targetCtx.restore();
-      underlying = null;
-      continue;
+      underlying = null; recordClipTiming(); continue;
     }
-
     const getFullFrameCanvas = (): Canvas => {
-      if (!buffers) {
-        buffers = s.getDrawBuffers(physW, physH);
-        drawBuffer = buffers[0];
-      }
-      const chosen = drawBuffer!;
-      drawBuffer = drawBuffer === buffers[0] ? buffers[1] : buffers[0];
+      if (!buffers) { buffers = s.getDrawBuffers(physW, physH); drawBuffer = buffers[0]; }
+      const chosen = drawBuffer!; drawBuffer = drawBuffer === buffers[0] ? buffers[1] : buffers[0];
       return chosen;
     };
     underlying = await renderLayerClip(targetCtx, getFullFrameCanvas, item, context, seed, underlying, compositeClip);
+    recordClipTiming();
   }
 
   await renderSubtitleTracks(targetCtx, composition, context, seed);
   targetCtx.setTransform(1, 0, 0, 1, 0, 0);
+  const postT0 = context.profiler ? performance.now() : 0;
   applyPostProcessing(targetCtx, composition, context, seed);
-  const effectCount =
-    activeClips.reduce((n, c) => n + (c.effects?.length ?? 0), 0) +
-    (composition.postProcessing?.effects?.length ?? 0);
-  const ditherMode = resolveDitherMode(context.dither, context.precision ?? "standard", effectCount);
+  if (context.profiler) context.profiler.recordPostProcessing(performance.now() - postT0);
   let outputCanvas = targetCanvas;
   if (context.bitDepth !== 10 && (highPrecision || ditherMode !== "off")) {
-    const pixels = readNormalizedPixels(targetCanvas);
-    const u8 = kernelDitherToUint8(pixels, physW, physH, { mode: ditherMode, seed, frame });
-    outputCanvas = createCanvas(physW, physH);
-    createContext(outputCanvas).putImageData(new ImageData(u8, physW, physH), 0, 0);
+    const scratchLen = physW * physH * 4;
+    const pixels = readNormalizedPixels(targetCanvas, s.hotBuffers.getNormalizedScratch(scratchLen));
+    const u8 = kernelDitherToUint8(pixels, physW, physH, {
+      mode: ditherMode,
+      seed,
+      frame,
+      out: s.hotBuffers.getDitherUint8Scratch(scratchLen),
+    });
+    const ditherTarget = s.hotBuffers.getDitherCanvas(physW, physH);
+    ditherTarget.ctx.putImageData(new ImageData(u8, physW, physH), 0, 0);
+    outputCanvas = ditherTarget.canvas;
   }
   s.lastFrameSignature = frameSignature;
-  s.lastFrameSurface = highPrecision ? null : { composition: composition as unknown as object, frame, rects: currentRects, canvas: targetCanvas };
-  return { canvas: outputCanvas, frame, time: context.time };
+  s.lastFrameSurface = canReuseFrame ? { composition: composition as unknown as object, frame, rects: currentRects, canvas: targetCanvas } : null;
+  const profile = context.profiler ? context.profiler.finalize(performance.now() - frameT0, false) : undefined;
+  return { canvas: outputCanvas, frame, time: context.time, ...(profile ? { profile } : {}) };
 }
 
 export async function renderStill(

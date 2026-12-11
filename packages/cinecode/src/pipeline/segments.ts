@@ -41,9 +41,11 @@ export function formatSegmentFilename(segmentIndex: number): string {
 }
 
 export function buildConcatDemuxerManifest(segmentPaths: readonly string[]): string {
+  const safeEntries: string[] = [];
   for (const p of segmentPaths) {
     const normalized = p.replace(/\\/g, "/");
     if (
+      /[\r\n]/.test(p) ||
       isUnsafeWindowsPath(p) ||
       isAbsolute(p) ||
       /^[a-zA-Z]:/.test(normalized) ||
@@ -56,10 +58,9 @@ export function buildConcatDemuxerManifest(segmentPaths: readonly string[]): str
         reason: `concat segment "${p}" must be a safe relative path`,
       });
     }
+    safeEntries.push(`file '${normalized.replace(/'/g, "'\\''")}'`);
   }
-  return segmentPaths
-    .map((p) => `file '${p.replace(/'/g, "'\\''")}'`)
-    .join("\n") + "\n";
+  return `${safeEntries.join("\n")}\n`;
 }
 
 export function buildSegmentConcatArgs(

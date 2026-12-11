@@ -77,7 +77,7 @@ export function clipName(clip: Clip): string {
     case "chromakey":
       return clip.src;
     case "subtitle":
-      return clip.src;
+      return clip.src ?? clip.text ?? "subtitle";
     case "dataViz":
       return `chart(${clip.chartType})`;
     case "sticker":

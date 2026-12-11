@@ -22,6 +22,7 @@ Shard 3 of 6 for `cinecode/audio`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `createMonoBuffer` | function | `(sampleRate: number, duration: number): AudioBuffer` |
 | `createNotchFilter` | function | `(cutoff: number, resonance: number, sampleRate: number): ...` |
 | `createOscillator` | function | `(options: OscillatorOptions, rng: SeededRandom): (samples...` |
 | `createPanEffect` | function | `(pan: number): (buffer: AudioBuffer) => AudioBuffer` |
@@ -75,5 +76,4 @@ Shard 3 of 6 for `cinecode/audio`.
 | `ExcludedTrack` | interface | `ExcludedTrack` |
 | `extractBands` | function | `(magnitudes: Float32Array, bandCount: number, sampleRate:...` |
 | `extractBandsLogarithmic` | function | `(magnitudes: Float32Array, bandCount: number, sampleRate:...` |
-| `extractVisualizerSample` | function | `(buffer: AudioBuffer, startSample: number, windowSize: nu...` |
 <!-- GENERATED:END -->

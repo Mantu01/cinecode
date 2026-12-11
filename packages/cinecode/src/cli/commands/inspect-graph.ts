@@ -39,8 +39,11 @@ function dotFillForKind(kind: GraphNodeKind): string {
 export function generateDeepGraph(
   composition: Composition,
   format: "dot" | "mermaid" | "ascii" = "ascii",
+  maxDepth?: number,
 ): string {
-  const clips = allClips(composition.rootTimeline);
+  const rawClips = allClips(composition.rootTimeline);
+  const limit = maxDepth !== undefined && maxDepth >= 1 ? Math.max(1, Math.floor(maxDepth) * 50) : rawClips.length;
+  const clips = rawClips.slice(0, limit);
   const nodes: GraphNode[] = [{ id: "out_muxer", label: "Final Muxer / Output", type: "output" }];
   const edges: GraphEdge[] = [];
 
@@ -65,7 +68,8 @@ export function generateDeepGraph(
     const dur = Number(cClip.duration ?? 5);
     const timeLabel = `[${start}s - ${start + dur}s]`;
 
-    if (cClip.effects && cClip.effects.length > 0) {
+    const showEffects = maxDepth === undefined || maxDepth >= 2;
+    if (showEffects && cClip.effects && cClip.effects.length > 0) {
       let prevId = cId;
       cClip.effects.forEach((eff, eIdx) => {
         const effId = `${cId}_fx_${eIdx}`;

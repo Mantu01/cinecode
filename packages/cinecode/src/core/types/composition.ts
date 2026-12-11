@@ -1,6 +1,6 @@
 import type { Timeline } from "./tracks.js";
 import type { Paint } from "./visual.js";
-import type { AudioConfig } from "./config.js";
+import type { AudioConfig, QualitySetting, RenderFormat } from "./config.js";
 import type { SidechainConfig } from "../../audio/mixer.js";
 
 import type { SplitRegion } from "../../renderer/pip.js";
@@ -16,6 +16,13 @@ export interface AudioPlacement {
   readonly start: number;
   readonly duration: number;
   readonly gain: number;
+}
+
+export interface OutputDescriptor {
+  readonly path: string;
+  readonly format?: RenderFormat;
+  readonly quality?: QualitySetting;
+  readonly crf?: number;
 }
 
 export interface CompositionProps {
@@ -43,6 +50,7 @@ export interface CompositionProps {
   readonly boundaryBehavior?: "clamp" | "extend" | "strict";
   readonly previewScale?: number;
   readonly scenes?: Readonly<Record<string, Timeline>>;
+  readonly outputs?: readonly OutputDescriptor[];
 }
 
 export interface SkyboxConfig {
@@ -107,4 +115,5 @@ export interface Composition {
   readonly boundaryBehavior?: "clamp" | "extend" | "strict";
   readonly previewScale?: number;
   readonly scenes?: Readonly<Record<string, Timeline>>;
+  readonly outputs?: readonly OutputDescriptor[];
 }

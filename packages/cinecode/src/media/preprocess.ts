@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
-import { resolveBinary } from "../binary/resolver.js";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { mkdir, stat } from "node:fs/promises";
+import { resolveBinary } from "../binary/resolver.js";
 import type { VideoEditOptions } from "../core/types/clips.js";
 
 export type { VideoEditOptions };
@@ -41,23 +41,28 @@ export async function preprocessVideo(
     filters.push(`fade=t=out:st=END-${options.fadeDuration}:d=${options.fadeDuration}`);
   }
 
+  const srcStat = await stat(src).catch(() => null);
+  const statTag = srcStat ? `${srcStat.mtimeMs}:${srcStat.size}` : "";
   const filtergraph = filters.join(",");
   const cacheKey = createHash("sha256")
-    .update(src + filtergraph + JSON.stringify(options))
+    .update(src + statTag + filtergraph + JSON.stringify(options))
     .digest("hex")
     .slice(0, 16);
 
-  const cachePath = join(cacheDir, "preprocessed", `${cacheKey}.mp4`);
+  const preprocessedDir = join(cacheDir, "preprocessed");
+  const cachePath = join(preprocessedDir, `${cacheKey}.mp4`);
 
   try {
     await stat(cachePath);
     return cachePath;
   } catch {
-    await mkdir(join(cacheDir, "preprocessed"), { recursive: true });
+    await mkdir(preprocessedDir, { recursive: true });
+    const tempPath = `${cachePath}.${randomUUID()}.tmp.mp4`;
 
-    return new Promise((resolve, reject) => {
+    return new Promise((resolvePromise, reject) => {
       const args = [
         "-v", "error",
+        "-y",
         "-i", src,
         ...(filtergraph ? ["-vf", filtergraph] : []),
         "-c:v", "libx264",
@@ -66,15 +71,28 @@ export async function preprocessVideo(
         "-pix_fmt", "yuv420p",
         "-movflags", "+faststart",
         "-an",
-        cachePath,
+        tempPath,
       ];
 
       const child = spawn(resolveBinary("ffmpeg").path, args, { windowsHide: true });
-      child.on("close", (code) => {
-        if (code === 0) resolve(cachePath);
-        else reject(new Error(`FFmpeg preprocess failed: ${code}`));
+      child.on("close", async (code) => {
+        if (code !== 0) {
+          await rm(tempPath, { force: true }).catch(() => undefined);
+          reject(new Error(`FFmpeg preprocess failed: ${code}`));
+          return;
+        }
+        try {
+          await rename(tempPath, cachePath);
+          resolvePromise(cachePath);
+        } catch (err) {
+          await rm(tempPath, { force: true }).catch(() => undefined);
+          reject(err);
+        }
       });
-      child.on("error", reject);
+      child.on("error", async (err) => {
+        await rm(tempPath, { force: true }).catch(() => undefined);
+        reject(err);
+      });
     });
   }
 }

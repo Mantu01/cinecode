@@ -129,7 +129,12 @@ export class PdfDocumentBuilder {
     );
     this.doc.setCreationDate(new Date(0));
     this.doc.setModificationDate(new Date(0));
-    return { buffer: Buffer.from(await this.doc.save()), pages, title: this.options.title };
+    const saved = await this.doc.save();
+    return {
+      buffer: Buffer.from(saved.buffer, saved.byteOffset, saved.byteLength),
+      pages,
+      title: this.options.title,
+    };
   }
 }
 

@@ -17,6 +17,7 @@ export interface CinecodeError extends Error {
   code: ErrorCode;
   location?: ErrorLocation;
   fixHint?: string;
+  codeFrame?: string;
   severity: "error" | "warning";
   cause?: unknown;
 }
@@ -24,6 +25,7 @@ export interface CinecodeError extends Error {
 export interface ErrorOptions {
   readonly location?: ErrorLocation;
   readonly fixHint?: string;
+  readonly codeFrame?: string;
   readonly severity?: "error" | "warning";
   readonly cause?: unknown;
 }
@@ -41,8 +43,25 @@ export function createError(
       message = `Configuration missing required key${params.reason ? `: ${params.reason}` : ""}`;
     }
   } else {
+    const consumed = new Set<string>();
     for (const [key, value] of Object.entries(params)) {
-      message = message.split(`{${key}}`).join(String(value).replace(/[{}]/g, "\\$&"));
+      const token = `{${key}}`;
+      if (message.includes(token)) {
+        consumed.add(key);
+        message = message.split(token).join(String(value).replace(/[{}]/g, "\\$&"));
+      }
+    }
+    const detailRaw = !consumed.has("reason") && params.reason !== undefined
+      ? String(params.reason)
+      : !consumed.has("details") && params.details !== undefined
+        ? String(params.details)
+        : undefined;
+    if (
+      detailRaw &&
+      detailRaw.length > 0 &&
+      (code === ErrorCode.CC1008 || code === ErrorCode.CC1013 || code === ErrorCode.CC4003)
+    ) {
+      message = `${message} (${detailRaw})`;
     }
   }
 
@@ -50,6 +69,7 @@ export function createError(
   error.code = code;
   error.location = options.location;
   error.fixHint = options.fixHint ?? FIX_HINTS[code];
+  if (options.codeFrame !== undefined) error.codeFrame = options.codeFrame;
   error.severity = options.severity ?? "error";
   return error;
 }

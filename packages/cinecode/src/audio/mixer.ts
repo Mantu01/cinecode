@@ -84,8 +84,10 @@ export function createAudioStreamMixer(
       ? Object.values(CHANNEL_LAYOUTS).find((layout) => layout.channels === channels)
       : undefined;
   const channelConversions: ChannelConversion[] = [];
+  let maxTrackChannels = channels;
   for (const track of audible) {
-    const from = track.buffer.channels;
+    const from = track.blockSource ? track.blockSource.channels : track.buffer.channels;
+    if (from > maxTrackChannels) maxTrackChannels = from;
     if (from === channels) continue;
     const kind = from < channels ? "upmix" : "downmix";
     channelConversions.push({ id: track.id, name: track.name, from, to: channels, kind });
@@ -105,8 +107,21 @@ export function createAudioStreamMixer(
   const pairLookup = new Map<string, number>();
   pairs.forEach((pair, index) => pairLookup.set(pair.targetId, index));
 
+  const trackScratch = new Float32Array(blockFrames * maxTrackChannels);
   let peakEstimate = 0;
   for (const track of audible) {
+    if (track.blockSource) {
+      const sampleFrames = Math.min(track.blockSource.length, blockFrames);
+      if (sampleFrames > 0) {
+        track.blockSource.readBlock(0, sampleFrames, trackScratch);
+        const span = sampleFrames * track.blockSource.channels;
+        for (let i = 0; i < span; i += 10) {
+          const v = Math.abs(trackScratch[i]!);
+          if (v > peakEstimate) peakEstimate = v;
+        }
+      }
+      continue;
+    }
     const bLen = track.buffer.data.length;
     for (let i = 0; i < Math.min(bLen, 50000); i += 100) {
       const v = Math.abs(track.buffer.data[i]!);
@@ -146,7 +161,7 @@ export function createAudioStreamMixer(
         const span = frames * channels;
         scratch.fill(0, 0, span);
         for (let index = 0; index < pairs.length; index += 1) {
-          fillSidechainGains(pairs[index]!, pairGains[index]!, blockStart, frames);
+          fillSidechainGains(pairs[index]!, pairGains[index]!, blockStart, frames, trackScratch);
         }
         for (const track of audible) {
           const curveIndex = pairLookup.get(track.id);
@@ -158,6 +173,7 @@ export function createAudioStreamMixer(
             channels,
             curveIndex === undefined ? undefined : pairGains[curveIndex],
             surroundLayout,
+            trackScratch,
           );
         }
         for (let i = 0; i < span; i += 1) {
@@ -184,7 +200,7 @@ export function createAudioStreamMixer(
         scratch.fill(0, 0, span);
 
         for (let index = 0; index < pairs.length; index += 1) {
-          fillSidechainGains(pairs[index]!, pairGains[index]!, blockStart, frames);
+          fillSidechainGains(pairs[index]!, pairGains[index]!, blockStart, frames, trackScratch);
         }
         for (const track of audible) {
           const curveIndex = pairLookup.get(track.id);
@@ -196,6 +212,7 @@ export function createAudioStreamMixer(
             channels,
             curveIndex === undefined ? undefined : pairGains[curveIndex],
             surroundLayout,
+            trackScratch,
           );
         }
         for (let i = 0; i < span; i += 1) {

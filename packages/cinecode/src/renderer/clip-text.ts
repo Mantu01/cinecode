@@ -7,6 +7,7 @@ import { resolveTextLang } from "./text/lang.js";
 import { renderSubtitles } from "../subtitles/render.js";
 import { corePaintToTextRenderer, toSolidRgba } from "./shapes-render.js";
 import type { RenderContext } from "./engine-types.js";
+import type { RenderSession } from "./session.js";
 
 export function drawTextClip(
   ctx: SKRSContext2D,
@@ -15,6 +16,7 @@ export function drawTextClip(
   transform: Transform,
   opacity: number,
   compositionLang?: string,
+  session?: RenderSession,
 ): void {
   const textClip = clip as VisualClip & {
     width?: number;
@@ -51,7 +53,7 @@ export function drawTextClip(
     lang: resolveTextLang(textClip.content, textClip.lang, compositionLang),
     maxWidth,
     autoFit: textClip.autoFit,
-    fill: textClip.fill ? corePaintToTextRenderer(textClip.fill as never) : undefined,
+    fill: textClip.fill ? corePaintToTextRenderer(textClip.fill as never, session) : undefined,
     stroke: textClip.stroke
       ? { color: toSolidRgba(textClip.stroke.color, 1)!, width: textClip.stroke.width }
       : undefined,
@@ -91,6 +93,7 @@ export async function renderSubtitleTracks(
       context.time,
       composition.width,
       composition.height,
+      composition.fps,
     );
   }
 }

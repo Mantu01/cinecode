@@ -1,7 +1,7 @@
 import { btn, clear, el, kvRow } from "./dom.js";
 
 // Top bar chrome and collapsible diagnostics telemetry drawer
-export function createChromeController({ headerEl, drawerEl, onSelectNode, onEffectsMode, onFinalFrame, onOpenExport }) {
+export function createChromeController({ headerEl, drawerEl, onSelectNode, onEffectsMode, onFinalFrame, onOpenExport, onOpenErrorOverlay }) {
   let diagOpen = false;
 
   function renderDiagnostics(state) {
@@ -9,7 +9,7 @@ export function createChromeController({ headerEl, drawerEl, onSelectNode, onEff
     if (!diagOpen) return;
     clear(drawerEl);
     drawerEl.appendChild(el("div", "pane-title", "Studio Diagnostics"));
-    drawerEl.appendChild(kvRow("Mode", state.mode));
+    drawerEl.appendChild(kvRow("Mode", state.readOnly ? `${state.mode} (0-write)` : state.mode));
     drawerEl.appendChild(kvRow("Connection", state.connection));
     drawerEl.appendChild(kvRow("Active Pass", `${state.pass} (${state.scale ?? "-"}x)`));
     drawerEl.appendChild(kvRow("Render Time", state.renderTimeMs !== null ? `${state.renderTimeMs} ms` : "-"));
@@ -27,12 +27,14 @@ export function createChromeController({ headerEl, drawerEl, onSelectNode, onEff
     clear(headerEl);
     const left = el("div", "chrome-group");
     left.appendChild(el("span", "brand", "CINECODE STUDIO"));
-    const modeBadge = el("span", `badge ${state.mode === "dev" ? "dev" : "preview"}`, state.mode === "dev" ? "dev studio" : "read-only preview");
+    const isDev = state.mode === "dev" && !state.readOnly;
+    const modeBadge = el("span", `badge ${isDev ? "dev" : "preview"}`, isDev ? "dev studio" : "read-only preview");
     left.appendChild(modeBadge);
 
-    const dot = el("span", `dot ${state.connection === "connected" ? "on" : state.hmrState === "rebuilding" ? "warn" : state.connection.startsWith("err") ? "err" : ""}`);
+    const hasErr = state.errors.length > 0 || Boolean(state.activeOverlay);
+    const dot = el("span", `dot ${hasErr ? "err" : state.hmrState === "rebuilding" ? "warn" : state.connection === "connected" ? "on" : ""}`);
     left.appendChild(dot);
-    const hmrText = state.hmrState === "rebuilding" ? "Rebuilding..." : state.errors.length > 0 ? "Error" : state.connection;
+    const hmrText = state.hmrState === "rebuilding" ? "Rebuilding..." : hasErr ? "Error" : state.connection;
     left.appendChild(el("span", "", hmrText));
 
     const targetSelect = el("select");
@@ -54,7 +56,6 @@ export function createChromeController({ headerEl, drawerEl, onSelectNode, onEff
 
     const fxSelect = el("select");
     fxSelect.title = "Effect preview fidelity";
-    fxSelect.disabled = state.readOnly;
     for (const mode of ["auto", "full", "fast", "off"]) {
       const opt = el("option", "", `FX: ${mode}`);
       opt.value = mode;
@@ -64,22 +65,20 @@ export function createChromeController({ headerEl, drawerEl, onSelectNode, onEff
     fxSelect.addEventListener("change", () => onEffectsMode(fxSelect.value));
     right.appendChild(fxSelect);
 
-    const finalBtn = btn("1:1 Final", "Force full-resolution final pass", onFinalFrame);
-    finalBtn.disabled = state.readOnly;
-    right.appendChild(finalBtn);
+    right.appendChild(btn("1:1 Final", "Force full-resolution final pass", onFinalFrame));
 
-    const diagBtn = btn(`Diag (${state.errors.length})`, "Toggle telemetry diagnostics", () => {
-      diagOpen = !diagOpen;
-      renderDiagnostics(state);
-    }, diagOpen ? "active" : "");
-    right.appendChild(diagBtn);
-
-    if (!state.readOnly) {
-      right.appendChild(btn("Export...", "Open Studio Export modal", () => onOpenExport(), "btn-primary"));
+    if (hasErr) {
+      right.appendChild(btn(`Errors (${Math.max(1, state.errors.length)})`, "Inspect active error overlay", () => onOpenErrorOverlay?.(), "badge err"));
     }
 
-    headerEl.appendChild(left);
-    headerEl.appendChild(right);
+    right.appendChild(btn(`Diag (${state.errors.length})`, "Toggle telemetry diagnostics", () => {
+      diagOpen = !diagOpen;
+      renderDiagnostics(state);
+    }, diagOpen ? "active" : ""));
+
+    right.appendChild(btn(state.readOnly ? "Download..." : "Export...", state.readOnly ? "Stream download artifact (0 project writes)" : "Open Studio Export modal", () => onOpenExport(), "btn-primary"));
+
+    headerEl.append(left, right);
     renderDiagnostics(state);
   }
 

@@ -22,6 +22,8 @@ Shard 2 of 6 for `cinecode/audio`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `BeatEvent` | interface | `BeatEvent` |
+| `BeatInfo` | interface | `BeatInfo` |
 | `BeatMarkerStyle` | interface | `BeatMarkerStyle` |
 | `BeatTracker` | class | `typeof BeatTracker` |
 | `bFormatChannels` | function | `(foa: FirstOrderAmbisonics): readonly Float32Array[]` |
@@ -71,5 +73,4 @@ Shard 2 of 6 for `cinecode/audio`.
 | `createLimiter` | function | `(options?: Partial<LimiterOptions>): { process: (buffer: ...` |
 | `createLowPassFilter` | function | `(cutoff: number, resonance: number, sampleRate: number): ...` |
 | `createMixer` | function | `(options: MixerOptions): { addTrack: (track: AudioTrackSt...` |
-| `createMonoBuffer` | function | `(sampleRate: number, duration: number): AudioBuffer` |
 <!-- GENERATED:END -->

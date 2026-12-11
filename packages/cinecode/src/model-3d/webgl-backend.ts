@@ -252,6 +252,8 @@ export class WebGl2Backend {
 
 export function requireWebGl2Error(): never {
   throw createError(ErrorCode.CC4001, {
+    frame: 0,
+    source: "webgl2",
     reason: "WebGL2 backend explicitly requested but no WebGL2 context is available in this runtime.",
   });
 }

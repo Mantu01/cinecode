@@ -53,7 +53,7 @@ export function applyWarp(sourceCanvas: Canvas, grid: WarpGrid, outWidth: number
 
 function warpCell(
   inverse: Homography,
-  cell: { srcPoints: readonly { x: number; y: number }[] },
+  cell: { dstPoints: readonly { x: number; y: number }[] },
   source: { data: Uint8ClampedArray; width: number; height: number },
   destData: Uint8ClampedArray,
   outWidth: number,
@@ -63,7 +63,7 @@ function warpCell(
   let maxX = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
-  for (const point of cell.srcPoints) {
+  for (const point of cell.dstPoints) {
     minX = Math.min(minX, point.x);
     maxX = Math.max(maxX, point.x);
     minY = Math.min(minY, point.y);

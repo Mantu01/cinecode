@@ -24,6 +24,7 @@ Shard 1 of 3 for `cinecode/renderer`.
 | --- | --- | --- |
 | `alpha` | function | `(color: string \| Rgba, a: number): Rgba` |
 | `applyCameraPose` | function | `(camera: Camera, pose: CameraPose): void` |
+| `Bone` | interface | `Bone` |
 | `Bounds` | interface | `Bounds` |
 | `BoundsContext` | interface | `BoundsContext` |
 | `BoundsResult` | type | `Bounds` |
@@ -42,8 +43,9 @@ Shard 1 of 3 for `cinecode/renderer`.
 | `CameraTrack` | interface | `CameraTrack` |
 | `canvasBytes` | function | `(canvas: Canvas): number` |
 | `canvasPairBytes` | function | `(pair: [Canvas, Canvas]): number` |
+| `CATEGORY_QUOTA_RATIOS` | const | `Record<CacheCategory, number>` |
 | `checkMissingGlyphs` | function | `(text: string, style: TextStyle): string[]` |
-| `clearMultiCameraCache` | function | `(): void` |
+| `clearMultiCameraCache` | function | `(session?: RenderSession): void` |
 | `clearTextLayoutCache` | function | `(): void` |
 | `clipTransform` | function | `(clip: VisualClip): Transform` |
 | `COLOR_SPACES` | const | `Readonly<Record<ColorSpace, ColorSpaceDefinition>>` |
@@ -61,10 +63,13 @@ Shard 1 of 3 for `cinecode/renderer`.
 | `createColorTransform` | function | `(from: ColorSpace, to: ColorSpace): ColorTransform` |
 | `createFollowCamera` | function | `(options?: FollowCameraOptions): FollowCamera` |
 | `createOrbitCamera` | function | `(options?: OrbitCameraOptions): OrbitCamera` |
-| `createRenderSession` | function | `(id?: string): RenderSession` |
+| `createRenderSession` | function | `(idOrOptions?: string \| CreateRenderSessionOptions): Rend...` |
+| `CreateRenderSessionOptions` | interface | `CreateRenderSessionOptions` |
 | `darken` | function | `(color: string \| Rgba, amount: number): Rgba` |
 | `DEFAULT_ORTHOGRAPHIC` | const | `OrthographicProjection` |
 | `DEFAULT_PERSPECTIVE` | const | `PerspectiveProjection` |
+| `drawSkeleton` | function | `(ctx: SKRSContext2D, skeleton: Skeleton, pose?: Pose, par...` |
+| `DrawSkeletonParams` | interface | `DrawSkeletonParams` |
 | `evaluateCameraTrack` | function | `(track: CameraTrack, timeSeconds: number): CameraPose \| null` |
 | `flushFontFallbackWarnings` | function | `(): string \| null` |
 | `focalLengthToFov` | function | `(focalLengthMm: number, sensorHeightMm?: number): number` |
@@ -83,9 +88,4 @@ Shard 1 of 3 for `cinecode/renderer`.
 | `getBoundsMissCounts` | function | `(): Readonly<Record<string, number>>` |
 | `getBundledFontPath` | function | `(family: string): string \| undefined` |
 | `getDefaultFontFallbackResolver` | function | `(): FontFallbackResolver` |
-| `getFallbackSession` | function | `(): RenderSession` |
-| `getFontKey` | function | `(style: TextStyle): string` |
-| `getIncrementalBounds` | function | `(clip: VisualClip, context: BoundsContext): BoundsResult` |
-| `getLiveSessionCount` | function | `(): number` |
-| `getProcessCacheRegistry` | function | `(totalBudget?: number): ProcessCacheRegistry` |
 <!-- GENERATED:END -->

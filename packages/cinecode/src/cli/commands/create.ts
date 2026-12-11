@@ -138,7 +138,7 @@ export async function createCommand(directory?: string, opts: CreateCommandOptio
   let targetDir = directory;
   let useJs = opts.js === true || opts.template === "javascript";
   let skipInstall = opts.skipInstall;
-  const isInteractive = !opts.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  const isInteractive = !opts.yes && !runReport.isMachine() && Boolean(process.stdin.isTTY && process.stderr.isTTY);
 
   if (isInteractive) {
     const questions: prompts.PromptObject[] = [];
@@ -215,7 +215,9 @@ export async function createCommand(directory?: string, opts: CreateCommandOptio
   const plannedFiles = opts.dryRun
     ? scaffoldOutput.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.startsWith("write ")).map((line) => line.slice(6).trim())
     : [];
-  if (opts.dryRun && !runReport.isMachine()) process.stdout.write(scaffoldOutput);
+  if (opts.dryRun && !runReport.isMachine() && scaffoldOutput.trim().length > 0) {
+    runReport.diagnostic(scaffoldOutput.trimEnd());
+  }
   if (!opts.dryRun) {
     upsertAgentBootloader(target);
     runReport.artifact({ kind: "project", path: target, units: 1, unit: "directory" });

@@ -8,9 +8,6 @@ import { createSceneMaterials } from "./materials.ts";
 import { createProceduralTextures } from "./textures.ts";
 import type { DeskSceneData, ProceduralTexture, SceneLightSpec, SceneMeshNode, Vec2, Vec3 } from "./types.ts";
 
-let cachedScene: DeskSceneData | null = null;
-const cachedDescriptors = new Map<string, Scene3dDescriptor>();
-
 function toScene3dTexture(tex: ProceduralTexture | undefined): Scene3dTexture | undefined {
   if (!tex) return undefined;
   return { width: tex.width, height: tex.height, data: tex.data };
@@ -57,11 +54,10 @@ function prepareNodeGeometry(
   return { ...src, positions, uvs };
 }
 
-export function buildGamingDeskScene3d(viewId = "front-perspective"): Scene3dDescriptor {
-  const existing = cachedDescriptors.get(viewId);
-  if (existing) return existing;
-
-  const scene = buildGamingDeskScene();
+export function buildGamingDeskScene3d(
+  viewId = "front-perspective",
+  scene: DeskSceneData = buildGamingDeskScene(),
+): Scene3dDescriptor {
   const builder = createScene3d(`gaming-desk-${viewId}`, {
     background: "#06080f",
     ambient: [0.16, 0.2, 0.28],
@@ -135,9 +131,7 @@ export function buildGamingDeskScene3d(viewId = "front-perspective"): Scene3dDes
     });
   }
 
-  const descriptor = builder.build();
-  cachedDescriptors.set(viewId, descriptor);
-  return descriptor;
+  return builder.build();
 }
 
 function buildSceneLights(): readonly SceneLightSpec[] {
@@ -218,8 +212,6 @@ function buildSceneLights(): readonly SceneLightSpec[] {
 }
 
 export function buildGamingDeskScene(): DeskSceneData {
-  if (cachedScene) return cachedScene;
-
   const nodes: SceneMeshNode[] = [
     ...buildDeskArchitectureNodes(),
     ...buildMonitorsAndAudioNodes(),
@@ -238,7 +230,7 @@ export function buildGamingDeskScene(): DeskSceneData {
     triangleCount += node.geometry.indices.length / 3;
   }
 
-  cachedScene = {
+  return {
     nodes,
     materials,
     textures,
@@ -252,6 +244,4 @@ export function buildGamingDeskScene(): DeskSceneData {
       triangleCount,
     },
   };
-
-  return cachedScene;
 }

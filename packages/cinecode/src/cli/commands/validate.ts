@@ -111,8 +111,8 @@ export async function validateCommand(options: ValidateOptions = {}, context?: i
 
   if (!runReport.isMachine()) {
     printContractTable(report.contract);
-    if (report.errors.length > 0) {
-      printGroupedIssues(report.errors);
+    if (report.errors.length > 0 || report.warnings.length > 0) {
+      printGroupedIssues([...report.errors, ...report.warnings]);
     }
 
     if (report.ok && report.warnings.length === 0) {

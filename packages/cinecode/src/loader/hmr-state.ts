@@ -26,7 +26,7 @@ export function normalizeHmrTarget(target: string): string {
   }
   const clean = target.startsWith("file://") ? fileURLToPath(stripQueryAndHash(target)) : stripQueryAndHash(target);
   const canonical = canonicalPath(clean);
-  if (process.platform === "win32") {
+  if (process.platform === "win32" || process.platform === "darwin") {
     const lower = canonical.toLowerCase();
     const known = canonicalByLower.get(lower);
     if (known) return known;

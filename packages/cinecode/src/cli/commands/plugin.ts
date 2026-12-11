@@ -5,6 +5,7 @@ import path from "node:path";
 import { readPackageMarker } from "../../plugin/discover.js";
 import { isPathInside, resolveRealPathOrAncestor } from "../../media/paths.js";
 import { scaffoldPlugin, type TemplateType } from "../../plugin/scaffold/index.js";
+import { loadProjectContext } from "../resolve/project-context.js";
 import { runReport } from "../output/run-report.js";
 import { UsageError } from "../shared/usage-error.js";
 
@@ -212,6 +213,18 @@ interface PluginOptions {
   verify?: boolean;
 }
 
+function detectPackageManager(baseDir: string): "pnpm" | "yarn" | "bun" | "npm" {
+  if (fs.existsSync(path.join(baseDir, "pnpm-lock.yaml"))) return "pnpm";
+  if (fs.existsSync(path.join(baseDir, "yarn.lock"))) return "yarn";
+  if (fs.existsSync(path.join(baseDir, "bun.lockb")) || fs.existsSync(path.join(baseDir, "bun.lock"))) return "bun";
+  if (fs.existsSync(path.join(baseDir, "package-lock.json"))) return "npm";
+  const ua = (process.env.npm_config_user_agent ?? "").toLowerCase();
+  if (ua.startsWith("pnpm")) return "pnpm";
+  if (ua.startsWith("yarn")) return "yarn";
+  if (ua.startsWith("bun")) return "bun";
+  return "npm";
+}
+
 function pluginBaseDir(options: PluginOptions, context?: import("../gate/preflight.js").PreflightContext): string {
   return context?.resolution?.root ?? (options.root ? path.resolve(options.root) : process.cwd());
 }
@@ -226,10 +239,18 @@ export async function pluginCommand(
     throw new UsageError(`Unknown plugin action '${action}'. Use 'list' or 'init'.`);
   }
   if (action === "list") {
-    const cfg = context?.resolution?.config as
-      | { sourceDir?: string; project?: { sourceDir?: string; unsafeAllowExternalPaths?: boolean } }
-      | undefined;
-    const inspection = inspectProjectPlugins(pluginBaseDir(options, context), {
+    type PluginCfgShape = { sourceDir?: string; project?: { sourceDir?: string; unsafeAllowExternalPaths?: boolean } };
+    let cfg = context?.resolution?.config as PluginCfgShape | undefined;
+    const baseDir = pluginBaseDir(options, context);
+    if (!cfg) {
+      try {
+        const loaded = await loadProjectContext({ root: baseDir, config: options.config, allowStandalone: true });
+        cfg = loaded.config as unknown as PluginCfgShape;
+      } catch {
+        cfg = undefined;
+      }
+    }
+    const inspection = inspectProjectPlugins(baseDir, {
       verify: options.verify === true,
       sourceDir: cfg?.sourceDir ?? cfg?.project?.sourceDir,
       unsafeAllowExternalPaths: cfg?.project?.unsafeAllowExternalPaths,
@@ -285,11 +306,12 @@ export async function pluginCommand(
   }
   runReport.result({ action: "init", target: result.targetDir, files: result.files });
   if (!runReport.isMachine()) {
+    const pm = detectPackageManager(baseDir);
     runReport.diagnostic(`✔ Created plugin project in: ${result.targetDir}`);
     for (const file of result.files) runReport.diagnostic(`  + ${file}`);
     runReport.diagnostic("\nNext steps:");
     runReport.diagnostic(`  cd ${path.relative(process.cwd(), result.targetDir) || "."}`);
-    runReport.diagnostic("  pnpm install");
-    runReport.diagnostic("  pnpm run dev");
+    runReport.diagnostic(`  ${pm} install`);
+    runReport.diagnostic(`  ${pm} run dev`);
   }
 }

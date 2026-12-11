@@ -68,7 +68,7 @@ export function poseSkeleton(
         baseAngle = angle;
       } else {
         resolveBone(parent);
-        start = resolvedStart.get(bone.name) ?? anchor;
+        start = joints[`${bone.parent}:end`] ?? anchor;
         baseAngle = (resolvedAngle.get(bone.parent) ?? 0) + angle;
       }
     }
@@ -108,34 +108,38 @@ export function drawSkeleton(
 ): JointPositions {
   const joints = poseSkeleton(skeleton, pose, params.anchor);
   ctx.save();
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  if (params.stroke) {
-    ctx.strokeStyle = `rgba(${params.stroke.color.r}, ${params.stroke.color.g}, ${params.stroke.color.b}, ${params.stroke.color.a})`;
-    ctx.lineWidth = params.stroke.width;
-  } else {
-    ctx.strokeStyle = "rgba(255,255,255,1)";
-    ctx.lineWidth = 2;
-  }
-  for (const bone of skeleton) {
-    const start = joints[bone.name];
-    const end = joints[`${bone.name}:end`];
-    if (!start || !end) continue;
-    ctx.beginPath();
-    ctx.moveTo(start.x, start.y);
-    ctx.lineTo(end.x, end.y);
-    ctx.stroke();
-  }
-  if (params.joints) {
-    const radius = params.jointRadius ?? 3;
-    ctx.fillStyle = params.jointColor ?? "rgba(255,255,255,1)";
+  try {
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    if (params.stroke) {
+      ctx.strokeStyle = `rgba(${params.stroke.color.r}, ${params.stroke.color.g}, ${params.stroke.color.b}, ${params.stroke.color.a})`;
+      ctx.lineWidth = params.stroke.width;
+    } else {
+      ctx.strokeStyle = "rgba(255,255,255,1)";
+      ctx.lineWidth = 2;
+    }
     for (const bone of skeleton) {
       const start = joints[bone.name];
-      if (!start) continue;
+      const end = joints[`${bone.name}:end`];
+      if (!start || !end) continue;
       ctx.beginPath();
-      ctx.arc(start.x, start.y, radius, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(start.x, start.y);
+      ctx.lineTo(end.x, end.y);
+      ctx.stroke();
     }
+    if (params.joints) {
+      const radius = params.jointRadius ?? 3;
+      ctx.fillStyle = params.jointColor ?? "rgba(255,255,255,1)";
+      for (const bone of skeleton) {
+        const start = joints[bone.name];
+        if (!start) continue;
+        ctx.beginPath();
+        ctx.arc(start.x, start.y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } finally {
+    ctx.restore();
   }
   return joints;
 }

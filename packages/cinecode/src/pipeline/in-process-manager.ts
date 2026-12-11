@@ -1,11 +1,12 @@
-import { createRenderSession, primeVideoFramesForRange } from "../renderer/engine.js";
+import { createRenderSession, primeVideoFramesForRange, type RenderSession } from "../renderer/engine.js";
 import { getDefaultRenderRuntime } from "../renderer/runtime.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { estimateFrameBytes } from "./memory.js";
 import { renderFrameBatch } from "./frame-batch.js";
 import { SharedSlotPool } from "./slot-pool.js";
 import { DEFAULT_MAX_CONSECUTIVE_FAILURES, resolveFrameErrorPolicy } from "./frame-policy.js";
-import type { FrameChunk } from "./chunk-identity.js";
+import { splitChunk, type FrameChunk } from "./chunk-identity.js";
+import { resolveWorkerSlotCount } from "./worker-slot-config.js";
 import type {
   FrameManager,
   WorkerManagerOptions,
@@ -16,19 +17,27 @@ import type {
 } from "./worker-types.js";
 
 export class InProcessFrameManager implements FrameManager {
-  private readonly session = createRenderSession();
+  private readonly session: RenderSession;
   private readonly runtime = getDefaultRenderRuntime();
   private readonly reservations = new Map<string, number>();
   private readonly chunkSlots = new Map<string, readonly number[]>();
-  private readonly slotPool: SharedSlotPool;
+  private slotPool: SharedSlotPool;
   private terminated = false;
   private renderedFrames = 0;
   private failures = 0;
   private renderDurationMs = 0;
 
   constructor(private readonly options: WorkerManagerOptions) {
-    const frameBytes = Math.max(1, estimateFrameBytes(options.composition.width, options.composition.height, options.bitDepth));
-    const slotCount = Math.max(4, Math.min(32, Math.floor((options.maxChunkBytes ?? 128 * 1024 * 1024) / frameBytes)));
+    this.session = createRenderSession({ mediaCache: options.mediaCache ?? null });
+    const slotCount = resolveWorkerSlotCount({
+      width: options.composition.width,
+      height: options.composition.height,
+      bitDepth: options.bitDepth,
+      concurrency: 1,
+      chunkSize: options.chunkSize ?? 8,
+      maxChunkBytes: options.maxChunkBytes,
+      budgetLimitBytes: options.budget?.limitBytes,
+    });
     this.slotPool = new SharedSlotPool({
       width: options.composition.width,
       height: options.composition.height,
@@ -77,8 +86,35 @@ export class InProcessFrameManager implements FrameManager {
     const started = Date.now();
     const results: WorkerResult[] = [];
     const frameBytes = Math.max(1, estimateFrameBytes(this.options.composition.width, this.options.composition.height, this.options.bitDepth));
+    const maxChunkFrames = chunks.reduce((max, c) => Math.max(max, c.frames.length), 0);
+    if (
+      maxChunkFrames > this.slotPool.slotCount &&
+      this.chunkSlots.size === 0 &&
+      (this.options.budget === undefined || maxChunkFrames * frameBytes <= this.options.budget.limitBytes)
+    ) {
+      const budgetCap = this.options.budget
+        ? Math.floor(this.options.budget.limitBytes / frameBytes)
+        : Number.POSITIVE_INFINITY;
+      const expandedSlots = Math.min(budgetCap, Math.max(maxChunkFrames * 2, this.slotPool.slotCount));
+      if (expandedSlots >= maxChunkFrames) {
+        this.slotPool.dispose();
+        this.slotPool = new SharedSlotPool({
+          width: this.options.composition.width,
+          height: this.options.composition.height,
+          slotCount: expandedSlots,
+          shared: false,
+          bytesPerPixel: this.options.bitDepth === 10 ? 8 : 4,
+        });
+      }
+    }
+    const effectiveChunks = chunks.flatMap((chunk) =>
+      chunk.frames.length > this.slotPool.slotCount &&
+      (this.options.budget === undefined || chunk.frames.length * frameBytes <= this.options.budget.limitBytes)
+        ? splitChunk(chunk, this.slotPool.slotCount)
+        : [chunk],
+    );
 
-    for (const chunk of chunks) {
+    for (const chunk of effectiveChunks) {
       if (this.terminated) break;
       await onBeforeChunk?.(chunk);
       if (this.terminated) break;
@@ -93,7 +129,7 @@ export class InProcessFrameManager implements FrameManager {
       this.reservations.set(chunk.identity.id, bytes);
 
       try {
-        await primeVideoFramesForRange(this.options.composition, chunk.frames);
+        await primeVideoFramesForRange(this.options.composition, chunk.frames, this.session);
         const output = await renderFrameBatch({
           composition: this.options.composition,
           seed: this.options.seed,
@@ -109,6 +145,7 @@ export class InProcessFrameManager implements FrameManager {
           precision: this.options.precision,
           dither: this.options.dither,
           bitDepth: this.options.bitDepth,
+          colorTransform: this.options.colorTransform,
           slotPool: this.slotPool,
           isCancelled: () => this.terminated,
         });
@@ -122,7 +159,8 @@ export class InProcessFrameManager implements FrameManager {
           // Note: frames are already encoded by onChunk; keep them only for recovery callers
           results.push({ ...result, frames: [] });
         } else {
-          results.push(result);
+          const copiedFrames = output.frames.map((f) => ({ ...f, buffer: Buffer.from(f.buffer) }));
+          results.push({ ...result, frames: copiedFrames });
         }
       } finally {
         this.releaseChunk(chunk.identity);

@@ -22,7 +22,7 @@ Shard 2 of 2 for `cinecode/media`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
-| `MediaCacheStats` | interface | `MediaCacheStats` |
+| `MediaCache` | class | `typeof MediaCache` |
 | `MediaCatalog` | class | `typeof MediaCatalog` |
 | `MediaFileType` | type | `MediaFileType` |
 | `MediaIndex` | class | `typeof MediaIndex` |

@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -121,7 +121,7 @@ async function resolveInstallSource(
   kind: BinaryKind,
   options: InstallProjectBinariesOptions,
   destPath: string,
-): Promise<{ readonly tempOrLocalPath: string; readonly expectedSha256?: string }> {
+): Promise<{ readonly tempOrLocalPath: string; readonly expectedSha256?: string; readonly cleanupTemp?: boolean }> {
   const explicit = options.sources?.[kind];
   const expectedSha256 = options.expectedSha256?.[kind];
   if (explicit) {
@@ -141,9 +141,10 @@ async function resolveInstallSource(
         throw createError(ErrorCode.CC6002, { url: explicit, reason: `HTTP ${response.status}` });
       }
       const buf = Buffer.from(await response.arrayBuffer());
+      const downloadTemp = `${destPath}.${process.pid}.download.tmp`;
       mkdirSync(dirname(destPath), { recursive: true });
-      writeFileSync(destPath, buf);
-      return { tempOrLocalPath: destPath, expectedSha256 };
+      writeFileSync(downloadTemp, buf);
+      return { tempOrLocalPath: downloadTemp, expectedSha256, cleanupTemp: true };
     }
     const localSrc = resolve(options.projectRoot, explicit);
     if (!existsSync(localSrc)) {
@@ -209,23 +210,35 @@ export async function installProjectBinaries(
 
   for (const kind of ["ffmpeg", "ffprobe"] as const) {
     const destPath = join(binDir, exeName(kind));
-    const { tempOrLocalPath, expectedSha256 } = await resolveInstallSource(kind, options, destPath);
-    if (resolve(tempOrLocalPath) !== resolve(destPath)) {
-      copyFileSync(tempOrLocalPath, destPath);
+    const { tempOrLocalPath, expectedSha256, cleanupTemp } = await resolveInstallSource(kind, options, destPath);
+    const stagedPath = cleanupTemp ? tempOrLocalPath : `${destPath}.${process.pid}.staged.tmp`;
+    try {
+      if (!cleanupTemp) {
+        if (resolve(tempOrLocalPath) === resolve(destPath)) {
+          copyFileSync(destPath, stagedPath);
+        } else {
+          copyFileSync(tempOrLocalPath, stagedPath);
+        }
+      }
+      if (!repairExecutable(stagedPath)) {
+        throw createError(ErrorCode.CC7004, { reason: `Installed ${kind} binary is not executable: ${destPath}` });
+      }
+      const check = verifyBinaryIntegrity(stagedPath, expectedSha256, options.cacheDir);
+      if (!check.ok) {
+        throw createError(ErrorCode.CC7004, {
+          reason: `Checksum mismatch for installed ${kind}: expected ${expectedSha256}, got ${check.actualSha256}`,
+        });
+      }
+      const sha256 = check.actualSha256 || computeFileSha256(stagedPath);
+      renameSync(stagedPath, destPath);
+      const version = versionOf(destPath, kind);
+      nextChecksums[kind] = sha256;
+      binaries[kind] = { kind, path: destPath, sha256, version, verified: true };
+    } finally {
+      if (existsSync(stagedPath) && resolve(stagedPath) !== resolve(destPath)) {
+        rmSync(stagedPath, { force: true });
+      }
     }
-    if (!repairExecutable(destPath)) {
-      throw createError(ErrorCode.CC7004, { reason: `Installed ${kind} binary is not executable: ${destPath}` });
-    }
-    const check = verifyBinaryIntegrity(destPath, expectedSha256, options.cacheDir);
-    if (!check.ok) {
-      throw createError(ErrorCode.CC7004, {
-        reason: `Checksum mismatch for installed ${kind}: expected ${expectedSha256}, got ${check.actualSha256}`,
-      });
-    }
-    const sha256 = check.actualSha256 || computeFileSha256(destPath);
-    const version = versionOf(destPath, kind);
-    nextChecksums[kind] = sha256;
-    binaries[kind] = { kind, path: destPath, sha256, version, verified: true };
   }
 
   const manifest: BinaryChecksumsManifest = {

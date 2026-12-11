@@ -1,22 +1,26 @@
-import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { recordDegradation } from "../errors/degradations.js";
 import { CINECODE_VERSION } from "../version.js";
 import { CACHE_FORMAT_VERSION } from "../contracts.js";
+import {
+  fingerprintFonts,
+  fingerprintMediaFile,
+  type FontIdentitySource,
+  type MediaFingerprint,
+} from "./dependency-fingerprint.js";
+
+export {
+  fingerprintFonts,
+  fingerprintMediaFile,
+  type FontIdentitySource,
+  type MediaFingerprint,
+};
 
 export const CACHE_FORMAT = CACHE_FORMAT_VERSION;
 
 export function deriveCacheKey(value: unknown): string {
   const payload = typeof value === "string" ? value : canonicalJsonString(value);
   return createHash("sha256").update(payload).digest("hex");
-}
-
-export interface MediaFingerprint {
-  readonly src: string;
-  readonly sha256: string;
-  readonly sizeBytes: number;
-  readonly modifiedMs: number;
 }
 
 export interface FrameCacheDescriptor {
@@ -58,6 +62,20 @@ export interface CacheIdentityInputs {
   readonly textRendererMode?: string;
   readonly plannerFlags?: unknown;
   readonly assetsHash?: string;
+  readonly dependencyHash?: string;
+  readonly format?: string;
+  readonly codec?: string;
+  readonly crf?: number;
+  readonly bitrateKbps?: number;
+  readonly precision?: string;
+  readonly dither?: string;
+  readonly motionBlur?: unknown;
+  readonly bitDepth?: number;
+  readonly useSystemFonts?: boolean;
+  readonly burnSubtitles?: boolean;
+  readonly frameErrorPolicy?: string;
+  readonly content?: string;
+  readonly forceCache?: boolean;
   readonly entryPath?: string;
   readonly entryContent?: string | Buffer;
 }
@@ -65,6 +83,7 @@ export interface CacheIdentityInputs {
 export interface CacheIdentityResult {
   readonly identityHash: string;
   readonly bypassCache: boolean;
+  readonly diskChunkCacheAllowed: boolean;
   readonly bypassReason?: string;
   readonly cacheFormat: number;
   readonly frameworkVersion: string;
@@ -95,24 +114,20 @@ export function computeCanonicalCacheIdentity(inputs: CacheIdentityInputs): Cach
   const state: CanonicalState = { opaque: [] };
   const composition = canonicalize(summarizeForHash(inputs.composition), "composition", state);
 
-  if (state.opaque.length > 0) {
-    const reason = `composition contains opaque function-valued property at ${state.opaque.join(", ")}`;
+  const hasOpaque = state.opaque.length > 0;
+  const diskChunkCacheAllowed = !hasOpaque || inputs.forceCache === true;
+  const bypassCache = !diskChunkCacheAllowed;
+  const bypassReason = hasOpaque
+    ? `composition contains opaque function-valued property at ${state.opaque.join(", ")}`
+    : undefined;
+  if (bypassCache && bypassReason) {
     recordDegradation({
       code: "CC4008",
       what: "render cache bypassed",
-      reason,
+      reason: bypassReason,
       input: state.opaque[0],
-      instead: "frames will be rendered fresh without disk cache reuse",
+      instead: "cross-run disk frame reuse disabled; structural identity kept for in-run resume",
     });
-    const randomHash = createHash("sha256").update(randomUUID()).digest("hex").slice(0, 32);
-    return {
-      identityHash: randomHash,
-      bypassCache: true,
-      bypassReason: reason,
-      cacheFormat: CACHE_FORMAT,
-      frameworkVersion,
-      identityInputs: { cacheFormat: CACHE_FORMAT, frameworkVersion, opaque: state.opaque },
-    };
   }
 
   const entryDigest = inputs.entryContent !== undefined
@@ -138,6 +153,19 @@ export function computeCanonicalCacheIdentity(inputs: CacheIdentityInputs): Cach
     textRendererMode: inputs.textRendererMode ?? null,
     plannerFlags: inputs.plannerFlags ?? null,
     assetsHash: inputs.assetsHash ?? null,
+    dependencyHash: inputs.dependencyHash ?? null,
+    format: inputs.format ?? null,
+    codec: inputs.codec ?? null,
+    crf: inputs.crf ?? null,
+    bitrateKbps: inputs.bitrateKbps ?? null,
+    precision: inputs.precision ?? null,
+    dither: inputs.dither ?? null,
+    motionBlur: inputs.motionBlur ?? null,
+    bitDepth: inputs.bitDepth ?? null,
+    useSystemFonts: inputs.useSystemFonts ?? null,
+    burnSubtitles: inputs.burnSubtitles ?? null,
+    frameErrorPolicy: inputs.frameErrorPolicy ?? null,
+    content: inputs.content ?? null,
     entryDigest,
   };
 
@@ -148,13 +176,17 @@ export function computeCanonicalCacheIdentity(inputs: CacheIdentityInputs): Cach
 
   return {
     identityHash,
-    bypassCache: false,
+    bypassCache,
+    diskChunkCacheAllowed,
+    ...(bypassReason ? { bypassReason } : {}),
     cacheFormat: CACHE_FORMAT,
     frameworkVersion,
     identityInputs: {
       cacheFormat: CACHE_FORMAT,
       frameworkVersion,
       entryDigest: entryDigest === "" ? "none" : digestOf(entryDigest),
+      dependencyHash: inputs.dependencyHash ? digestOf(inputs.dependencyHash) : "none",
+      assetsHash: inputs.assetsHash ? digestOf(inputs.assetsHash) : "none",
       composition: digestOf(identityPayload.composition),
       seed: identityPayload.seed,
       encoding: digestOf(identityPayload.encoding),
@@ -166,6 +198,7 @@ export function computeCanonicalCacheIdentity(inputs: CacheIdentityInputs): Cach
       alpha: identityPayload.alpha,
       plugins: digestOf(identityPayload.plugins),
       fonts: digestOf(identityPayload.fonts),
+      ...(hasOpaque ? { opaque: state.opaque } : {}),
     },
   };
 }
@@ -294,50 +327,6 @@ export function createFrameCacheDescriptor(input: {
     pixelRatio: input.pixelRatio ?? 1,
     workingColorSpace: input.workingColorSpace ?? "srgb",
   };
-}
-
-export async function fingerprintMediaFile(path: string): Promise<MediaFingerprint> {
-  const info = await stat(path);
-  const hash = createHash("sha256");
-  await new Promise<void>((resolve, reject) => {
-    const stream = createReadStream(path);
-    stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("error", reject);
-    stream.on("end", () => resolve());
-  });
-  return { src: path, sha256: hash.digest("hex"), sizeBytes: info.size, modifiedMs: info.mtimeMs };
-}
-
-export interface FontIdentitySource {
-  readonly family: string;
-  readonly src: string;
-  readonly kind: string;
-  readonly resolvedPath?: string;
-  readonly weight?: number | string;
-  readonly style?: string;
-}
-
-export async function fingerprintFonts(
-  fonts: readonly FontIdentitySource[],
-): Promise<readonly Record<string, unknown>[]> {
-  const sorted = [...fonts].sort(
-    (left, right) =>
-      compareKeys(left.family, right.family) ||
-      compareKeys(left.src, right.src) ||
-      compareKeys(left.kind, right.kind),
-  );
-  const entries: Record<string, unknown>[] = [];
-  for (const font of sorted) {
-    entries.push({
-      family: font.family,
-      src: font.src,
-      kind: font.kind,
-      weight: font.weight ?? null,
-      style: font.style ?? null,
-      sha256: font.resolvedPath ? (await fingerprintMediaFile(font.resolvedPath)).sha256 : null,
-    });
-  }
-  return entries;
 }
 
 export function computeCompositionHash(composition: object, extra: string = ""): string {

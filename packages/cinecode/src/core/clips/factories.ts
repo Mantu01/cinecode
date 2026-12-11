@@ -15,6 +15,9 @@ import type {
 } from "../types/clips.js";
 import type { AudioLikeProps, MediaProps, TimeRange, VisualProps } from "../types/clips.js";
 import type { ColorValue, FitMode, Point, Shadow, Stroke } from "../types/visual.js";
+import type { Timeline } from "../types/tracks.js";
+import type { ComponentDef } from "../define/definitions.js";
+import { resolveComponentDef } from "../define/component-expand.js";
 import { COMMON_VISUAL_KEYS, validateClipOptions, type WithVisual } from "./factories-validation.js";
 
 export * from "./factories-advanced.js";
@@ -89,7 +92,7 @@ const SOLID_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height"]
 const ADJUSTMENT_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height"];
 const GROUP_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "children"];
 const SCENE_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height", "timeline"];
-const COMPONENT_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS];
+const COMPONENT_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "timeline"];
 
 const AUDIO_KEYS: readonly string[] = [
   "start", "end", "duration", "name", "volume", "gain", "pan", "fadeIn", "fadeOut",
@@ -208,9 +211,20 @@ export function scene(ref: string, props?: Record<string, unknown>, options: Omi
   return { type: "scene", ref, props, ...options };
 }
 
-export function component(ref: string, props?: Record<string, unknown>, options: Omit<VisualProps, "name"> = {}): ComponentClip {
+export function component(
+  refOrDef: string | ComponentDef<Record<string, unknown>>,
+  props?: Record<string, unknown>,
+  options: Omit<VisualProps, "name"> & { readonly timeline?: Timeline } = {},
+): ComponentClip {
   validateClipOptions(options as Record<string, unknown>, COMPONENT_KEYS, "component");
-  return { type: "component", ref, props, ...options };
+  if (typeof refOrDef === "object" && refOrDef !== null && refOrDef.kind === "component") {
+    const timeline = options.timeline ?? refOrDef.build(props ?? {});
+    return { type: "component", ref: refOrDef.name, props, timeline, ...options };
+  }
+  const ref = String(refOrDef);
+  const def = resolveComponentDef(ref);
+  const timeline = options.timeline ?? def?.build(props ?? {});
+  return { type: "component", ref, props, ...(timeline ? { timeline } : {}), ...options };
 }
 
 export function audio(src: string, options: AudioOptions = {}): AudioClip {

@@ -1,11 +1,155 @@
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { createProjectResolver } from "../cli/resolve/project-resolver.js";
 import { runCheck, type CheckReport } from "../cli/gate/check.js";
+import { isInsideDir, recordPendingImportWaiter, resolveProjectRelativePath } from "../loader/index.js";
+import { createMediaCache } from "../media/cache.js";
+import { createRenderCache } from "../pipeline/cache.js";
+import { setMediaCacheForRenderer } from "../renderer/engine.js";
+import { PreviewEngine } from "../renderer/preview-engine.js";
+import { extractAstModuleDependencies } from "./ast-deps.js";
 import { HmrEngine } from "./hmr/engine.js";
-import { PROTOCOL_VERSION } from "./protocol.js";
-import type { PreviewServerContext } from "./server-types.js";
+import type { MemoryCacheBackend } from "./memory-cache-backend.js";
+import { PROTOCOL_VERSION, type ServerStatusMessage } from "./protocol.js";
+import type { ClientSession, PreviewServerContext } from "./server-types.js";
+import type { DevServerOptions } from "./types.js";
+import type { EffectsPreviewMode } from "../renderer/preview-engine.js";
+import type { ResolutionScale } from "../renderer/scale.js";
+import { clearSessionTimers, createDefaultSession } from "./session-cache.js";
+import { buildWelcomePayload } from "./hmr/session-sync.js";
+import type { ErrorOverlayPayload } from "./hmr/overlay.js";
+import type { WebSocketHub, WsClient } from "./transport.js";
+import type { ModuleGraph } from "./module-graph.js";
+import type { IncomingMessage } from "node:http";
+import type { Duplex } from "node:stream";
+import { ProjectWatcher } from "./watcher.js";
+
+/** Handles incoming WebSocket upgrade requests and initializes client session state. */
+export function handleHostUpgrade(params: {
+  readonly request: IncomingMessage;
+  readonly socket: Duplex;
+  readonly head: Buffer;
+  readonly hub: WebSocketHub;
+  readonly graph: ModuleGraph;
+  readonly sessions: Map<number, ClientSession>;
+  readonly effectsMode: EffectsPreviewMode;
+  readonly fps: number;
+  readonly activeOverlay: ErrorOverlayPayload | null;
+  readonly getStatus: (session?: ClientSession) => ServerStatusMessage;
+  readonly send: (client: WsClient, message: unknown) => void;
+}): void {
+  const url = params.request.url ?? "";
+  if (!url.startsWith("/ws") && !url.startsWith("/hmr") && !url.startsWith("/preview-stream")) {
+    params.socket.destroy();
+    return;
+  }
+  const client = params.hub.handleUpgrade(params.request, params.socket, params.head);
+  const session = createDefaultSession(client, params.graph, params.effectsMode, params.fps);
+  params.sessions.set(client.id, session);
+  params.send(client, buildWelcomePayload(params.graph));
+  params.send(client, params.getStatus(session));
+  if (params.activeOverlay) params.send(client, params.activeOverlay);
+}
+
+/** Builds a protocol status frame for a connected client session. */
+export function buildHostStatusMessage(
+  session: ClientSession | undefined,
+  defaultEffectsMode: EffectsPreviewMode,
+  scale: ResolutionScale,
+  cachedCount: number,
+  defaultFps: number,
+): ServerStatusMessage {
+  const mode = session?.effectsMode ?? defaultEffectsMode;
+  return {
+    type: "status",
+    version: PROTOCOL_VERSION,
+    ready: session ? !session.isRendering : true,
+    cachedFrames: cachedCount,
+    scale,
+    reducedEffects: mode === "fast" || mode === "off",
+    effectsMode: mode,
+    playing: session?.transport?.playing ?? false,
+    fps: session?.transport?.fps ?? defaultFps,
+    loop: session?.transport?.loop ?? true,
+  };
+}
+
+/** Disposes timers, active abort handles, and frame caches for a disconnected session. */
+export function clearAndDropHostSession(sessions: Map<number, ClientSession>, clientId: number): void {
+  const session = sessions.get(clientId);
+  if (!session) return;
+  clearSessionTimers(session);
+  session.activeRenderAbort?.abort();
+  session.activeRenderAbort = null;
+  session.pendingFrame = null;
+  session.frameCache.clear();
+  session.cacheBytes = 0;
+  sessions.delete(clientId);
+}
+
+/** Disposes and empties all pooled in-process PreviewEngine instances. */
+export function disposePooledEngines(
+  pooled: Map<string, { readonly revision: number; readonly engine: PreviewEngine }>,
+  onlyRevisionDifferentFrom?: number,
+): void {
+  for (const [key, entry] of pooled.entries()) {
+    if (onlyRevisionDifferentFrom === undefined || entry.revision !== onlyRevisionDifferentFrom) {
+      entry.engine.dispose();
+      pooled.delete(key);
+    }
+  }
+}
+
+/** Scans initial project entry/source files via AST to register missing-import waiters on startup. */
+export function registerStartupMissingImports(rootDir: string, entryPath?: string, sourceDirRel = "./src"): void {
+  const candidates: string[] = [];
+  if (entryPath && existsSync(entryPath)) candidates.push(resolve(rootDir, entryPath));
+  const sourceDir = resolve(rootDir, sourceDirRel);
+  if (existsSync(sourceDir)) {
+    try {
+      for (const name of readdirSync(sourceDir)) {
+        if (/\.(?:ts|tsx|mts|cts|js|mjs)$/i.test(name)) candidates.push(join(sourceDir, name));
+      }
+    } catch {
+      // Note: handled: directory may not be readable during startup error
+    }
+  }
+  for (const file of candidates) {
+    try {
+      const deps = extractAstModuleDependencies(file, readFileSync(file, "utf8"), rootDir);
+      for (const spec of deps.specifiers) {
+        if (!spec.startsWith("./") && !spec.startsWith("../")) continue;
+        const resolved = resolveProjectRelativePath(file, spec);
+        if (!resolved || !isInsideDir(rootDir, resolved)) recordPendingImportWaiter(file, spec);
+      }
+    } catch {
+      // Note: handled: best-effort missing import pre-registration
+    }
+  }
+}
+
+/** Creates and starts the filesystem watcher for PreviewHost. */
+export function createHostWatcher(
+  options: DevServerOptions,
+  entryPath: string,
+  additionalFiles: readonly string[],
+  onChange: (files: readonly string[]) => void,
+  onFallback: (reason: string) => void,
+): ProjectWatcher {
+  const watcher = new ProjectWatcher({
+    rootDir: options.rootDir,
+    sourceDir: options.config.sourceDir ?? "./src",
+    mediaDir: options.config.mediaDir ?? "./media",
+    entryPath,
+    configPath: options.configPath,
+    additionalFiles,
+    onChange,
+    onFallback,
+  });
+  watcher.start();
+  return watcher;
+}
 
 export function computeValidationKey(context: PreviewServerContext): string {
   const hash = createHash("sha256");
@@ -53,6 +197,7 @@ export async function validateProject(context: PreviewServerContext): Promise<Ch
       root: context.options.rootDir,
       config: context.options.configPath,
       fresh: true,
+      readOnly: context.readOnly,
     });
     report = await runCheck(await resolver.resolve());
   } catch (err: unknown) {
@@ -100,6 +245,20 @@ export async function validateProject(context: PreviewServerContext): Promise<Ch
     });
   }
   return report;
+}
+
+export async function rebuildHostCaches(options: DevServerOptions, readOnly: boolean, memoryCache: MemoryCacheBackend): Promise<void> {
+  if (readOnly) {
+    await memoryCache.initialize();
+    setMediaCacheForRenderer(memoryCache as unknown as ReturnType<typeof createMediaCache>);
+    return;
+  }
+  const cacheDir = resolve(options.rootDir, options.config.cacheDir ?? ".cinecode/cache");
+  const mediaCache = createMediaCache(join(cacheDir, "media"));
+  await mediaCache.initialize();
+  setMediaCacheForRenderer(mediaCache);
+  const renderCache = createRenderCache(cacheDir);
+  await renderCache.initialize();
 }
 
 export async function handleFileChanges(

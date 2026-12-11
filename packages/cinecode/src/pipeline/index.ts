@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import { availableParallelism, cpus, freemem } from "node:os";
 import { join } from "node:path";
 import type { RenderFormat } from "../core/types/index.js";
 import { createRenderCache } from "./cache.js";
@@ -8,11 +9,9 @@ import {
   type FrameChunk,
   type FrameManager,
 } from "./workers.js";
-import {
-  clearRendererCaches,
-  createRenderSession,
-} from "../renderer/engine.js";
+import { createRenderSession } from "../renderer/engine.js";
 import { tuneConcurrency, analyzeWorkload } from "./concurrency-tuner.js";
+import { resolveEncoderThreads } from "./scheduler.js";
 import type { SharedDecodeService } from "../media/decode-service.js";
 import { createProgressReporter } from "./progress.js";
 import { cleanupActiveTempFiles } from "../encoder/output.js";
@@ -77,21 +76,18 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
   const warningHook = (message: string, stage: string): void => {
     void registry.runHook("onWarning", { message, stage });
   };
-  let reporter = createProgressReporter({ totalFrames: 0, onProgress, silent, onWarning: warningHook });
+  let reporter = createProgressReporter({ totalFrames: 0, onProgress, silent, terminal: options.terminalProgress, onWarning: warningHook });
 
   const renderCache = createRenderCache(cacheDir);
   const mediaCache = createMediaCache(join(cacheDir, "media"));
   await Promise.all([renderCache.initialize(), mediaCache.initialize()]);
-
-  const { setMediaCacheForRenderer } = await import("../renderer/engine.js");
-  setMediaCacheForRenderer(mediaCache);
 
   if (options.verbose === true && !silent) {
     process.stderr.write(`[CC7106] cache identity ${compositionHash} (cache format ${canonicalCache.cacheFormat}, cinecode ${canonicalCache.frameworkVersion})\n`);
     process.stderr.write(`[CC7107] cache identity inputs: ${canonicalJsonString(canonicalCache.identityInputs)}\n`);
   }
 
-  reporter = createProgressReporter({ totalFrames, onProgress, silent, onWarning: warningHook });
+  reporter = createProgressReporter({ totalFrames, onProgress, silent, terminal: options.terminalProgress, onWarning: warningHook });
   reporter.reportStart();
 
   const { checkpointManager, resumedFrames } = await setupCheckpointResume({
@@ -109,17 +105,29 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
   });
 
   reporter.setStage("preparing");
-  clearRendererCaches();
-  const renderSession = createRenderSession();
+  const renderSession = createRenderSession({ mediaCache, assetDigests: prep.mediaDigests });
   const processedComposition = await preprocessCompositionMedia(composition, cacheDir, options.burnSubtitles);
 
   const canResume = !fresh && !noCache && resumedFrames.size > 0;
   if (canResume) reporter.setStage("rendering");
 
-  const baseConcurrency = options.concurrency === "auto" ? 1 : options.concurrency;
+  const rawCores = typeof availableParallelism === "function" ? availableParallelism() : cpus().length;
+  const backendKind = resolvedEncoding.backend === "software" ? "software" : "hardware";
+  const encoderThreads = resolveEncoderThreads(rawCores, backendKind);
+  const desktopHeadroom = rawCores > 2 ? rawCores - 1 : rawCores;
+  const autoCoreBudget = rawCores > 2 ? Math.max(1, Math.min(desktopHeadroom, rawCores - encoderThreads)) : desktopHeadroom;
   const workload = analyzeWorkload(processedComposition);
-  const tuning = options.concurrency === "auto" ? tuneConcurrency(workload, { cpuCount: baseConcurrency }) : null;
-  const tunedConcurrency = tuning?.concurrency ?? baseConcurrency;
+  const tuning = options.concurrency === "auto"
+    ? tuneConcurrency(workload, {
+        cpuCount: autoCoreBudget,
+        freeMemBytes: freemem(),
+        memoryBudgetMb,
+        bitDepth: options.bitDepth,
+        width: composition.width,
+        height: composition.height,
+      })
+    : null;
+  const tunedConcurrency = tuning?.concurrency ?? (options.concurrency === "auto" ? autoCoreBudget : options.concurrency);
 
   const transportBudget = resolveTransportBudget({
     width: composition.width,
@@ -128,6 +136,8 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
     concurrency: tunedConcurrency,
     chunkSize,
     maxBytes: memoryBudgetMb === undefined ? undefined : memoryBudgetMb * 1024 * 1024,
+    bitDepth: options.bitDepth,
+    backend: backendKind,
   });
   const frameBudget = new ByteBudget(transportBudget.totalBytes);
   const resolvedConcurrency = transportBudget.plan.workerCount;
@@ -228,6 +238,7 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
     overwrite,
     reporter,
     processedComposition,
+    encoderThreads: transportBudget.plan.encoderThreads,
   });
 
   const runProducer = async (sink: FrameSink, isPass2 = false) => {
@@ -240,6 +251,7 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
         chunks,
         frameBudget,
         transportBudget,
+        mediaCache,
         renderCache,
         checkpointManager,
         resumedFrames,
@@ -261,7 +273,7 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
         warningHook,
         fireProgressHook,
         cleanup,
-        isCancelled: () => cancelled,
+        isCancelled: () => cancelled || options.signal?.aborted === true,
         registerPendingCallback: (p) => pendingChunkCallbacks.add(p),
         unregisterPendingCallback: (p) => pendingChunkCallbacks.delete(p),
         setWorkerManagerRef: (m) => { workerManagerRef = m; },
@@ -270,7 +282,7 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
         setFinalBudgetStats: (s) => { finalBudgetStats = s; },
         setFailedFrameCount: (c) => { failedFrames = c; },
         addCacheReuseFrames: (c) => { cacheReuseFrames += c; },
-        createReporter: () => createProgressReporter({ totalFrames, onProgress, silent, onWarning: warningHook }),
+        createReporter: () => createProgressReporter({ totalFrames, onProgress, silent, terminal: options.terminalProgress, onWarning: warningHook }),
       },
       sink,
       isPass2,
@@ -331,9 +343,11 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
     runProducer,
     startTime,
     cacheReuseFrames,
+    getCacheReuseFrames: () => cacheReuseFrames,
     getFinalBudgetStats: () => finalBudgetStats,
     noCache,
     resolvedEncoding,
+    encoderThreads: transportBudget.plan.encoderThreads,
   });
 
     await registry.runHook("afterRender", { composition: processedComposition, outputPath, totalFrames, durationMs: Date.now() - startTime });

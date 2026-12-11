@@ -1,5 +1,5 @@
-import { writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { runReport } from "../output/run-report.js";
 import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
 import { inspectMedia, type MediaFileType } from "../../media/index.js";
@@ -96,7 +96,8 @@ export async function mediaListCommand(
   const outPath = options.out ? resolve(resolution.context.root, options.out) : undefined;
   if (options.json) {
     if (outPath) {
-      writeFileSync(outPath, JSON.stringify(output, null, 2));
+      mkdirSync(dirname(outPath), { recursive: true });
+      writeFileSync(outPath, JSON.stringify(filtered, null, 2));
       runReport.artifact({ kind: "media-list", path: outPath, units: filtered.length, unit: "entries" });
     }
     return;
@@ -104,6 +105,7 @@ export async function mediaListCommand(
 
   const table = formatTable(filtered);
   if (outPath) {
+    mkdirSync(dirname(outPath), { recursive: true });
     writeFileSync(outPath, table);
     runReport.diagnostic(`Written to ${outPath}`);
   } else {

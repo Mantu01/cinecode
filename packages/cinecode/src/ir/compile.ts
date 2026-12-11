@@ -1,6 +1,7 @@
 import { adjustment, audio, composition, group, image, shape, solid, text, timeline, track, video } from "../core/index.js";
 import { parseDurationInput } from "../core/time-input.js";
-import type { AnyTrack, AudioClip, Clip, Composition, EffectRef, SoundClip, TransitionRef, TtsClip, VisualClip } from "../core/types/index.js";
+import type { AnyTrack, AudioClip, Clip, ComponentClip, Composition, EffectRef, SoundClip, Timeline, TransitionRef, TtsClip, VisualClip } from "../core/types/index.js";
+import { expandComponentClip, listComponentDefs } from "../core/define/component-expand.js";
 import { validateComposition } from "../core/validation/index.js";
 import { resolveSizePreset } from "../core/units.js";
 import { createError, ErrorCode } from "../errors/index.js";
@@ -11,6 +12,7 @@ import { resolveTimePass } from "./passes/time.js";
 import { resolveTransitionsPass } from "./passes/transitions.js";
 import type { AirDocument, AirLeafNode, AirNode, AirTimeValue } from "./schema.js";
 import { lowerAdvancedLeaf } from "./lower-advanced.js";
+import { lowerMotionAndKeyframes } from "./lower-motion.js";
 
 export type AirCompilerPass = (air: AirDocument) => AirDocument;
 
@@ -60,25 +62,47 @@ function lowerTransitionRef(
   };
 }
 
-function lowerLeaf(node: AirLeafNode, fps: number, compSize: { width: number; height: number }): Clip {
+function buildCommonProps(
+  node: Exclude<AirNode, { type: "transition" }>,
+  fps: number,
+  duration: number,
+) {
   const start = resolveSeconds(node.at ?? node.start, fps, 0);
-  const duration = resolveSeconds(node.for ?? node.duration, fps, 5);
-  const transitionIn = lowerTransitionRef(node.transitionIn, fps);
-  const transitionOut = lowerTransitionRef(node.transitionOut, fps);
-  const common = {
-    start,
-    duration,
+  const rawIn = lowerTransitionRef(node.transitionIn, fps);
+  const rawOut = lowerTransitionRef(node.transitionOut, fps);
+  const baseVisual = {
     ...(node.opacity !== undefined ? { opacity: node.opacity } : {}),
     ...(node.position ? { x: Number(node.position.x), y: Number(node.position.y) } : {}),
     ...(node.scale !== undefined ? { scale: node.scale } : {}),
     ...(node.rotation !== undefined ? { rotation: node.rotation } : {}),
+  };
+  const motion = lowerMotionAndKeyframes({
+    rawKeyframes: node.keyframes,
+    transitionIn: rawIn,
+    transitionOut: rawOut,
+    baseVisual,
+    duration,
+    fps,
+  });
+  return {
+    start,
+    duration,
+    ...baseVisual,
     ...(node.blend !== undefined ? { blend: node.blend } : {}),
     ...(node.mask !== undefined ? { mask: node.mask } : {}),
     ...(node.matte !== undefined ? { matte: node.matte } : {}),
     ...(node.effects !== undefined ? { effects: node.effects as readonly EffectRef[] } : {}),
-    ...(transitionIn ? { transitionIn } : {}),
-    ...(transitionOut ? { transitionOut } : {}),
+    ...(node.motionBlur !== undefined ? { motionBlur: node.motionBlur } : {}),
+    ...(motion.keyframes ? { keyframes: motion.keyframes } : {}),
+    ...(motion.transitionIn ? { transitionIn: motion.transitionIn } : {}),
+    ...(motion.transitionOut ? { transitionOut: motion.transitionOut } : {}),
   };
+}
+
+function lowerLeaf(node: AirLeafNode, fps: number, compSize: { width: number; height: number }): Clip {
+  const duration = resolveSeconds(node.for ?? node.duration, fps, 5);
+  const common = buildCommonProps(node, fps, duration);
+  const { start } = common;
 
   switch (node.type) {
     case "solid":
@@ -168,36 +192,58 @@ function lowerNode(
   fps: number,
   compSize: { width: number; height: number },
   hoistedAudio: (AudioClip | SoundClip | TtsClip)[],
+  depth = 0,
 ): Clip | null {
+  if (depth > 32) {
+    throw createError(ErrorCode.CC1305, { pointer: "/", reason: "container nesting exceeds maximum depth of 32" });
+  }
   if (node.type === "transition") {
     throw createError(ErrorCode.CC1305, { pointer: "/", reason: "unlowered transition node" });
   }
   if (!("children" in node)) {
+    if (node.type === "component") {
+      const duration = resolveSeconds(node.for ?? node.duration, fps, 5);
+      const common = buildCommonProps(node, fps, duration);
+      const expanded = expandComponentClip({
+        ...common,
+        type: "component",
+        ref: node.ref,
+        ...(node.props ? { props: node.props } : {}),
+        ...(node.timeline ? { timeline: node.timeline as Timeline } : {}),
+      } as ComponentClip);
+      if (!expanded) {
+        throw createError(ErrorCode.CC3007, {
+          kind: "component",
+          id: node.ref,
+          available: listComponentDefs().join(", ") || "none",
+        });
+      }
+      for (const a of expanded.audio) {
+        if (isAudioClip(a)) hoistedAudio.push(a);
+      }
+      return expanded.group;
+    }
     return lowerLeaf(node, fps, compSize);
   }
-  const start = resolveSeconds(node.at ?? node.start, fps, 0);
   const duration = resolveSeconds(node.for ?? node.duration, fps, 5);
-  const transitionIn = lowerTransitionRef(node.transitionIn, fps);
-  const transitionOut = lowerTransitionRef(node.transitionOut, fps);
+  const common = buildCommonProps(node, fps, duration);
   const visuals: VisualClip[] = [];
+  const localAudio: (AudioClip | SoundClip | TtsClip)[] = [];
   for (const child of node.children) {
     if (child.type === "transition") continue;
-    const lowered = lowerLeaf(child, fps, compSize);
+    const lowered = lowerNode(child, fps, compSize, localAudio, depth + 1);
+    if (!lowered) continue;
     if (isAudioClip(lowered)) {
-      hoistedAudio.push({ ...lowered, start: start + (typeof lowered.start === "number" ? lowered.start : 0) });
+      localAudio.push(lowered);
     } else {
       visuals.push(lowered);
     }
   }
+  for (const audioClip of localAudio) {
+    hoistedAudio.push({ ...audioClip, start: common.start + (typeof audioClip.start === "number" ? audioClip.start : 0) });
+  }
   if (visuals.length === 0) return null;
-  return group(visuals, {
-    start,
-    duration,
-    ...(node.opacity !== undefined ? { opacity: node.opacity } : {}),
-    ...(node.position ? { x: Number(node.position.x), y: Number(node.position.y) } : {}),
-    ...(transitionIn ? { transitionIn } : {}),
-    ...(transitionOut ? { transitionOut } : {}),
-  });
+  return group(visuals, common);
 }
 
 export function lowerAir(air: AirDocument): Composition {
@@ -251,6 +297,7 @@ export function lowerAir(air: AirDocument): Composition {
     ...(air.duration !== undefined ? { duration: resolveSeconds(air.duration, air.fps, 5) } : {}),
     ...(air.background ? { background: air.background } : {}),
     ...(audioOpt ? { audio: audioOpt as Composition["audio"] } : {}),
+    ...(air.outputs && air.outputs.length > 0 ? { outputs: air.outputs as Composition["outputs"] } : {}),
     rootTimeline: timeline(tracks),
   });
 

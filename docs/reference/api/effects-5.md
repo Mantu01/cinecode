@@ -22,6 +22,8 @@ Shard 5 of 5 for `cinecode/effects`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `WoodTextureParams` | interface | `WoodTextureParams` |
+| `WordRevealDirection` | type | `WordRevealDirection` |
 | `WordRevealDrawOptions` | interface | `WordRevealDrawOptions` |
 | `WordRevealParams` | interface | `WordRevealParams` |
 | `WordRevealState` | interface | `WordRevealState` |

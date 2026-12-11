@@ -4,8 +4,6 @@ import type { MediaMetadata } from "./cache.js";
 import type { ActiveDecoderPipe } from "./decode-types.js";
 import { recordFramesDecoded, recordProcessSpawn } from "./instrumentation.js";
 
-const SCALE_FILTER = "scale=w=iw:h=ih:flags=lanczos";
-
 export interface PipeHost {
   readonly activePipes: Map<string, ActiveDecoderPipe>;
   readonly activeProcesses: Set<ChildProcess>;
@@ -31,10 +29,18 @@ export async function openDecoderPipe(
   src: string,
   startFrame: number,
   metadata: MediaMetadata,
+  options: { readonly targetWidth?: number; readonly targetHeight?: number } = {},
 ): Promise<ActiveDecoderPipe> {
   await closeDecoderPipe(host, src);
 
   const seekTime = startFrame / metadata.fps;
+  const needsScale =
+    options.targetWidth !== undefined &&
+    options.targetHeight !== undefined &&
+    (options.targetWidth !== metadata.width || options.targetHeight !== metadata.height);
+  const scaleArgs = needsScale
+    ? ["-vf", `scale=w=${Math.max(1, Math.round(options.targetWidth!))}:h=${Math.max(1, Math.round(options.targetHeight!))}:flags=lanczos`]
+    : [];
   const args = [
     "-v", "error", "-protocol_whitelist", "file,pipe",
     ...(startFrame > 0 ? ["-ss", String(seekTime)] : []),
@@ -42,7 +48,7 @@ export async function openDecoderPipe(
     "-an",
     "-f", "rawvideo",
     "-pix_fmt", "rgba",
-    "-vf", SCALE_FILTER,
+    ...scaleArgs,
     "-",
   ];
 
@@ -122,10 +128,16 @@ export async function pullNextPipeFrame(host: PipeHost, pipe: ActiveDecoderPipe)
   if (pipe.chunks[0]?.length === pipe.frameBytes) {
     buffer = pipe.chunks.shift()!;
   } else {
-    const combined = Buffer.concat(pipe.chunks);
-    buffer = combined.subarray(0, pipe.frameBytes);
-    const remainder = combined.subarray(pipe.frameBytes);
-    pipe.chunks = remainder.length > 0 ? [remainder] : [];
+    buffer = Buffer.allocUnsafe(pipe.frameBytes);
+    let offset = 0;
+    while (offset < pipe.frameBytes && pipe.chunks.length > 0) {
+      const head = pipe.chunks[0]!;
+      const take = Math.min(pipe.frameBytes - offset, head.length);
+      head.copy(buffer, offset, 0, take);
+      offset += take;
+      if (take === head.length) pipe.chunks.shift();
+      else pipe.chunks[0] = head.subarray(take);
+    }
   }
   pipe.totalBytes -= pipe.frameBytes;
   pipe.currentFrame += 1;

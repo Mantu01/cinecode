@@ -30,7 +30,7 @@ const CHROMA_KEYS: readonly string[] = [
   ...COMMON_VISUAL_KEYS, "keyColor", "similarity", "spillSuppress", "softness", "fit", "crop", "width", "height",
   "color", "smoothness", "spill",
 ];
-const SUBTITLE_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "src", "style", "position", "customY", "charReveal"];
+const SUBTITLE_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "src", "text", "style", "position", "customY", "charReveal"];
 const TTS_KEYS: readonly string[] = [
   "start", "end", "duration", "name", "voice", "speed", "pitch", "language", "engine",
   "volume", "pan", "muted", "loop", "reverse", "fadeIn", "fadeOut", "trimStart", "trimEnd", "sidechainFrom", "position3d",
@@ -87,7 +87,11 @@ export function chromaKeyClip(src: string, props: Omit<ChromaKeyClip, "type" | "
 
 export function subtitleClip(src: string, props: Omit<SubtitleClip, "type" | "src"> = {}): SubtitleClip {
   validateClipOptions(props as Record<string, unknown>, SUBTITLE_KEYS, "subtitle");
-  return { type: "subtitle", src, ...props };
+  return {
+    type: "subtitle",
+    ...(src.length > 0 ? { src } : {}),
+    ...props,
+  };
 }
 
 export function ttsClip(text: string, props: Omit<TtsClip, "type" | "text"> = {}): TtsClip {

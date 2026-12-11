@@ -1,7 +1,8 @@
 import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { SKRSContext2D } from "@napi-rs/canvas";
-import type { CanvasClip, CanvasDrawContext, Clip, Composition } from "../core/types/index.js";
+import type { CanvasClip, CanvasDrawContext, Clip, ComponentClip, Composition } from "../core/types/index.js";
+import { expandComponentClip } from "../core/define/component-expand.js";
 import { computeClipSpan } from "../core/validation/timeline.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { getActiveProjectRoot, getModuleVersion } from "../loader/ts-hook.js";
@@ -105,6 +106,10 @@ function clipHasInlineCanvasDraw(clip: Clip): boolean {
   }
   if (clip.type === "scene" && clip.timeline) {
     return clip.timeline.tracks.some((tr) => tr.clips.some((c) => clipHasInlineCanvasDraw(c as Clip)));
+  }
+  if (clip.type === "component") {
+    const expanded = expandComponentClip(clip as ComponentClip);
+    return expanded ? expanded.group.children.some((c) => clipHasInlineCanvasDraw(c)) : false;
   }
   return false;
 }

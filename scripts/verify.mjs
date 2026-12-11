@@ -42,6 +42,14 @@ function buildSteps() {
     { name: "create-cinecode:test", args: [path.join(createDir, "scripts", "run-tests.mjs")], cwd: createDir, group: "tests" },
   ];
 
+  const consoleGate = path.join(repoRoot, "scripts", "gate", "console-writes.mjs");
+  if (existsSync(consoleGate)) {
+    steps.push({ name: "gate:console-writes", args: [consoleGate], cwd: repoRoot, group: "gates" });
+  }
+  const catchesGate = path.join(repoRoot, "scripts", "gate", "silent-catches.mjs");
+  if (existsSync(catchesGate)) {
+    steps.push({ name: "gate:silent-catches", args: [catchesGate], cwd: repoRoot, group: "gates" });
+  }
   const checkDocs = path.join(repoRoot, "scripts", "check-docs.mjs");
   if (existsSync(checkDocs)) {
     steps.push({ name: "check-docs", args: [checkDocs], cwd: repoRoot, group: "docs" });

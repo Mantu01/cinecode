@@ -3,7 +3,7 @@ import type { PbrLight, RgbColor } from "./materials/types.js";
 import type { Scene3dMaterial } from "./scene-builder.js";
 import { createDepthShadowMap, POISSON_DISK_32, type DepthShadowMap } from "./shadows/soft-shadows.js";
 import type { Mat4 } from "./skeleton/types.js";
-import { shadeSurfacePixel } from "./software-lighting.js";
+import { shadeSurfacePixelInto, type ShadingScratch } from "./software-lighting.js";
 
 export interface SoftwareVertex {
   readonly worldPos: readonly [number, number, number];
@@ -32,6 +32,7 @@ export interface RasterPassContext {
   readonly environment?: CubeTexture;
   readonly shadowMap?: DepthShadowMap | null;
   readonly lightViewProj?: Mat4 | null;
+  readonly shadingScratch?: ShadingScratch;
 }
 
 function edgeFn(ax: number, ay: number, bx: number, by: number, cx: number, cy: number): number {
@@ -57,36 +58,47 @@ export function renderShadowDepthPass(
   worldTris: ReadonlyArray<{ readonly positions: readonly [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]] }>,
   shadowResolution: number,
   lightViewProj: Mat4,
+  targetMap?: DepthShadowMap,
 ): DepthShadowMap {
-  const map = createDepthShadowMap(shadowResolution);
+  const map = targetMap && targetMap.resolution === shadowResolution
+    ? targetMap
+    : createDepthShadowMap(shadowResolution);
   const res = map.resolution;
   for (const tri of worldTris) {
-    const pts = tri.positions.map(([x, y, z]) => {
-      const cx = lightViewProj[0]! * x + lightViewProj[4]! * y + lightViewProj[8]! * z + lightViewProj[12]!;
-      const cy = lightViewProj[1]! * x + lightViewProj[5]! * y + lightViewProj[9]! * z + lightViewProj[13]!;
-      const cz = lightViewProj[2]! * x + lightViewProj[6]! * y + lightViewProj[10]! * z + lightViewProj[14]!;
-      const cw = lightViewProj[3]! * x + lightViewProj[7]! * y + lightViewProj[11]! * z + lightViewProj[15]!;
-      const invW = Math.abs(cw) > 1e-6 ? 1 / cw : 1;
-      const nx = cx * invW, ny = cy * invW, nz = cz * invW;
-      return { sx: (nx * 0.5 + 0.5) * res, sy: (0.5 - ny * 0.5) * res, depth: nz * 0.5 + 0.5 };
-    });
-    const p0 = pts[0]!, p1 = pts[1]!, p2 = pts[2]!;
-    const area = edgeFn(p0.sx, p0.sy, p1.sx, p1.sy, p2.sx, p2.sy);
+    const p0x = tri.positions[0]![0], p0y = tri.positions[0]![1], p0z = tri.positions[0]![2];
+    const p1x = tri.positions[1]![0], p1y = tri.positions[1]![1], p1z = tri.positions[1]![2];
+    const p2x = tri.positions[2]![0], p2y = tri.positions[2]![1], p2z = tri.positions[2]![2];
+    const cw0 = Math.abs(lightViewProj[3]! * p0x + lightViewProj[7]! * p0y + lightViewProj[11]! * p0z + lightViewProj[15]!) > 1e-6
+      ? 1 / (lightViewProj[3]! * p0x + lightViewProj[7]! * p0y + lightViewProj[11]! * p0z + lightViewProj[15]!) : 1;
+    const sx0 = ((lightViewProj[0]! * p0x + lightViewProj[4]! * p0y + lightViewProj[8]! * p0z + lightViewProj[12]!) * cw0 * 0.5 + 0.5) * res;
+    const sy0 = (0.5 - (lightViewProj[1]! * p0x + lightViewProj[5]! * p0y + lightViewProj[9]! * p0z + lightViewProj[13]!) * cw0 * 0.5) * res;
+    const dz0 = (lightViewProj[2]! * p0x + lightViewProj[6]! * p0y + lightViewProj[10]! * p0z + lightViewProj[14]!) * cw0 * 0.5 + 0.5;
+    const cw1 = Math.abs(lightViewProj[3]! * p1x + lightViewProj[7]! * p1y + lightViewProj[11]! * p1z + lightViewProj[15]!) > 1e-6
+      ? 1 / (lightViewProj[3]! * p1x + lightViewProj[7]! * p1y + lightViewProj[11]! * p1z + lightViewProj[15]!) : 1;
+    const sx1 = ((lightViewProj[0]! * p1x + lightViewProj[4]! * p1y + lightViewProj[8]! * p1z + lightViewProj[12]!) * cw1 * 0.5 + 0.5) * res;
+    const sy1 = (0.5 - (lightViewProj[1]! * p1x + lightViewProj[5]! * p1y + lightViewProj[9]! * p1z + lightViewProj[13]!) * cw1 * 0.5) * res;
+    const dz1 = (lightViewProj[2]! * p1x + lightViewProj[6]! * p1y + lightViewProj[10]! * p1z + lightViewProj[14]!) * cw1 * 0.5 + 0.5;
+    const cw2 = Math.abs(lightViewProj[3]! * p2x + lightViewProj[7]! * p2y + lightViewProj[11]! * p2z + lightViewProj[15]!) > 1e-6
+      ? 1 / (lightViewProj[3]! * p2x + lightViewProj[7]! * p2y + lightViewProj[11]! * p2z + lightViewProj[15]!) : 1;
+    const sx2 = ((lightViewProj[0]! * p2x + lightViewProj[4]! * p2y + lightViewProj[8]! * p2z + lightViewProj[12]!) * cw2 * 0.5 + 0.5) * res;
+    const sy2 = (0.5 - (lightViewProj[1]! * p2x + lightViewProj[5]! * p2y + lightViewProj[9]! * p2z + lightViewProj[13]!) * cw2 * 0.5) * res;
+    const dz2 = (lightViewProj[2]! * p2x + lightViewProj[6]! * p2y + lightViewProj[10]! * p2z + lightViewProj[14]!) * cw2 * 0.5 + 0.5;
+    const area = edgeFn(sx0, sy0, sx1, sy1, sx2, sy2);
     if (Math.abs(area) < 1e-4) continue;
-    const minX = Math.max(0, Math.floor(Math.min(p0.sx, p1.sx, p2.sx)));
-    const maxX = Math.min(res - 1, Math.ceil(Math.max(p0.sx, p1.sx, p2.sx)));
-    const minY = Math.max(0, Math.floor(Math.min(p0.sy, p1.sy, p2.sy)));
-    const maxY = Math.min(res - 1, Math.ceil(Math.max(p0.sy, p1.sy, p2.sy)));
+    const minX = Math.max(0, Math.floor(Math.min(sx0, sx1, sx2)));
+    const maxX = Math.min(res - 1, Math.ceil(Math.max(sx0, sx1, sx2)));
+    const minY = Math.max(0, Math.floor(Math.min(sy0, sy1, sy2)));
+    const maxY = Math.min(res - 1, Math.ceil(Math.max(sy0, sy1, sy2)));
     for (let y = minY; y <= maxY; y += 1) {
       for (let x = minX; x <= maxX; x += 1) {
         const px = x + 0.5, py = y + 0.5;
-        let w0 = edgeFn(p1.sx, p1.sy, p2.sx, p2.sy, px, py);
-        let w1 = edgeFn(p2.sx, p2.sy, p0.sx, p0.sy, px, py);
-        let w2 = edgeFn(p0.sx, p0.sy, p1.sx, p1.sy, px, py);
+        let w0 = edgeFn(sx1, sy1, sx2, sy2, px, py);
+        let w1 = edgeFn(sx2, sy2, sx0, sy0, px, py);
+        let w2 = edgeFn(sx0, sy0, sx1, sy1, px, py);
         if (area < 0) { w0 = -w0; w1 = -w1; w2 = -w2; }
         if (w0 < 0 || w1 < 0 || w2 < 0) continue;
         const absArea = Math.abs(area);
-        const depth = (w0 * p0.depth + w1 * p1.depth + w2 * p2.depth) / absArea;
+        const depth = (w0 * dz0 + w1 * dz1 + w2 * dz2) / absArea;
         if (depth >= 0 && depth <= 1 && depth < map.depths[y * res + x]!) {
           map.depths[y * res + x] = depth;
         }
@@ -158,18 +170,27 @@ export function rasterizeTriangles(
         const uu = c0 * v0.uv[0] + c1 * v1.uv[0] + c2 * v2.uv[0];
         const vv = c0 * v0.uv[1] + c1 * v1.uv[1] + c2 * v2.uv[1];
 
-        const [r, g, b, aByte] = shadeSurfacePixel({
-          worldPos: [wx, wy, wz],
-          normal: [nx, ny, nz],
-          uv: [uu, vv],
-          eyePos: context.eyePos,
-          light: context.light,
-          material,
-          ambient: context.ambient,
-          environment: context.environment,
-          shadowMap: context.shadowMap,
-          lightViewProj: context.lightViewProj,
-        });
+        const rgba = shadeSurfacePixelInto(
+          {
+            wx,
+            wy,
+            wz,
+            nx,
+            ny,
+            nz,
+            u: uu,
+            v: vv,
+            eyePos: context.eyePos,
+            light: context.light,
+            material,
+            ambient: context.ambient,
+            environment: context.environment,
+            shadowMap: context.shadowMap,
+            lightViewProj: context.lightViewProj,
+          },
+          context.shadingScratch,
+        );
+        const r = rgba[0]!, g = rgba[1]!, b = rgba[2]!, aByte = rgba[3]!;
 
         const outIdx = pIdx * 4;
         if (depthWrite && aByte >= 250) {

@@ -32,10 +32,13 @@ export function createDefaultSession(
     currentFrame: 0,
     generation: 0,
     requestSeq: 0,
+    serverSeq: 0,
     idleRefineTimer: null,
     effectsMode,
     layerState: createDefaultLayerState(),
     transport: { playing: false, fps, loop: true },
+    ephemeralOverrides: {},
+    activeRenderAbort: null,
     frameCache: new Map(),
     cacheBytes: 0,
   };
@@ -50,6 +53,12 @@ function serializeLayerState(layerState?: MutableLayerState): string {
   return !h && !s && !m && !c ? "none" : `${h}|${s}|${m}|${c}`;
 }
 
+export interface FrameCacheKeyExtra {
+  readonly format?: string;
+  readonly revision?: number | string;
+  readonly seed?: number;
+}
+
 export function formatFrameCacheKey(
   nodeId: string,
   frame: number,
@@ -58,15 +67,19 @@ export function formatFrameCacheKey(
   effectsMode: EffectsPreviewMode = "full",
   pass: FramePass = "final",
   layerState?: MutableLayerState,
+  extra?: FrameCacheKeyExtra,
 ): string {
   const camKey = camera
     ? `${camera.orbit ? `${camera.orbit.theta},${camera.orbit.phi}` : "0,0"}:${camera.pan ? `${camera.pan.x},${camera.pan.y}` : "0,0"}:${camera.zoom ?? 1}:${camera.presetId ?? ""}`
     : "default";
   const lsKey = serializeLayerState(layerState);
-  if (effectsMode === "full" && pass === "final" && lsKey === "none") {
+  const fmt = extra?.format ?? "png";
+  const rev = extra?.revision ?? 0;
+  const seed = extra?.seed ?? 0;
+  if (effectsMode === "full" && pass === "final" && lsKey === "none" && fmt === "png" && rev === 0 && seed === 0) {
     return `${nodeId}:${frame}:${scale}:${camKey}`;
   }
-  return `${nodeId}:${frame}:${scale}:${camKey}:${effectsMode}:${pass}:${lsKey}`;
+  return `${nodeId}:${frame}:${scale}:${fmt}:${effectsMode}:${pass}:${rev}:${lsKey}:${camKey}:${seed}`;
 }
 
 export function putSessionFrameCache(

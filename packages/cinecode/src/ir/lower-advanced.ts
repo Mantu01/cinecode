@@ -16,7 +16,9 @@ import {
   text3dClip,
   ttsClip,
 } from "../core/index.js";
-import type { CanvasDrawContext, Clip, EffectRef, TransitionRef, VisualProps } from "../core/types/index.js";
+import type { CanvasDrawContext, Clip, ComponentClip, EffectRef, Timeline, TransitionRef, VisualProps } from "../core/types/index.js";
+import { expandComponentClip, listComponentDefs } from "../core/define/component-expand.js";
+import { createError, ErrorCode } from "../errors/index.js";
 import type { AirLeafNode } from "./schema.js";
 
 export type LeafCommon = VisualProps & {
@@ -209,12 +211,31 @@ export function lowerAdvancedLeaf(
         ...(node.muted !== undefined ? { muted: node.muted } : {}),
       });
     case "subtitle":
-      return subtitleClip(node.src ?? node.text ?? "", {
+      return subtitleClip(node.src ?? "", {
         ...common,
+        ...(node.text !== undefined ? { text: node.text } : {}),
         ...(node.placement ? { position: node.placement } : {}),
         ...(node.customY !== undefined ? { customY: node.customY } : {}),
         ...(node.charReveal !== undefined ? { charReveal: node.charReveal } : {}),
       });
+    case "component": {
+      const compClip: ComponentClip = {
+        ...common,
+        type: "component",
+        ref: node.ref,
+        ...(node.props ? { props: node.props } : {}),
+        ...(node.timeline ? { timeline: node.timeline as Timeline } : {}),
+      };
+      const expanded = expandComponentClip(compClip);
+      if (!expanded) {
+        throw createError(ErrorCode.CC3007, {
+          kind: "component",
+          id: node.ref,
+          available: listComponentDefs().join(", ") || "none",
+        });
+      }
+      return expanded.group;
+    }
     default:
       return null;
   }

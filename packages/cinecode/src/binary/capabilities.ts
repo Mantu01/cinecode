@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { recordProcessSpawn } from "../media/instrumentation.js";
+import { writeFileAtomicSync } from "../pipeline/atomic-write.js";
 
 export interface FfmpegBuildInfo {
   readonly version: string;
@@ -41,7 +42,7 @@ export interface FfmpegCapabilities {
   readonly buildInfo?: FfmpegBuildInfo;
 }
 
-export const MINIMUM_FFMPEG_MAJOR_VERSION = 7;
+export const MINIMUM_FFMPEG_MAJOR_VERSION = 6;
 export const REQUIRED_SYSTEM_ENCODERS: readonly string[] = ["libx264"];
 
 const HARDWARE_ENCODER_SUFFIXES = ["_nvenc", "_amf", "_qsv", "_videotoolbox", "_vaapi"];
@@ -97,10 +98,22 @@ export function summarizeKeyEncoders(encoders: readonly string[]): KeyEncodersSu
   };
 }
 
+const SHA_CHUNK_BYTES = 65536;
+
 export function computeFileSha256(filePath: string): string {
   const resolved = resolve(filePath);
-  const data = readFileSync(resolved);
-  return createHash("sha256").update(data).digest("hex");
+  const hash = createHash("sha256");
+  const buffer = Buffer.allocUnsafe(SHA_CHUNK_BYTES);
+  const fd = openSync(resolved, "r");
+  try {
+    let bytesRead = 0;
+    while ((bytesRead = readSync(fd, buffer, 0, SHA_CHUNK_BYTES, null)) > 0) {
+      hash.update(buffer.subarray(0, bytesRead));
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest("hex");
 }
 
 function isHexSha256(value: string | undefined): value is string {
@@ -140,12 +153,11 @@ export function verifyBinaryIntegrity(
 
   if (diskCachePath) {
     try {
-      mkdirSync(cacheDir!, { recursive: true });
       const existing = existsSync(diskCachePath)
         ? (JSON.parse(readFileSync(diskCachePath, "utf8")) as Record<string, unknown>)
         : {};
       existing[resolved] = record;
-      writeFileSync(diskCachePath, JSON.stringify(existing, null, 2), "utf8");
+      writeFileAtomicSync(diskCachePath, JSON.stringify(existing, null, 2));
     } catch { // Note: handled: cache write failure does not block execution
     }
   }
@@ -222,8 +234,7 @@ export function probeFfmpegCapabilities(
   capabilityCache.set(sha256, caps);
   if (diskCachePath) {
     try {
-      mkdirSync(options.cacheDir!, { recursive: true });
-      writeFileSync(diskCachePath, JSON.stringify(caps, null, 2), "utf8");
+      writeFileAtomicSync(diskCachePath, JSON.stringify(caps, null, 2));
     } catch { // Note: handled: cache write failure does not block execution
     }
   }

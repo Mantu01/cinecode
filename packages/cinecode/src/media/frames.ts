@@ -227,7 +227,11 @@ export async function extractFramesByIndex(
       } catch (frameError) {
         throw createError(
           ErrorCode.CC4001,
-          { frame: startFrame + i, source: filePath },
+          {
+            frame: startFrame + i,
+            source: filePath,
+            reason: frameError instanceof Error ? frameError.message : String(frameError),
+          },
           { location: { file: filePath }, cause: frameError },
         );
       }

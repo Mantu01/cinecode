@@ -27,9 +27,10 @@ Verified runtime platforms, encoder backends, pixel layouts, and resource safety
 | --- | --- | --- |
 | **Node.js** | `>=22.18.0` (Node 22 LTS, Node 24) | Older runtimes exit `78` (`CC7001`) |
 | **Operating Systems** | Windows x64/arm64, macOS arm64/x64, Linux x64/arm64 | Native `@napi-rs/canvas` prebuilds |
+| **FFmpeg / FFprobe** | `>= 6.0` (`ffmpeg`, `ffprobe`) | Capability-probed and SHA-256 verified |
 | **Module System** | Native ESM (`"type": "module"`) | Zero-build TypeScript type stripping |
-| **Hardware Acceleration** | `nvenc`, `amf`, `qsv`, `videotoolbox`, `vaapi`, `off` | Probe live host via `cinecode doctor --hardware` |
-| **GPU / 3D Backends** | CPU Software PBR + Studio WebGL2 | Probe adapters via `cinecode doctor --gpu` |
+| **Hardware Acceleration** | `nvenc`, `amf`, `qsv`, `videotoolbox`, `vaapi`, `off` | Probe via `cinecode doctor --hardware`; `--strict` rejects software fallback |
+| **GPU / 3D Backends** | CPU Software PBR + Studio WebGL2 | Probe via `cinecode doctor --gpu`; deterministic CPU PBR fallback |
 
 ## Colour Spaces & Alpha Channels
 

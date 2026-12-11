@@ -19,7 +19,7 @@ export async function stageAndMuxOutput(params: {
   readonly muxPlan: import("../audio/muxer.js").MuxAudioPlan | null;
   readonly silentMix: boolean;
   readonly reporter: ProgressReporter;
-}): Promise<void> {
+}): Promise<{ readonly probe: Awaited<ReturnType<typeof verifyMuxedOutput>> }> {
   const {
     outputPath,
     tempVideoPath,
@@ -33,10 +33,19 @@ export async function stageAndMuxOutput(params: {
   } = params;
 
   if (muxAudio) reporter.reportMuxing();
+  let probe!: Awaited<ReturnType<typeof verifyMuxedOutput>>;
   await withAtomicOutput(outputPath, async (stagedOutput) => {
     if (!muxAudio || !muxOptions) {
-      await copyFile(tempVideoPath, stagedOutput);
-      await verifyMuxedOutput(stagedOutput, {
+      try {
+        await rename(tempVideoPath, stagedOutput);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "EXDEV") {
+          await copyFile(tempVideoPath, stagedOutput);
+        } else {
+          throw err;
+        }
+      }
+      probe = await verifyMuxedOutput(stagedOutput, {
         audio: false,
         nonSilent: false,
         duration,
@@ -59,7 +68,7 @@ export async function stageAndMuxOutput(params: {
         input: outputPath,
       });
     }
-    await verifyMuxedOutput(stagedOutput, {
+    probe = await verifyMuxedOutput(stagedOutput, {
       audio: true,
       nonSilent: !silentMix,
       codec: muxPlan?.ffmpegCodec,
@@ -69,6 +78,7 @@ export async function stageAndMuxOutput(params: {
       height: composition.height,
     });
   });
+  return { probe };
 }
 
 export async function processChaptersAndThumbnail(params: {
@@ -81,7 +91,7 @@ export async function processChaptersAndThumbnail(params: {
   readonly format: string;
   readonly generateThumbnailOption?: boolean | { readonly outputPath?: string; readonly formats?: readonly ("png" | "jpg" | "webp")[] };
   readonly reporter: ProgressReporter;
-}): Promise<void> {
+}): Promise<{ readonly chaptersEmbedded: boolean }> {
   const {
     composition,
     processedComposition,
@@ -94,6 +104,7 @@ export async function processChaptersAndThumbnail(params: {
     reporter,
   } = params;
 
+  let chaptersEmbedded = false;
   if (composition.chapters && composition.chapters.length > 0) {
     const chapterPath = `${outputPath}.with-chapters${extname(outputPath)}`;
     const embedded = await embedChaptersIntoVideo({
@@ -108,6 +119,7 @@ export async function processChaptersAndThumbnail(params: {
         await rm(outputPath, { force: true });
         await rename(chapterPath, outputPath);
       });
+      chaptersEmbedded = true;
     } else {
       await rm(chapterPath, { force: true });
       reporter.reportDegradation(
@@ -131,4 +143,5 @@ export async function processChaptersAndThumbnail(params: {
       );
     });
   }
+  return { chaptersEmbedded };
 }

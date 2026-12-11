@@ -11,6 +11,8 @@ import {
 import { MACHINE_SCHEMA_VERSION } from "../../contracts.js";
 import { getInstrumentationCounters } from "../../media/instrumentation.js";
 import { processStderr, processStdout, stderrIsTTY } from "./streams.js";
+import { TerminalRenderer, type TerminalLogLevel } from "./terminal-ui.js";
+import { EventStreamWriter } from "./events.js";
 import { verifyArtifact } from "./reporter-artifact.js";
 import {
   formatHumanSummary,
@@ -59,7 +61,9 @@ export class Reporter {
   private informationalNote?: string;
   private cacheDirRecord?: string;
   private progressEvents: ProgressEvent[] = [];
-  private lastReportedDecade = -1;
+  private logLevel: TerminalLogLevel = "info";
+  private readonly terminal: TerminalRenderer;
+  private readonly events = new EventStreamWriter();
 
   constructor(options: ReporterOptions = {}) {
     this.machine = options.machine ?? false;
@@ -69,6 +73,25 @@ export class Reporter {
     this.stdoutWrite = options.stdoutWrite ?? processStdout;
     this.stderrWrite = options.stderrWrite ?? processStderr;
     this.stderrTTY = options.stderrIsTTY ?? stderrIsTTY();
+    this.terminal = new TerminalRenderer({
+      stderrWrite: this.stderrWrite,
+      stderrIsTTY: this.stderrTTY,
+      quiet: this.quiet,
+      machine: this.machine,
+      noColor: this.noColor,
+      logLevel: this.logLevel,
+    });
+  }
+
+  private syncTerminal(): void {
+    this.terminal.configure({
+      stderrWrite: this.stderrWrite,
+      stderrIsTTY: this.stderrTTY,
+      quiet: this.quiet,
+      machine: this.machine,
+      noColor: this.noColor,
+      logLevel: this.logLevel,
+    });
   }
 
   reset(): void {
@@ -88,10 +111,12 @@ export class Reporter {
     this.descriptorRecord = null;
     this.informationalNote = undefined;
     this.progressEvents = [];
-    this.lastReportedDecade = -1;
     this.documentsWritten = 0;
     this.warned.clear();
     this.degraded.clear();
+    this.events.reset();
+    this.syncTerminal();
+    this.terminal.reset();
   }
 
   start(command: string, machine = false): void {
@@ -99,17 +124,26 @@ export class Reporter {
     this.command = command;
     this.machine = machine;
     this.startedAt = new Date();
+    this.syncTerminal();
+    this.terminal.reset();
+    this.events.emitStart(this.command);
   }
 
   relabel(command: string): void {
     this.command = command;
   }
 
-  setMachine(machine: boolean): void { this.machine = machine; }
+  setMachine(machine: boolean): void { this.machine = machine; this.syncTerminal(); }
   isMachine(): boolean { return this.machine; }
   setResourceUsage(usage: Partial<ResourceUsageRecord>): void { this.resourceUsage = { ...this.resourceUsage, ...usage }; }
-  setQuiet(quiet: boolean): void { this.quiet = quiet; }
+  setQuiet(quiet: boolean): void { this.quiet = quiet; this.syncTerminal(); }
   isQuiet(): boolean { return this.quiet; }
+  setNoColor(noColor: boolean): void { this.noColor = noColor; this.syncTerminal(); }
+  setLogLevel(level: TerminalLogLevel): void { this.logLevel = level; this.syncTerminal(); }
+  setEvents(target: string | boolean | undefined, cwd?: string): void {
+    this.events.configure({ target, cwd, stderrWrite: this.stderrWrite });
+    if (this.events.isEnabled()) this.events.emitStart(this.command);
+  }
   describe(spec: CommandDescriptor): void { this.descriptorRecord = { ...spec }; }
   descriptor(): CommandDescriptor | null { return this.descriptorRecord; }
   setExplain(explain: unknown): void { this.explainTree = explain; }
@@ -145,39 +179,29 @@ export class Reporter {
   // --- Channel 2: Progress (stderr only) ---
   progress(event: ProgressEvent): void {
     this.progressEvents.push(event);
-    if (this.quiet) return;
+    this.terminal.updateProgress(event);
+    this.events.emitProgress(this.command, event);
+  }
 
-    const pct =
-      event.percent !== undefined
-        ? event.percent
-        : Math.min(100, Math.max(0, Math.round((event.current / (event.total || 1)) * 100)));
-    const phase = event.phase ? `[${event.phase}] ` : "";
-    const unit = event.unit ? ` ${event.unit}` : "";
-    const msg = event.message ? ` - ${event.message}` : "";
-    const line = `${phase}${event.current}/${event.total}${unit} (${pct}%)${msg}`;
+  startSpinner(label: string): void {
+    this.terminal.startSpinner(label);
+  }
 
-    if (this.stderrTTY) {
-      this.stderrWrite(`\r${line}`);
-    } else {
-      const decade = Math.floor(pct / 10);
-      if (decade !== this.lastReportedDecade) {
-        this.lastReportedDecade = decade;
-        this.stderrWrite(`${line}\n`);
-      }
-    }
+  stopSpinner(finalLine?: string): void {
+    this.terminal.stopSpinner(finalLine);
   }
 
   // --- Channel 3: Diagnostics (stderr only) ---
   diagnostic(message: string): void {
-    this.stderrWrite(`${message}\n`);
+    this.terminal.printLine(message);
   }
 
   debug(message: string): void {
-    if (this.verbose) this.stderrWrite(`${message}\n`);
+    if (this.verbose || this.logLevel === "debug") this.terminal.printLine(message);
   }
 
   error(message: string): void {
-    this.diagnostic(message);
+    if (this.logLevel !== "silent") this.terminal.printLine(message, { force: true });
   }
 
   warn(code: string, message: string, input?: string): void {
@@ -188,6 +212,7 @@ export class Reporter {
     this.warned.add(key);
     this.warnings.push(record);
     recordWarning(record);
+    this.events.emitWarning(this.command, code, cleanMessage, input);
   }
 
   degrade(degradation: Partial<Degradation> & { code: string; reason: string }): void {
@@ -239,6 +264,19 @@ export class Reporter {
     ].join("\n");
   }
 
+  private buildResourceUsage(): ResourceUsageRecord {
+    const counters = getInstrumentationCounters();
+    return {
+      memoryRssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+      wallClockMs: Date.now() - this.startedAt.getTime(),
+      processSpawns: (this.resourceUsage?.processSpawns ?? 0) + counters.processSpawns,
+      framesDecoded: (this.resourceUsage?.framesDecoded ?? 0) + counters.framesDecoded,
+      framesFromCache: (this.resourceUsage?.framesFromCache ?? 0) + counters.framesFromCache,
+      bytesTransferred: (this.resourceUsage?.bytesTransferred ?? 0) + counters.bytesTransferred,
+      ...this.resourceUsage,
+    };
+  }
+
   finish(exitCode = 0): MachineEnvelope {
     if (this.expectedArtifacts > this.artifacts.length) {
       throw createError(
@@ -260,17 +298,7 @@ export class Reporter {
       (warning, idx, arr) => arr.findIndex((item) => warningKey(item) === warningKey(warning)) === idx,
     );
 
-    const counters = getInstrumentationCounters();
-    const effectiveResourceUsage: ResourceUsageRecord = {
-      memoryRssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
-      wallClockMs: Date.now() - this.startedAt.getTime(),
-      processSpawns: (this.resourceUsage?.processSpawns ?? 0) + counters.processSpawns,
-      framesDecoded: (this.resourceUsage?.framesDecoded ?? 0) + counters.framesDecoded,
-      framesFromCache: (this.resourceUsage?.framesFromCache ?? 0) + counters.framesFromCache,
-      bytesTransferred: (this.resourceUsage?.bytesTransferred ?? 0) + counters.bytesTransferred,
-      ...this.resourceUsage,
-    };
-
+    this.events.emitDone(this.command, { ok: true, exitCode, artifacts: this.artifacts.length });
     return {
       schemaVersion: MACHINE_SCHEMA_VERSION,
       command: this.command,
@@ -288,7 +316,7 @@ export class Reporter {
       warnings: uniqueWarnings,
       degradations: uniqueDegradations,
       issues: this.issues,
-      resourceUsage: effectiveResourceUsage,
+      resourceUsage: this.buildResourceUsage(),
       explain: this.explainTree,
       descriptor: this.descriptorRecord,
     };
@@ -303,17 +331,8 @@ export class Reporter {
     );
     const issues = error.issues && error.issues.length > 0 ? error.issues : [error];
 
-    const counters = getInstrumentationCounters();
-    const effectiveResourceUsage: ResourceUsageRecord = {
-      memoryRssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
-      wallClockMs: Date.now() - this.startedAt.getTime(),
-      processSpawns: (this.resourceUsage?.processSpawns ?? 0) + counters.processSpawns,
-      framesDecoded: (this.resourceUsage?.framesDecoded ?? 0) + counters.framesDecoded,
-      framesFromCache: (this.resourceUsage?.framesFromCache ?? 0) + counters.framesFromCache,
-      bytesTransferred: (this.resourceUsage?.bytesTransferred ?? 0) + counters.bytesTransferred,
-      ...this.resourceUsage,
-    };
-
+    this.events.emitError(this.command, { code: error.code, message: error.message });
+    this.events.emitDone(this.command, { ok: false, exitCode, artifacts: this.artifacts.length });
     return {
       schemaVersion: MACHINE_SCHEMA_VERSION,
       command: this.command,
@@ -331,7 +350,7 @@ export class Reporter {
       warnings: uniqueWarnings,
       degradations: uniqueDegradations,
       issues,
-      resourceUsage: effectiveResourceUsage,
+      resourceUsage: this.buildResourceUsage(),
       explain: this.explainTree,
       descriptor: this.descriptorRecord,
       error,
@@ -344,8 +363,9 @@ export class Reporter {
   }
 
   writeDocument(report: MachineEnvelope): void {
+    this.terminal.finishProgress();
     if (this.documentsWritten > 0) {
-      this.stderrWrite("cinecode: document already emitted; refusing second write\n");
+      this.terminal.printLine("cinecode: document already emitted; refusing second write", { force: true });
       return;
     }
 
@@ -355,15 +375,12 @@ export class Reporter {
       this.stdoutWrite(text);
       if (!this.quiet && report.degraded && report.degradations.length > 0) {
         const degText = this.degradationSummary();
-        if (degText.length > 0) this.stderrWrite(`${degText}\n`);
+        if (degText.length > 0) this.terminal.printLine(degText, { force: true });
       }
     } else if (!this.quiet) {
       this.documentsWritten += 1;
       const summaryText = this.summary(report);
-      if (summaryText.length > 0) {
-        const prefix = this.progressEvents.length > 0 && this.stderrTTY ? "\n" : "";
-        this.stderrWrite(`${prefix}${summaryText}\n`);
-      }
+      if (summaryText.length > 0) this.terminal.printLine(summaryText);
     }
   }
 }

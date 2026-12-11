@@ -17,6 +17,41 @@ export interface CubeFacePaths {
 }
 
 const FACE_ORDER: readonly CubeFace[] = ["posX", "negX", "posY", "negY", "posZ", "negZ"];
+const MAX_EQUIRECT_LUT_CACHE = 8;
+const equirectLutCache = new Map<number, ReadonlyMap<CubeFace, Float32Array>>();
+
+function getEquirectangularLut(faceSize: number): ReadonlyMap<CubeFace, Float32Array> {
+  const cached = equirectLutCache.get(faceSize);
+  if (cached) {
+    equirectLutCache.delete(faceSize);
+    equirectLutCache.set(faceSize, cached);
+    return cached;
+  }
+  const perFace = new Map<CubeFace, Float32Array>();
+  for (const face of FACE_ORDER) {
+    const coords = new Float32Array(faceSize * faceSize * 2);
+    let idx = 0;
+    for (let y = 0; y < faceSize; y += 1) {
+      const v = (y + 0.5) / faceSize;
+      for (let x = 0; x < faceSize; x += 1) {
+        const u = (x + 0.5) / faceSize;
+        const direction = faceDirection(face, u, v);
+        const longitude = Math.atan2(direction[0], direction[2]);
+        const latitude = Math.asin(Math.max(-1, Math.min(1, direction[1])));
+        coords[idx++] = longitude / (Math.PI * 2) + 0.5;
+        coords[idx++] = 1 - (latitude / Math.PI + 0.5);
+      }
+    }
+    perFace.set(face, coords);
+  }
+  equirectLutCache.set(faceSize, perFace);
+  while (equirectLutCache.size > MAX_EQUIRECT_LUT_CACHE) {
+    const oldest = equirectLutCache.keys().next().value;
+    if (oldest === undefined) break;
+    equirectLutCache.delete(oldest);
+  }
+  return perFace;
+}
 
 export async function loadCubeMap(faces: CubeFacePaths): Promise<CubeTexture> {
   const loaded = new Map<CubeFace, Canvas>();
@@ -40,28 +75,28 @@ export async function loadEquirectangular(src: string, faceSize = 512): Promise<
   const sourceData = sourceCtx.getImageData(0, 0, source.width, source.height);
   const faces = new Map<CubeFace, Canvas>();
 
+  const lut = getEquirectangularLut(faceSize);
   for (const face of FACE_ORDER) {
+    const coords = lut.get(face)!;
     const canvas = new Canvas(faceSize, faceSize);
     const ctx = canvas.getContext("2d");
     const imageData = ctx.createImageData(faceSize, faceSize);
-    for (let y = 0; y < faceSize; y += 1) {
-      for (let x = 0; x < faceSize; x += 1) {
-        const u = (x + 0.5) / faceSize;
-        const v = (y + 0.5) / faceSize;
-        const direction = faceDirection(face, u, v);
-        const longitude = Math.atan2(direction[0], direction[2]);
-        const latitude = Math.asin(Math.max(-1, Math.min(1, direction[1])));
-        const sampleU = longitude / (Math.PI * 2) + 0.5;
-        const sampleV = latitude / Math.PI + 0.5;
-        const sx = Math.min(source.width - 1, Math.max(0, Math.floor(sampleU * source.width)));
-        const sy = Math.min(source.height - 1, Math.max(0, Math.floor((1 - sampleV) * source.height)));
-        const sourceIndex = (sy * source.width + sx) * 4;
-        const targetIndex = (y * faceSize + x) * 4;
-        imageData.data[targetIndex] = sourceData.data[sourceIndex]!;
-        imageData.data[targetIndex + 1] = sourceData.data[sourceIndex + 1]!;
-        imageData.data[targetIndex + 2] = sourceData.data[sourceIndex + 2]!;
-        imageData.data[targetIndex + 3] = 255;
-      }
+    const srcData = sourceData.data;
+    const dstData = imageData.data;
+    const srcW = source.width;
+    const srcH = source.height;
+    const maxSrcX = srcW - 1;
+    const maxSrcY = srcH - 1;
+    let lutIdx = 0;
+    for (let p = 0; p < faceSize * faceSize; p += 1) {
+      const sx = Math.min(maxSrcX, Math.max(0, Math.floor(coords[lutIdx++]! * srcW)));
+      const sy = Math.min(maxSrcY, Math.max(0, Math.floor(coords[lutIdx++]! * srcH)));
+      const sourceIndex = (sy * srcW + sx) * 4;
+      const targetIndex = p * 4;
+      dstData[targetIndex] = srcData[sourceIndex]!;
+      dstData[targetIndex + 1] = srcData[sourceIndex + 1]!;
+      dstData[targetIndex + 2] = srcData[sourceIndex + 2]!;
+      dstData[targetIndex + 3] = 255;
     }
     ctx.putImageData(imageData, 0, 0);
     faces.set(face, canvas);

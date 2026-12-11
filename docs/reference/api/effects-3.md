@@ -39,6 +39,7 @@ Shard 3 of 5 for `cinecode/effects`.
 | `kernelColorGrade` | function | `(data: Uint8ClampedArray, p: ColorGradeKernelParams): void` |
 | `kernelContrast` | function | `(data: Uint8ClampedArray, amount: number): void` |
 | `kernelDitherToRgba64Le` | function | `(src: Float32Array, width: number, height: number, option...` |
+| `kernelDitherToRgba64LeInto` | function | `(src: Float32Array, width: number, height: number, dest: ...` |
 | `kernelDitherToUint8` | function | `(src: Float32Array, width: number, height: number, option...` |
 | `kernelHueRotate` | function | `(data: Uint8ClampedArray, degrees: number): void` |
 | `kernelMedianDenoise` | function | `(data: Uint8ClampedArray, width: number, height: number, ...` |
@@ -84,6 +85,4 @@ Shard 3 of 5 for `cinecode/effects`.
 | `NeonGlowMode` | type | `NeonGlowMode` |
 | `NeonGlowParams` | interface | `NeonGlowParams` |
 | `noise` | function | `(input: EffectInput, amount: number): void` |
-| `OverlayBlendMode` | type | `OverlayBlendMode` |
-| `OverlayContent` | interface | `OverlayContent` |
 <!-- GENERATED:END -->

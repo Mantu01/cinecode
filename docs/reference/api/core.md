@@ -22,9 +22,9 @@ related:
 <!-- GENERATED:START id="shards" -->
 - [Part 1](./core-1.md) (66 symbols)
 - [Part 2](./core-2.md) (55 symbols)
-- [Part 3](./core-3.md) (69 symbols)
+- [Part 3](./core-3.md) (68 symbols)
 - [Part 4](./core-4.md) (64 symbols)
-- [Part 5](./core-5.md) (60 symbols)
-- [Part 6](./core-6.md) (67 symbols)
-- [Part 7](./core-7.md) (45 symbols)
+- [Part 5](./core-5.md) (59 symbols)
+- [Part 6](./core-6.md) (68 symbols)
+- [Part 7](./core-7.md) (52 symbols)
 <!-- GENERATED:END -->

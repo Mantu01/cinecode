@@ -20,6 +20,7 @@ import { rgbCurvesEffect } from "../effects/rgb-curves.js";
 import { sharpenEffect } from "../effects/sharpen.js";
 import { vignetteEffect } from "../effects/vignette.js";
 import { bulgeEffect } from "../renderer/postprocess/effects.js";
+import { proceduralTextureEffect, typographyEffect, uiOverlayEffect } from "./builtin-subsystems.js";
 import { curveWipeTransition, diagonalWipeTransition } from "../transitions/wipe-variants.js";
 import { dissolveTransition } from "../transitions/dissolve.js";
 import { fadeToWhiteTransition, fadeTransition } from "../transitions/fade.js";
@@ -56,6 +57,9 @@ export const BUILTIN_EFFECT_PROCESSORS: readonly EffectProcessor[] = [
   sharpenEffect,
   vignetteEffect,
   bulgeEffect,
+  typographyEffect,
+  proceduralTextureEffect,
+  uiOverlayEffect,
 ];
 
 export const BUILTIN_TRANSITION_PROCESSORS: readonly TransitionProcessor[] = [

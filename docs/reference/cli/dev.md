@@ -45,7 +45,8 @@ Start the dev server with HMR and live preview
 | `--allow-network` | Server & Studio | `false` | Allow binding beyond loopback (warns) |
 | `--no-hmr` | Server & Studio | `false` | Disable the HMR socket push |
 | `--preview` | Server & Studio | `false` | Start in read-only preview mode |
-| `--readonly` | Server & Studio | `false` | Start in read-only preview mode (alias of --preview) |
+| `--read-only` | Server & Studio | `false` | Disable all disk writes inside the project tree |
+| `--readonly` | Server & Studio | `false` | Alias for --read-only |
 <!-- GENERATED:END -->
 
 ## Example

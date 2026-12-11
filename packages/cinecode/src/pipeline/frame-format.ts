@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import type { Canvas } from "@napi-rs/canvas";
 import { createError, ErrorCode } from "../errors/index.js";
-import { kernelDitherToRgba64Le, readNormalizedPixels } from "../effects/kernels/dither.js";
+import { kernelDitherToRgba64Le, kernelDitherToRgba64LeInto, readNormalizedPixels } from "../effects/kernels/dither.js";
 
 /**
  * Canonical frame buffer, used by every producer and consumer of rendered
@@ -23,11 +23,27 @@ export function frameBytes(width: number, height: number, bitDepth: 8 | 10 = 8):
   return Math.max(1, width) * Math.max(1, height) * (bitDepth === 10 ? 8 : FRAME_CHANNELS);
 }
 
+export function writeRgba64LeIntoSlot(
+  canvas: Canvas,
+  dest: Uint8Array,
+  options: { readonly dither?: "off" | "tpdf" | "blue-noise"; readonly seed?: number; readonly frame?: number; readonly pixelScratch?: Float32Array } = {},
+): void {
+  const pixels = readNormalizedPixels(canvas, options.pixelScratch);
+  kernelDitherToRgba64LeInto(pixels, canvas.width, canvas.height, dest, {
+    mode: options.dither ?? "tpdf",
+    targetBits: 10,
+    seed: options.seed ?? 0,
+    frame: options.frame,
+  });
+  stats.framesProduced += 1;
+  stats.pixelCopies += 1;
+}
+
 export function frameToRgba64Le(
   canvas: Canvas,
-  options: { readonly dither?: "off" | "tpdf" | "blue-noise"; readonly seed?: number; readonly frame?: number } = {},
+  options: { readonly dither?: "off" | "tpdf" | "blue-noise"; readonly seed?: number; readonly frame?: number; readonly pixelScratch?: Float32Array } = {},
 ): Buffer {
-  const pixels = readNormalizedPixels(canvas);
+  const pixels = readNormalizedPixels(canvas, options.pixelScratch);
   const buf = kernelDitherToRgba64Le(pixels, canvas.width, canvas.height, {
     mode: options.dither ?? "tpdf",
     targetBits: 10,
@@ -85,6 +101,13 @@ export function readCanvasIntoSlot(canvas: Canvas, dest: Uint8Array, alpha = fal
     const imageData = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
     dest.set(imageData.data);
   }
+  stats.framesProduced += 1;
+  stats.pixelCopies += 1;
+}
+
+/** Copies pre-rendered slot bytes into a sibling slot with zero canvas readback or allocation. */
+export function copySlotIntoSlot(src: Uint8Array, dest: Uint8Array): void {
+  dest.set(src);
   stats.framesProduced += 1;
   stats.pixelCopies += 1;
 }

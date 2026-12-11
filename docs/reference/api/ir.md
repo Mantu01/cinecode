@@ -20,6 +20,6 @@ related:
 91 exported symbols sharded across 2 leaf docs (`<=1500` tokens each).
 
 <!-- GENERATED:START id="shards" -->
-- [Part 1](./ir-1.md) (45 symbols)
-- [Part 2](./ir-2.md) (46 symbols)
+- [Part 1](./ir-1.md) (47 symbols)
+- [Part 2](./ir-2.md) (47 symbols)
 <!-- GENERATED:END -->

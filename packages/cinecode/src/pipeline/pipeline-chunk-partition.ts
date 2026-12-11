@@ -34,6 +34,17 @@ export async function partitionChunksForRender(params: {
     const chunk = chunks[chunkIndex]!;
     if (!noCache && !fresh) {
       if (canResume) {
+        if (chunk.frames.every((frameIndex) => resumedFrames.has(frameIndex))) {
+          const cachedChunk = await renderCache.getChunk(compositionHash, chunkIndex);
+          const exactChunk =
+            cachedChunk !== null &&
+            cachedChunk.length === chunk.frames.length &&
+            cachedChunk.every((frame, at) => frame.index === chunk.frames[at]);
+          if (cachedChunk && exactChunk) {
+            reusedByChunk.set(chunkIndex, cachedChunk);
+            continue;
+          }
+        }
         const cachedByIndex = new Map<number, Buffer>();
         for (const frameIndex of chunk.frames) {
           const buffer = await renderCache.getFrame(compositionHash, frameIndex);

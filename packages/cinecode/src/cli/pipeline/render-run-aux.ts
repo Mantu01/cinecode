@@ -1,5 +1,7 @@
+import type { AudioMuxCodec } from "../../audio/muxer.js";
 import type {
   Composition,
+  HardwareAcceleration,
   PostProcessEffectConfig,
   PostProcessingConfig,
   QualitySetting,
@@ -9,10 +11,65 @@ import type {
 import type { ManifestEntryBase } from "../../core/types/manifest.js";
 import { outputPlanFor, OUTPUT_PLANS, STREAM_FORMATS } from "../../core/output-plan.js";
 import { createError, ErrorCode } from "../../errors/index.js";
-import { formatTime, type ProgressEvent } from "../../pipeline/progress.js";
-import type { RenderJob } from "../../pipeline/index.js";
+import { type ProgressEvent } from "../../pipeline/progress.js";
+import type { RenderJob, RenderResult } from "../../pipeline/index.js";
 import { runReport } from "../output/run-report.js";
-import type { RenderCliOptions } from "./render-run.js";
+
+export interface RenderCliOptions {
+  file?: string;
+  composition?: string;
+  timeline?: string;
+  scene?: string;
+  all: boolean;
+  preview: boolean;
+  fps?: number;
+  resolution?: string;
+  width?: number;
+  height?: number;
+  range?: string;
+  out?: string;
+  from?: string;
+  to?: string;
+  config?: string;
+  root?: string;
+  concurrency?: number | "auto";
+  noCache: boolean;
+  cache?: boolean;
+  fresh: boolean;
+  resume: boolean;
+  overwrite: boolean;
+  dryRun: boolean;
+  explain?: boolean;
+  profile?: boolean;
+  seed?: number;
+  quality?: QualitySetting;
+  codec?: VideoCodec;
+  crf?: number;
+  format?: RenderFormat;
+  alpha?: boolean;
+  twoPass?: boolean;
+  bitrate?: string;
+  withAudio?: boolean;
+  audioCodec?: AudioMuxCodec;
+  audioBitrate?: number;
+  colorManagement?: "srgb" | "linear";
+  memoryBudget?: string | number;
+  verbose?: boolean;
+  allowInvalid?: boolean;
+  strict?: boolean;
+  gifQuality?: number;
+  gifDither?: "floyd-steinberg" | "sierra-2" | "atkinson" | "none";
+  gifMaxFrames?: number;
+  lut?: string;
+  noEffects?: boolean;
+  effects?: string;
+  preset?: string;
+  chunkSize?: number;
+  hardwareAcceleration?: HardwareAcceleration;
+  listPresets?: boolean;
+  encoderPreset?: string;
+  maxPages?: number;
+}
 
 export interface RenderTargetItem {
   readonly id: string;
@@ -26,6 +83,7 @@ export interface RenderTargetItem {
   readonly format?: RenderFormat;
   readonly codec?: VideoCodec;
   readonly quality?: QualitySetting;
+  readonly crf?: number;
   readonly duration?: number | string;
 }
 
@@ -87,18 +145,83 @@ export function assertFormatFlags(
 }
 
 export function attachProgress(job: RenderJob): void {
-  const onProgress = (event: ProgressEvent) => {
-    const elapsed = formatTime(event.elapsedMs ?? 0);
-    const remaining = formatTime(event.remainingMs ?? 0);
-    const fps = event.fps !== undefined ? ` | ${event.fps.toFixed(1)} fps` : "";
-    const frame = event.totalFrames !== undefined ? ` | frame ${event.frame}/${event.totalFrames}` : "";
-    if (!runReport.isMachine()) runReport.diagnostic(`[${event.stage.toUpperCase()}] ${event.percent}%${frame}${fps} | ${elapsed} elapsed | ~${remaining} remaining`);
+  const onProgress = (event: ProgressEvent): void => {
+    const current = event.completed ?? event.frame ?? 0;
+    const total = event.total ?? event.totalFrames ?? 1;
+    if (event.type === "audio-start") {
+      runReport.startSpinner("Mixing audio tracks...");
+      return;
+    }
+    if (event.type === "encoding") {
+      runReport.startSpinner("Encoding video stream...");
+      return;
+    }
+    if (event.type === "muxing") {
+      runReport.startSpinner("Muxing final container...");
+      return;
+    }
+    if (event.type === "done" || event.type === "error") {
+      runReport.stopSpinner();
+      return;
+    }
+    if (event.type === "warning") return;
+    runReport.progress({
+      phase: event.stage,
+      current,
+      total,
+      percent: event.percent,
+      unit: "frames",
+      fps: event.fps,
+      elapsedMs: event.elapsedMs,
+      remainingMs: event.remainingMs,
+      message: event.message,
+    });
   };
   job.on("progress", onProgress);
-  job.on("audio-start", () => { if (!runReport.isMachine()) runReport.diagnostic("[AUDIO] Mixing tracks..."); });
-  job.on("audio-done", () => { if (!runReport.isMachine()) runReport.diagnostic("[AUDIO] Mixing complete"); });
-  job.on("encoding", () => { if (!runReport.isMachine()) runReport.diagnostic("[ENCODING] Starting video encode..."); });
-  job.on("done", (event) => { if (!runReport.isMachine()) runReport.diagnostic(`✓ ${event.message}`); });
-  job.on("error", (event) => { if (!runReport.isMachine()) runReport.error(`✗ Error: ${event.message}`); });
-  job.on("warning", (event) => { if (!runReport.isMachine()) runReport.diagnostic(`⚠ Warning: ${event.message}`); });
+  job.on("audio-done", () => runReport.stopSpinner("✔ Audio mixing complete"));
+  job.on("done", (event) => {
+    runReport.stopSpinner();
+    if (!runReport.isMachine() && event.message) runReport.diagnostic(`✓ ${event.message}`);
+  });
+  job.on("error", (event) => {
+    runReport.stopSpinner();
+    runReport.error(`✗ Error: ${event.message}`);
+  });
+  job.on("warning", (event) => {
+    if (!runReport.isMachine() && event.message) runReport.diagnostic(`⚠ Warning: ${event.message}`);
+  });
+}
+
+export function buildProfileTargetEntry(
+  targetId: string,
+  format: RenderFormat,
+  fps: number,
+  wallClockMs: number,
+  result: RenderResult,
+): Record<string, unknown> {
+  const frames = result.frames ?? Math.max(1, Math.round(result.duration * fps));
+  const effectiveFps = wallClockMs > 0 ? Math.round((frames / (wallClockMs / 1000)) * 100) / 100 : 0;
+  return {
+    targetId,
+    format,
+    frames,
+    wallClockMs,
+    timeTakenMs: result.timeTaken,
+    effectiveFps,
+    cacheReusePercent: Math.round((result.cacheReuse ?? 0) * 100) / 100,
+    ...(result.budgetStats ? { budget: result.budgetStats } : {}),
+  };
+}
+
+export function emitProfileSummary(profileTargets: readonly Record<string, unknown>[]): void {
+  if (profileTargets.length === 0) return;
+  const totalWallClockMs = profileTargets.reduce((sum, item) => sum + Number(item.wallClockMs ?? 0), 0);
+  runReport.result({ profile: { targets: profileTargets, totalWallClockMs } });
+  if (!runReport.isMachine()) {
+    for (const item of profileTargets) {
+      runReport.diagnostic(
+        `[PROFILE] ${String(item.targetId)}: ${String(item.wallClockMs)}ms (${String(item.frames)} frames, ${String(item.effectiveFps)} fps, cache reuse ${String(item.cacheReusePercent)}%)`,
+      );
+    }
+  }
 }

@@ -30,6 +30,46 @@ import { computeClipSpan } from "../core/validation/timeline.js";
 import { getFallbackSession, type RenderSession } from "./session.js";
 import type { RenderContext } from "./engine-types.js";
 import { getVideoMetadata, extractVideoFrameCanvas, loadCachedImage } from "./video-cache.js";
+import { makeNoiseFill } from "../noise/index.js";
+
+const STATIC_NOISE_CACHE = new Map<string, Canvas>();
+const MAX_STATIC_NOISE_CACHE = 16;
+
+function getNoiseTextureCanvas(
+  clip: NoiseClip,
+  width: number,
+  height: number,
+  context: RenderContext,
+): Canvas {
+  const seed = clip.params.seed ?? context.seed;
+  const animSpeed = clip.params.animationSpeed ?? 0;
+  const isAnimated = clip.params.dimensions === 3 && animSpeed !== 0;
+  const params = { ...clip.params, seed };
+  if (isAnimated) {
+    return makeNoiseFill(params, width, height, context.time);
+  }
+  const key = [
+    width,
+    height,
+    clip.params.kind,
+    clip.params.dimensions,
+    clip.params.scale,
+    clip.params.offsetX ?? 0,
+    clip.params.offsetY ?? 0,
+    seed,
+    clip.params.outputType ?? "luminance",
+  ].join("|");
+  let cached = STATIC_NOISE_CACHE.get(key);
+  if (!cached) {
+    cached = makeNoiseFill(params, width, height, 0);
+    if (STATIC_NOISE_CACHE.size >= MAX_STATIC_NOISE_CACHE) {
+      const oldest = STATIC_NOISE_CACHE.keys().next().value;
+      if (oldest !== undefined) STATIC_NOISE_CACHE.delete(oldest);
+    }
+    STATIC_NOISE_CACHE.set(key, cached);
+  }
+  return cached;
+}
 
 export function drawParticleClip(
   ctx: SKRSContext2D,
@@ -72,7 +112,7 @@ export function drawNoiseClip(
 ): void {
   const width = Math.max(1, Math.round(clip.width ?? context.width));
   const height = Math.max(1, Math.round(clip.height ?? context.height));
-  const texture = (context.session ?? getFallbackSession()).getNoiseTexture(width, height);
+  const texture = getNoiseTextureCanvas(clip, width, height, context);
   ctx.save();
   applyTransform(ctx, { ...createDefaultTransform(), ...params.transform }, width, height);
   ctx.globalAlpha = params.opacity ?? 1;
@@ -101,7 +141,7 @@ export async function drawChromaKeyClip(
     const extracted = await extractVideoFrameCanvas(
       src,
       context,
-      clip as { trimStart?: number | string },
+      clip,
     );
     sourceCanvas = extracted.canvas;
     srcWidth = extracted.width;
@@ -282,7 +322,7 @@ export async function drawMeshWarpClip(
     const extracted = await extractVideoFrameCanvas(
       src,
       context,
-      clip as { trimStart?: number | string },
+      clip,
     );
     sourceCanvas = extracted.canvas;
   } else {
@@ -291,13 +331,29 @@ export async function drawMeshWarpClip(
 
   const cols = Math.max(1, Math.round(clip.cols));
   const rows = Math.max(1, Math.round(clip.rows));
-  const grid =
+  const outWidth = Math.max(1, Math.round(bounds.width));
+  const outHeight = Math.max(1, Math.round(bounds.height));
+  const srcWidth = Math.max(1, sourceCanvas.width);
+  const srcHeight = Math.max(1, sourceCanvas.height);
+  const rawGrid =
     clip.animated === true
-      ? computeAnimatedWarp(context.time, cols, rows, sourceCanvas.width, sourceCanvas.height)
+      ? computeAnimatedWarp(context.time, cols, rows, srcWidth, srcHeight)
       : applyWarpDisplacements(
-          createWarpGrid(cols, rows, sourceCanvas.width, sourceCanvas.height),
+          createWarpGrid(cols, rows, srcWidth, srcHeight),
           clip.warpPoints ?? [],
         );
+  const sx = outWidth / srcWidth;
+  const sy = outHeight / srcHeight;
+  const grid =
+    sx === 1 && sy === 1
+      ? rawGrid
+      : {
+          ...rawGrid,
+          cells: rawGrid.cells.map((cell) => ({
+            ...cell,
+            dstPoints: cell.dstPoints.map((pt) => ({ x: pt.x * sx, y: pt.y * sy })) as unknown as typeof cell.dstPoints,
+          })),
+        };
 
   ctx.save();
   applyTransform(
@@ -310,14 +366,14 @@ export async function drawMeshWarpClip(
   ctx.rect(0, 0, bounds.width, bounds.height);
   ctx.clip();
   ctx.globalAlpha = params.opacity ?? 1;
-  if (isIdentityWarp(grid)) {
+  if (isIdentityWarp(rawGrid)) {
     ctx.drawImage(sourceCanvas, 0, 0, bounds.width, bounds.height);
   } else {
     const warped = applyWarp(
       sourceCanvas,
       grid,
-      Math.round(bounds.width),
-      Math.round(bounds.height),
+      outWidth,
+      outHeight,
     );
     ctx.drawImage(warped, 0, 0, bounds.width, bounds.height);
   }

@@ -1,4 +1,5 @@
 import type { WsClient } from "./transport.js";
+import type { FrameRenderProfile } from "../renderer/profiler.js";
 import type { EffectsPreviewMode, PreviewCameraState } from "../renderer/preview-engine.js";
 import type { ResolutionScale } from "../renderer/scale.js";
 import type { DevNode, DevServerOptions, PreviewFrame } from "./types.js";
@@ -17,8 +18,9 @@ export interface SessionCachedFrame {
   readonly scale: ResolutionScale;
   readonly pass?: FramePass;
   readonly effectsMode?: EffectsPreviewMode;
-  readonly format?: "png" | "jpeg";
+  readonly format?: "png" | "jpeg" | "webp";
   readonly renderTimeMs?: number;
+  readonly profile?: FrameRenderProfile;
 }
 
 export interface MutableLayerState {
@@ -49,6 +51,11 @@ export interface PendingFrameRequest {
   pass?: FramePass;
 }
 
+export interface EphemeralSessionOverrides {
+  seedOffset?: number;
+  audioBus?: Record<string, number>;
+}
+
 export interface ClientSession {
   readonly client: WsClient;
   selectedNodeId: string;
@@ -58,10 +65,13 @@ export interface ClientSession {
   currentFrame: number;
   generation: number;
   requestSeq?: number;
+  serverSeq?: number;
   idleRefineTimer?: ReturnType<typeof setTimeout> | null;
   effectsMode?: EffectsPreviewMode;
   layerState?: MutableLayerState;
   transport?: SessionTransportState;
+  ephemeralOverrides?: EphemeralSessionOverrides;
+  activeRenderAbort?: AbortController | null;
   readonly frameCache: Map<string, SessionCachedFrame>;
   cacheBytes: number;
 }
@@ -106,4 +116,9 @@ export interface PreviewServerContext {
   getStatus: (session?: ClientSession) => ServerStatusMessage;
   rebuildCaches: () => Promise<void>;
   startWatcher: () => void;
+  readonly readOnly: boolean;
+  readonly boundPort?: number;
+  readonly graphRevision?: number;
+  readonly memoryCache?: import("./memory-cache-backend.js").MemoryCacheBackend;
+  readonly pooledEngines?: Map<string, { readonly revision: number; readonly engine: import("../renderer/preview-engine.js").PreviewEngine }>;
 }

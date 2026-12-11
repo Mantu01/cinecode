@@ -89,7 +89,7 @@ export const RESOURCE_COMMANDS: readonly CommandSpec[] = [
     network: false,
     destructive: false,
     hidden: false,
-    requiredProject: true,
+    requiredProject: false,
     projectSelectorRule: "none",
     contract: {
       reads: ["source compositions", "cinecode.config.ts"],

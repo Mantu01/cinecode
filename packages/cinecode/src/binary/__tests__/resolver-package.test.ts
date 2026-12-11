@@ -18,7 +18,8 @@ test("platformPackageName maps supported targets and rejects unsupported ones", 
   assert.equal(platformPackageName("darwin", "x64"), "@cinecode/ffmpeg-darwin-x64");
   assert.equal(platformPackageName("linux", "x64"), "@cinecode/ffmpeg-linux-x64");
   assert.equal(platformPackageName("linux", "arm64"), "@cinecode/ffmpeg-linux-arm64");
-  assert.equal(platformPackageName("win32", "arm64"), null);
+  assert.equal(platformPackageName("win32", "arm64"), "@cinecode/ffmpeg-win32-arm64");
+  assert.equal(platformPackageName("freebsd", "riscv64"), null);
 });
 
 test("resolveBinary resolves fake @cinecode/ffmpeg-* package and verifies sha256", async (t) => {

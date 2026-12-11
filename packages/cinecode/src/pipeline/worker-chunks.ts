@@ -3,8 +3,13 @@ import { estimateChunkBytes, estimateFrameBytes, formatBytes } from "./memory.js
 import type { FrameChunk } from "./chunk-identity.js";
 import { splitChunk } from "./chunk-identity.js";
 
-export function chunkBytes(chunk: FrameChunk, frameWidth: number, frameHeight: number): number {
-  return estimateChunkBytes(chunk.frames.length, frameWidth, frameHeight);
+export function chunkBytes(
+  chunk: FrameChunk,
+  frameWidth: number,
+  frameHeight: number,
+  bitDepth: 8 | 10 = 8,
+): number {
+  return estimateChunkBytes(chunk.frames.length, frameWidth, frameHeight, 0, bitDepth);
 }
 
 export function chunkLimit(maxChunkBytes: number | undefined, budget: ByteBudget | undefined): number | undefined {
@@ -26,14 +31,18 @@ export function planChunks(
   frameHeight: number,
   maxChunkBytes: number | undefined,
   budget: ByteBudget | undefined,
+  bitDepth: 8 | 10 = 8,
+  maxSlotFrames?: number,
 ): FrameChunk[] {
   const limit = maxChunkBytes ?? budget?.limitBytes;
   const planned: FrameChunk[] = [];
   for (const chunk of chunks) {
-    const bytes = chunkBytes(chunk, frameWidth, frameHeight);
-    if (limit !== undefined && bytes > limit && chunk.frames.length > 1) {
-      const frameBytes = Math.max(1, estimateFrameBytes(frameWidth, frameHeight));
-      const maxFrames = Math.max(1, Math.floor(limit / frameBytes));
+    const bytes = chunkBytes(chunk, frameWidth, frameHeight, bitDepth);
+    const frameSize = Math.max(1, estimateFrameBytes(frameWidth, frameHeight, bitDepth));
+    const maxByBytes = limit !== undefined ? Math.max(1, Math.floor(limit / frameSize)) : chunk.frames.length;
+    const maxBySlots = maxSlotFrames !== undefined && maxSlotFrames > 0 ? maxSlotFrames : chunk.frames.length;
+    const maxFrames = Math.max(1, Math.min(maxByBytes, maxBySlots));
+    if (((limit !== undefined && bytes > limit) || chunk.frames.length > maxFrames) && chunk.frames.length > 1) {
       planned.push(...splitChunk(chunk, maxFrames));
     } else {
       planned.push(chunk);

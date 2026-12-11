@@ -4,6 +4,7 @@ import { createSystemTtsEngine } from "./system.js";
 import type { TtsEngine, TtsOptions } from "./engine.js";
 import { isSsml } from "./ssml-parser.js";
 import { synthesizeSsml } from "./ssml-speech.js";
+import { createVoiceCache } from "./voice-cache.js";
 import { createError, ErrorCode } from "../errors/index.js";
 
 export type TtsEngineName = "system" | string;
@@ -24,7 +25,10 @@ export function clearTtsCache(): void {
   synthesisCache.clear();
 }
 
-export async function synthesizeTts(clip: TtsClip): Promise<AudioBuffer> {
+export async function synthesizeTts(
+  clip: TtsClip,
+  synthesizeOptions: { readonly cacheDir?: string } = {},
+): Promise<AudioBuffer> {
   const engineName: TtsEngineName = clip.engine ?? "system";
   if (engineName !== "system") {
     throw createError(ErrorCode.CC5401, {
@@ -36,6 +40,19 @@ export async function synthesizeTts(clip: TtsClip): Promise<AudioBuffer> {
   const key = `${engineName}|${clip.voice ?? ""}|${clip.speed ?? 1}|${clip.pitch ?? 0}|${clip.language ?? "en-US"}|${clip.text}`;
   const cached = synthesisCache.get(key);
   if (cached) return cached;
+
+  const voiceCache = synthesizeOptions.cacheDir ? createVoiceCache(synthesizeOptions.cacheDir) : null;
+  if (voiceCache) {
+    const persisted = await voiceCache.get(key);
+    if (persisted && persisted.byteLength > 0 && persisted.byteLength % 4 === 0) {
+      const aligned = persisted.byteOffset % 4 === 0 ? persisted : Buffer.from(persisted);
+      const data = new Float32Array(aligned.buffer, aligned.byteOffset, aligned.byteLength / 4);
+      const buffer: AudioBuffer = { sampleRate: 48000, channels: 1, length: data.length, data };
+      if (synthesisCache.size >= 64) synthesisCache.clear();
+      synthesisCache.set(key, buffer);
+      return buffer;
+    }
+  }
 
   const options: TtsOptions = {
     speed: clip.speed,
@@ -50,6 +67,10 @@ export async function synthesizeTts(clip: TtsClip): Promise<AudioBuffer> {
     ? (await synthesizeSsml(clip.text, engine, options)).buffer
     : await engine.synthesize(clip.text, options);
 
+  if (voiceCache) {
+    const rawBytes = Buffer.from(buffer.data.buffer, buffer.data.byteOffset, buffer.data.byteLength);
+    await voiceCache.set(key, rawBytes).catch(() => undefined);
+  }
   if (synthesisCache.size >= 64) synthesisCache.clear();
   synthesisCache.set(key, buffer);
   return buffer;

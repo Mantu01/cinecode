@@ -202,17 +202,36 @@ function rewriteMediaNode(
   };
 }
 
+function rewriteNode(
+  node: AirNode,
+  trackId: string,
+  fps: number,
+  ptr: string,
+  extraTracks: AirTrack[],
+  depth = 0,
+): AirNode {
+  if (depth > 32) {
+    throw createError(ErrorCode.CC1305, { pointer: ptr, reason: "container nesting exceeds maximum depth of 32" });
+  }
+  if ("children" in node) {
+    return {
+      ...node,
+      children: node.children.map((child, idx) =>
+        rewriteNode(child, trackId, fps, `${ptr}/children/${idx}`, extraTracks, depth + 1) as typeof child,
+      ),
+    };
+  }
+  if (node.type === "video" || node.type === "audio") {
+    return rewriteMediaNode(node, trackId, fps, ptr, extraTracks);
+  }
+  return node;
+}
+
 export function resolveEditsPass(air: AirDocument): AirDocument {
   const extraTracks: AirTrack[] = [];
   const tracks = air.tracks.map((tr, ti) => ({
     ...tr,
-    clips: tr.clips.map((node, ci): AirNode => {
-      const ptr = `/tracks/${ti}/clips/${ci}`;
-      if (node.type === "video" || node.type === "audio") {
-        return rewriteMediaNode(node, tr.id, air.fps, ptr, extraTracks);
-      }
-      return node;
-    }),
+    clips: tr.clips.map((node, ci): AirNode => rewriteNode(node, tr.id, air.fps, `/tracks/${ti}/clips/${ci}`, extraTracks)),
   }));
 
   return { ...air, tracks: [...tracks, ...extraTracks] };

@@ -35,13 +35,20 @@ export function resolveSystemTtsCommand(platform: NodeJS.Platform = process.plat
       command: "powershell",
       buildArgs: (text, outputPath, options) => {
         const rate = Math.max(-10, Math.min(10, Math.round(((options.speed ?? 1) - 1) * 5)));
-        const escapedText = text.replace(/'/g, "''");
-        const escapedPath = outputPath.replace(/\\/g, "\\\\").replace(/'/g, "''");
-        const script =
-          "Add-Type -AssemblyName System.Speech; " +
-          "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; " +
-          `$s.Rate = ${rate}; $s.SetOutputToWaveFile('${escapedPath}'); $s.Speak('${escapedText}'); $s.Dispose()`;
-        return ["-NoProfile", "-NonInteractive", "-Command", script];
+        const textB64 = Buffer.from(text, "utf8").toString("base64");
+        const pathB64 = Buffer.from(outputPath, "utf8").toString("base64");
+        const script = [
+          "Add-Type -AssemblyName System.Speech",
+          "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer",
+          `$s.Rate = ${rate}`,
+          `$out = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${pathB64}'))`,
+          `$txt = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${textB64}'))`,
+          "$s.SetOutputToWaveFile($out)",
+          "$s.Speak($txt)",
+          "$s.Dispose()",
+        ].join("; ");
+        const encoded = Buffer.from(script, "utf16le").toString("base64");
+        return ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded];
       },
     };
   }

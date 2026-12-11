@@ -29,7 +29,7 @@ Import from `cinecode/noise` (17 exported symbol(s)).
 | `makeNoiseFill` | function | `(params: NoiseFillParams, width: number, height: number, ...` |
 | `NoiseFillParams` | type | `NoiseFillParams` |
 | `noiseFunction` | function | `(kind: NoiseKind, seed: number): NoiseFunction` |
-| `NoiseKind` | type | `"simplex" \| "perlin" \| "value"` |
+| `NoiseKind` | type | `"value" \| "simplex" \| "perlin"` |
 | `NoiseOutputType` | type | `NoiseOutputType` |
 | `NoiseTextureParams` | interface | `NoiseTextureParams` |
 | `perlin2` | function | `(x: number, y: number): number` |

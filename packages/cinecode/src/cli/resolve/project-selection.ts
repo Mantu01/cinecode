@@ -39,6 +39,8 @@ export interface ResolveProjectOptions {
   readonly quality?: QualitySetting;
   readonly alpha?: boolean;
   readonly forValidation?: boolean;
+  readonly readOnly?: boolean;
+  readonly setOverrides?: readonly string[];
 }
 
 export function invalid(reason: string, path?: string): never {

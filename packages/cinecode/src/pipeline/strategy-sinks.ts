@@ -1,4 +1,3 @@
-import { createCanvas } from "@napi-rs/canvas";
 import { stat, mkdir, writeFile, rm, rename } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -14,50 +13,8 @@ import { PdfDocumentBuilder, appendHybridPdfPage } from "../pdf/index.js";
 import type { Composition } from "../core/types/index.js";
 import type { EncoderResult } from "../encoder/index.js";
 import type { OutputPlan, RenderFormat } from "../core/output-plan.js";
-
-export interface FrameSink {
-  addFrame(buffer: Buffer, index?: number): Promise<void>;
-  finish(): Promise<EncoderResult>;
-  cancel?(): Promise<void>;
-}
-
-export class AsyncQueue<T> {
-  private queue: T[] = [];
-  private waiters: ((val: IteratorResult<T>) => void)[] = [];
-  private closed = false;
-
-  push(item: T): void {
-    if (this.closed) return;
-    const waiter = this.waiters.shift();
-    if (waiter) waiter({ value: item, done: false });
-    else this.queue.push(item);
-  }
-
-  close(): void {
-    this.closed = true;
-    for (const waiter of this.waiters) waiter({ value: undefined as unknown as T, done: true });
-    this.waiters = [];
-  }
-
-  [Symbol.asyncIterator](): AsyncIterator<T> {
-    return {
-      next: (): Promise<IteratorResult<T>> => {
-        if (this.queue.length > 0) return Promise.resolve({ value: this.queue.shift()!, done: false });
-        if (this.closed) return Promise.resolve({ value: undefined as unknown as T, done: true });
-        return new Promise<IteratorResult<T>>((resolve) => this.waiters.push(resolve));
-      },
-    };
-  }
-}
-
-export function rgbaToPng(buffer: Buffer, width: number, height: number): Buffer {
-  const canvas = createCanvas(width, height);
-  const ctx = canvas.getContext("2d");
-  const imgData = ctx.createImageData(width, height);
-  imgData.data.set(new Uint8ClampedArray(buffer.buffer, buffer.byteOffset, buffer.byteLength));
-  ctx.putImageData(imgData, 0, 0);
-  return canvas.toBuffer("image/png");
-}
+import { AsyncQueue, rgbaToPng, type FrameSink } from "./strategy-sinks-common.js";
+export { AsyncQueue, rgbaToPng, type FrameSink } from "./strategy-sinks-common.js";
 
 export class AnimationSink implements FrameSink {
   private readonly queue = new AsyncQueue<Buffer>();
@@ -94,19 +51,24 @@ export class AnimationSink implements FrameSink {
         dither: options.gif?.dither,
         maxFrames: options.gif?.maxFrames,
         loops: options.gif?.loops,
+        inputFormat: "rgba",
+        width: this.width,
+        height: this.height,
       });
     } else {
       this.encodePromise = encodeAnimatedPng(this.queue, this.stagedPath, {
         fps: options.fps,
         overwrite: true,
         maxFrames: options.gif?.maxFrames,
+        inputFormat: "rgba",
+        width: this.width,
+        height: this.height,
       });
     }
   }
 
   async addFrame(buffer: Buffer): Promise<void> {
-    const pngBuf = rgbaToPng(buffer, this.width, this.height);
-    this.queue.push(pngBuf);
+    this.queue.push(Buffer.from(buffer));
     this.frameCount++;
   }
 
@@ -209,6 +171,7 @@ export class DocumentSink implements FrameSink {
   private readonly vectorComposition?: Composition;
   private readonly builderPromise: Promise<PdfDocumentBuilder>;
   private readonly overwrite: boolean;
+  private readonly maxPages?: number;
   private frameCount = 0;
 
   constructor(options: {
@@ -219,6 +182,7 @@ export class DocumentSink implements FrameSink {
     title?: string;
     overwrite: boolean;
     vectorComposition?: Composition;
+    maxPages?: number;
   }) {
     this.outputPath = options.outputPath;
     this.width = options.width;
@@ -226,6 +190,7 @@ export class DocumentSink implements FrameSink {
     this.fps = options.fps;
     this.overwrite = options.overwrite;
     this.vectorComposition = options.vectorComposition;
+    this.maxPages = options.maxPages;
     this.builderPromise = PdfDocumentBuilder.create({
       width: options.width,
       height: options.height,
@@ -234,6 +199,9 @@ export class DocumentSink implements FrameSink {
   }
 
   async addFrame(buffer: Buffer, index?: number): Promise<void> {
+    if (this.maxPages !== undefined && this.frameCount >= this.maxPages) {
+      return;
+    }
     const builder = await this.builderPromise;
     const frameIdx = index ?? this.frameCount;
     if (this.vectorComposition) {
@@ -345,6 +313,8 @@ export function createStrategySink(options: {
   gifQuality?: number;
   gifDither?: AnimatedGifOptions["dither"];
   gifMaxFrames?: number;
+  stillQuality?: number;
+  maxPages?: number;
 }): FrameSink | null {
   const { plan, format, outputPath, composition, overwrite } = options;
   if (plan.strategy === "animation") {
@@ -381,6 +351,7 @@ export function createStrategySink(options: {
       title: composition.name,
       overwrite,
       vectorComposition: composition,
+      maxPages: options.maxPages,
     });
   }
   if (plan.strategy === "still") {
@@ -391,6 +362,7 @@ export function createStrategySink(options: {
       height: composition.height,
       overwrite,
       alpha: plan.alpha,
+      quality: options.stillQuality,
     });
   }
   return null;

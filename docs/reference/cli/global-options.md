@@ -24,7 +24,7 @@ related:
 | `--config <path>` | Config file path |
 | `--json` | Emit machine-readable output |
 | `--no-color` | Disable coloured output |
-| `--verbose` | Verbose output |
+| `-v, --verbose` | Verbose output |
 | `--quiet` | Suppress progress and success output |
 | `--log-level <level>` | Log level (silent, error, warn, info, debug) |
 | `--events [path]` | Stream NDJSON progress events to stderr or file |
