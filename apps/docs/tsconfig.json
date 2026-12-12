@@ -19,7 +19,8 @@
       }
     ],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@cinecode/ui/*": ["../../packages/ui/src/*"]
     }
   },
   "include": [

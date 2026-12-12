@@ -1,10 +1,13 @@
 import type { NextRequest } from "next/server";
-import { buildLlmsFullText, loadDocPage, loadLlmsText } from "@/lib/docs-corpus";
+import { buildLlmsFullText, listDocRelPaths, loadDocPage, loadLlmsText } from "@/lib/docs-corpus";
 
-export async function GET(
-  _request: NextRequest,
-  context: { readonly params: Promise<{ slug?: string[] }> },
-) {
+export const dynamic = "force-static";
+
+export function generateStaticParams() {
+  return listDocRelPaths().map((rel) => ({ slug: rel.split("/") }));
+}
+
+export async function GET(_request: NextRequest, context: { readonly params: Promise<{ slug?: string[] }> }) {
   const { slug = [] } = await context.params;
   const joined = slug.join("/");
 
