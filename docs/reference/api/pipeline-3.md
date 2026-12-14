@@ -22,6 +22,7 @@ Shard 3 of 3 for `cinecode/pipeline`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `WorkerManagerOptions` | interface | `WorkerManagerOptions` |
 | `WorkerResult` | interface | `WorkerResult` |
 | `WorkerStartupMeasurement` | interface | `WorkerStartupMeasurement` |
 | `WorkerThroughputMeasurement` | interface | `WorkerThroughputMeasurement` |

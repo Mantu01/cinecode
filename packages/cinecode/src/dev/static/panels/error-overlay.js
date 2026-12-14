@@ -17,6 +17,20 @@ export function createErrorOverlayController({ overlayRootEl, onDismiss }) {
     return pre;
   }
 
+  function copyText(text) {
+    if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(text).catch(() => {});
+  }
+
+  function diagnosticText(active, locText) {
+    return [
+      `${active.code || "CC0000"} ${active.category || "Runtime"}: ${active.message || "Unknown error"}`,
+      locText ? `at ${locText}` : "",
+      active.codeFrame ? active.codeFrame : "",
+      active.fixHint ? `Fix: ${active.fixHint}` : "",
+      active.docs ? `Docs: ${active.docs}` : "",
+    ].filter(Boolean).join("\n");
+  }
+
   function render(state) {
     const overlay = state.activeOverlay;
     const entries = overlay?.errors?.length ? overlay.errors : state.errors;
@@ -32,6 +46,7 @@ export function createErrorOverlayController({ overlayRootEl, onDismiss }) {
     const card = el("div", "err-card");
     const header = el("div", "chrome-group");
     header.appendChild(el("span", "badge err", active.code || "CC0000"));
+    header.appendChild(el("span", "badge preview err-category", active.category || overlay?.category || "Runtime"));
     if (overlay?.source) header.appendChild(el("span", "badge preview", overlay.source));
     header.appendChild(el("span", "kv-key", `${list.length} diagnostic${list.length === 1 ? "" : "s"}`));
     header.appendChild(btn("Dismiss", "Dismiss overlay and view last good frame", () => {
@@ -58,13 +73,14 @@ export function createErrorOverlayController({ overlayRootEl, onDismiss }) {
     const file = active.file || active.location?.file;
     const line = active.line ?? active.location?.line;
     const column = active.column ?? active.location?.column;
+    const locText = file ? `${file}${line !== undefined ? `:${line}` : ""}${column !== undefined ? `:${column}` : ""}` : "";
     if (file) {
-      const locText = `${file}${line !== undefined ? `:${line}` : ""}${column !== undefined ? `:${column}` : ""}`;
       const locRow = el("div", "chrome-group");
-      locRow.appendChild(btn(locText, "Copy source location", () => {
-        if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(locText).catch(() => {});
-      }));
+      locRow.appendChild(btn(locText, "Copy source location", () => copyText(locText), "err-loc"));
+      locRow.appendChild(btn("Copy Diagnostic", "Copy the full diagnostic with code frame", () => copyText(diagnosticText(active, locText))));
       card.appendChild(locRow);
+    } else {
+      card.appendChild(btn("Copy Diagnostic", "Copy the full diagnostic", () => copyText(diagnosticText(active, ""))));
     }
 
     if (active.codeFrame) card.appendChild(renderCodeFrame(active.codeFrame));

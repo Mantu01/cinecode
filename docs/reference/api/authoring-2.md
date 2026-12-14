@@ -22,8 +22,25 @@ Shard 2 of 2 for `cinecode/authoring`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `multiCamera` | function | `(src: MediaInput, options: Record<string, unknown>): Chai...` |
+| `noise` | function | `(params: Record<string, unknown>, options?: Record<string...` |
+| `OverlayOptions` | interface | `OverlayOptions` |
+| `parallel` | const | `(children: readonly ChildInput[], options?: Record<string...` |
+| `particle` | function | `(params: Record<string, unknown>, options?: Record<string...` |
+| `proceduralTexture` | function | `(kind: "marble" \| "wood" \| "metal" \| "fabric" \| "concrete...` |
+| `push` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |
+| `rig` | function | `(bonesOrOptions: readonly (Bone \| BoneNodeSpec)[] \| RigOp...` |
+| `RigIKConstraint` | interface | `RigIKConstraint` |
+| `RigOptions` | interface | `RigOptions` |
+| `row` | const | `(children: readonly ChildInput[], options?: Record<string...` |
+| `scanMediaCatalog` | function | `(mediaDir: string): MediaCatalogResult` |
+| `scene` | const | `(children: readonly ChildInput[], options?: Record<string...` |
+| `sequence` | const | `(children: readonly ChildInput[], options?: Record<string...` |
+| `setActiveMediaDir` | function | `(mediaDir: string): void` |
 | `shape` | function | `(kind: "rectangle" \| "rounded-rectangle" \| "ellipse" \| "l...` |
 | `slide` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |
+| `smearFrame` | function | `(child: ChildInput, options?: SmearFrameOptions): Chainab...` |
+| `SmearFrameOptions` | interface | `SmearFrameOptions` |
 | `solid` | function | `(color: string, options?: Record<string, unknown>): Chain...` |
 | `sound` | function | `(ref: string, options?: Record<string, unknown>): Chainab...` |
 | `SpeedRangeOptions` | interface | `SpeedRangeOptions` |

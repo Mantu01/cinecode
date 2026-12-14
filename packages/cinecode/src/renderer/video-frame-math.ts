@@ -1,4 +1,6 @@
+import type { KeyframeTrack } from "../core/types/index.js";
 import { createConversion, timeInputToFrames } from "../core/time/convert.js";
+import { quantizeFrame, timeQuantizeOptionsOf } from "../core/time-quantize.js";
 import { calculateSourceFrame, type CompositionInfo, type ConformParams } from "../media/conform.js";
 import type { MediaMetadata } from "../media/cache.js";
 
@@ -14,6 +16,12 @@ export interface ClipMediaPropsLike {
   readonly trimEnd?: number | string;
   readonly speed?: number;
   readonly reverse?: boolean;
+  readonly timeRemap?: KeyframeTrack<number>;
+  readonly timeStep?: number;
+  readonly holdFrames?: number;
+  readonly timeScale?: number;
+  readonly loop?: boolean | "pingpong";
+  readonly muted?: boolean;
 }
 
 export function resolveClipStartFrames(clip: Pick<ClipTimingLike, "start" | "startFrames">, fps: number): number {
@@ -55,6 +63,11 @@ export function buildClipConformParams(mediaProps: ClipMediaPropsLike): ConformP
       mediaProps.speed !== undefined || mediaProps.reverse !== undefined
         ? { speed: mediaProps.speed ?? 1, reverse: mediaProps.reverse ?? false }
         : undefined,
+    ...(mediaProps.timeRemap !== undefined ? { timeRemap: mediaProps.timeRemap } : {}),
+    ...(mediaProps.timeStep !== undefined ? { timeStep: mediaProps.timeStep } : {}),
+    ...(mediaProps.holdFrames !== undefined ? { holdFrames: mediaProps.holdFrames } : {}),
+    ...(mediaProps.timeScale !== undefined ? { timeScale: mediaProps.timeScale } : {}),
+    ...(mediaProps.loop !== undefined ? { loop: mediaProps.loop } : {}),
   };
 }
 
@@ -70,7 +83,8 @@ export function computeClipSourceFrame(
   composition: CompositionInfo,
   conformParams: ConformParams,
 ): number {
-  const clipLocalFrame = Math.max(0, compositionFrame - startFrames);
+  const rawLocal = Math.max(0, compositionFrame - startFrames);
+  const clipLocalFrame = quantizeFrame(rawLocal, timeQuantizeOptionsOf(conformParams)) ?? rawLocal;
   return Math.min(
     maxSourceFrameOfMetadata(metadata),
     calculateSourceFrame(clipLocalFrame, metadata, composition, conformParams),

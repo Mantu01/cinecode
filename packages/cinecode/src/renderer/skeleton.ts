@@ -1,16 +1,11 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
+import { createError, ErrorCode } from "../errors/index.js";
 import type { Point, Stroke } from "./shapes/index.js";
 
 /**
- * Stick-figure and skeletal drawing primitives.
+ * 2D skeletal hierarchy, joint constraint resolution, and world transform helpers.
  *
- * These are low-level, code-defined drawing primitives — not a character rig
- * package. A skeleton is a hierarchy of bones, each a line segment with a rest
- * angle relative to its parent. A pose maps bone names to angle overrides.
- * Posing is angle-based, so authors can drive it directly from math, keyframes,
- * or motion-by-math helpers.
- *
- * Everything is deterministic: same skeleton + same pose = same joint positions.
+ * Everything is deterministic: same skeleton + same pose = same joint transforms.
  */
 
 export interface Bone {
@@ -21,6 +16,14 @@ export interface Bone {
   readonly length: number;
   /** Rest angle in radians, relative to the parent's direction (absolute for roots). */
   readonly angle: number;
+  /** Optional minimum relative rotation angle in radians. */
+  readonly minAngle?: number;
+  /** Optional maximum relative rotation angle in radians. */
+  readonly maxAngle?: number;
+  /** Optional local pixel offset relative to the parent joint end. */
+  readonly offset?: Point;
+  /** Deterministic draw order for clips attached to this bone. */
+  readonly zIndex?: number;
 }
 
 export type Skeleton = readonly Bone[];
@@ -36,6 +39,107 @@ export interface SkeletonAnchor {
 /** Resolved joint positions for every bone, keyed by bone name. */
 export type JointPositions = Readonly<Record<string, Point>>;
 
+export interface SolvedBoneTransform {
+  readonly name: string;
+  readonly start: Point;
+  readonly end: Point;
+  /** World-space bone orientation angle in radians. */
+  readonly worldAngle: number;
+  /** World-space rotation in degrees for layer attachment. */
+  readonly rotationDeg: number;
+  readonly zIndex: number;
+}
+
+export interface SkeletonPoseResolution {
+  readonly joints: JointPositions;
+  readonly worldAngles: Readonly<Record<string, number>>;
+  readonly worldTransforms: Readonly<Record<string, SolvedBoneTransform>>;
+}
+
+function clampBoneAngle(raw: number, bone: Bone): number {
+  const min = bone.minAngle ?? Number.NEGATIVE_INFINITY;
+  const max = bone.maxAngle ?? Number.POSITIVE_INFINITY;
+  return Math.max(min, Math.min(max, raw));
+}
+
+/** Resolves joint positions, world angles, clamped constraints, and attachment transforms for a skeleton under a pose. */
+export function poseSkeletonTransforms(
+  skeleton: Skeleton,
+  pose: Pose = {},
+  anchor: SkeletonAnchor = { x: 0, y: 0 },
+): SkeletonPoseResolution {
+  const byName = new Map<string, Bone>();
+  for (const bone of skeleton) byName.set(bone.name, bone);
+
+  const visiting = new Set<string>();
+  const resolvedStart = new Map<string, Point>();
+  const resolvedAngle = new Map<string, number>();
+  const joints: Record<string, Point> = {};
+  const worldAngles: Record<string, number> = {};
+  const worldTransforms: Record<string, SolvedBoneTransform> = {};
+
+  const resolveBone = (bone: Bone): void => {
+    if (resolvedStart.has(bone.name)) return;
+    if (visiting.has(bone.name)) {
+      throw createError(
+        ErrorCode.CC3007,
+        { kind: "bone", id: bone.name, available: "acyclic parent bone chain" },
+        { fixHint: `Break cyclic bone parent chain involving '${bone.name}': ${[...visiting, bone.name].join(" -> ")}` },
+      );
+    }
+    visiting.add(bone.name);
+    const localAngle = clampBoneAngle(pose[bone.name] ?? bone.angle, bone);
+    const offX = bone.offset?.x ?? 0;
+    const offY = bone.offset?.y ?? 0;
+    let start: Point;
+    let baseAngle: number;
+    if (bone.parent === null) {
+      start = { x: anchor.x + offX, y: anchor.y + offY };
+      baseAngle = localAngle;
+    } else {
+      const parent = byName.get(bone.parent);
+      if (!parent) {
+        start = { x: anchor.x + offX, y: anchor.y + offY };
+        baseAngle = localAngle;
+      } else {
+        resolveBone(parent);
+        const parentEnd = joints[`${bone.parent}:end`] ?? anchor;
+        const parentAng = resolvedAngle.get(bone.parent) ?? 0;
+        const cosP = Math.cos(parentAng);
+        const sinP = Math.sin(parentAng);
+        start = offX === 0 && offY === 0
+          ? parentEnd
+          : {
+              x: parentEnd.x + offX * cosP - offY * sinP,
+              y: parentEnd.y + offX * sinP + offY * cosP,
+            };
+        baseAngle = parentAng + localAngle;
+      }
+    }
+    const end: Point = {
+      x: start.x + Math.cos(baseAngle) * bone.length,
+      y: start.y + Math.sin(baseAngle) * bone.length,
+    };
+    visiting.delete(bone.name);
+    resolvedStart.set(bone.name, start);
+    resolvedAngle.set(bone.name, baseAngle);
+    joints[bone.name] = start;
+    joints[`${bone.name}:end`] = end;
+    worldAngles[bone.name] = baseAngle;
+    worldTransforms[bone.name] = {
+      name: bone.name,
+      start,
+      end,
+      worldAngle: baseAngle,
+      rotationDeg: (baseAngle * 180) / Math.PI,
+      zIndex: bone.zIndex ?? 0,
+    };
+  };
+
+  for (const bone of skeleton) resolveBone(bone);
+  return { joints, worldAngles, worldTransforms };
+}
+
 /**
  * Compute joint positions for a skeleton under a pose. Each bone starts where
  * its parent ends and points along (parent direction + own/rest angle). Root
@@ -46,44 +150,7 @@ export function poseSkeleton(
   pose: Pose = {},
   anchor: SkeletonAnchor = { x: 0, y: 0 },
 ): JointPositions {
-  const byName = new Map<string, Bone>();
-  for (const bone of skeleton) byName.set(bone.name, bone);
-
-  const resolvedStart = new Map<string, Point>();
-  const resolvedAngle = new Map<string, number>();
-  const joints: Record<string, Point> = {};
-
-  const resolveBone = (bone: Bone): void => {
-    if (resolvedStart.has(bone.name)) return;
-    const angle = pose[bone.name] ?? bone.angle;
-    let start: Point;
-    let baseAngle: number;
-    if (bone.parent === null) {
-      start = anchor;
-      baseAngle = angle;
-    } else {
-      const parent = byName.get(bone.parent);
-      if (!parent) {
-        start = anchor;
-        baseAngle = angle;
-      } else {
-        resolveBone(parent);
-        start = joints[`${bone.parent}:end`] ?? anchor;
-        baseAngle = (resolvedAngle.get(bone.parent) ?? 0) + angle;
-      }
-    }
-    const end: Point = {
-      x: start.x + Math.cos(baseAngle) * bone.length,
-      y: start.y + Math.sin(baseAngle) * bone.length,
-    };
-    resolvedStart.set(bone.name, start);
-    resolvedAngle.set(bone.name, baseAngle);
-    joints[bone.name] = start;
-    joints[`${bone.name}:end`] = end;
-  };
-
-  for (const bone of skeleton) resolveBone(bone);
-  return joints;
+  return poseSkeletonTransforms(skeleton, pose, anchor).joints;
 }
 
 export interface DrawSkeletonParams {

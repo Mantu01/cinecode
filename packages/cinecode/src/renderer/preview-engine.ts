@@ -240,8 +240,11 @@ export class PreviewEngine {
     // Note: nondeterminism-allowed: preview frame timing telemetry only
     const started = Date.now();
     const key = this.cacheKey();
-    if (!this.cachedFast || this.cachedFast.key !== key) {
-      this.cachedFast = {
+    let cachedFast = this.cachedFast;
+    let firstForKey = false;
+    if (!cachedFast || cachedFast.key !== key) {
+      firstForKey = true;
+      cachedFast = {
         key,
         comp: buildFastPreviewComposition(this.composition, this.scale, {
           effectsMode: this.effectsMode,
@@ -250,13 +253,15 @@ export class PreviewEngine {
           runtime: this.runtime,
         }),
       };
+      this.cachedFast = cachedFast;
     }
     const profiler = this.profileEnabled ? createFrameProfilerCollector() : undefined;
-    const result = await renderFrame(this.cachedFast.comp, frame, this.seed, {
+    const result = await renderFrame(cachedFast.comp, frame, this.seed, {
       runtime: this.runtime,
       resolutionScale: this.scale,
       session: this.session,
       previewMode: true,
+      skipValidation: !firstForKey,
       ...(profiler ? { profiler } : {}),
     });
     return {

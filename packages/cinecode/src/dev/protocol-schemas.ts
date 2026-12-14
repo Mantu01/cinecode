@@ -22,6 +22,8 @@ export const READ_ONLY_ALLOWLIST = [
   "effects:mode",
   "seed",
   "audio:bus",
+  "cadence:set",
+  "onion:set",
   "preview:frame",
   "ir/get",
   "frame/request",
@@ -30,8 +32,6 @@ export const READ_ONLY_ALLOWLIST = [
 export const DEV_STUDIO_ALLOWLIST = [
   ...READ_ONLY_ALLOWLIST,
   "ir/patch",
-  "ir/save",
-  "export/start",
 ] as const;
 
 export const DEV_ALLOWLIST = DEV_STUDIO_ALLOWLIST;
@@ -83,7 +83,6 @@ export const CLIENT_SCHEMAS: Readonly<Record<ClientMessageType, MessageSchema>> 
   "camera:reset": { required: {} },
   "ir/get": { required: {} },
   "ir/patch": { required: { patch: "array" } },
-  "ir/save": { required: {}, optional: { path: "string", token: "string" } },
   "frame/request": { required: { frame: "number" }, optional: { scale: "number", interactive: "boolean", pass: "string", requestSeq: "number" } },
   "preview:frame": { required: { frame: "number" }, optional: { scale: "number", interactive: "boolean", pass: "string", requestSeq: "number" } },
   play: { required: {}, optional: { frame: "number", fps: "number", loop: "boolean" } },
@@ -98,7 +97,8 @@ export const CLIENT_SCHEMAS: Readonly<Record<ClientMessageType, MessageSchema>> 
   "effects:mode": { required: { mode: "string" } },
   "seed": { required: {}, optional: { seed: "number", delta: "number", interactive: "boolean" } },
   "audio:bus": { required: { bus: "string" }, optional: { gain: "number", volume: "number", muted: "boolean", solo: "boolean" } },
-  "export/start": { required: {}, optional: { node: "string", format: "string", out: "string", quality: "string", token: "string" } },
+  "cadence:set": { required: { cadence: "number" } },
+  "onion:set": { required: { enabled: "boolean" }, optional: { prevFrames: "number", nextFrames: "number", opacity: "number" } },
 };
 
 export type ServerMessageType =
@@ -109,6 +109,7 @@ export type ServerMessageType =
   | "error:overlay"
   | "error:cleared"
   | "plugin:reloaded"
+  | "hmr:rebuilding"
   | "hmr:recycled"
   | "pong"
   | "status"
@@ -136,6 +137,7 @@ export const SERVER_REQUIRED: Readonly<Record<ServerMessageType, readonly string
   "error:overlay": ["version", "code", "message"],
   "error:cleared": ["version"],
   "plugin:reloaded": ["pluginId"],
+  "hmr:rebuilding": ["version"],
   "hmr:recycled": ["version", "swapCount"],
   pong: ["version", "timestamp"],
   status: ["version", "ready", "cachedFrames", "scale", "reducedEffects"],

@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
 import type { Clip, Composition, FontEntry, VisualClip } from "../core/types/index.js";
 import { canonicalPath, resolveProjectRelativePath } from "../loader/resolve-specifier.js";
+import { normalizePortablePath, normalizeTextLineEndings } from "../shared/path-guard.js";
 
 const IMPORT_SPECIFIER_RE =
   /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|require\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
@@ -33,7 +34,65 @@ export function clearDependencyDigestCache(): void {
   fileDigestCache.clear();
 }
 
-/** Computes a SHA-256 hex digest using cached `(size, mtimeMs)` fast validation. */
+/** Computes a SHA-256 hex digest using cached `(size, mtimeMs)` fast validation (normalizing CRLF for text sources). */
+const TEXT_SOURCE_EXT_RE = /\.(?:[cm]?[tj]sx?|json|svg|srt|vtt|ass|txt)$/i;
+const JS_TS_SOURCE_EXT_RE = /\.(?:[cm]?[tj]sx?)$/i;
+
+/** Strips JS/TS line and block comments while keeping string and template literals intact. */
+export function stripJsTsComments(source: string): string {
+  const out: string[] = [];
+  let mode: "code" | "single" | "double" | "template" | "line" | "block" = "code";
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i]!;
+    const next = source[i + 1] ?? "";
+    if (mode === "line") {
+      if (ch === "\n") {
+        mode = "code";
+        out.push(ch);
+      }
+      continue;
+    }
+    if (mode === "block") {
+      if (ch === "*" && next === "/") {
+        mode = "code";
+        i += 1;
+      } else if (ch === "\n") {
+        out.push("\n");
+      }
+      continue;
+    }
+    if (mode === "single" || mode === "double" || mode === "template") {
+      out.push(ch);
+      if (ch === "\\") {
+        if (i + 1 < source.length) {
+          out.push(source[i + 1]!);
+          i += 1;
+        }
+        continue;
+      }
+      if ((mode === "single" && ch === "'") || (mode === "double" && ch === '"') || (mode === "template" && ch === "`")) {
+        mode = "code";
+      }
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      mode = "line";
+      i += 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      mode = "block";
+      i += 1;
+      continue;
+    }
+    if (ch === "'") mode = "single";
+    else if (ch === '"') mode = "double";
+    else if (ch === "`") mode = "template";
+    out.push(ch);
+  }
+  return out.join("").replace(/[ \t]+$/gm, "").replace(/\n{2,}/g, "\n").trim();
+}
+
 export async function hashFileCached(filePath: string): Promise<{ readonly path: string; readonly sha256: string; readonly size: number; readonly mtimeMs: number } | null> {
   const resolved = canonicalPath(filePath);
   const info = await stat(resolved).catch(() => null);
@@ -44,14 +103,22 @@ export async function hashFileCached(filePath: string): Promise<{ readonly path:
     return { path: resolved, sha256: cached.sha256, size: info.size, mtimeMs: info.mtimeMs };
   }
 
-  const hash = createHash("sha256");
-  await new Promise<void>((resolvePromise, reject) => {
-    const stream = createReadStream(resolved);
-    stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("error", reject);
-    stream.on("end", () => resolvePromise());
-  });
-  const sha256 = hash.digest("hex");
+  let sha256: string;
+  if (TEXT_SOURCE_EXT_RE.test(resolved)) {
+    const rawText = await readFile(resolved, "utf8");
+    const eolNormalized = normalizeTextLineEndings(rawText);
+    const normalized = JS_TS_SOURCE_EXT_RE.test(resolved) ? stripJsTsComments(eolNormalized) : eolNormalized;
+    sha256 = createHash("sha256").update(normalized, "utf8").digest("hex");
+  } else {
+    const hash = createHash("sha256");
+    await new Promise<void>((resolvePromise, reject) => {
+      const stream = createReadStream(resolved);
+      stream.on("data", (chunk) => hash.update(chunk));
+      stream.on("error", reject);
+      stream.on("end", () => resolvePromise());
+    });
+    sha256 = hash.digest("hex");
+  }
   fileDigestCache.set(resolved, { size: info.size, mtimeMs: info.mtimeMs, sha256 });
   return { path: resolved, sha256, size: info.size, mtimeMs: info.mtimeMs };
 }
@@ -65,7 +132,7 @@ function collectModuleRefsFromClip(clip: Clip, baseDir: string, out: Set<string>
   if (clip.type === "group" && Array.isArray(clip.children)) {
     for (const child of clip.children) collectModuleRefsFromClip(child as Clip, baseDir, out);
   }
-  if (clip.type === "scene" && clip.timeline?.tracks) {
+  if ((clip.type === "scene" || clip.type === "component") && clip.timeline?.tracks) {
     for (const t of clip.timeline.tracks) {
       for (const c of t.clips) collectModuleRefsFromClip(c as Clip, baseDir, out);
     }
@@ -122,7 +189,11 @@ export async function collectTransitiveDependencies(options: {
     if (digest) files.push(digest);
   }
   const hasher = createHash("sha256");
-  for (const f of files) hasher.update(`${f.path}:${f.sha256}\n`);
+  const normalizedRoot = canonicalPath(root);
+  const portable = files
+    .map((f) => ({ key: normalizePortablePath(relative(normalizedRoot, f.path) || f.path), sha256: f.sha256 }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  for (const f of portable) hasher.update(`${f.key}:${f.sha256}\n`);
   return { files, dependencyHash: files.length > 0 ? hasher.digest("hex") : "" };
 }
 
@@ -207,10 +278,12 @@ export async function collectCompositionMediaDigests(options: {
     if (localPath) {
       const info = await hashFileCached(localPath);
       if (info) {
+        const portableRef = normalizePortablePath(ref);
         digests.set(ref, info.sha256);
+        digests.set(portableRef, info.sha256);
         digests.set(canonicalPath(localPath), info.sha256);
         digests.set(resolve(localPath), info.sha256);
-        sortedEntries.push(`${ref}=${info.sha256}`);
+        sortedEntries.push(`${portableRef}=${info.sha256}`);
         continue;
       }
     }
@@ -250,7 +323,7 @@ export async function fingerprintMediaFile(path: string): Promise<MediaFingerpri
   const info = await stat(path);
   const cached = await hashFileCached(path);
   if (cached) {
-    return { src: path, sha256: cached.sha256, sizeBytes: cached.size, modifiedMs: cached.mtimeMs };
+    return { src: normalizePortablePath(path), sha256: cached.sha256, sizeBytes: cached.size, modifiedMs: cached.mtimeMs };
   }
   const hash = createHash("sha256");
   await new Promise<void>((resolvePromise, reject) => {
@@ -277,7 +350,7 @@ export async function fingerprintFonts(
   for (const font of sorted) {
     entries.push({
       family: font.family,
-      src: font.src,
+      src: normalizePortablePath(font.src),
       kind: font.kind,
       weight: font.weight ?? null,
       style: font.style ?? null,

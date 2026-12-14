@@ -22,6 +22,11 @@ Shard 2 of 2 for `cinecode/ir`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `AirOutputDescriptorSchema` | const | `z.ZodObject<{ path: z.ZodString; format: z.ZodOptional<z....` |
+| `AirPaintSchema` | const | `z.ZodUnion<readonly [z.ZodString, z.ZodObject<{ type: z.Z...` |
+| `AirParseError` | interface | `AirParseError` |
+| `AirParticleClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"particle">; params: z.Z...` |
+| `AirPositionSchema` | const | `z.ZodObject<{ x: z.ZodUnion<readonly [z.ZodNumber, z.ZodS...` |
 | `AirShapeClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"shape">; shape: z.ZodEn...` |
 | `AirSizeSchema` | const | `z.ZodUnion<readonly [z.ZodString, z.ZodTuple<[z.ZodNumber...` |
 | `AirSolidClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"solid">; color: z.ZodUn...` |
@@ -34,16 +39,20 @@ Shard 2 of 2 for `cinecode/ir`.
 | `AirTimeValue` | type | `string \| number` |
 | `AirTimeValueSchema` | const | `z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>` |
 | `AirTrack` | type | `{ id: string; clips: AirNode[]; kind?: "video" \| "audio" ...` |
+| `AirTrackMatteSchema` | const | `z.ZodObject<{ trackId: z.ZodString; mode: z.ZodEnum<{ alp...` |
 | `AirTrackSchema` | const | `z.ZodObject<{ id: z.ZodString; kind: z.ZodOptional<z.ZodE...` |
+| `AirTransformSchema` | const | `z.ZodObject<{ x: z.ZodOptional<z.ZodNumber>; y: z.ZodOpti...` |
 | `AirTransitionMarkerSchema` | const | `z.ZodObject<{ name: z.ZodString; duration: z.ZodUnion<rea...` |
 | `AirTransitionNode` | type | `{ type: "transition"; name: string; duration?: string \| n...` |
 | `AirTransitionNodeSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"transition">; name: z.Z...` |
 | `AirTtsClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"tts">; text: z.ZodStrin...` |
 | `AirUnitValueSchema` | const | `z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>` |
 | `AirVideoClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"video">; src: z.ZodStri...` |
-| `BaseNodeProps` | const | `{ id: z.ZodOptional<z.ZodString>; at: z.ZodOptional<z.Zod...` |
+| `AirWorkAreaSchema` | const | `z.ZodObject<{ inFrame: z.ZodNumber; outFrame: z.ZodNumber...` |
+| `BaseNodeProps` | const | `{ id: z.ZodOptional<z.ZodString>; parentId: z.ZodOptional...` |
 | `canonicalizeAir` | function | `(air: AirDocument): string` |
-| `compileAir` | function | `(air: AirDocument): Composition` |
+| `CharacterEntry` | interface | `CharacterEntry` |
+| `compileAir` | function | `(air: AirDocument, options?: AirCompileOptions): Composition` |
 | `computeReadingTimeSeconds` | function | `(text: string, options?: { readonly readingWpm?: number; ...` |
 | `ContentMeasurer` | interface | `ContentMeasurer` |
 | `countReadableWords` | function | `(text: string, lang?: string): number` |
@@ -51,7 +60,7 @@ Shard 2 of 2 for `cinecode/ir`.
 | `defaultContentMeasurer` | const | `ContentMeasurer` |
 | `generateAirSchemaJson` | function | `(): string` |
 | `irHash` | function | `(air: AirDocument): string` |
-| `lowerAir` | function | `(air: AirDocument): Composition` |
+| `lowerAir` | function | `(air: AirDocument, compileOptions?: AirCompileOptions): C...` |
 | `parseAir` | function | `(input: unknown): ParseAirResult` |
 | `ParseAirResult` | type | `ParseAirResult` |
 | `planAudioSidechains` | function | `(air: AirDocument): SidechainConfig[]` |
@@ -65,8 +74,4 @@ Shard 2 of 2 for `cinecode/ir`.
 | `resolveTime` | const | `(air: AirDocument): AirDocument` |
 | `resolveTimePass` | function | `(air: AirDocument, ctx?: TimeResolveContext): AirDocument` |
 | `resolveTransitions` | const | `(air: AirDocument): AirDocument` |
-| `resolveTransitionsPass` | function | `(air: AirDocument): AirDocument` |
-| `resolveUnits` | const | `(air: AirDocument): AirDocument` |
-| `resolveUnitsPass` | function | `(air: AirDocument): AirDocument` |
-| `TimeResolveContext` | interface | `TimeResolveContext` |
 <!-- GENERATED:END -->

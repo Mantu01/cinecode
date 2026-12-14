@@ -1,4 +1,5 @@
 import type { AudioBuffer } from "../audio/types.js";
+import { alignBoundariesWithAudioEnvelope } from "./audio-envelope.js";
 import type { TtsEngine, TtsOptions } from "./engine.js";
 import {
   buildWordBoundaries,
@@ -10,6 +11,9 @@ import {
 export interface SsmlSpeechOptions extends TtsOptions {
   readonly engine?: TtsEngine;
   readonly sampleRate?: number;
+  readonly fps?: number;
+  readonly silenceThreshold?: number;
+  readonly minDwellFrames?: number;
 }
 
 export interface SsmlSpeechResult {
@@ -51,8 +55,20 @@ export async function synthesizeSsml(
   for (const segment of parsed.segments) {
     if (segment.breakBeforeMs > 0) {
       const pause = silence(sampleRate, segment.breakBeforeMs);
+      const pauseDur = pause.length / sampleRate;
       chunks.push(pause);
-      cursorSeconds += pause.length / sampleRate;
+      if (pauseDur > 0) {
+        boundaries.push({
+          text: "",
+          phoneme: "SIL",
+          startSeconds: cursorSeconds,
+          endSeconds: cursorSeconds + pauseDur,
+          viseme: "rest",
+          index: 0,
+          openAmount: 0,
+        });
+      }
+      cursorSeconds += pauseDur;
     }
     if (segment.text.trim().length > 0) {
       const synthesized = await engine.synthesize(segment.text, {
@@ -64,14 +80,57 @@ export async function synthesizeSsml(
       });
       const voiced = scale(synthesized, 10 ** (segment.volumeDb / 20));
       const duration = voiced.length / voiced.sampleRate;
-      boundaries.push(...buildWordBoundaries(segment.text, cursorSeconds, duration));
+      const g2pCues = buildWordBoundaries(segment.text, cursorSeconds, duration, {
+        fps: options.fps,
+        minDwellFrames: options.minDwellFrames,
+      });
+      let maxSample = 0;
+      for (let i = 0; i < voiced.length; i += 1) {
+        const abs = Math.abs(voiced.data[i] ?? 0);
+        if (abs > maxSample) {
+          maxSample = abs;
+          if (maxSample > 1e-4) break;
+        }
+      }
+      if (maxSample > 1e-4) {
+        const localCues = buildWordBoundaries(segment.text, 0, duration, {
+          fps: options.fps,
+          minDwellFrames: options.minDwellFrames,
+        });
+        const aligned = alignBoundariesWithAudioEnvelope(localCues, voiced, {
+          fps: options.fps,
+          silenceThreshold: options.silenceThreshold,
+          minDwellFrames: options.minDwellFrames,
+        });
+        for (const cue of aligned) {
+          boundaries.push({
+            ...cue,
+            startSeconds: cue.startSeconds + cursorSeconds,
+            endSeconds: cue.endSeconds + cursorSeconds,
+          });
+        }
+      } else {
+        boundaries.push(...g2pCues);
+      }
       chunks.push(voiced);
       cursorSeconds += duration;
     }
     if (segment.breakAfterMs > 0) {
       const pause = silence(sampleRate, segment.breakAfterMs);
+      const pauseDur = pause.length / sampleRate;
       chunks.push(pause);
-      cursorSeconds += pause.length / sampleRate;
+      if (pauseDur > 0) {
+        boundaries.push({
+          text: "",
+          phoneme: "SIL",
+          startSeconds: cursorSeconds,
+          endSeconds: cursorSeconds + pauseDur,
+          viseme: "rest",
+          index: 0,
+          openAmount: 0,
+        });
+      }
+      cursorSeconds += pauseDur;
     }
   }
 

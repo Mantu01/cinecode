@@ -151,6 +151,7 @@ export interface StartRenderOptions {
   readonly mediaDir?: string;
   readonly strictFonts?: boolean;
   readonly strict?: boolean;
+  readonly deterministic?: boolean;
   readonly terminalProgress?: boolean;
   readonly frameErrorPolicy?: "auto" | "placeholder" | "repeat-previous" | "abort";
   readonly entryContent?: string | Buffer;
@@ -192,7 +193,7 @@ export function startCompositionRender(options: StartRenderOptions): RenderJob {
         ? false
         : (options.cacheFrames ?? options.config.render?.cache?.frames ?? (options.resume === true || options.cache === true ? true : true)),
     resume: options.resume ?? false,
-    fromFrame: options.fromFrame ?? 0,
+    fromFrame: options.fromFrame,
     toFrame: options.toFrame,
     silent: options.silent ?? false,
     terminalProgress: options.terminalProgress,
@@ -217,13 +218,14 @@ export function startCompositionRender(options: StartRenderOptions): RenderJob {
     fonts: options.fonts,
     projectRoot: options.projectRoot,
     mediaDir: options.mediaDir,
-    strictFonts: options.strictFonts,
+    strictFonts: options.deterministic ? true : options.strictFonts,
     strict: options.strict,
+    deterministic: options.deterministic,
     frameErrorPolicy: options.frameErrorPolicy ?? options.config.render?.frameErrorPolicy,
     entryContent: options.entryContent,
     entryPath: options.entryPath,
     configPath: options.configPath,
-    useSystemFonts: options.config.render?.useSystemFonts,
+    useSystemFonts: options.deterministic ? false : options.config.render?.useSystemFonts,
     planner: options.config.render?.planner,
     binaries: options.config.binaries,
   });

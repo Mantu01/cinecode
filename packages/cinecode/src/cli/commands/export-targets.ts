@@ -1,17 +1,17 @@
-import { mkdir, readFile, rm } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import { encodeWavBuffer } from "../../audio/muxer.js";
 import { compositionConversion, compositionTotalFrames } from "../../core/time/index.js";
 import { buildInteractiveStoryBundle } from "../../encoder/story-bundler.js";
 import { createMediaCache } from "../../media/cache.js";
-import { renderCompositionToHybridPdf, renderCompositionsToPdf } from "../../pdf/index.js";
+import { renderCompositionsToPdf } from "../../pdf/index.js";
 import { processPipelineAudio } from "../../pipeline/pipeline-audio.js";
 import { exportAudioBufferToFile, type AudioOnlyFormat } from "../../pipeline/pipeline-audio-only.js";
 import { createProgressReporter } from "../../pipeline/progress.js";
-import { PluginRegistry } from "../../plugin/registry.js";
-import { exportCompositionToSvg } from "../../svg/exporter.js";
+import { getPluginRegistry } from "../../plugin/registry.js";
+import { createRenderSession } from "../../renderer/session.js";
+import { renderHybridPdfFrames, renderSingleFrameSvg } from "../shared/vector-export.js";
 import { runReport } from "../output/run-report.js";
-import type { ExportTargetContext, ExportTargetFormat, ExportTargetHandler } from "./export.js";
+import type { ExportTargetContext, ExportTargetFormat, ExportTargetHandler, ExportTargetResult } from "./export.js";
 
 function parsePageIndices(spec: string | undefined, totalFrames: number, maxPages?: number): number[] {
   const maxFrame = Math.max(0, totalFrames - 1);
@@ -39,12 +39,12 @@ function parsePageIndices(spec: string | undefined, totalFrames: number, maxPage
   return maxPages !== undefined && maxPages >= 1 ? unique.slice(0, Math.floor(maxPages)) : unique;
 }
 
-async function exportAudioTarget(ctx: ExportTargetContext, format: AudioOnlyFormat): Promise<Buffer> {
+async function exportAudioTarget(ctx: ExportTargetContext, format: AudioOnlyFormat): Promise<ExportTargetResult> {
   const totalFrames = Math.max(1, compositionTotalFrames(ctx.composition));
   const cacheDir = ctx.resolution.context.roots.cache;
   const mediaCache = createMediaCache(join(cacheDir, "media"));
   await mediaCache.initialize();
-  const registry = ctx.resolution.pluginRegistry ?? new PluginRegistry();
+  const registry = ctx.resolution.pluginRegistry ?? getPluginRegistry();
   const reporter = createProgressReporter({
     totalFrames,
     silent: runReport.isMachine() || runReport.isQuiet(),
@@ -89,22 +89,15 @@ async function exportAudioTarget(ctx: ExportTargetContext, format: AudioOnlyForm
     return encodeWavBuffer(mixResult.buffer, 16);
   }
 
-  const tmpDir = join(cacheDir, "tmp");
-  await mkdir(tmpDir, { recursive: true });
-  const tempPath = join(tmpDir, `export-${process.pid}-${Date.now()}.${format}`);
-  try {
-    await exportAudioBufferToFile(mixResult.buffer, tempPath, {
-      format,
-      overwrite: true,
-      bitrateKbps: ctx.options.optimize ? 192 : 256,
-    });
-    return await readFile(tempPath);
-  } finally {
-    await rm(tempPath, { force: true }).catch(() => undefined);
-  }
+  const encoded = await exportAudioBufferToFile(mixResult.buffer, ctx.outputPath, {
+    format,
+    overwrite: true,
+    bitrateKbps: ctx.options.optimize ? 192 : 256,
+  });
+  return { alreadyWritten: true, bytes: encoded.fileSize };
 }
 
-/** Registers Phase 10 vector SVG, hybrid PDF, standalone audio, and HTML5 story export targets. */
+/** Registers the vector SVG, hybrid PDF, standalone audio, and HTML5 story export targets. */
 export function registerMediaExportTargets(
   register: (target: ExportTargetFormat, handler: ExportTargetHandler) => void,
 ): void {
@@ -112,29 +105,42 @@ export function registerMediaExportTargets(
     const totalFrames = Math.max(1, compositionTotalFrames(ctx.composition));
     const frames = parsePageIndices(ctx.options.pages, totalFrames, ctx.options.maxPages);
     const firstFrame = frames[0] ?? 0;
-    const firstResult = await exportCompositionToSvg(ctx.composition, firstFrame, {
-      optimize: ctx.options.optimize === true,
-    });
-    let totalBytes = firstResult.bytes;
-    let totalHybridClips = firstResult.hybridClips.length;
-    if (frames.length > 1 && ctx.writeExtraArtifact) {
-      const ext = extname(ctx.outputPath) || ".svg";
-      const stem = ext ? ctx.outputPath.slice(0, ctx.outputPath.length - ext.length) : ctx.outputPath;
-      const outDir = dirname(ctx.outputPath);
-      const baseStem = stem.slice(outDir.length + 1);
-      for (let i = 1; i < frames.length; i += 1) {
-        const frameIndex = frames[i]!;
-        const extraRes = await exportCompositionToSvg(ctx.composition, frameIndex, {
-          optimize: ctx.options.optimize === true,
-        });
-        totalBytes += extraRes.bytes;
-        totalHybridClips += extraRes.hybridClips.length;
-        const pagePath = join(outDir, `${baseStem}-page-${i + 1}${ext}`);
-        await ctx.writeExtraArtifact(pagePath, extraRes.svg, "frame");
+    const session = createRenderSession({ id: "svg-cli-export" });
+    try {
+      const firstResult = await renderSingleFrameSvg(ctx.composition, firstFrame, {
+        optimize: ctx.options.optimize === true,
+        rootDir: ctx.resolution.root,
+        mediaDir: ctx.resolution.context.roots.media,
+        sourceDir: ctx.resolution.context.roots.source,
+        session,
+      });
+      let totalBytes = firstResult.bytes;
+      let totalHybridClips = firstResult.hybridClips.length;
+      if (frames.length > 1 && ctx.writeExtraArtifact) {
+        const ext = extname(ctx.outputPath) || ".svg";
+        const stem = ext ? ctx.outputPath.slice(0, ctx.outputPath.length - ext.length) : ctx.outputPath;
+        const outDir = dirname(ctx.outputPath);
+        const baseStem = stem.slice(outDir.length + 1);
+        for (let i = 1; i < frames.length; i += 1) {
+          const frameIndex = frames[i]!;
+          const extraRes = await renderSingleFrameSvg(ctx.composition, frameIndex, {
+            optimize: ctx.options.optimize === true,
+            rootDir: ctx.resolution.root,
+            mediaDir: ctx.resolution.context.roots.media,
+            sourceDir: ctx.resolution.context.roots.source,
+            session,
+          });
+          totalBytes += extraRes.bytes;
+          totalHybridClips += extraRes.hybridClips.length;
+          const pagePath = join(outDir, `${baseStem}-page-${i + 1}${ext}`);
+          await ctx.writeExtraArtifact(pagePath, extraRes.svg, "frame");
+        }
       }
+      ctx.reportStats?.({ frame: firstFrame, pages: frames.length, bytes: totalBytes, hybridClips: totalHybridClips });
+      return firstResult.svg;
+    } finally {
+      session.dispose();
     }
-    ctx.reportStats?.({ frame: firstFrame, pages: frames.length, bytes: totalBytes, hybridClips: totalHybridClips });
-    return firstResult.svg;
   });
 
   register("pdf", async (ctx) => {
@@ -155,7 +161,7 @@ export function registerMediaExportTargets(
       }
     }
     const frames = parsePageIndices(ctx.options.pages, totalFrames, ctx.options.maxPages);
-    const res = await renderCompositionToHybridPdf(ctx.composition, {
+    const res = await renderHybridPdfFrames(ctx.composition, {
       frames,
       dpi: ctx.options.dpi,
       title: ctx.composition.name,

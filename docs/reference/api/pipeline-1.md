@@ -77,6 +77,5 @@ Shard 1 of 3 for `cinecode/pipeline`.
 | `FailurePhase` | type | `FailurePhase` |
 | `findFunctionValuedProperty` | function | `(value: unknown, path?: string): string \| null` |
 | `fingerprintMediaFile` | function | `(path: string): Promise<MediaFingerprint>` |
-| `formatBytes` | function | `(bytes: number): string` |
-| `formatCacheGcResult` | function | `(result: CacheGcResult): string` |
+| `formatBytes` | function | `(bytes: number, options?: ByteFormatOptions): string` |
 <!-- GENERATED:END -->

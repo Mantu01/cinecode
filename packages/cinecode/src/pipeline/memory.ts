@@ -1,5 +1,8 @@
 import { createResourcePlan, type ResourcePlan } from "./resource-planner.js";
 import type { EncoderBackendKind } from "./scheduler.js";
+import { formatBytes } from "../shared/format-units.js";
+
+export { formatBytes };
 
 export type MemoryStatus = "ok" | "warning" | "over-budget";
 
@@ -299,13 +302,6 @@ export function splitChunkFrames(
     groups.push(Array.from(frames.slice(index, index + maxFrames)));
   }
   return groups;
-}
-
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 function clampRatio(value: number): number {

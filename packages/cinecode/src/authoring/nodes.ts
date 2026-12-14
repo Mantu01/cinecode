@@ -52,7 +52,7 @@ export function shape(
   kind: "rectangle" | "rounded-rectangle" | "ellipse" | "line" | "polygon" | "path",
   options: Record<string, unknown> = {},
 ): ChainableNode {
-  assertKnownKeys(options, [...COMMON_KEYS, "width", "height", "radius", "fill", "stroke", "strokeWidth"], "shape");
+  assertKnownKeys(options, [...COMMON_KEYS, "width", "height", "radius", "fill", "stroke", "strokeWidth", "d", "morphKeyframes"], "shape");
   return wrapNode({ type: "shape", shape: kind, ...options } as never);
 }
 
@@ -69,7 +69,7 @@ export function clip(src: MediaInput, options: Record<string, unknown> = {}): Ch
 export function audio(src: MediaInput, options: Record<string, unknown> = {}): ChainableNode {
   assertKnownKeys(
     options,
-    [...COMMON_KEYS, "volume", "pan", "muted", "offset", "trim", "fade", "fadeIn", "fadeOut", "duck", "speed"],
+    [...COMMON_KEYS, "volume", "pan", "muted", "busId", "offset", "trim", "fade", "fadeIn", "fadeOut", "duck", "speed"],
     "audio",
   );
   return wrapNode({ type: "audio", src: resolveMediaSrc(src), ...options } as never);
@@ -135,10 +135,19 @@ export function gradient(
 }
 
 export function adjustment(
-  effects: readonly { readonly name: string; readonly params?: Readonly<Record<string, unknown>> }[] = [],
+  effects: readonly {
+    readonly name: string;
+    readonly enabled?: boolean;
+    readonly from?: AirTimeValue;
+    readonly to?: AirTimeValue;
+    readonly params?: Readonly<Record<string, unknown>>;
+    readonly keyframes?: Readonly<
+      Record<string, readonly { readonly at: AirTimeValue; readonly value: unknown; readonly easing?: string }[]>
+    >;
+  }[] = [],
   options: Record<string, unknown> = {},
 ): ChainableNode {
-  assertKnownKeys(options, [...COMMON_KEYS, "width", "height", "blend", "mask", "matte"], "adjustment");
+  assertKnownKeys(options, [...COMMON_KEYS, "width", "height", "blend", "mask", "matte", "scope"], "adjustment");
   return wrapNode({ type: "adjustment", effects, ...options } as never);
 }
 

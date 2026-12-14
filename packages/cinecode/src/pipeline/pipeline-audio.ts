@@ -1,6 +1,7 @@
 import type { Composition } from "../core/types/index.js";
 import type { AudioTrackState } from "../audio/types.js";
 import { assertSidechainSources, prepareAudioTracks } from "../audio/prepare.js";
+import { resolveAudioTrackContext } from "../audio/bus-mixer.js";
 import { mixAudioTracks, type MixerOptions } from "../audio/mixer.js";
 import { measureIntegratedLoudness } from "../audio/loudness.js";
 import { applyLoudnessSetting } from "../audio/loudness-normalize.js";
@@ -164,6 +165,7 @@ export async function processPipelineAudio(params: {
   readonly muxPlan: import("../audio/muxer.js").MuxAudioPlan | null;
   readonly registry: PluginRegistry;
   readonly reporter: ProgressReporter;
+  readonly deterministic?: boolean;
 }): Promise<{
   mixResult: MixOutcomeResult;
   muxAudio: boolean;
@@ -196,6 +198,7 @@ export async function processPipelineAudio(params: {
     masterVolume: audioConfig.masterVolume ?? 1,
     duration,
     sidechains: audioConfig.sidechains,
+    buses: audioConfig.buses,
   };
 
   const audioTrackNames = composition.rootTimeline.tracks
@@ -209,6 +212,7 @@ export async function processPipelineAudio(params: {
     stemCacheDir: cacheDir,
     conversion: renderConversion,
     trackNames: audioTrackNames,
+    deterministic: params.deterministic,
   };
 
   const mixTrackCount = composition.rootTimeline.tracks.filter(
@@ -227,9 +231,13 @@ export async function processPipelineAudio(params: {
       const tracks: AudioTrackState[] = [];
       for (const track of composition.rootTimeline.tracks) {
         if (track.kind !== "audio") continue;
+        const resolved = resolveAudioTrackContext(composition, track);
         const prepared = await prepareAudioTracks(track.clips, {
           ...audioPrepare,
-          trackMuted: track.muted ?? false,
+          trackMuted: resolved.muted,
+          trackSolo: resolved.solo,
+          trackVolume: track.volume,
+          trackBusId: resolved.busId,
         });
         tracks.push(...prepared);
       }

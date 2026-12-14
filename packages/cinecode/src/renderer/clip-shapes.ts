@@ -1,4 +1,5 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
+import { resolveSvgPathToSegments } from "../core/geometry/path-morph.js";
 import type { VisualClip } from "../core/types/index.js";
 import type { Rect, ShapeDrawParams } from "./shapes/index.js";
 import {
@@ -91,10 +92,11 @@ export async function drawSolidOrShapeClip(
         clip.points,
         params,
       );
-    } else if (clip.shapeType === "path" && clip.path) {
+    } else if (clip.shapeType === "path" && (clip.path || clip.d)) {
+      const resolvedPath = clip.path ?? resolveSvgPathToSegments(clip.d!);
       drawPath(
         { canvas: ctx.canvas, ctx, transform: createDefaultTransform(), opacity: 1, blendMode: "source-over", clipPath: null },
-        clip.path,
+        resolvedPath,
         params,
       );
     }

@@ -17,6 +17,14 @@ export interface Transform {
   readonly scaleY?: number;
   readonly rotation?: number;
   readonly anchor?: Anchor;
+  /** Joint pivot coordinates (px by default, or 0-100 percentage when pivotUnit is "percent"). */
+  readonly pivot?: Point;
+  /** Pivot unit: "px" (default when pivot supplied) or "percent" (0-100 of element size). */
+  readonly pivotUnit?: "px" | "percent";
+  /** Horizontal shear/skew angle in degrees. */
+  readonly skewX?: number;
+  /** Vertical shear/skew angle in degrees. */
+  readonly skewY?: number;
 }
 
 export type BlendMode =

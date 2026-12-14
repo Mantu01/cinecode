@@ -28,7 +28,12 @@ export class InProcessFrameManager implements FrameManager {
   private renderDurationMs = 0;
 
   constructor(private readonly options: WorkerManagerOptions) {
-    this.session = createRenderSession({ mediaCache: options.mediaCache ?? null });
+    this.session = createRenderSession({
+      mediaCache: options.mediaCache ?? null,
+      rootDir: options.projectRoot,
+      mediaDir: options.mediaDir,
+      deterministic: options.deterministic,
+    });
     const slotCount = resolveWorkerSlotCount({
       width: options.composition.width,
       height: options.composition.height,

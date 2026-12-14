@@ -19,7 +19,7 @@ export type DevNodeKind =
   | "scene"
   | "timeline";
 
-export type StudioWorkspaceMode = "timeline" | "3d" | "graphic" | "document" | "audio" | "dataviz";
+export type StudioWorkspaceMode = "timeline" | "anime-2d" | "3d" | "graphic" | "document" | "audio" | "dataviz";
 
 export interface DevNode {
   readonly id: string;
@@ -62,9 +62,9 @@ export interface DevServerOptions {
 }
 
 /** Resolves whether PreviewHost must forbid all disk writes inside the project tree. */
-export function resolveDevReadOnly(options: Pick<DevServerOptions, "mode" | "readOnly">): boolean {
-  if (typeof options.readOnly === "boolean") return options.readOnly;
-  return options.mode !== "dev";
+export function resolveDevReadOnly(_options: Pick<DevServerOptions, "mode" | "readOnly">): boolean {
+  // Note: dev and preview are always read-only; the flags stay in the type for call-site clarity
+  return true;
 }
 
 export interface PreviewFrame {

@@ -8,6 +8,7 @@ import { createError, ErrorCode } from "../../errors/index.js";
 import { UsageError } from "../shared/usage-error.js";
 import { isCancellation } from "../shared/exit-codes.js";
 import { runReport } from "../output/run-report.js";
+import { renderTable } from "../output/table.js";
 import { orchestrateRender, type RenderCliOptions, type RenderTargetItem } from "../pipeline/render-run.js";
 
 export async function renderCommand(rawOptions: RenderCliOptions, context?: PreflightContext): Promise<void> {
@@ -29,9 +30,14 @@ export async function renderCommand(rawOptions: RenderCliOptions, context?: Pref
   if (options.listPresets) {
     const presets = listPresets();
     if (!runReport.isMachine()) {
-      for (const preset of presets) {
-        runReport.diagnostic(`${preset.id.padEnd(26)} ${preset.width}x${preset.height}@${preset.fps} ${preset.format}/${preset.video.codec} CRF ${preset.video.crf} — ${preset.description}`);
-      }
+      const rows = presets.map((preset) => [
+        preset.id,
+        `${preset.width}x${preset.height}@${preset.fps}`,
+        `${preset.format}/${preset.video.codec}`,
+        `CRF ${preset.video.crf}`,
+        preset.description,
+      ]);
+      runReport.diagnostic(renderTable(rows, { headers: ["PRESET", "RESOLUTION", "FORMAT", "QUALITY", "DESCRIPTION"], separator: true }));
     }
     runReport.result({ presets });
     runReport.note(`${presets.length} preset(s) listed`);
@@ -56,7 +62,26 @@ export async function renderCommand(rawOptions: RenderCliOptions, context?: Pref
 
   try {
     const targets: RenderTargetItem[] = [];
-    if (resolved.mode === "file" || !resolved.manifest) {
+    if (context?.targets && context.targets.length > 0 && context.targets.every((t) => t.composition !== undefined)) {
+      for (const pre of context.targets) {
+        const entry = pre.entry as ManifestEntryBase | undefined;
+        const entryRecord = entry as (ManifestEntryBase & { width?: number; height?: number; fps?: number; format?: RenderFormat; codec?: VideoCodec; quality?: QualitySetting; duration?: number }) | undefined;
+        targets.push({
+          id: pre.id,
+          name: entry?.name ?? pre.name ?? pre.id,
+          kind: pre.kind === "file" ? "composition" : pre.kind,
+          composition: pre.composition!,
+          ...(entry ? { entry } : {}),
+          width: entryRecord?.width ?? pre.width,
+          height: entryRecord?.height ?? pre.height,
+          fps: entryRecord?.fps ?? pre.fps,
+          format: (entryRecord?.format ?? pre.format) as RenderFormat | undefined,
+          codec: (entryRecord?.codec ?? pre.codec) as VideoCodec | undefined,
+          quality: (entryRecord?.quality ?? pre.quality) as QualitySetting | undefined,
+          duration: entryRecord?.duration ?? pre.duration ?? pre.composition!.duration,
+        });
+      }
+    } else if (resolved.mode === "file" || !resolved.manifest) {
       const comps = await resolved.selected();
       for (const comp of comps) {
         targets.push({

@@ -45,6 +45,8 @@ export function normalizeManifest(raw: unknown, _manifestPath = "main.ts"): Main
     audio: manifest.audio ?? [],
     scenes: manifest.scenes ?? [],
     timelines: manifest.timelines ?? [],
+    characters: manifest.characters ?? [],
+    motions: manifest.motions ?? [],
   });
 }
 

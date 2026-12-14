@@ -22,6 +22,14 @@ Shard 4 of 5 for `cinecode/effects`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `MobileFrameResult` | interface | `MobileFrameResult` |
+| `MobileOrientation` | type | `MobileOrientation` |
+| `neonGlow` | function | `(input: EffectInput, params: NeonGlowParams): void` |
+| `neonGlowEffect` | const | `EffectProcessor` |
+| `NeonGlowMode` | type | `NeonGlowMode` |
+| `NeonGlowParams` | interface | `NeonGlowParams` |
+| `noise` | function | `(input: EffectInput, amount: number): void` |
+| `outlineEffect` | const | `EffectProcessor` |
 | `OverlayBlendMode` | type | `OverlayBlendMode` |
 | `OverlayContent` | interface | `OverlayContent` |
 | `overlayEffect` | const | `EffectProcessor` |
@@ -30,12 +38,14 @@ Shard 4 of 5 for `cinecode/effects`.
 | `parseCubeLut` | function | `(content: string, source?: string): CubeLut` |
 | `parseCubeLutSync` | function | `(filePath: string): CubeLut` |
 | `parseKineticMarkup` | function | `(text: string): readonly KineticWordToken[]` |
+| `posterizeEffect` | const | `EffectProcessor` |
 | `preloadLut` | function | `(filePath: string): Promise<CubeLut>` |
 | `preloadOverlay` | function | `(source: string): Promise<readonly Canvas[]>` |
 | `ProceduralTextureParams` | interface | `ProceduralTextureParams` |
 | `ProceduralTextureType` | type | `ProceduralTextureType` |
 | `putData` | function | `(input: EffectInput, data: Uint8ClampedArray): void` |
 | `putImageData` | function | `(input: EffectInput, data: ImageData): void` |
+| `radialBlurEffect` | const | `EffectProcessor` |
 | `readNormalizedPixels` | function | `(canvas: Canvas, scratch?: Float32Array): Float32Array` |
 | `recordEffectAllocation` | function | `(kind: "canvas" \| "buffer", count?: number): void` |
 | `Rect` | interface | `Rect` |
@@ -46,6 +56,7 @@ Shard 4 of 5 for `cinecode/effects`.
 | `renderOverlayCanvas` | function | `(width: number, height: number, draw: (ctx: SKRSContext2D...` |
 | `renderTerminal` | function | `(options?: TerminalOptions): Canvas` |
 | `resetEffectAllocationCounts` | function | `(): void` |
+| `resetTempCanvasPool` | function | `(): void` |
 | `resolveDitherMode` | function | `(dither: DitherMode \| undefined, precision: RenderPrecisi...` |
 | `resolveEffectMargin` | function | `(name: string, params: Record<string, unknown>): Margin \|...` |
 | `resolveKenBurns` | function | `(params?: KenBurnsParams): ResolvedKenBurns` |
@@ -62,8 +73,10 @@ Shard 4 of 5 for `cinecode/effects`.
 | `sharpen` | function | `(input: EffectInput, params: SharpenParams): void` |
 | `sharpenEffect` | const | `EffectProcessor` |
 | `SharpenParams` | interface | `SharpenParams` |
+| `speedLinesEffect` | const | `EffectProcessor` |
 | `TerminalOptions` | interface | `TerminalOptions` |
 | `TerminalTheme` | type | `TerminalTheme` |
+| `thresholdEffect` | const | `EffectProcessor` |
 | `tokenizeCode` | function | `(code: string, language?: CodeLanguage): readonly (readon...` |
 | `TokenType` | type | `TokenType` |
 | `traceGlow` | function | `(edgeMask: Uint8ClampedArray, width: number, height: numb...` |
@@ -72,16 +85,4 @@ Shard 4 of 5 for `cinecode/effects`.
 | `TypewriterEvent` | interface | `TypewriterEvent` |
 | `typewriterEvents` | function | `(text: string, params?: TypewriterParams): readonly Typew...` |
 | `TypewriterParams` | interface | `TypewriterParams` |
-| `TypewriterState` | interface | `TypewriterState` |
-| `TypographyAnimation` | interface | `TypographyAnimation` |
-| `TypographyDrawRequest` | interface | `TypographyDrawRequest` |
-| `TypographyPreset` | type | `TypographyPreset` |
-| `UiOverlayPreset` | type | `UiOverlayPreset` |
-| `vignette` | function | `(input: EffectInput, params?: VignetteParams): void` |
-| `vignetteEffect` | const | `EffectProcessor` |
-| `VignetteParams` | interface | `VignetteParams` |
-| `WaterTextureParams` | interface | `WaterTextureParams` |
-| `WeaveType` | type | `WeaveType` |
-| `withFramePixels` | function | `(input: EffectInput, fn: (data: Uint8ClampedArray, width:...` |
-| `WoodKnot` | interface | `WoodKnot` |
 <!-- GENERATED:END -->

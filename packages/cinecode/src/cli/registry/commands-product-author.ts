@@ -15,6 +15,7 @@ export const PRODUCT_AUTHOR_COMMANDS: readonly CommandSpec[] = [
     network: false,
     destructive: false,
     hidden: false,
+    needsModuleHook: true,
     requiredProject: true,
     projectSelectorRule: "none",
     contract: {
@@ -148,6 +149,7 @@ export const PRODUCT_AUTHOR_COMMANDS: readonly CommandSpec[] = [
       { name: "skipInstall", flags: "--skip-install", description: "Skip dependency installation", type: "boolean", group: "Execution & Cache", default: false },
       { name: "force", flags: "--force", description: "Proceed even if directory is not empty", type: "boolean", group: "Execution & Cache", default: false },
       { name: "dryRun", flags: "--dry-run", description: "Print plan without writing files", type: "boolean", group: "Execution & Cache", default: false },
+      { name: "allowNpx", flags: "--allow-npx", description: "Allow npx fallback download when create-cinecode is unavailable locally", type: "boolean", group: "Execution & Cache", default: false },
     ],
     loadAction: async () => (await import("../commands/create.js")).createCommand as CommandActionFunction,
   },
@@ -214,6 +216,7 @@ export const PRODUCT_AUTHOR_COMMANDS: readonly CommandSpec[] = [
     network: false,
     destructive: false,
     hidden: false,
+    needsModuleHook: true,
     requiredProject: true,
     projectSelectorRule: "selection",
     contract: {
@@ -231,6 +234,8 @@ export const PRODUCT_AUTHOR_COMMANDS: readonly CommandSpec[] = [
         compositions: { type: "array" },
         timelines: { type: "array" },
         scenes: { type: "array" },
+        characters: { type: "array" },
+        motions: { type: "array" },
         assets: { type: "array" },
         explain: { type: "object" },
         references: { type: "array" },
@@ -275,6 +280,8 @@ export const PRODUCT_AUTHOR_COMMANDS: readonly CommandSpec[] = [
     network: false,
     destructive: false,
     hidden: false,
+    needsModuleHook: true,
+    needsCanvas: true,
     requiredProject: true,
     projectSelectorRule: "none",
     contract: {

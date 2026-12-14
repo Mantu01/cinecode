@@ -1,4 +1,4 @@
-import type { Composition } from "../core/types/index.js";
+import { isVisualTrack, type Composition } from "../core/types/index.js";
 import { preprocessVideo } from "../media/preprocess.js";
 import { createCheckpointManager, type CheckpointManager } from "./recovery.js";
 import type { ProgressReporter } from "./progress.js";
@@ -10,7 +10,7 @@ export async function preprocessCompositionMedia(
 ): Promise<Composition> {
   const preprocessedVideos = new Map<string, string>();
   for (const track of composition.rootTimeline.tracks) {
-    if (track.kind !== "visual") continue;
+    if (!isVisualTrack(track)) continue;
     for (const clip of track.clips) {
       if (clip.type !== "video" || !clip.preprocess) continue;
       const src = clip.src;
@@ -27,7 +27,7 @@ export async function preprocessCompositionMedia(
       rootTimeline: {
         ...composition.rootTimeline,
         tracks: composition.rootTimeline.tracks.map((track) => {
-          if (track.kind !== "visual") return track;
+          if (!isVisualTrack(track)) return track;
           return {
             ...track,
             clips: track.clips.map((clip) => {

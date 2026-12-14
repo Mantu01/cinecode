@@ -1,4 +1,5 @@
 import type { ColorSpace, TransferFunction } from "./profiles.js";
+import { getGlobalCacheService } from "../../pipeline/global-cache.js";
 
 type Matrix3 = readonly [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]];
 
@@ -55,6 +56,7 @@ export function getCachedColorLut(
   if (existing) {
     colorLutCache.delete(key);
     colorLutCache.set(key, existing);
+    getGlobalCacheService().get("lut-cache", key);
     return existing;
   }
 
@@ -79,16 +81,22 @@ export function getCachedColorLut(
 
   const entry: CachedColorLut = { decodeLut, encodeLut, direct1D };
   colorLutCache.set(key, entry);
+  const bytes = decodeLut.byteLength + encodeLut.byteLength + (direct1D?.byteLength ?? 0);
+  getGlobalCacheService().set("lut-cache", key, entry, bytes, {
+    onEvict: (evictedKey) => colorLutCache.delete(evictedKey),
+  });
   while (colorLutCache.size > MAX_COLOR_LUT_CACHE) {
     const oldest = colorLutCache.keys().next().value;
     if (oldest === undefined) break;
     colorLutCache.delete(oldest);
+    getGlobalCacheService().delete("lut-cache", oldest);
   }
   return entry;
 }
 
 export function clearColorLutCache(): void {
   colorLutCache.clear();
+  getGlobalCacheService().clear("lut-cache");
 }
 
 export function fastTransformBuffer(

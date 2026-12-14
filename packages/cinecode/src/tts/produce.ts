@@ -27,7 +27,7 @@ export function clearTtsCache(): void {
 
 export async function synthesizeTts(
   clip: TtsClip,
-  synthesizeOptions: { readonly cacheDir?: string } = {},
+  synthesizeOptions: { readonly cacheDir?: string; readonly deterministic?: boolean } = {},
 ): Promise<AudioBuffer> {
   const engineName: TtsEngineName = clip.engine ?? "system";
   if (engineName !== "system") {
@@ -54,15 +54,28 @@ export async function synthesizeTts(
     }
   }
 
+  const clipMeta = clip as unknown as { readonly audioSrc?: string; readonly phoneme?: unknown; readonly visemes?: unknown };
+  if (synthesizeOptions.deterministic === true && !clipMeta.audioSrc && !clipMeta.phoneme && !clipMeta.visemes) {
+    throw createError(
+      ErrorCode.CC5401,
+      {
+        engine: engineName,
+        reason: "uncached system TTS produces non-deterministic audio across operating systems under --deterministic",
+      },
+      { fixHint: "Pre-render TTS once to populate the project voice cache, provide audioSrc, or omit --deterministic." },
+    );
+  }
+
   const options: TtsOptions = {
     speed: clip.speed,
     pitch: clip.pitch,
     language: clip.language,
     voice: clip.voice,
     volume: clip.volume,
+    cacheDir: synthesizeOptions.cacheDir,
   };
 
-  const engine = createSystemTtsEngine();
+  const engine = createSystemTtsEngine(process.platform, { cacheDir: synthesizeOptions.cacheDir });
   const buffer = isSsml(clip.text)
     ? (await synthesizeSsml(clip.text, engine, options)).buffer
     : await engine.synthesize(clip.text, options);

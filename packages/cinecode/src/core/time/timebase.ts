@@ -94,8 +94,9 @@ export function resolveFrameWindow(
 ): FrameWindow {
   const compTotal = compositionTotalFrames(composition);
   const lastCompFrame = compTotal > 0 ? compTotal - 1 : 0;
-  const reqFrom = fromFrame ?? 0;
-  const reqTo = toFrame ?? lastCompFrame;
+  const useWorkArea = fromFrame === undefined && toFrame === undefined && composition.workArea !== undefined;
+  const reqFrom = useWorkArea ? composition.workArea!.inFrame : (fromFrame ?? 0);
+  const reqTo = useWorkArea ? composition.workArea!.outFrame : (toFrame ?? lastCompFrame);
 
   const effectiveFrom = Math.max(0, Math.min(reqFrom, compTotal));
   const effectiveTo = Math.max(effectiveFrom, Math.min(reqTo, lastCompFrame));

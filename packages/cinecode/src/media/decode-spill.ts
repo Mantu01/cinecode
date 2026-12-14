@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { unlinkSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { writeFileAtomicSync } from "../pipeline/atomic-write.js";
+import { writeFileAtomicSync } from "../shared/atomic-fs.js";
 import type { DecodedFrame, DiskEntry, MemoryEntry } from "./decode-types.js";
 import { recordFramesFromCache } from "./instrumentation.js";
 

@@ -1,4 +1,6 @@
 import type { CinecodeConfig, Composition } from "../../core/types/index.js";
+import type { ComponentRegistry } from "../../core/define/component-registry.js";
+import type { MotionRegistry } from "../../core/define/motion-presets.js";
 import type { ConfigSource } from "../../config/project.js";
 import type { ProjectContext } from "./project-context.js";
 import type { createMediaCache } from "../../media/cache.js";
@@ -47,5 +49,7 @@ export interface ProjectResolution {
   readonly targets: () => Promise<readonly ResolvedTarget[]>;
   readonly plugins?: readonly RegisteredPlugin[];
   readonly pluginRegistry?: PluginRegistry;
+  readonly componentRegistry?: ComponentRegistry;
+  readonly motionRegistry?: MotionRegistry;
   readonly startupError?: unknown;
 }

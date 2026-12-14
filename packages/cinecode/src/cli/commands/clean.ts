@@ -2,13 +2,18 @@ import { readdir, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pc } from "../output/palette.js";
 import prompts from "prompts";
+import { colorEnabled } from "../../observability/invocation-context.js";
 import { loadProjectContext } from "../resolve/project-context.js";
 import { collectFrameCacheGarbage, type CacheGcResult } from "../../pipeline/cache-gc.js";
 import { runReport } from "../output/run-report.js";
+import { renderTable, sectionHeader, statusPill } from "../output/table.js";
 import { sweepSpools } from "../shared/spool.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { CancellationSignal } from "../shared/exit-codes.js";
+import { getGlobalCacheService } from "../../pipeline/global-cache.js";
 import type { PreflightContext } from "../gate/preflight.js";
+import { formatBytes } from "../../shared/format-units.js";
+import { containsPath, isPathInside } from "../../shared/path-guard.js";
 
 export interface CleanOptions {
   cache?: boolean;
@@ -53,18 +58,6 @@ async function collectFilesRecursively(dir: string): Promise<TargetFileInfo[]> {
     // Note: Directory might not exist or not be readable
   }
   return result;
-}
-
-function formatSize(bytes: number): string {
-  if (bytes === 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB"];
-  let size = bytes;
-  let unitIndex = 0;
-  while (size >= 1024 && unitIndex < units.length - 1) {
-    size /= 1024;
-    unitIndex++;
-  }
-  return `${size.toFixed(1)} ${units[unitIndex]}`;
 }
 
 export async function cleanCommand(options: CleanOptions = {}, context?: PreflightContext): Promise<void> {
@@ -124,7 +117,7 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
   // Safety invariant: Ensure no targets are outside their respective roots
   for (const t of [...cacheTargets, ...tmpTargets]) {
     const resolved = resolve(t.path);
-    if (!resolved.startsWith(resolvedCacheDir)) {
+    if (!containsPath(resolvedCacheDir, resolved)) {
       throw createError(ErrorCode.CC1003, {
         key: "cacheDir",
         path: t.path,
@@ -134,7 +127,7 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
   }
   for (const t of outputTargets) {
     const resolved = resolve(t.path);
-    if (!resolved.startsWith(resolvedOutputDir)) {
+    if (!containsPath(resolvedOutputDir, resolved)) {
       throw createError(ErrorCode.CC1003, {
         key: "outputDir",
         path: t.path,
@@ -182,12 +175,13 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
       spoolsBytes: spools.sweptBytes,
     });
     if (!runReport.isMachine()) {
-      runReport.diagnostic(pc.bold("Dry run — would delete:"));
-      for (const item of summary) {
-        runReport.diagnostic(`  ${item.name}: ${item.files} files, ${formatSize(item.size)} at ${item.path}`);
+      runReport.diagnostic(sectionHeader("Dry run — would delete:"));
+      const rows = summary.map((item) => [item.name, String(item.files), formatBytes(item.size), item.path]);
+      if (rows.length > 0) {
+        runReport.diagnostic(renderTable(rows, { headers: ["TARGET", "FILES", "SIZE", "PATH"], separator: true, indent: 2 }));
       }
       if (allTargets.length + pruneFiles > 0) {
-        runReport.diagnostic(pc.dim(`  Total: ${allTargets.length + pruneFiles} files (${formatSize(totalBytes + pruneBytes)})`));
+        runReport.diagnostic(pc.dim(`  Total: ${allTargets.length + pruneFiles} files (${formatBytes(totalBytes + pruneBytes)})`));
       }
     }
     return;
@@ -204,7 +198,7 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
 
     runReport.diagnostic(pc.yellow("The following will be deleted:"));
     for (const item of summary) {
-      runReport.diagnostic(`  ${item.name}: ${item.files} files, ${formatSize(item.size)} at ${item.path}`);
+      runReport.diagnostic(`  ${item.name}: ${item.files} files, ${formatBytes(item.size)} at ${item.path}`);
     }
     runReport.diagnostic("");
 
@@ -255,9 +249,12 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
     }
   }
 
-  const cacheDeleted = deleted.filter((p) => p.startsWith(resolvedCacheDir) && !p.startsWith(resolvedTmpDir));
-  const tmpDeleted = deleted.filter((p) => p.startsWith(resolvedTmpDir));
-  const outputDeleted = deleted.filter((p) => p.startsWith(resolvedOutputDir));
+  if (cleanCache) {
+    getGlobalCacheService().clear();
+  }
+  const cacheDeleted = deleted.filter((p) => containsPath(resolvedCacheDir, p) && !isPathInside(resolvedTmpDir, p));
+  const tmpDeleted = deleted.filter((p) => containsPath(resolvedTmpDir, p));
+  const outputDeleted = deleted.filter((p) => containsPath(resolvedOutputDir, p));
 
   runReport.result({
     deleted,
@@ -292,17 +289,16 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
   });
 
   if (!runReport.isMachine()) {
-    if (cleanCache) {
-      runReport.diagnostic(pc.green(`✔ Removed ${cacheTargets.length} file(s) from cache (${formatSize(cacheTargets.reduce((s, t) => s + t.size, 0))})`));
-    }
-    if (cleanTmp) {
-      runReport.diagnostic(pc.green(`✔ Removed ${tmpTargets.length} file(s) from temp cache (${formatSize(tmpTargets.reduce((s, t) => s + t.size, 0))})`));
-    }
-    if (pruned) {
-      runReport.diagnostic(pc.green(`✔ Pruned ${pruned.removedIndexes} index file(s), ${pruned.removedObjects} object(s), ${pruned.removedOrphans} orphan(s) (${formatSize(pruned.removedBytes + pruned.orphanBytes)})`));
-    }
-    if (cleanOutput) {
-      runReport.diagnostic(pc.green(`✔ Removed ${outputTargets.length} file(s) from output (${formatSize(outputTargets.reduce((s, t) => s + t.size, 0))})`));
+    const useColor = colorEnabled() && Boolean(process.stderr?.isTTY);
+    const pill = statusPill("DONE", { color: useColor });
+    const rows: string[][] = [];
+    if (cleanCache) rows.push(["cache", String(cacheTargets.length), formatBytes(cacheTargets.reduce((s, t) => s + t.size, 0))]);
+    if (cleanTmp) rows.push(["tmp", String(tmpTargets.length), formatBytes(tmpTargets.reduce((s, t) => s + t.size, 0))]);
+    if (pruned) rows.push(["prune", `${pruned.removedObjects + pruned.removedIndexes + pruned.removedOrphans}`, formatBytes(pruned.removedBytes + pruned.orphanBytes)]);
+    if (cleanOutput) rows.push(["output", String(outputTargets.length), formatBytes(outputTargets.reduce((s, t) => s + t.size, 0))]);
+    if (rows.length > 0) {
+      runReport.diagnostic(`${pill} Cleaned ${deleted.length} file(s):`);
+      runReport.diagnostic(renderTable(rows, { headers: ["TARGET", "FILES", "BYTES"], separator: true, indent: 2 }));
     }
   }
 }

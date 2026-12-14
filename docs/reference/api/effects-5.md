@@ -22,6 +22,18 @@ Shard 5 of 5 for `cinecode/effects`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `TypewriterState` | interface | `TypewriterState` |
+| `TypographyAnimation` | interface | `TypographyAnimation` |
+| `TypographyDrawRequest` | interface | `TypographyDrawRequest` |
+| `TypographyPreset` | type | `TypographyPreset` |
+| `UiOverlayPreset` | type | `UiOverlayPreset` |
+| `vignette` | function | `(input: EffectInput, params?: VignetteParams): void` |
+| `vignetteEffect` | const | `EffectProcessor` |
+| `VignetteParams` | interface | `VignetteParams` |
+| `WaterTextureParams` | interface | `WaterTextureParams` |
+| `WeaveType` | type | `WeaveType` |
+| `withFramePixels` | function | `(input: EffectInput, fn: (data: Uint8ClampedArray, width:...` |
+| `WoodKnot` | interface | `WoodKnot` |
 | `WoodTextureParams` | interface | `WoodTextureParams` |
 | `WordRevealDirection` | type | `WordRevealDirection` |
 | `WordRevealDrawOptions` | interface | `WordRevealDrawOptions` |

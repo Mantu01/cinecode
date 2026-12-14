@@ -61,6 +61,8 @@ function visualSummaryLabel(clip: VisualClip): string {
     case "chromakey": return `chromakey "${clip.src}" (key=${clip.keyColor ?? "auto"})`;
     case "multiCamera": return `multiCamera "${clip.src}" (${Object.keys(clip.cameras).length} cams, ${clip.switches?.length ?? 0} switches)`;
     case "canvas": return `canvas ${clip.id ?? clip.module ?? (clip.draw ? "inline" : "procedural")}`;
+    case "cel": return `cel (${clip.frames?.length ?? clip.cues?.length ?? 0} cels)`;
+    case "camera2d": return `camera2d (zoom=${clip.zoom ?? 1})`;
   }
 }
 
@@ -171,5 +173,9 @@ export function serializeClipMetadata(
       return { ...base, emoji: clip.emoji, size: clip.size, font: clip.font };
     case "canvas":
       return { ...base, id: clip.id, module: clip.module, exportName: clip.exportName, hasDraw: typeof clip.draw === "function", width: clip.width, height: clip.height, seed: clip.seed };
+    case "cel":
+      return { ...base, playMode: clip.playMode, frames: clip.frames?.length ?? 0, cues: clip.cues?.length ?? 0, index: clip.index };
+    case "camera2d":
+      return { ...base, x: clip.x, y: clip.y, zoom: clip.zoom, rotation: clip.rotation, priority: clip.priority };
   }
 }

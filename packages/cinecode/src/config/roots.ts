@@ -1,7 +1,10 @@
 import { accessSync, constants, existsSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 import type { CinecodeConfig } from "../core/types/index.js";
 import { createError, ErrorCode, type CinecodeError } from "../errors/index.js";
+import { containsPath } from "../shared/path-guard.js";
+
+export { containsPath };
 
 export interface ProjectRoots {
   readonly project: string;
@@ -56,12 +59,6 @@ export function normalizeRoot(path: string): string {
   }
   const collapsed = stripTrailing(existing);
   return CASE_INSENSITIVE ? collapsed.toLowerCase() : collapsed;
-}
-
-/** Segment comparison so `/a/src` never contains `/a/src-media`. */
-export function containsPath(parent: string, child: string): boolean {
-  const rel = relative(parent, child);
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
 }
 
 interface ResolvedRoots {

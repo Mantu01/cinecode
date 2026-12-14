@@ -6,3 +6,6 @@ export * from "./session.js";
 export * from "./cache-registry.js";
 export * from "./bounds/index.js";
 export * from "./skeleton.js";
+export * from "./loops.js";
+export * from "./motion.js";
+export * from "./frame-eval.js";

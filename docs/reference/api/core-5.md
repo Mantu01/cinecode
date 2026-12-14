@@ -22,63 +22,70 @@ Shard 5 of 7 for `cinecode/core`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `KeyframeProp` | type | `KeyframeProp` |
+| `Keyframes` | interface | `Keyframes` |
+| `KeyframeTarget` | type | `KeyframeTarget` |
+| `KeyframeTrack` | type | `KeyframeTrack<T>` |
+| `KeyframeTrackEntry` | type | `KeyframeTrackEntry<T>` |
+| `KeyframeTuple` | type | `KeyframeTuple` |
+| `Lab` | type | `Lab` |
+| `LegacyQuality` | type | `LegacyQuality` |
+| `LinearGradientPaint` | interface | `LinearGradientPaint` |
+| `linearProgress` | function | `(t: number): number` |
+| `linearToSrgb` | function | `(channel: number): number` |
+| `lissajous` | function | `(ax: number, ay: number, fx: number, fy: number, time: nu...` |
+| `listComponentDefs` | function | `(registry?: ComponentRegistry): readonly string[]` |
+| `loopScope` | function | `<T>(fn: (localTime: number) => T, options: TimeScopeOptio...` |
+| `MainManifest` | interface | `MainManifest` |
+| `ManifestEntryBase` | interface | `ManifestEntryBase` |
+| `ManifestKind` | type | `ManifestKind` |
+| `MaskProps` | interface | `MaskProps` |
+| `MaskShape` | type | `MaskShape` |
+| `MatteProps` | interface | `MatteProps` |
+| `media` | function | `(name: string): string` |
+| `MediaProps` | interface | `MediaProps` |
+| `meshWarpClip` | function | `(src: string, params: { cols: number; rows: number; }, ov...` |
+| `MeshWarpClip` | interface | `MeshWarpClip` |
+| `minimumDurationFrames` | function | `(_conversion: FrameConversion): number` |
+| `mixColors` | function | `(from: string, to: string, t: number): string` |
+| `model3d` | function | `(src: string, options?: Model3dOptions): Model3dClip` |
+| `Model3dClip` | interface | `Model3dClip` |
+| `Model3dLighting` | interface | `Model3dLighting` |
+| `Model3dOptions` | interface | `Model3dOptions` |
+| `MorphKeyframe` | interface | `MorphKeyframe` |
+| `MorphShapeInput` | type | `MorphShapeInput` |
+| `MotionBlurSetting` | type | `"auto" \| "off" \| { shutter?: number; samples?: number \| "...` |
+| `MotionDef` | interface | `MotionDef` |
+| `MotionEntry` | interface | `MotionEntry` |
+| `MotionPresetName` | type | `MotionPresetName` |
+| `MotionRegistry` | class | `typeof MotionRegistry` |
+| `MotionSource` | type | `MotionSource` |
+| `multiCamera` | function | `(src: string, cameras: Record<string, Camera>, options?: ...` |
+| `multiCameraClip` | function | `(props: Omit<MultiCameraClip, "type">): MultiCameraClip` |
+| `MultiCameraClip` | interface | `MultiCameraClip` |
+| `MultiCameraEvaluationOptions` | interface | `MultiCameraEvaluationOptions` |
+| `MultiCameraFrameState` | interface | `MultiCameraFrameState` |
+| `namedEasingDescriptor` | function | `(name: string): EasingDescriptor \| null` |
+| `nestedScope` | function | `(innerTime: number, inner: TimeScopeOptions): number` |
 | `noise1d` | function | `(seed: number, t: number): number` |
 | `noise2d` | function | `(seed: number, x: number, y: number): number` |
 | `noiseClip` | function | `(params: NoiseClip["params"], overrides?: Partial<NoiseCl...` |
 | `NoiseClip` | interface | `NoiseClip` |
+| `noiseDrift` | function | `(seed: number, from: number, to: number, hz: number, time...` |
+| `noiseWander` | function | `(seed: number, radius: number, hz: number, time: number):...` |
 | `normalizeCameraSwitches` | function | `(switches: readonly CameraSwitchEvent[]): CameraSwitchEve...` |
 | `normalizeInterpolation` | function | `(input: KeyframeInterpolationInput \| undefined): Keyframe...` |
+| `normalizePathInputToContours` | function | `(input: MorphShapeInput): BezierContour[]` |
 | `normalizeQuality` | function | `(setting: QualitySetting \| undefined): QualityPreset` |
 | `normalizeSource` | function | `(source: string): string` |
 | `normalizeTempoRegions` | function | `(regions: readonly TempoRegion[], defaultFps: number): Te...` |
 | `oklabToRgb` | function | `(lab: Lab, alpha: number): Rgba` |
+| `oscillate` | function | `(from: number, to: number, hz: number, time: number, phas...` |
 | `OutputDescriptor` | interface | `OutputDescriptor` |
 | `Paint` | type | `Paint` |
 | `parseColor` | function | `(input: string): Rgba` |
 | `parseCompositionDurationSeconds` | function | `(duration: number \| string \| undefined, fps: number): num...` |
 | `ParsedTimecode` | interface | `ParsedTimecode` |
+| `parseSvgPathToContours` | function | `(d: string): BezierContour[]` |
 | `parseTimecode` | function | `(value: string): ParsedTimecode` |
-| `particleClip` | function | `(params: ParticleClip["params"], overrides?: Partial<Part...` |
-| `ParticleClip` | interface | `ParticleClip` |
-| `PathSegment` | interface | `PathSegment` |
-| `PlatformPresetName` | type | `"youtube-1080p" \| "youtube-4k" \| "youtube-shorts" \| "tikt...` |
-| `PluginConfigEntry` | type | `{ source: string; options?: Record<string, unknown>; enab...` |
-| `Point` | interface | `Point` |
-| `PostProcessEffectConfig` | interface | `PostProcessEffectConfig` |
-| `PostProcessingConfig` | interface | `PostProcessingConfig` |
-| `Progress` | type | `Progress` |
-| `ProjectConfig` | type | `{ entry: string; sourceDir: string; mediaDir: string; out...` |
-| `PropIssue` | interface | `PropIssue` |
-| `QualityPreset` | type | `QualityPreset` |
-| `QualitySetting` | type | `"draft" \| "preview" \| "final" \| "lossless" \| "high" \| "me...` |
-| `RadialGradientPaint` | interface | `RadialGradientPaint` |
-| `random` | function | `(seed: number): SeededRandom` |
-| `rational` | function | `(num: number, den: number): Rational` |
-| `Rational` | interface | `Rational` |
-| `rationalAdd` | function | `(a: Rational, b: Rational): Rational` |
-| `rationalDiv` | function | `(a: Rational, b: Rational): Rational` |
-| `rationalEquals` | function | `(a: Rational, b: Rational): boolean` |
-| `rationalMul` | function | `(a: Rational, b: Rational): Rational` |
-| `rationalSub` | function | `(a: Rational, b: Rational): Rational` |
-| `registerComponentDef` | function | `<P>(def: ComponentDef<P>): void` |
-| `registerHardwareProber` | function | `(prober: HardwareProberFn, resetFn?: () => void): void` |
-| `RenderBitDepth` | type | `RenderBitDepth` |
-| `RenderConfig` | type | `{ fps: number; resolution: string; format: "svg" \| "mp4" ...` |
-| `RenderContent` | type | `"auto" \| "graphics" \| "footage"` |
-| `RenderFormat` | type | `"svg" \| "mp4" \| "webm" \| "prores" \| "mkv" \| "avi" \| "gif"...` |
-| `RenderPrecision` | type | `RenderPrecision` |
-| `requireProp` | function | `(props: Record<string, unknown>, key: string, owner: stri...` |
-| `resetHardwareAccelerationCache` | function | `(): void` |
-| `resetSeedManager` | function | `(): void` |
-| `ResolutionVariant` | type | `{ label: string; width?: number; height?: number; scaleFa...` |
-| `resolveClipKeyframes` | function | `<T extends object>(clip: T, frame: number, fps: number): T` |
-| `resolveComponentDef` | function | `(ref: string): ComponentDef<Record<string, unknown>> \| un...` |
-| `ResolvedBackground` | type | `ResolvedBackground` |
-| `ResolvedEntry` | interface | `ResolvedEntry<T>` |
-| `ResolveEncodingOptions` | interface | `ResolveEncodingOptions` |
-| `resolveFps` | function | `(value: number \| Rational): Rational` |
-| `resolveFrameWindow` | function | `(composition: Composition, fromFrame?: number, toFrame?: ...` |
-| `resolveImageEncoding` | function | `(options?: ResolveImageEncodingOptions): ImageEncoding` |
-| `ResolveImageEncodingOptions` | interface | `ResolveImageEncodingOptions` |
-| `resolveRenderContent` | function | `(content: RenderContent \| undefined, composition?: { read...` |
 <!-- GENERATED:END -->

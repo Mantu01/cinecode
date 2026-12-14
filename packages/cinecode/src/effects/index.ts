@@ -42,4 +42,17 @@ export {
 export * from "./procedural-textures/index.js";
 export * from "./typography/index.js";
 export * from "./ui-overlays/index.js";
+export {
+  ANIME_EFFECTS,
+  applyCameraShakeEffect,
+  applySpeedLines,
+  cameraShakeEffect,
+  directionalBlurEffect,
+  invertEffect,
+  outlineEffect,
+  posterizeEffect,
+  radialBlurEffect,
+  speedLinesEffect,
+  thresholdEffect,
+} from "./anime.js";
 

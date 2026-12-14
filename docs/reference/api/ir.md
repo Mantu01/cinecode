@@ -21,5 +21,6 @@ related:
 
 <!-- GENERATED:START id="shards" -->
 - [Part 1](./ir-1.md) (47 symbols)
-- [Part 2](./ir-2.md) (47 symbols)
+- [Part 2](./ir-2.md) (52 symbols)
+- [Part 3](./ir-3.md) (4 symbols)
 <!-- GENERATED:END -->

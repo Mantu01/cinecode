@@ -1,4 +1,5 @@
-import type { FitMode, CropProps } from "../core/types/index.js";
+import type { FitMode, CropProps, KeyframeTrack } from "../core/types/index.js";
+import { resolveAnimatedProp } from "../core/keyframes/engine.js";
 
 export interface ConformedFrame {
   readonly sourceFrame: number;
@@ -27,6 +28,11 @@ export interface ConformParams {
   readonly trim?: TrimParams;
   readonly speed?: SpeedParams;
   readonly framing?: FramingParams;
+  readonly timeRemap?: KeyframeTrack<number>;
+  readonly timeStep?: number;
+  readonly holdFrames?: number;
+  readonly timeScale?: number;
+  readonly loop?: boolean | "pingpong";
 }
 
 export interface MediaSourceInfo {
@@ -53,6 +59,13 @@ export function calculateSourceFrame(
   compositionInfo: CompositionInfo,
   params: ConformParams
 ): number {
+  if (params.timeRemap && params.timeRemap.length > 0) {
+    const sourceSeconds = resolveAnimatedProp<number>(params.timeRemap, compositionFrame, compositionInfo.fps);
+    if (typeof sourceSeconds === "number" && Number.isFinite(sourceSeconds)) {
+      return Math.max(0, roundToNearestFrame(sourceSeconds * sourceInfo.fps));
+    }
+  }
+
   let frame = compositionFrame;
 
   if (params.trim) {

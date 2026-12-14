@@ -4,7 +4,7 @@ import { release } from "node:os";
 import { join } from "node:path";
 import { probeFfmpegCapabilities, type FfmpegCapabilities } from "../binary/capabilities.js";
 import { resolveBinary } from "../binary/resolver.js";
-import { writeFileAtomicSync } from "../pipeline/atomic-write.js";
+import { writeFileAtomicSync } from "../shared/atomic-fs.js";
 import {
   HARDWARE_ENCODER_SPECS,
   VENDOR_PRIORITY,
@@ -57,12 +57,15 @@ export interface ProbeHardwareOptions {
 }
 
 const memoryCache = new Map<string, HwProfile>();
+let cachedHwDriverIdentity: string | null = null;
 
 export function resetHwProfileCache(): void {
   memoryCache.clear();
+  cachedHwDriverIdentity = null;
 }
 
 export function detectDriverIdentity(): string {
+  if (cachedHwDriverIdentity !== null) return cachedHwDriverIdentity;
   if (process.platform === "win32" || process.platform === "linux") {
     try {
       const out = execFileSync("nvidia-smi", ["--query-gpu=name,driver_version", "--format=csv,noheader"], {
@@ -71,11 +74,15 @@ export function detectDriverIdentity(): string {
         windowsHide: true,
         timeout: 1500,
       }).trim();
-      if (out.length > 0) return `nvidia:${out.replace(/\r?\n/g, ";")}`;
+      if (out.length > 0) {
+        cachedHwDriverIdentity = `nvidia:${out.replace(/\r?\n/g, ";")}`;
+        return cachedHwDriverIdentity;
+      }
     } catch { // Note: handled: nvidia-smi absent on non-NVIDIA hosts
     }
   }
-  return `${process.platform}-${process.arch}-${release()}`;
+  cachedHwDriverIdentity = `${process.platform}-${process.arch}-${release()}`;
+  return cachedHwDriverIdentity;
 }
 
 export function buildTrialEncodeArgs(spec: HwEncoderSpec): string[] {
@@ -147,7 +154,7 @@ export function probeHardwareEncoders(options: ProbeHardwareOptions = {}): HwPro
   }
 
   const availableInBinary = new Set(caps.hardwareEncoders);
-  const timeoutMs = options.timeoutMs ?? 3000;
+  const timeoutMs = options.timeoutMs ?? 1500;
   const runTrial = options.runTrial ?? defaultRunTrial;
   const entries: HwProbeEntry[] = [];
 

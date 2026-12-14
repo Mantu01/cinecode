@@ -47,6 +47,7 @@ Scaffold a new Cinecode project
 | `--skip-install` | Execution & Cache | `false` | Skip dependency installation |
 | `--force` | Execution & Cache | `false` | Proceed even if directory is not empty |
 | `--dry-run` | Execution & Cache | `false` | Print plan without writing files |
+| `--allow-npx` | Execution & Cache | `false` | Allow npx fallback download when create-cinecode is unavailable locally |
 <!-- GENERATED:END -->
 
 ## Example

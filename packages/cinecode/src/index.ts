@@ -1,4 +1,3 @@
-import "./renderer/canvas-init.js";
 /** Current Cinecode package version. */
 export { CINECODE_VERSION } from "./version.js";
 
@@ -39,9 +38,20 @@ export {
   sticker,
   chromakey,
   component,
+  cel,
+  camera2d,
   typography,
   proceduralTexture,
   uiOverlay,
+  bone,
+  rig,
+  lipSync,
+  autoBlink,
+  inkStroke,
+  celShade,
+  smearFrame,
+  impactFrame,
+  drive,
   crossfade,
   wipe,
   push,
@@ -59,6 +69,79 @@ export {
   makeTransition,
 } from "./authoring/index.js";
 export type { CanvasBuilderOptions } from "./authoring/index.js";
+export type {
+  BoneNodeSpec,
+  BoneOptions,
+  RigIKConstraint,
+  RigOptions,
+  LipSyncOptions,
+  AutoBlinkOptions,
+  SmearFrameOptions,
+  ImpactFrameOptions,
+} from "./authoring/index.js";
+export {
+  cycle,
+  pingPong,
+  hold,
+  progress,
+  timeScope,
+  loopScope,
+  nestedScope,
+  beat,
+  type TimeScopeOptions,
+} from "./renderer/loops.js";
+export {
+  oscillate,
+  triangle,
+  saw,
+  bounce,
+  springTo,
+  spin as spinMotion,
+  noiseDrift,
+  noiseWander,
+  lissajous,
+  pulse,
+  remap,
+} from "./renderer/motion.js";
+export {
+  createSpringChain,
+  evaluatePendulumChain,
+  squashStretch,
+  sampleMotionDriver,
+  type SpringChainLink,
+  type SpringChainOptions,
+  type PendulumChainParams,
+} from "./renderer/secondary-motion.js";
+export {
+  poseSkeleton,
+  poseSkeletonTransforms,
+  humanoidSkeleton,
+  type Bone,
+  type Skeleton,
+  type Pose,
+  type SkeletonAnchor,
+  type JointPositions,
+  type SolvedBoneTransform,
+  type SkeletonPoseResolution,
+} from "./renderer/skeleton.js";
+export {
+  solveTwoBoneIK,
+  solveFabrikIK,
+  interpolatePose,
+  normalizeAngleDelta,
+  type IKTarget,
+  type BoneConstraint,
+  type TwoBoneIKResult,
+  type FabrikChainLink,
+  type FabrikIKResult,
+} from "./renderer/ik-solver.js";
+export {
+  variableWidthPath,
+  resolveCelShadeVectors,
+  type VariableWidthPathOptions,
+  type VariableWidthRibbon,
+  type CelShadeConfig,
+} from "./renderer/cel-ink.js";
 export type {
   ComposeOptions,
   ComposeChild,
@@ -92,12 +175,29 @@ export {
   defineAudio,
   defineConfig,
   defineComponent,
+  defineCharacter,
+  defineMotion,
   defineSound,
   trackKind,
 } from "./core/define/definitions.js";
+export { ComponentRegistry, createComponentRegistry } from "./core/define/component-registry.js";
+export { MotionRegistry, createMotionRegistry, resolveMotionSpec } from "./core/define/motion-presets.js";
+export {
+  VISEME_CODES,
+  visemeIndex,
+  tokenizeGraphemes,
+  buildPhonemeBoundaries,
+} from "./tts/phoneme-g2p.js";
+export {
+  analyzeAudioEnvelope,
+  alignBoundariesWithAudioEnvelope,
+  sampleLipSyncCurve,
+} from "./tts/audio-envelope.js";
 export { composition, timeline, audioTrack, subtitleTrack } from "./core/clips/builders.js";
 export type {
   ComponentDef,
+  CharacterDef,
+  MotionDef,
   SoundDef,
   SoundContext,
   SceneDef,
@@ -110,6 +210,9 @@ export type {
   AudioDefInput,
   TimelineDefInput,
 } from "./core/define/definitions.js";
+export type { VisemeCode, PhonemeVisemeCue } from "./tts/phoneme-g2p.js";
+export type { AudioEnvelopeWindow, LipSyncSample } from "./tts/audio-envelope.js";
+export type { WordBoundary } from "./tts/ssml-parser.js";
 export { defineEffect } from "./effects/engine.js";
 export type { EffectDefinition } from "./effects/engine.js";
 export { defineTransition, BUILTIN_TRANSITION_NAMES } from "./transitions/index.js";

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { extname, isAbsolute, resolve } from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { createAudioStreamMixer } from "../audio/mixer.js";
+import { resolveAudioTrackContext } from "../audio/bus-mixer.js";
 import { prepareAudioTracks } from "../audio/prepare.js";
 import { createSilentBuffer } from "../audio/synth/index.js";
 import type { AudioBuffer } from "../audio/types.js";
@@ -51,7 +52,25 @@ export async function resolveNodeAudioBuffer(context: PreviewServerContext, node
 
   if (!comp) return createSilentBuffer(sampleRate, channels, 1);
   const audioTracks = comp.rootTimeline.tracks.filter((t) => t.kind === "audio" && t.clips.length > 0);
-  if (audioTracks.length === 0) return createSilentBuffer(sampleRate, channels, duration);
+  const nestedAudio: (AudioClip | SoundClip | TtsClip)[] = [];
+  const collectNestedAudio = (clips: readonly Clip[], offset: number): void => {
+    for (const clip of clips) {
+      if (clip.type === "group") {
+        collectNestedAudio(clip.children, offset);
+      } else if (clip.type === "scene" && clip.timeline) {
+        const sceneOffset = offset + Number(clip.start ?? 0);
+        for (const nestedTrack of clip.timeline.tracks) {
+          if (nestedTrack.kind !== "audio" || nestedTrack.muted) continue;
+          for (const nestedClip of nestedTrack.clips) {
+            if (nestedClip.type !== "audio" && nestedClip.type !== "sound" && nestedClip.type !== "tts") continue;
+            nestedAudio.push({ ...(nestedClip as AudioClip), start: sceneOffset + Number(nestedClip.start ?? 0) } as AudioClip);
+          }
+        }
+      }
+    }
+  };
+  for (const track of comp.rootTimeline.tracks) collectNestedAudio(track.clips as readonly Clip[], 0);
+  if (audioTracks.length === 0 && nestedAudio.length === 0) return createSilentBuffer(sampleRate, channels, duration);
 
   const cache = context.readOnly && context.memoryCache
     ? (context.memoryCache as unknown as ReturnType<typeof createMediaCache>)
@@ -60,14 +79,29 @@ export async function resolveNodeAudioBuffer(context: PreviewServerContext, node
   const conversion = compositionConversion(comp);
   const trackNames = audioTracks.map((t, i) => t.name ?? `audio-${i}`);
   const prepared = [];
+  if (nestedAudio.length > 0) {
+    prepared.push(...await prepareAudioTracks(nestedAudio, {
+      cache,
+      sampleRate,
+      channels,
+      duration,
+      trackMuted: false,
+      conversion,
+      trackNames: [...trackNames, "scene-audio"],
+    }));
+  }
   for (const track of audioTracks) {
     const audioClips = track.clips as readonly (AudioClip | SoundClip | TtsClip)[];
+    const resolved = resolveAudioTrackContext(comp, track);
     prepared.push(...await prepareAudioTracks(audioClips, {
       cache,
       sampleRate,
       channels,
       duration,
-      trackMuted: track.muted,
+      trackMuted: resolved.muted,
+      trackSolo: resolved.solo,
+      trackVolume: track.volume,
+      trackBusId: resolved.busId,
       conversion,
       trackNames,
     }));
@@ -80,6 +114,7 @@ export async function resolveNodeAudioBuffer(context: PreviewServerContext, node
     masterVolume: comp.audio?.masterVolume ?? 1,
     duration,
     sidechains: comp.audio?.sidechains,
+    buses: comp.audio?.buses,
   });
   const totalFrames = Math.max(1, Math.round(duration * sampleRate));
   const data = new Float32Array(totalFrames * channels);
@@ -101,8 +136,8 @@ function collectClipsRecursive(clips: readonly Clip[], out: Clip[]): void {
   }
 }
 
-export async function buildNodeMeta(context: PreviewServerContext, node: DevNode): Promise<Record<string, unknown>> {
-  return buildRichNodeMeta(context, node);
+export async function buildNodeMeta(context: PreviewServerContext, node: DevNode, frame?: number): Promise<Record<string, unknown>> {
+  return buildRichNodeMeta(context, node, frame);
 }
 
 export async function resolveNodeGlb(context: PreviewServerContext, node: DevNode): Promise<Buffer | null> {

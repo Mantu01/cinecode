@@ -3,6 +3,8 @@ import { dirname, resolve } from "node:path";
 import { runReport } from "../output/run-report.js";
 import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
 import { inspectMedia, type MediaFileType } from "../../media/index.js";
+import { formatBytes, formatDuration } from "../../shared/format-units.js";
+import { renderTable } from "../output/table.js";
 
 export interface MediaListOptions {
   json?: boolean;
@@ -124,44 +126,13 @@ function formatTable(items: MediaListOutput[]): string {
     item.type,
     formatDuration(item.duration),
     item.resolution,
-    formatSize(item.size),
+    formatBytes(item.size, { zero: "unknown", separator: "", byteDigits: 1 }),
     item.origin,
     item.status,
     (item.referencedBy ?? []).join(", ") || "-",
   ]);
 
-  const colWidths = headers.map((h, i) => Math.max(
-    h.length,
-    ...rows.map(r => r[i]?.length ?? 0)
-  ));
-
-  const headerLine = headers.map((h, i) => h.padEnd(colWidths[i] ?? 0)).join("  ");
-  const separator = colWidths.map(w => "-".repeat(w)).join("  ");
-  const rowLines = rows.map(r => r.map((c, i) => (c ?? "").padEnd(colWidths[i] ?? 0)).join("  "));
-
-  return [headerLine, separator, ...rowLines].join("\n");
-}
-
-function formatDuration(seconds: number): string {
-  if (seconds === 0) return "unknown";
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = Math.floor(seconds % 60);
-  const ms = Math.round((seconds % 1) * 1000);
-  if (h > 0) return `${h}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}.${ms.toString().padStart(3, "0")}`;
-  return `${m}:${s.toString().padStart(2, "0")}.${ms.toString().padStart(3, "0")}`;
-}
-
-function formatSize(bytes: number): string {
-  if (bytes === 0) return "unknown";
-  const units = ["B", "KB", "MB", "GB"];
-  let size = bytes;
-  let unitIndex = 0;
-  while (size >= 1024 && unitIndex < units.length - 1) {
-    size /= 1024;
-    unitIndex++;
-  }
-  return `${size.toFixed(1)}${units[unitIndex]}`;
+  return renderTable(rows, { headers, separator: true });
 }
 
 

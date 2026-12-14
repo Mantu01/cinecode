@@ -22,6 +22,33 @@ Shard 4 of 7 for `cinecode/core`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `FramesMarker` | interface | `FramesMarker` |
+| `framesMarkerToFrames` | function | `(value: FramesMarker, _conversion: FrameConversion): number` |
+| `framesPerSample` | function | `(fps: Fps, samples: SampleConversion): Rational` |
+| `framesPerSecond` | function | `(fps: Fps): number` |
+| `framesToSamples` | function | `(frameCount: number, conversion: FrameConversion, samples...` |
+| `framesToSeconds` | const | `(frame: number, conversion: FrameConversion): number` |
+| `framesToTime` | function | `(regions: readonly TempoRegion[], frameNumber: number, fa...` |
+| `frameToSeconds` | function | `(frame: number, conversion: FrameConversion): number` |
+| `FrameWindow` | interface | `FrameWindow` |
+| `gcd` | function | `(a: number, b: number): number` |
+| `getDefaultSeedManager` | function | `(): SeedManager` |
+| `getTempoAt` | function | `(regions: readonly TempoRegion[], timeSeconds: number, fa...` |
+| `gradientMeshClip` | function | `(props: { gridCols: number; gridRows: number; anchors: Gr...` |
+| `GradientMeshClip` | interface | `GradientMeshClip` |
+| `GradientStop` | interface | `GradientStop` |
+| `group` | function | `(children: readonly Clip[], options?: GroupOptions): Grou...` |
+| `GroupBoneSpec` | interface | `GroupBoneSpec` |
+| `GroupClip` | interface | `GroupClip` |
+| `GroupOptions` | interface | `GroupOptions` |
+| `halfUp` | function | `(value: number): number` |
+| `HardwareAcceleration` | type | `"auto" \| "off" \| "nvenc" \| "amf" \| "qsv" \| "videotoolbox"...` |
+| `HardwareProberFn` | type | `HardwareProberFn` |
+| `hashSeedComponent` | function | `(component: SeedComponent): number` |
+| `hold` | function | `(time: number, duration: number): number` |
+| `image` | function | `(src: string, options?: ImageOptions): ImageClip` |
+| `ImageBuildContext` | interface | `ImageBuildContext` |
+| `ImageClip` | interface | `ImageClip` |
 | `ImageConfig` | type | `{ defaultFormat: "png" \| "jpg" \| "webp" \| "avif"; quality...` |
 | `ImageDef` | interface | `ImageDef<C>` |
 | `ImageDefOptions` | interface | `ImageDefOptions<C>` |
@@ -44,46 +71,14 @@ Shard 4 of 7 for `cinecode/core`.
 | `interpolationProgress` | function | `(input: KeyframeInterpolationInput, _fps: number): Progress` |
 | `isAudioClip` | function | `(clip: Clip): clip is AudioClip \| SoundClip \| TtsClip` |
 | `isAudioTrack` | function | `(track: AnyTrack): track is AudioTrack` |
+| `isFolderTrack` | function | `(track: AnyTrack): track is FolderTrack` |
 | `isFrames` | function | `(value: TimeInput): value is FramesMarker` |
 | `isSubtitleTrack` | function | `(track: AnyTrack): track is SubtitleTrack` |
+| `isVisualTrack` | function | `(track: AnyTrack): track is VisualTrack` |
 | `Keyframe` | interface | `Keyframe<T>` |
 | `KeyframeInterpolation` | type | `KeyframeInterpolation` |
 | `KeyframeInterpolationInput` | type | `KeyframeInterpolationInput` |
 | `KeyframeInterpolationName` | type | `KeyframeInterpolationName` |
-| `KeyframeMap` | type | `Readonly<Record<string, readonly (readonly [time: number,...` |
+| `KeyframeMap` | type | `Readonly<Record<string, KeyframeTrack<unknown>>>` |
 | `keyframeProgress` | function | `(interpolation: KeyframeInterpolationInput \| undefined, e...` |
-| `KeyframeProp` | type | `KeyframeProp` |
-| `Keyframes` | interface | `Keyframes` |
-| `KeyframeTarget` | type | `KeyframeTarget` |
-| `KeyframeTuple` | type | `KeyframeTuple` |
-| `Lab` | type | `Lab` |
-| `LegacyQuality` | type | `LegacyQuality` |
-| `LinearGradientPaint` | interface | `LinearGradientPaint` |
-| `linearProgress` | function | `(t: number): number` |
-| `linearToSrgb` | function | `(channel: number): number` |
-| `listComponentDefs` | function | `(): readonly string[]` |
-| `MainManifest` | interface | `MainManifest` |
-| `ManifestEntryBase` | interface | `ManifestEntryBase` |
-| `ManifestKind` | type | `ManifestKind` |
-| `MaskProps` | interface | `MaskProps` |
-| `MaskShape` | type | `MaskShape` |
-| `MatteProps` | interface | `MatteProps` |
-| `media` | function | `(name: string): string` |
-| `MediaProps` | interface | `MediaProps` |
-| `meshWarpClip` | function | `(src: string, params: { cols: number; rows: number; }, ov...` |
-| `MeshWarpClip` | interface | `MeshWarpClip` |
-| `minimumDurationFrames` | function | `(_conversion: FrameConversion): number` |
-| `mixColors` | function | `(from: string, to: string, t: number): string` |
-| `model3d` | function | `(src: string, options?: Model3dOptions): Model3dClip` |
-| `Model3dClip` | interface | `Model3dClip` |
-| `Model3dLighting` | interface | `Model3dLighting` |
-| `Model3dOptions` | interface | `Model3dOptions` |
-| `MotionBlurSetting` | type | `"auto" \| "off" \| { shutter?: number; samples?: number \| "...` |
-| `MotionEntry` | interface | `MotionEntry` |
-| `multiCamera` | function | `(src: string, cameras: Record<string, Camera>, options?: ...` |
-| `multiCameraClip` | function | `(props: Omit<MultiCameraClip, "type">): MultiCameraClip` |
-| `MultiCameraClip` | interface | `MultiCameraClip` |
-| `MultiCameraEvaluationOptions` | interface | `MultiCameraEvaluationOptions` |
-| `MultiCameraFrameState` | interface | `MultiCameraFrameState` |
-| `namedEasingDescriptor` | function | `(name: string): EasingDescriptor \| null` |
 <!-- GENERATED:END -->

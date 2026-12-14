@@ -5,7 +5,8 @@ import { ErrorCode, recordDegradation } from "../errors/index.js";
 import { resolveRegions, resolveLayout, drawRegionShadow, drawSourceIntoRegion, type SplitRegion } from "./pip.js";
 import { createContext, clearCanvas } from "./composite/engine.js";
 import { applyBlendMode } from "./shapes/index.js";
-import { resolveBlendMode } from "./shapes-render.js";
+import { getMask, resolveBlendMode } from "./shapes-render.js";
+import { applyMaskToContext } from "./composite/mask.js";
 import { applySkybox } from "./clip-3d.js";
 import { drawClip } from "./clip-dispatch.js";
 import { applyEffects, evaluateClipVisual, applyPostProcessing } from "./clip-effects.js";
@@ -26,7 +27,7 @@ export function splitRegionClip(
       ? tracks.findIndex((track) => track.name === region.track)
       : region.clipIndex;
   const track = tracks[trackIndex];
-  if (!track || track.kind === "audio" || track.kind === "subtitle") {
+  if (!track || track.kind === "audio" || track.kind === "subtitle" || track.kind === "folder") {
     recordDegradation({
       code: ErrorCode.CC3007,
       what: "split-screen region source missing",
@@ -98,12 +99,16 @@ export async function renderSplitScreen(
     const clipCanvas = bufA;
     const clipCtx = createContext(clipCanvas);
     clearCanvas(clipCtx, composition.width, composition.height);
-    await drawClip(clipCtx, clip, context, seed);
+    await drawClip(clipCtx, clip, context, seed, "layer");
     const withEffects = applyEffects(clipCanvas, clip, context);
     const finalCanvas = evaluateClipVisual({ clipCanvas: withEffects, clip, context, underlying: null });
+    const mask = getMask(clip, composition.width, composition.height);
     targetCtx.save();
     applyBlendMode(targetCtx, resolveBlendMode(clip.blend));
     targetCtx.globalAlpha = clip.opacity ?? 1;
+    if (mask) {
+      applyMaskToContext(targetCtx, mask, composition.width, composition.height);
+    }
     drawSourceIntoRegion(targetCtx, finalCanvas, region);
     targetCtx.restore();
   }

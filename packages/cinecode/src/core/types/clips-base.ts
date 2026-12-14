@@ -23,12 +23,39 @@ export interface VisualProps {
   readonly transitionOut?: TransitionRef;
   readonly keyframes?: readonly KeyframeProp[] | KeyframeMap;
   readonly motionBlur?: boolean;
+  readonly id?: string;
   readonly name?: string;
+  readonly parentId?: string;
+  readonly attachBone?: string;
+  readonly zIndex?: number;
+  readonly staticCache?: boolean;
+  readonly cacheStrategy?: "static-part" | "dynamic";
+  readonly blendMode?: BlendMode;
+  readonly timeStep?: number;
+  readonly holdFrames?: number;
+  readonly timeScale?: number;
+  readonly loop?: boolean | "pingpong";
+  readonly muted?: boolean;
+  readonly depth?: number;
+  readonly parallax?: number | Point;
+  readonly timeRemap?: KeyframeTrack<number>;
 }
 
-export type KeyframeMap = Readonly<Record<string, readonly (readonly [time: number, value: unknown, easing?: unknown])[]>>;
+export type KeyframeTrackEntry<T = AnimatableValue> =
+  | readonly [time: number | string, value: T, easing?: EasingDescriptor | string]
+  | {
+      readonly at?: number | string;
+      readonly atFrames?: number;
+      readonly value: T;
+      readonly easing?: EasingDescriptor | string;
+      readonly interpolation?: string;
+    };
 
-export type KeyframeProp = readonly [property: string, frames: readonly KeyframeTuple[]];
+export type KeyframeTrack<T = AnimatableValue> = readonly KeyframeTrackEntry<T>[];
+
+export type KeyframeMap = Readonly<Record<string, KeyframeTrack<unknown>>>;
+
+export type KeyframeProp = readonly [property: string, frames: KeyframeTrack<AnimatableValue>];
 
 export type KeyframeTuple =
   | readonly [time: number, value: AnimatableValue]
@@ -58,7 +85,7 @@ export type MaskShape =
   | { readonly kind: "path"; readonly segments: readonly PathSegment[] };
 
 export interface MatteProps {
-  readonly kind: "alpha" | "luminance";
+  readonly kind: "alpha" | "luminance" | "alpha-inverted" | "luma" | "luma-inverted";
   readonly source: string;
 }
 
@@ -73,7 +100,7 @@ export interface EffectRef {
   readonly from?: number | string;
   readonly to?: number | string;
   readonly params?: Record<string, AnimatableValue>;
-  readonly keyframes?: readonly KeyframeProp[];
+  readonly keyframes?: readonly KeyframeProp[] | KeyframeMap;
 }
 
 export interface TransitionRef {
@@ -104,6 +131,8 @@ export interface AudioLikeProps {
   readonly muted?: boolean;
   readonly position3d?: SpatialAudioPosition;
   readonly sidechainFrom?: string;
+  readonly busId?: string;
+  readonly timeRemap?: KeyframeTrack<number>;
 }
 
 export interface SpatialAudioPosition {

@@ -59,6 +59,31 @@ function copyDepsRecursive(pkgJson, searchRoots, targetNodeModules, visited = ne
   }
 }
 
+// Note: GNU tar reads "C:\" as a remote host and rejects backslashes; try native, MSYS and plain forms
+function msysPath(value) {
+  return process.platform === "win32" && /^[A-Za-z]:[\\/]/.test(value)
+    ? `/${value[0].toLowerCase()}${value.slice(2).replaceAll("\\", "/")}`
+    : value;
+}
+
+function runTar(args, options = {}) {
+  const attempts = [
+    ["--force-local", ...args],
+    args.map((arg) => msysPath(arg)),
+    args,
+  ];
+  let lastError;
+  for (const attempt of attempts) {
+    try {
+      return execFileSync("tar", attempt, { stdio: ["ignore", "pipe", "pipe"], ...options });
+    } catch (error) {
+      if (!error || typeof error.status !== "number") throw error;
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
+
 const tempRoot = mkdtempSync(path.join(tmpdir(), "cinecode-install-gate-"));
 try {
   const packDir = path.join(tempRoot, "tarballs");
@@ -69,7 +94,7 @@ try {
   const cinecodeTgz = runNpmPack(cinecodePkgDir, packDir, cacheDir);
   const createTgz = runNpmPack(createPkgDir, packDir, cacheDir);
 
-  const tarContents = execFileSync("tar", ["-tf", cinecodeTgz], { encoding: "utf8" });
+  const tarContents = runTar(["-tf", cinecodeTgz], { encoding: "utf8" });
   for (const required of [
     "package/dist/docs/index.md",
     "package/dist/docs/llms.txt",
@@ -87,7 +112,7 @@ try {
   const consumerDir = path.join(tempRoot, "consumer");
   const installedCinecode = path.join(consumerDir, "node_modules", "cinecode");
   mkdirSync(installedCinecode, { recursive: true });
-  execFileSync("tar", ["-xzf", cinecodeTgz, "-C", installedCinecode, "--strip-components=1"]);
+  runTar(["-xzf", cinecodeTgz, "-C", installedCinecode, "--strip-components=1"]);
 
   const installedPkg = JSON.parse(readFileSync(path.join(installedCinecode, "package.json"), "utf8"));
   copyDepsRecursive(
@@ -154,7 +179,7 @@ try {
   const creatorDir = path.join(tempRoot, "creator");
   const installedCreate = path.join(creatorDir, "node_modules", "create-cinecode");
   mkdirSync(installedCreate, { recursive: true });
-  execFileSync("tar", ["-xzf", createTgz, "-C", installedCreate, "--strip-components=1"]);
+  runTar(["-xzf", createTgz, "-C", installedCreate, "--strip-components=1"]);
   const createPkg = JSON.parse(readFileSync(path.join(installedCreate, "package.json"), "utf8"));
   copyDepsRecursive(
     createPkg,

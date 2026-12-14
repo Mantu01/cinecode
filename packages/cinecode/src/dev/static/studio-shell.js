@@ -1,4 +1,3 @@
-import { clear, el } from "./panels/dom.js";
 import { createChromeController } from "./panels/chrome.js";
 import { createInspectorController } from "./panels/inspector.js";
 import { createExportModalController } from "./panels/export-modal.js";
@@ -11,9 +10,11 @@ import { createDataVizController } from "./panels/dataviz-panel.js";
 import { createErrorOverlayController } from "./panels/error-overlay.js";
 import { createProfilerController } from "./panels/profiler.js";
 import { createWorkspaceRouter } from "./panels/workspace-router.js";
+import { createAnimeStageController } from "./panels/anime-stage.js";
+import { createFrameTransport } from "./panels/frame-transport.js";
+import { createNodeSidebar } from "./panels/node-sidebar.js";
 
 const FORMAT_MIME = { 1: "image/png", 2: "image/jpeg", 4: "image/webp" };
-const TOKEN_KEY = "cinecode_studio_token";
 const READ_ONLY_WS = new Set([
   "hello", "ping", "status:request", "select", "view:set", "view:reset",
   "camera:orbit", "camera:zoom", "camera:pan", "camera:preset", "camera:reset",
@@ -60,43 +61,35 @@ let reconnectAttempts = 0;
 let requestSeq = 0;
 let latestRequestSeqHandled = 0;
 let latestServerSeqHandled = 0;
-let pendingFrameMsg = null;
 let objectUrl = null;
 let lastBlob = null;
+let layoutReady = false;
 
-function getWriteToken() {
-  try { return sessionStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; }
-}
-function setWriteToken(tok) {
-  try {
-    sessionStorage.setItem(TOKEN_KEY, tok);
-  } catch {
-    // Note: handled: storage optional under strict browser privacy rules
-  }
-}
 function nextSeq() {
   requestSeq += 1;
   return requestSeq;
 }
+
+const transport = createFrameTransport({ sendWs, nextSeq });
+const requestFrame = (frame, opts) => transport.request(frame, opts);
 function sendWs(message) {
   if (!socket || socket.readyState !== WebSocket.OPEN) return;
   if (state.readOnly && !READ_ONLY_WS.has(message.type)) return;
   socket.send(JSON.stringify(message));
 }
 
+function requestFinalFrame(targetFrame) {
+  sendWs({ type: "frame/request", frame: targetFrame, scale: 1, pass: "final", requestSeq: nextSeq() });
+}
+
 const errorOverlay = createErrorOverlayController({ overlayRootEl: $("error-overlay"), onDismiss: () => renderAll() });
-const exportModal = createExportModalController({ modalRootEl: $("modal-root"), getWriteToken, setWriteToken });
-const inspector = createInspectorController({
-  inspectorEl: $("studio-inspector"),
-  onPatchAir: (patch) => sendWs({ type: "ir/patch", patch }),
-  onSaveAir: () => sendWs({ type: "ir/save", token: getWriteToken() }),
-});
+const exportModal = createExportModalController({ modalRootEl: $("modal-root") });
+const inspector = createInspectorController({ inspectorEl: $("studio-inspector") });
 const timeline = createTimelineNleController({
-  dockEl: $("studio-dock"),
-  subtitleEl: $("subtitle-overlay"),
-  getState: () => state,
-  sendWs,
+  dockEl: $("studio-dock"), subtitleEl: $("subtitle-overlay"), getState: () => state, sendWs,
   onSeek: (frame, interactive) => sendWs({ type: "seek", frame, interactive }),
+  onRequestFrame: (frame, opts) => requestFrame(frame, opts),
+  onPlayhead: () => paintHot(),
   onCaptureStill: async (action) => {
     if (!lastBlob) return;
     if (action === "copy" && navigator.clipboard && window.ClipboardItem) {
@@ -117,51 +110,35 @@ const threeStudio = createThreeStudioController({
 const graphicLoupe = createGraphicLoupeController({
   stageEl: $("viewport-stage"), frameEl, loupeCanvasEl: $("loupe-canvas"), subpanelEl, hudEl: $("hud-readout"),
   onSamplePixel: (px) => { inspector.setLoupePixel(px); inspector.render(state); },
-  onStepSeed: (seed) => {
-    sendWs({ type: "seed", seed, interactive: false });
-    sendWs({ type: "frame/request", frame: state.frame, scale: 1, pass: "final", requestSeq: nextSeq() });
-  },
+  onStepSeed: (seed) => { sendWs({ type: "seed", seed, interactive: false }); requestFinalFrame(state.frame); },
 });
 const pdfStudio = createPdfStudioController({
   loupeCanvasEl: $("loupe-canvas"), pdfGalleryEl: $("pdf-gallery"), frameEl, emptyEl, stageEl: $("viewport-stage"), subpanelEl,
-  onSeekPage: (page) => {
-    sendWs({ type: "seek", frame: page, interactive: false });
-    sendWs({ type: "frame/request", frame: page, scale: 1, pass: "final", requestSeq: nextSeq() });
-  },
+  onSeekPage: (page) => { sendWs({ type: "seek", frame: page, interactive: false }); requestFinalFrame(page); },
 });
-const audioDaw = createAudioDawController({
-  subpanelEl, emptyEl, frameEl, sendWs,
-  onSeekFrame: (frame) => sendWs({ type: "seek", frame, interactive: false }),
-});
+const audioDaw = createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs, onSeekFrame: (frame) => sendWs({ type: "seek", frame, interactive: false }) });
 const dataViz = createDataVizController({ subpanelEl });
+const animeStage = createAnimeStageController({ subpanelEl, toolbarEl: $("viewport-toolbar"), stageEl: $("viewport-stage"), frameEl, loupeCanvasEl: $("loupe-canvas"), sendWs });
 const profilerPanel = createProfilerController({
-  subpanelEl,
-  onJumpFrame: (frame) => sendWs({ type: "seek", frame, interactive: false }),
+  subpanelEl, onJumpFrame: (frame) => sendWs({ type: "seek", frame, interactive: false }),
   onClearHistory: () => { state.profilerHistory = []; profilerPanel.render(state); inspector.render(state); },
 });
-const workspaceRouter = createWorkspaceRouter({
-  modeTabsEl: $("mode-tabs"), toolbarEl: $("viewport-toolbar"), subpanelEl, frameEl, emptyEl,
-  inspector, threeStudio, graphicLoupe, pdfStudio, audioDaw, dataViz, profilerPanel,
-});
+const workspaceRouter = createWorkspaceRouter({ modeTabsEl: $("mode-tabs"), toolbarEl: $("viewport-toolbar"), subpanelEl, frameEl, emptyEl, inspector, threeStudio, graphicLoupe, pdfStudio, audioDaw, dataViz, profilerPanel, animeStage });
+const sidebar = createNodeSidebar({ nodeListEl, onSelectNode: (node) => void selectNode(node) });
 const chrome = createChromeController({
-  headerEl: $("studio-chrome"),
-  drawerEl: $("diagnostics-drawer"),
-  onSelectNode: (node) => void selectNode(node),
-  onEffectsMode: (mode) => sendWs({ type: "effects:mode", mode }),
-  onFinalFrame: () => sendWs({ type: "frame/request", frame: state.frame, scale: 1, pass: "final", requestSeq: nextSeq() }),
-  onOpenExport: (fmt) => { exportModal.open(fmt); exportModal.render(state); },
+  headerEl: $("studio-chrome"), drawerEl: $("diagnostics-drawer"),
+  onSelectNode: (node) => void selectNode(node), onEffectsMode: (mode) => sendWs({ type: "effects:mode", mode }),
+  onFinalFrame: () => requestFinalFrame(state.frame), onOpenExport: (fmt) => { exportModal.open(fmt); exportModal.render(state); },
   onOpenErrorOverlay: () => errorOverlay.reopen(state),
 });
 
-function buildSidebarNodes() {
-  clear(nodeListEl);
-  for (const node of state.nodes) {
-    const item = el("div", `node-item ${state.selected?.id === node.id ? "active" : ""}`);
-    item.appendChild(el("span", "", node.name));
-    item.appendChild(el("span", "node-kind", node.kind));
-    item.addEventListener("click", () => void selectNode(node));
-    nodeListEl.appendChild(item);
-  }
+// Note: hot path for frame ticks; never rebuilds dock, header, or inspector structure
+function paintHot() {
+  chrome.updateHot(state);
+  timeline.updateFrame(state);
+  inspector.updateFrame(state);
+  if (state.activeWorkspace === "profiler") profilerPanel.render(state);
+  else if (state.activeWorkspace === "anime-2d") animeStage.renderFrame(state);
 }
 
 function renderAll() {
@@ -170,7 +147,7 @@ function renderAll() {
     state.activeWorkspace = mode;
     void workspaceRouter.routeWorkspace(state, Boolean(lastBlob)).then(renderAll);
   });
-  buildSidebarNodes();
+  sidebar.render(state);
   inspector.render(state);
   timeline.render(state);
   exportModal.render(state);
@@ -178,11 +155,12 @@ function renderAll() {
   if (state.activeWorkspace === "profiler") profilerPanel.render(state);
   else if (state.activeWorkspace === "dataviz") dataViz.render(state);
   else if (state.activeWorkspace === "audio") audioDaw.render(state);
+  layoutReady = true;
 }
 
-async function fetchNodeMeta(nodeId) {
+async function fetchNodeMeta(nodeId, frame = state.frame || 0) {
   try {
-    const res = await fetch(`/api/studio/nodes/${encodeURIComponent(nodeId)}/meta`);
+    const res = await fetch(`/api/studio/nodes/${encodeURIComponent(nodeId)}/meta?frame=${frame}`);
     state.nodeMeta = res.ok ? await res.json() : null;
   } catch {
     state.nodeMeta = null;
@@ -194,7 +172,7 @@ async function selectNode(node) {
   state.frame = 0;
   latestRequestSeqHandled = 0;
   latestServerSeqHandled = 0;
-  pendingFrameMsg = null;
+  transport.clear();
   frameEl.hidden = true;
   emptyEl.style.display = "block";
   state.activeWorkspace = node.primaryMode || node.capabilities?.primaryMode || (node.kind === "3d" ? "3d" : node.kind === "document" ? "document" : node.kind === "audio" ? "audio" : node.kind === "data" ? "dataviz" : "timeline");
@@ -208,7 +186,7 @@ function handleBinaryFrame(buf) {
   const view = new DataView(buf);
   if (view.byteLength < 20) return;
   if (view.getUint8(0) !== 0x43 || view.getUint8(1) !== 0x43 || view.getUint8(2) !== 0x46 || view.getUint8(3) !== 0x52) return;
-  const msg = pendingFrameMsg;
+  const msg = transport.take(view.getUint16(18));
   if (!msg || !state.selected || msg.node !== state.selected.id) return;
   if (typeof msg.requestSeq === "number") {
     if (msg.requestSeq < latestRequestSeqHandled) return;
@@ -227,20 +205,47 @@ function handleBinaryFrame(buf) {
   frameEl.hidden = (state.activeWorkspace === "3d" && !threeStudio.isCpuParity()) || state.activeWorkspace === "document" || (state.activeWorkspace === "audio" && state.selected.kind === "audio");
   emptyEl.style.display = "none";
 
-  state.frame = view.getUint32(4, false);
+  const decodedFrame = view.getUint32(4, false);
+  if (!state.playing) {
+    state.frame = decodedFrame;
+  }
   state.scale = msg.scale;
   state.pass = view.getUint8(17) === 1 ? "draft" : (msg.pass || "final");
   state.cached = msg.cached === true;
   state.renderTimeMs = msg.renderTimeMs ?? null;
-  state.profilerHistory.push({ frame: state.frame, totalMs: msg.renderTimeMs ?? 0, cached: state.cached, pass: state.pass, profile: msg.profile || null });
+  state.profilerHistory.push({ frame: decodedFrame, totalMs: msg.renderTimeMs ?? 0, cached: state.cached, pass: state.pass, profile: msg.profile || null });
   if (state.profilerHistory.length > 120) state.profilerHistory.shift();
-  if (state.activeWorkspace === "3d") void threeStudio.syncFrameState(state.selected.id, state.frame);
-  renderAll();
+  if (state.activeWorkspace === "3d") void threeStudio.syncFrameState(state.selected.id, decodedFrame);
+  else if (state.activeWorkspace === "anime-2d") animeStage.drawOverlay(state);
+  timeline.notifyFrame(typeof msg.requestSeq === "number" ? msg.requestSeq : -1);
+  if (layoutReady) paintHot();
+  else renderAll();
 }
 
 function showErrorBanner(err) {
   errorBannerEl.hidden = false;
   errorBannerTextEl.textContent = `${err.code || "Error"}: ${err.message}${err.fixHint ? ` — ${err.fixHint}` : ""}`;
+}
+
+function clearErrorsState() {
+  state.activeOverlay = null;
+  state.errors = [];
+  errorBannerEl.hidden = true;
+  errorOverlay.clearOverlay();
+}
+
+function pushErrorState(msg, replaceAll) {
+  timeline.notifyFrame(-1, msg);
+  if (replaceAll) {
+    state.activeOverlay = msg;
+    state.errors = Array.isArray(msg.errors) && msg.errors.length > 0 ? [...msg.errors] : [msg];
+  } else {
+    state.errors.push(msg);
+    if (!state.activeOverlay) state.activeOverlay = msg;
+  }
+  errorOverlay.show();
+  showErrorBanner(msg);
+  renderAll();
 }
 
 async function refreshCapabilities() {
@@ -262,22 +267,31 @@ function handleJsonMessage(msg) {
   if (msg.type === "welcome") {
     state.nodes = Array.isArray(msg.nodes) ? msg.nodes : state.nodes;
     state.capabilities = msg.capabilities || state.capabilities;
-    if (!state.selected && state.nodes.length > 0) void selectNode(state.nodes[0]);
-    else renderAll();
+    const stillSelected = state.selected ? state.nodes.find((n) => n.id === state.selected.id) : null;
+    if (!stillSelected && state.nodes.length > 0) void selectNode(state.nodes[0]);
+    else {
+      if (stillSelected) state.selected = stillSelected;
+      renderAll();
+    }
   } else if (msg.type === "frame") {
-    pendingFrameMsg = msg;
+    transport.remember(msg);
+  } else if (msg.type === "hmr:rebuilding") {
+    state.hmrState = "rebuilding";
+    paintHot();
   } else if (msg.type === "status") {
     state.effectsMode = msg.effectsMode || state.effectsMode;
     state.scale = msg.scale ?? state.scale;
     state.playing = Boolean(msg.playing);
     state.loop = msg.loop !== false;
-    renderAll();
+    if (layoutReady) paintHot();
+    else renderAll();
   } else if (msg.type === "transport:state") {
     state.playing = Boolean(msg.playing);
     if (typeof msg.frame === "number") state.frame = msg.frame;
     state.loop = msg.loop !== false;
     if (state.selected && state.activeWorkspace === "3d") void threeStudio.syncFrameState(state.selected.id, state.frame);
-    renderAll();
+    if (layoutReady) paintHot();
+    else renderAll();
   } else if (msg.type === "layers:state") {
     state.layers = msg;
     renderAll();
@@ -292,10 +306,7 @@ function handleJsonMessage(msg) {
   } else if (msg.type === "update" || msg.type === "reload") {
     state.hmrState = "idle";
     state.graphRevision += 1;
-    state.activeOverlay = null;
-    state.errors = [];
-    errorBannerEl.hidden = true;
-    errorOverlay.clearOverlay();
+    clearErrorsState();
     void refreshCapabilities().then(() => {
       if (state.selected) {
         const refreshed = state.nodes.find((n) => n.id === state.selected.id) || state.nodes[0];
@@ -308,28 +319,17 @@ function handleJsonMessage(msg) {
       if (state.selected) sendWs({ type: "frame/request", frame: state.frame, requestSeq: nextSeq() });
     });
   } else if (msg.type === "error:overlay") {
-    state.activeOverlay = msg;
-    state.errors = Array.isArray(msg.errors) && msg.errors.length > 0 ? [...msg.errors] : [msg];
-    errorOverlay.show();
-    showErrorBanner(msg);
-    renderAll();
+    pushErrorState(msg, true);
   } else if (msg.type === "error" || msg.type === "hmr:error") {
-    state.errors.push(msg);
-    if (!state.activeOverlay) state.activeOverlay = msg;
-    errorOverlay.show();
-    showErrorBanner(msg);
-    renderAll();
+    pushErrorState(msg, false);
   } else if (msg.type === "error:cleared" || msg.type === "hmr:error-cleared") {
-    state.activeOverlay = null;
-    state.errors = [];
-    errorBannerEl.hidden = true;
-    errorOverlay.clearOverlay();
+    clearErrorsState();
     renderAll();
   } else if (msg.type === "ir:state") {
     inspector.setAirDocument(msg.air);
     renderAll();
   } else if (msg.type === "export:progress" || msg.type === "export:done" || msg.type === "export:error") {
-    exportModal.setExportStatus(msg.type === "export:progress" ? `Exporting ${msg.jobId}: ${msg.current}/${msg.total}` : msg.type === "export:done" ? `Export complete: ${msg.outputPath}` : `Export failed (${msg.code}): ${msg.message}`);
+    exportModal.setProgress(msg);
     exportModal.render(state);
   }
 }
@@ -343,9 +343,11 @@ function connectWs() {
   ws.addEventListener("open", () => {
     reconnectAttempts = 0;
     state.connection = "connected";
-    sendWs({ type: "hello" });
-    if (!state.readOnly) sendWs({ type: "ir/get" });
-    renderAll();
+    void refreshCapabilities().then(() => {
+      sendWs({ type: "hello" });
+      if (layoutReady) paintHot();
+      else renderAll();
+    });
   });
   ws.addEventListener("close", () => {
     if (socket !== ws) return;
@@ -369,7 +371,7 @@ function connectWs() {
 }
 
 $("error-dismiss").addEventListener("click", () => { errorBannerEl.hidden = true; });
-window.addEventListener("resize", () => { graphicLoupe.redrawOverlay(); pdfStudio.redrawRulers(state.nodeMeta); });
+window.addEventListener("resize", () => { graphicLoupe.redrawOverlay(); animeStage.drawOverlay(state); pdfStudio.redrawRulers(state.nodeMeta); });
 window.addEventListener("keydown", (ev) => {
   if (ev.target && ["INPUT", "SELECT", "TEXTAREA"].includes(ev.target.tagName)) return;
   if (ev.code === "Space") { ev.preventDefault(); timeline.togglePlay(); }

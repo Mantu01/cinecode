@@ -1,7 +1,14 @@
 import os from "node:os";
 import { createError, ErrorCode } from "../errors/index.js";
 import { estimateFrameBytes, formatBytes } from "./memory.js";
-import { resolveEncoderThreads, scheduleResources, type EncoderBackendKind } from "./scheduler.js";
+import {
+  computeSkiaThreadBudget,
+  detectCoreCount,
+  readCgroupMemoryLimit,
+  resolveEncoderThreads,
+  scheduleResources,
+  type EncoderBackendKind,
+} from "./scheduler.js";
 
 export interface CachePartitionSizes {
   readonly frames: number;
@@ -16,6 +23,7 @@ export interface ResourcePlan {
   readonly frameBytes: number;
   readonly workerCount: number;
   readonly encoderThreads: number;
+  readonly skiaThreads: number;
   readonly chunkSize: number;
   readonly inProcess: boolean;
   readonly queueDepth: number;
@@ -47,23 +55,22 @@ export const MIN_CHUNK_SIZE = 1;
 export const CHUNK_BYTES_CAP = 32 * 1024 * 1024;
 
 export function availableCores(fallback = 4): number {
-  if (typeof os.availableParallelism === "function") {
-    return Math.max(1, os.availableParallelism());
-  }
-  return Math.max(1, os.cpus()?.length || fallback);
+  return detectCoreCount(fallback);
 }
 
 function getAvailableMemory(): number {
+  const cgroupLimit = readCgroupMemoryLimit();
   const pMem = (process as { availableMemory?: () => number }).availableMemory;
+  let hostAvail = os.freemem();
   if (typeof pMem === "function") {
     try {
-      return pMem();
+      hostAvail = pMem();
     // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: Fall through to OS freemem
     }
   }
-  return os.freemem();
+  return cgroupLimit !== undefined ? Math.min(hostAvail, cgroupLimit) : hostAvail;
 }
 
 /** Computes single resource plan driving workers, chunk size, queue and cache partitions. */
@@ -166,8 +173,9 @@ export function createResourcePlan(input: ResourcePlanInput): ResourcePlan {
     text: Math.floor(cacheBudget * 0.1),
   };
 
+  const skiaThreads = computeSkiaThreadBudget(cpus, workerCount, encoderThreads);
   const pool = inProcess ? "in-process" : `${workerCount} workers`;
-  const summary = `${formatBytes(totalBudget)} total (${formatBytes(frameBytes)}/frame, ${pool}, chunk ${chunkSize}, ${queueDepth} frames max queued, ${source})`;
+  const summary = `${formatBytes(totalBudget)} total (${formatBytes(frameBytes)}/frame, ${pool}, skia ${skiaThreads}t, enc ${encoderThreads}t, chunk ${chunkSize}, ${queueDepth} frames max queued, ${source})`;
 
   return {
     totalBudget,
@@ -175,6 +183,7 @@ export function createResourcePlan(input: ResourcePlanInput): ResourcePlan {
     frameBytes,
     workerCount,
     encoderThreads,
+    skiaThreads,
     chunkSize,
     inProcess,
     queueDepth,

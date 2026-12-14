@@ -25,7 +25,7 @@ Start the read-only live preview server
 - **Category / Kind:** product / read (outcome: none)
 - **Aliases:** none
 - **Reads:** cinecode.config.ts, source timelines and assets
-- **Writes:** .cinecode/cache, .cinecode/spool
+- **Writes:** none
 - **Machine Result Keys:** `port`, `host`, `url`, `pid`
 <!-- GENERATED:END -->
 

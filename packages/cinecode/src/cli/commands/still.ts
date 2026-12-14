@@ -3,8 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { resolve, extname } from "node:path";
 import { compositionTotalFrames } from "../../core/time/index.js";
 import { renderStill, setMediaCacheForRenderer } from "../../renderer/engine.js";
-import { exportCompositionToSvg } from "../../svg/exporter.js";
-import { renderCompositionToHybridPdf } from "../../pdf/index.js";
+import { writeSingleFrameVectorFile } from "../shared/vector-export.js";
 import { runReport } from "../output/run-report.js";
 import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
 import { registerProjectFonts } from "../../renderer/text/fonts.js";
@@ -119,6 +118,7 @@ export async function stillCommand(options: StillOptions, context?: import("../g
       height: composition.height,
       fps: composition.fps,
       duration: composition.duration,
+      workArea: composition.workArea,
     },
     project: {
       root: project.root,
@@ -163,7 +163,7 @@ export async function stillCommand(options: StillOptions, context?: import("../g
     ? options.frame
     : options.time !== undefined
       ? parseTimeArgument(options.time, fps)
-      : 0;
+      : (composition.workArea?.inFrame ?? 0);
 
   const format = asStillFormat(parameters.format.value);
   const plan = outputPlanFor(format);
@@ -198,28 +198,22 @@ export async function stillCommand(options: StillOptions, context?: import("../g
   };
   runReport.expectArtifact("image");
 
-  if (format === "svg") {
-    const svgOut = await exportCompositionToSvg(resolvedComp, frame, { optimize: true });
-    await withAtomicOutput(out, async (staged) => {
-      await writeFile(staged, svgOut.svg, "utf8");
+  if (format === "svg" || format === "pdf") {
+    const res = await writeSingleFrameVectorFile(resolvedComp, frame, format, out, {
+      rootDir: project.root,
+      mediaDir: project.config.mediaDir ?? "media",
+      sourceDir: project.config.sourceDir ?? "src",
     });
-    runReport.artifact({ kind: "image", path: resolve(out), units: 1, unit: "frame" });
+    runReport.artifact({
+      kind: "image",
+      path: resolve(out),
+      units: res.pages,
+      unit: format === "pdf" ? "page" : "frame",
+    });
     runReport.result({ composition: composition.name, frame, output: resolve(out), format });
     if (!runReport.isMachine()) {
-      runReport.diagnostic(`Rendered vector SVG frame ${frame} (${parameters.width.value}x${parameters.height.value}) to ${out}`);
-    }
-    return;
-  }
-
-  if (format === "pdf") {
-    const pdfOut = await renderCompositionToHybridPdf(resolvedComp, { frames: [frame] });
-    await withAtomicOutput(out, async (staged) => {
-      await writeFile(staged, pdfOut.buffer);
-    });
-    runReport.artifact({ kind: "image", path: resolve(out), units: pdfOut.pages, unit: "page" });
-    runReport.result({ composition: composition.name, frame, output: resolve(out), format });
-    if (!runReport.isMachine()) {
-      runReport.diagnostic(`Rendered hybrid PDF frame ${frame} (${parameters.width.value}x${parameters.height.value}) to ${out}`);
+      const label = format === "pdf" ? "hybrid PDF" : "vector SVG";
+      runReport.diagnostic(`Rendered ${label} frame ${frame} (${parameters.width.value}x${parameters.height.value}) to ${out}`);
     }
     return;
   }

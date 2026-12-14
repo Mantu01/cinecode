@@ -32,7 +32,7 @@ export function bloom(input: EffectInput, params: BloomParams): void {
     }
     putData({ ...input, canvas: brightCanvas, ctx: brightCtx }, brightData);
 
-    gaussianBlur({ canvas: brightCanvas, ctx: brightCtx, width, height, time: input.time, seed: input.seed }, blurRadius);
+    gaussianBlur({ canvas: brightCanvas, ctx: brightCtx, width, height, time: input.time, seed: input.seed, session: input.session }, blurRadius);
 
     input.ctx.save();
     input.ctx.globalCompositeOperation = "lighter";
@@ -46,7 +46,7 @@ export function bloom(input: EffectInput, params: BloomParams): void {
 
   const smallW = Math.max(1, Math.round(width / 4));
   const smallH = Math.max(1, Math.round(height / 4));
-  const brightCanvas = getTempCanvas(smallW, smallH, "bloom-bright");
+  const brightCanvas = getTempCanvas(smallW, smallH, "bloom-bright", input.session);
   const brightCtx = brightCanvas.getContext("2d");
   brightCtx.clearRect(0, 0, smallW, smallH);
   brightCtx.imageSmoothingEnabled = true;
@@ -64,7 +64,7 @@ export function bloom(input: EffectInput, params: BloomParams): void {
 
   let sourceCanvas = brightCanvas;
   if (blurRadius > 0) {
-    const blurCanvas = getTempCanvas(smallW, smallH, "bloom-blur");
+    const blurCanvas = getTempCanvas(smallW, smallH, "bloom-blur", input.session);
     const blurCtx = blurCanvas.getContext("2d");
     blurCtx.clearRect(0, 0, smallW, smallH);
     blurCtx.filter = `blur(${blurRadius / 4}px)`;

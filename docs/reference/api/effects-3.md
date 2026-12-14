@@ -22,9 +22,16 @@ Shard 3 of 5 for `cinecode/effects`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `getTempCanvas` | function | `(width: number, height: number, slot?: string, session?: ...` |
+| `glitch` | function | `(input: EffectInput, params: GlitchParams): void` |
+| `glitchEffect` | const | `EffectProcessor` |
+| `GlitchParams` | interface | `GlitchParams` |
+| `hexToRgb` | function | `(value: string, fallback?: Rgb): Rgb` |
+| `Hsv` | type | `Hsv` |
 | `hsvToRgb` | function | `(h: number, s: number, v: number): [number, number, number]` |
 | `hueDifference` | function | `(a: number, b: number): number` |
 | `hueRotate` | function | `(input: EffectInput, degrees: number): void` |
+| `invertEffect` | const | `EffectProcessor` |
 | `KEN_BURNS_PRESETS` | const | `Readonly<Record<string, { readonly start: KenBurnsState; ...` |
 | `kenBurnsEffect` | const | `EffectProcessor` |
 | `KenBurnsInterpolation` | type | `KenBurnsInterpolation` |
@@ -78,11 +85,4 @@ Shard 3 of 5 for `cinecode/effects`.
 | `MobileFrameColor` | type | `MobileFrameColor` |
 | `mobileFrameGeometry` | function | `(device: MobileDevice, orientation: MobileOrientation, av...` |
 | `MobileFrameOptions` | interface | `MobileFrameOptions` |
-| `MobileFrameResult` | interface | `MobileFrameResult` |
-| `MobileOrientation` | type | `MobileOrientation` |
-| `neonGlow` | function | `(input: EffectInput, params: NeonGlowParams): void` |
-| `neonGlowEffect` | const | `EffectProcessor` |
-| `NeonGlowMode` | type | `NeonGlowMode` |
-| `NeonGlowParams` | interface | `NeonGlowParams` |
-| `noise` | function | `(input: EffectInput, amount: number): void` |
 <!-- GENERATED:END -->

@@ -1,9 +1,15 @@
 import { PDFDocument, rgb, StandardFonts, type PDFPage } from "pdf-lib";
-import type { Clip, Composition, VisualClip } from "../core/types/index.js";
+import type { Clip, Composition, Transform, VisualClip } from "../core/types/index.js";
 import { recordDegradation } from "../errors/degradations.js";
 import {
+  buildScopedRasterComposition,
+  decomposeMatrix2d,
+  resolveRenderableFrameClips,
+} from "../renderer/frame-eval.js";
+import { createRenderSession, type RenderSession } from "../renderer/session.js";
+import { IDENTITY_MATRIX } from "../renderer/transform-matrix.js";
+import {
   hexToRgb,
-  isClipActive,
   isVectorPdfClip,
   renderVectorClip,
   type PdfVectorOptions,
@@ -18,6 +24,7 @@ export interface HybridPdfOptions {
   readonly title?: string;
   readonly author?: string;
   readonly frames?: readonly number[];
+  readonly session?: RenderSession;
 }
 
 export interface HybridPdfBuildResult {
@@ -69,29 +76,41 @@ export async function appendHybridPdfPage(
 
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const fps = composition.fps || 30;
-  const time = frame / fps;
   const dpi = Math.max(72, Math.min(600, options.dpi ?? 300));
   const scale = Math.min(4, Math.max(1, dpi / 72));
   const vecOpts: PdfVectorOptions = { width: pageW, height: pageH, offsetX: bleedPt, offsetY: bleedPt };
+  const ownSession = options.session ? null : createRenderSession({ id: "pdf-page" });
+  const session = options.session ?? ownSession!;
 
   let vectorLayers = 0;
   let rasterLayers = 0;
 
-  for (const track of composition.rootTimeline.tracks) {
-    if (track.kind === "audio") continue;
-    for (const clip of track.clips) {
-      if (!isClipActive(clip as Clip, time, fps)) continue;
+  try {
+    const resolved = resolveRenderableFrameClips(composition, frame, trimW, trimH, undefined, session);
+    for (const item of resolved) {
+      const clip = item.activeClip;
+      const itemFrame = item.effectiveFrame ?? item.trackFrame ?? frame;
+      const itemTime = itemFrame / fps;
       if (isVectorPdfClip(clip as Clip)) {
-        await renderVectorClip(page, clip as Clip, time, fps, vecOpts, font, pdfDoc);
+        const dec = item.ancestorMatrix ? decomposeMatrix2d(item.ancestorMatrix) : undefined;
+        const parentTf: Transform | undefined = dec
+          ? { x: dec.x, y: dec.y, scaleX: dec.scaleX, scaleY: dec.scaleY, rotation: dec.rotation }
+          : undefined;
+        const vecClip =
+          item.trackOpacity < 1
+            ? ({ ...clip, opacity: (clip.opacity ?? 1) * item.trackOpacity } as VisualClip)
+            : clip;
+        await renderVectorClip(page, vecClip as Clip, itemTime, fps, vecOpts, font, pdfDoc, parentTf, itemFrame);
         vectorLayers += 1;
       } else {
         const { renderFrame } = await import("../renderer/engine.js");
-        const isolated: Composition = {
-          ...composition,
-          background: "#00000000",
-          rootTimeline: { tracks: [{ name: "isolated", kind: "visual", clips: [clip as VisualClip] }] },
-        };
-        const rendered = await renderFrame(isolated, frame, 0, { alpha: true, resolutionScale: scale });
+        const scoped = buildScopedRasterComposition(
+          composition,
+          clip,
+          item.ancestorMatrix ?? IDENTITY_MATRIX,
+          item.trackOpacity,
+        );
+        const rendered = await renderFrame(scoped, itemFrame, 0, { alpha: true, resolutionScale: scale, session });
         const img = await pdfDoc.embedPng(rendered.canvas.toBuffer("image/png"));
         page.drawImage(img, { x: bleedPt, y: bleedPt, width: trimW, height: trimH });
         rasterLayers += 1;
@@ -103,6 +122,8 @@ export async function appendHybridPdfPage(
         });
       }
     }
+  } finally {
+    ownSession?.dispose();
   }
 
   if (options.cropMarks || bleedPt > 0) drawCropMarks(page, trimW, trimH, bleedPt);
@@ -117,12 +138,18 @@ export async function renderCompositionToHybridPdf(
   const pdfDoc = await PDFDocument.create();
   const title = options.title ?? composition.name;
   const frames = options.frames && options.frames.length > 0 ? options.frames : [0];
+  const ownSession = options.session ? null : createRenderSession({ id: "pdf-export" });
+  const sharedOpts: HybridPdfOptions = ownSession ? { ...options, session: ownSession } : options;
   let vectorLayers = 0;
   let rasterLayers = 0;
-  for (const frame of frames) {
-    const counts = await appendHybridPdfPage(pdfDoc, composition, frame, options);
-    vectorLayers += counts.vectorLayers;
-    rasterLayers += counts.rasterLayers;
+  try {
+    for (const frame of frames) {
+      const counts = await appendHybridPdfPage(pdfDoc, composition, frame, sharedOpts);
+      vectorLayers += counts.vectorLayers;
+      rasterLayers += counts.rasterLayers;
+    }
+  } finally {
+    ownSession?.dispose();
   }
   const pages = pdfDoc.getPageCount();
   const w = options.width ?? composition.width;
@@ -144,12 +171,18 @@ export async function renderCompositionsToPdf(
 ): Promise<HybridPdfBuildResult> {
   const pdfDoc = await PDFDocument.create();
   const title = options.title ?? compositions[0]?.name ?? "Cinecode Document";
+  const ownSession = options.session ? null : createRenderSession({ id: "pdf-export-multi" });
+  const sharedOpts: HybridPdfOptions = ownSession ? { ...options, session: ownSession } : options;
   let vectorLayers = 0;
   let rasterLayers = 0;
-  for (const comp of compositions) {
-    const counts = await appendHybridPdfPage(pdfDoc, comp, 0, options);
-    vectorLayers += counts.vectorLayers;
-    rasterLayers += counts.rasterLayers;
+  try {
+    for (const comp of compositions) {
+      const counts = await appendHybridPdfPage(pdfDoc, comp, 0, sharedOpts);
+      vectorLayers += counts.vectorLayers;
+      rasterLayers += counts.rasterLayers;
+    }
+  } finally {
+    ownSession?.dispose();
   }
   const pages = pdfDoc.getPageCount();
   const w = options.width ?? compositions[0]?.width ?? 612;

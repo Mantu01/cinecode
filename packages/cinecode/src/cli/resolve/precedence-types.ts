@@ -116,6 +116,7 @@ export interface PrecedenceSelection {
   readonly height?: number;
   readonly fps?: number;
   readonly duration?: number | string;
+  readonly workArea?: { readonly inFrame: number; readonly outFrame: number };
   readonly format?: RenderFormat;
   readonly codec?: VideoCodec;
   readonly quality?: QualitySetting;

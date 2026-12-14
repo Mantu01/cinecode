@@ -12,6 +12,7 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "node scripts/run-tests.mjs",
+    "test:typecheck": "tsc --noEmit -p tsconfig.test.json",
     "clean": "node scripts/clean.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

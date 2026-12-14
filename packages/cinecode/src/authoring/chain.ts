@@ -108,6 +108,18 @@ export function wrapNode<T extends AirNode>(raw: T): ChainableNode<T> {
     anchor: (value: Parameters<ChainableNode<T>["anchor"]>[0]) => cloneWith({ anchor: value }),
     scale: (value: number) => cloneWith({ scale: value }),
     rotation: (degrees: number) => cloneWith({ rotation: degrees }),
+    pivot: (x: number, y: number, unit: "px" | "percent" = "px") =>
+      cloneWith({ pivot: Object.freeze({ x, y }), pivotUnit: unit }),
+    skew: (skewX: number, skewY?: number) =>
+      cloneWith({ skewX, ...(skewY !== undefined ? { skewY } : {}) }),
+    parent: (parentId: string) => cloneWith({ parentId }),
+    cadence: (timeStep: number, holdFrames?: number) =>
+      cloneWith({ timeStep, ...(holdFrames !== undefined ? { holdFrames } : {}) }),
+    depth: (value: number) => cloneWith({ depth: value }),
+    parallax: (x: number, y?: number) =>
+      cloneWith({ parallax: y === undefined ? x : Object.freeze({ x, y }) }),
+    motion: (ref: string) => cloneWith({ motionRef: ref }),
+    character: (ref: string) => cloneWith({ characterRef: ref }),
     id: (value: string) => cloneWith({ id: value }),
     marker: (name: string) => cloneWith({ marker: name }),
     volume: (value: number) => cloneWith({ volume: value }),

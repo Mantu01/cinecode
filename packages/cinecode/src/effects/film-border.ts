@@ -135,7 +135,7 @@ function findBrightSpots(input: EffectInput): readonly BrightSpot[] {
   const step = 16;
   const smallW = Math.max(1, Math.round(input.width / step));
   const smallH = Math.max(1, Math.round(input.height / step));
-  const tmp = getTempCanvas(smallW, smallH, "flare-probe");
+  const tmp = getTempCanvas(smallW, smallH, "flare-probe", input.session);
   const tmpCtx = tmp.getContext("2d");
   tmpCtx.clearRect(0, 0, smallW, smallH);
   tmpCtx.drawImage(input.canvas, 0, 0, smallW, smallH);

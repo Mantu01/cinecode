@@ -47,7 +47,9 @@ Import from `cinecode/core/keyframes` (35 exported symbol(s)).
 | `keyframeProgress` | function | `(interpolation: KeyframeInterpolationInput \| undefined, e...` |
 | `KeyframeTarget` | type | `KeyframeTarget` |
 | `normalizeInterpolation` | function | `(input: KeyframeInterpolationInput \| undefined): Keyframe...` |
-| `resolveClipKeyframes` | function | `<T extends object>(clip: T, frame: number, fps: number): T` |
+| `resolveAnimatedProp` | function | `<T = AnimatableValue>(keyframes: readonly unknown[], loca...` |
+| `resolveClipKeyframes` | function | `<T extends object>(clip: T, frame: number, fps: number, t...` |
+| `resolveEffectParams` | function | `(params: Readonly<Record<string, unknown>> \| undefined, k...` |
 | `RgbaLike` | interface | `RgbaLike` |
 | `sampleHexString` | function | `(hex: string): { r: number; g: number; b: number; }` |
 | `sortKeyframes` | function | `(keyframes: readonly EngineKeyframe[]): readonly EngineKe...` |

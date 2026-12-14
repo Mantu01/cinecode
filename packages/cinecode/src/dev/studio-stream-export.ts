@@ -9,6 +9,7 @@ import type { QualitySetting } from "../core/types/index.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { clampResolutionScale } from "../renderer/scale.js";
 import { serializeFrameToSvg } from "../svg/serializer.js";
+import { PROTOCOL_VERSION } from "./protocol.js";
 import type { PreviewImageFormat } from "./server-render.js";
 import type { PreviewServerContext } from "./server-types.js";
 import { renderNodePdfBuffer, resolveNodeAudioBuffer, resolveNodeGlb, sliceAudioBuffer } from "./studio-assets.js";
@@ -97,7 +98,14 @@ function transcodeWavPipe(ffmpegPath: string, wavBuffer: Buffer, format: "mp3" |
 export async function streamStudioExport(
   context: PreviewServerContext,
   url: URL,
+  signal?: AbortSignal,
 ): Promise<StreamExportResult> {
+  const jobId = url.searchParams.get("jobId") || `stream-${Date.now().toString(36)}`;
+  const emitProgress = (phase: string, current: number, total: number): void => {
+    const safeTotal = Math.max(1, total);
+    const percent = Math.max(0, Math.min(100, Math.round((current / safeTotal) * 100)));
+    context.broadcast({ type: "export:progress", version: PROTOCOL_VERSION, jobId, phase, current, total: safeTotal, percent });
+  };
   const nodeParam = url.searchParams.get("target") ?? url.searchParams.get("node") ?? undefined;
   const node = nodeParam ? context.graph.get(nodeParam) : context.graph.nodes[0];
   if (!node) {
@@ -119,140 +127,176 @@ export async function streamStudioExport(
   const scale = scaleParam !== null && Number.isFinite(Number(scaleParam)) ? clampResolutionScale(Number(scaleParam)) : 1;
   const qualityParam = url.searchParams.get("quality");
 
-  if (rawFormat === "png" || rawFormat === "jpg" || rawFormat === "jpeg" || rawFormat === "webp" || rawFormat === "avif") {
-    const previewFmt: PreviewImageFormat = rawFormat === "jpg" ? "jpeg" : rawFormat;
-    const ext = rawFormat === "jpeg" ? "jpg" : rawFormat;
-    const preview = await context.producePreview(node, frame, {
-      scale,
-      effectsMode: "full",
-      format: previewFmt,
-      quality: qualityScore(qualityParam),
-      overrideComposition: context.overrideComposition,
-    });
-    return {
-      filename: safeDownloadName(node.id, ext),
-      contentType: preview.contentType,
-      buffer: preview.buffer,
-    };
-  }
+  const runWithStatus = async (execute: () => Promise<StreamExportResult>): Promise<StreamExportResult> => {
+    emitProgress("preparing", 0, 100);
+    try {
+      const result = await execute();
+      emitProgress("done", 100, 100);
+      context.broadcast({ type: "export:done", version: PROTOCOL_VERSION, jobId, outputPath: result.filename });
+      return result;
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code ?? "CC4002";
+      const message = err instanceof Error ? err.message : String(err);
+      context.broadcast({ type: "export:error", version: PROTOCOL_VERSION, jobId, code, message });
+      throw err;
+    }
+  };
 
-  if (rawFormat === "svg") {
-    const comp = await context.resolveComposition(node);
-    if (!comp) throw createError(ErrorCode.CC1008, { format: rawFormat, supported: "scene or timeline" });
-    return {
-      filename: safeDownloadName(node.id, "svg"),
-      contentType: "image/svg+xml; charset=utf-8",
-      buffer: Buffer.from(serializeFrameToSvg(comp, frame), "utf8"),
-    };
-  }
-
-  if (rawFormat === "pdf") {
-    const pdf = await renderNodePdfBuffer(context, node, frame);
-    if (!pdf) throw createError(ErrorCode.CC1008, { format: rawFormat, supported: "scene or timeline" });
-    return {
-      filename: safeDownloadName(node.id, "pdf"),
-      contentType: "application/pdf",
-      buffer: pdf,
-    };
-  }
-
-  if (rawFormat === "glb") {
-    const glb = await resolveNodeGlb(context, node);
-    if (!glb) throw createError(ErrorCode.CC3007, { kind: "3d-node", id: node.id, available: "3D composition node" });
-    return {
-      filename: safeDownloadName(node.id, "glb"),
-      contentType: "model/gltf-binary",
-      buffer: glb,
-    };
-  }
-
-  if (rawFormat === "csv" || rawFormat === "json") {
-    const meta = await buildRichNodeMeta(context, node);
-    const dvList = (meta.dataVizSeries ?? []) as readonly SerializedDataVizSeries[];
-    if (rawFormat === "json") {
-      const payload = dvList.length > 0 ? dvList : (meta.tracks ?? []);
+  return runWithStatus(async () => {
+    if (signal?.aborted) {
+      throw createError(ErrorCode.CC4003, { reason: "Stream export cancelled by client" });
+    }
+    if (rawFormat === "png" || rawFormat === "jpg" || rawFormat === "jpeg" || rawFormat === "webp" || rawFormat === "avif") {
+      emitProgress("rendering", 50, 100);
+      const previewFmt: PreviewImageFormat = rawFormat === "jpg" ? "jpeg" : rawFormat;
+      const ext = rawFormat === "jpeg" ? "jpg" : rawFormat;
+      const preview = await context.producePreview(node, frame, {
+        scale,
+        effectsMode: "full",
+        format: previewFmt,
+        quality: qualityScore(qualityParam),
+        overrideComposition: context.overrideComposition,
+        abortSignal: signal,
+      });
       return {
-        filename: safeDownloadName(node.id, "json"),
-        contentType: "application/json; charset=utf-8",
-        buffer: Buffer.from(JSON.stringify(payload, null, 2) + "\n", "utf8"),
+        filename: safeDownloadName(node.id, ext),
+        contentType: preview.contentType,
+        buffer: preview.buffer,
       };
     }
-    const esc = (v: unknown): string => {
-      const s = String(v ?? "");
-      return /[,"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const lines: string[] = [];
-    if (dvList.length > 0) {
-      lines.push("chart,chartType,label,value,unit,start,duration");
-      for (const dv of dvList) {
-        const vals = dv.series[0]?.values ?? [];
-        for (let i = 0; i < dv.labels.length; i += 1) {
-          lines.push([dv.name, dv.chartType, dv.labels[i], vals[i] ?? 0, dv.unit, dv.start, dv.duration].map(esc).join(","));
+
+    if (rawFormat === "svg") {
+      const comp = await context.resolveComposition(node);
+      if (!comp) throw createError(ErrorCode.CC1008, { format: rawFormat, supported: "scene or timeline" });
+      return {
+        filename: safeDownloadName(node.id, "svg"),
+        contentType: "image/svg+xml; charset=utf-8",
+        buffer: Buffer.from(serializeFrameToSvg(comp, frame, { rootDir: context.options.rootDir, mediaDir: context.options.config.mediaDir, sourceDir: context.options.config.sourceDir }), "utf8"),
+      };
+    }
+
+    if (rawFormat === "pdf") {
+      const pdf = await renderNodePdfBuffer(context, node, frame);
+      if (!pdf) throw createError(ErrorCode.CC1008, { format: rawFormat, supported: "scene or timeline" });
+      return {
+        filename: safeDownloadName(node.id, "pdf"),
+        contentType: "application/pdf",
+        buffer: pdf,
+      };
+    }
+
+    if (rawFormat === "glb") {
+      const glb = await resolveNodeGlb(context, node);
+      if (!glb) throw createError(ErrorCode.CC3007, { kind: "3d-node", id: node.id, available: "3D composition node" });
+      return {
+        filename: safeDownloadName(node.id, "glb"),
+        contentType: "model/gltf-binary",
+        buffer: glb,
+      };
+    }
+
+    if (rawFormat === "csv" || rawFormat === "json") {
+      const meta = await buildRichNodeMeta(context, node);
+      const dvList = (meta.dataVizSeries ?? []) as readonly SerializedDataVizSeries[];
+      if (rawFormat === "json") {
+        const payload = dvList.length > 0 ? dvList : (meta.tracks ?? []);
+        return {
+          filename: safeDownloadName(node.id, "json"),
+          contentType: "application/json; charset=utf-8",
+          buffer: Buffer.from(JSON.stringify(payload, null, 2) + "\n", "utf8"),
+        };
+      }
+      const esc = (v: unknown): string => {
+        const s = String(v ?? "");
+        return /[,"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const lines: string[] = [];
+      if (dvList.length > 0) {
+        lines.push("chart,chartType,label,value,unit,start,duration");
+        for (const dv of dvList) {
+          const vals = dv.series[0]?.values ?? [];
+          for (let i = 0; i < dv.labels.length; i += 1) {
+            lines.push([dv.name, dv.chartType, dv.labels[i], vals[i] ?? 0, dv.unit, dv.start, dv.duration].map(esc).join(","));
+          }
+        }
+      } else {
+        lines.push("track,id,type,start,duration");
+        const tracks = (meta.tracks ?? []) as Array<{ name?: string; id?: string; clips?: Array<Record<string, unknown>> }>;
+        for (const tr of tracks) {
+          for (const c of tr.clips ?? []) {
+            lines.push([tr.name ?? tr.id, c.id ?? c.name, c.type, c.start ?? 0, c.duration ?? ""].map(esc).join(","));
+          }
         }
       }
-    } else {
-      lines.push("track,id,type,start,duration");
-      const tracks = (meta.tracks ?? []) as Array<{ name?: string; id?: string; clips?: Array<Record<string, unknown>> }>;
-      for (const tr of tracks) {
-        for (const c of tr.clips ?? []) {
-          lines.push([tr.name ?? tr.id, c.id ?? c.name, c.type, c.start ?? 0, c.duration ?? ""].map(esc).join(","));
-        }
+      return {
+        filename: safeDownloadName(node.id, "csv"),
+        contentType: "text/csv; charset=utf-8",
+        buffer: Buffer.from(lines.join("\n") + "\n", "utf8"),
+      };
+    }
+
+    if (rawFormat === "wav" || rawFormat === "mp3" || rawFormat === "flac") {
+      const startParam = url.searchParams.get("start");
+      const durParam = url.searchParams.get("duration");
+      const startSec = startParam !== null && Number.isFinite(Number(startParam)) ? Number(startParam) : undefined;
+      const durSec = durParam !== null && Number.isFinite(Number(durParam)) ? Number(durParam) : undefined;
+      const fullAudio = await resolveNodeAudioBuffer(context, node);
+      const sliced = sliceAudioBuffer(fullAudio, startSec, durSec);
+      const wavBuf = encodeWavBuffer(sliced, 16);
+      if (rawFormat === "wav") {
+        return { filename: safeDownloadName(node.id, "wav"), contentType: "audio/wav", buffer: wavBuf };
       }
+      const ffmpeg = resolveBinary("ffmpeg", { ...context.options.config, root: context.options.rootDir });
+      const encoded = await transcodeWavPipe(ffmpeg.path, wavBuf, rawFormat);
+      return {
+        filename: safeDownloadName(node.id, rawFormat),
+        contentType: rawFormat === "mp3" ? "audio/mpeg" : "audio/flac",
+        buffer: encoded,
+      };
     }
-    return {
-      filename: safeDownloadName(node.id, "csv"),
-      contentType: "text/csv; charset=utf-8",
-      buffer: Buffer.from(lines.join("\n") + "\n", "utf8"),
-    };
-  }
 
-  if (rawFormat === "wav" || rawFormat === "mp3" || rawFormat === "flac") {
-    const startParam = url.searchParams.get("start");
-    const durParam = url.searchParams.get("duration");
-    const startSec = startParam !== null && Number.isFinite(Number(startParam)) ? Number(startParam) : undefined;
-    const durSec = durParam !== null && Number.isFinite(Number(durParam)) ? Number(durParam) : undefined;
-    const fullAudio = await resolveNodeAudioBuffer(context, node);
-    const sliced = sliceAudioBuffer(fullAudio, startSec, durSec);
-    const wavBuf = encodeWavBuffer(sliced, 16);
-    if (rawFormat === "wav") {
-      return { filename: safeDownloadName(node.id, "wav"), contentType: "audio/wav", buffer: wavBuf };
+    // Note: mp4 streams through an ephemeral OS tmpdir cleaned in finally so project tree stays 0-write
+    const scratchDir = mkdtempSync(join(tmpdir(), `cinecode-ro-stream-${process.pid}-`));
+    try {
+      const tmpOut = join(scratchDir, "stream.mp4");
+      const tmpCache = join(scratchDir, "cache");
+      const isFileMode = !context.projectSnapshot.hasManifest && context.options.configPath === "";
+      const effectiveKind = node.manifestKind ?? (node.kind === "scene" || node.kind === "timeline" ? node.kind : "timeline");
+      const job = await render({
+        root: context.options.rootDir,
+        config: context.options.configPath || undefined,
+        ...(isFileMode ? { file: context.projectSnapshot.entryPath } : {}),
+        ...(effectiveKind === "scene" ? { scene: node.id } : effectiveKind === "timeline" ? { timeline: node.id } : {}),
+        format: "mp4",
+        quality: qualityPreset(qualityParam),
+        output: tmpOut,
+        cacheDir: tmpCache,
+        noCache: true,
+        overwrite: true,
+        allowInvalid: true,
+      });
+      const onProgress = (ev: { stage?: string; percent?: number; completed?: number; total?: number }) => {
+        const pct = Math.max(0, Math.min(100, Math.round(ev.percent ?? 0)));
+        emitProgress(ev.stage ?? "rendering", ev.completed ?? pct, ev.total ?? 100);
+      };
+      const onAbort = () => {
+        void job.cancel();
+      };
+      job.on("progress", onProgress);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      try {
+        await job.promise;
+      } finally {
+        job.off("progress", onProgress);
+        signal?.removeEventListener("abort", onAbort);
+      }
+      return {
+        filename: safeDownloadName(node.id, "mp4"),
+        contentType: "video/mp4",
+        buffer: readFileSync(tmpOut),
+      };
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true });
     }
-    const ffmpeg = resolveBinary("ffmpeg", { ...context.options.config, root: context.options.rootDir });
-    const encoded = await transcodeWavPipe(ffmpeg.path, wavBuf, rawFormat);
-    return {
-      filename: safeDownloadName(node.id, rawFormat),
-      contentType: rawFormat === "mp3" ? "audio/mpeg" : "audio/flac",
-      buffer: encoded,
-    };
-  }
-
-  // Note: mp4 streams through an ephemeral OS tmpdir cleaned in finally so project tree stays 0-write
-  const scratchDir = mkdtempSync(join(tmpdir(), `cinecode-ro-stream-${process.pid}-`));
-  try {
-    const tmpOut = join(scratchDir, "stream.mp4");
-    const tmpCache = join(scratchDir, "cache");
-    const isFileMode = !context.projectSnapshot.hasManifest && context.options.configPath === "";
-    const effectiveKind = node.manifestKind ?? (node.kind === "scene" || node.kind === "timeline" ? node.kind : "timeline");
-    const job = await render({
-      root: context.options.rootDir,
-      config: context.options.configPath || undefined,
-      ...(isFileMode ? { file: context.projectSnapshot.entryPath } : {}),
-      ...(effectiveKind === "scene" ? { scene: node.id } : effectiveKind === "timeline" ? { timeline: node.id } : {}),
-      format: "mp4",
-      quality: qualityPreset(qualityParam),
-      output: tmpOut,
-      cacheDir: tmpCache,
-      noCache: true,
-      overwrite: true,
-      allowInvalid: true,
-    });
-    await job.promise;
-    return {
-      filename: safeDownloadName(node.id, "mp4"),
-      contentType: "video/mp4",
-      buffer: readFileSync(tmpOut),
-    };
-  } finally {
-    rmSync(scratchDir, { recursive: true, force: true });
-  }
+  });
 }

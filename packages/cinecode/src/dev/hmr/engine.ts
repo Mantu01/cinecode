@@ -1,16 +1,15 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { consumePendingImportWaiters, disposeUserModuleCache, getCachedVirtualMediaDts, isInsideDir } from "../../loader/index.js";
+import { consumePendingImportWaiters, disposeUserModuleCache, isInsideDir } from "../../loader/index.js";
 import { normalizeHmrTarget } from "../../loader/hmr-state.js";
 import { PluginHotReloader } from "../../plugin/hot-reload.js";
 import { getPluginRegistry } from "../../plugin/registry.js";
 import { clearCanvasModuleCache } from "../../renderer/clip-canvas.js";
 import { clearRendererCaches } from "../../renderer/engine.js";
-import { ModuleGraph } from "../module-graph.js";
 import { PROTOCOL_VERSION } from "../protocol.js";
 import type { PreviewServerContext } from "../server-types.js";
-import type { DevNode, HmrRecycleInfo, PreviewFrame } from "../types.js";
+import type { HmrRecycleInfo, PreviewFrame } from "../types.js";
 import { DEFAULT_DEV_MEMORY_BUDGET_MB } from "../memory-cache-backend.js";
 import { classifyChanges } from "./graph.js";
 import {
@@ -20,11 +19,12 @@ import {
   runFallbackSourceChanges,
   type FallbackHmrState,
 } from "./in-process-fallback.js";
-import { diagnosticsToErrorOverlay, type ErrorOverlayPayload } from "./overlay.js";
-import { clearAllPreviewCaches, emitHmrOverlay, refreshAllSessions, refreshNodesAndBroadcast, type HmrSnapshot } from "./session-sync.js";
+import type { ErrorOverlayPayload } from "./overlay.js";
+import { buildWelcomePayload, clearAllPreviewCaches, emitHmrOverlay, refreshAllSessions, syncHmrSnapshotContext, type HmrSnapshot } from "./session-sync.js";
 import { TypecheckHost } from "./typecheck-host.js";
 import { HmrWorkerHost } from "./worker-host.js";
 import type { WorkerSnapshotPayload } from "./worker-types.js";
+import { executeWorkerHmrChanges, scheduleHmrTypecheck } from "./worker-sync.js";
 
 export type { ErrorOverlayPayload } from "./overlay.js";
 export { classifyChanges, invalidateTransitiveGraph, type ClassifiedChanges } from "./graph.js";
@@ -72,7 +72,10 @@ export class HmrEngine {
       configPath: context.options.configPath,
       readOnly: context.readOnly,
       memoryBudgetMb: budgetMb,
+      mediaDir: context.options.config.mediaDir,
+      sourceDir: context.options.config.sourceDir,
       effectsMode: context.effectsMode,
+      entryFile: context.options.configPath === "" && !context.projectSnapshot.hasManifest ? context.projectSnapshot.entryPath : undefined,
       prewarmStandby: context.options.hmr === true,
     });
     this.syncHostFromWorker(context, snap);
@@ -88,23 +91,41 @@ export class HmrEngine {
     this.workerHost?.abortRender(requestSeq);
   }
 
+  async getCompositionMeta(nodeId: string): Promise<import("../../core/types/index.js").Composition | null> {
+    if (!this.workerHost) return null;
+    return this.workerHost.getCompositionMeta(nodeId);
+  }
+
+  async getNodeMeta(nodeId: string, frame?: number): Promise<Record<string, unknown> | null> {
+    if (!this.workerHost) return null;
+    return this.workerHost.getNodeMeta(nodeId, frame);
+  }
+
+  async requestAsset(params: Parameters<HmrWorkerHost["requestAsset"]>[0]): Promise<Awaited<ReturnType<HmrWorkerHost["requestAsset"]>>> {
+    if (!this.workerHost) {
+      throw new Error("HMR worker is not initialized.");
+    }
+    return this.workerHost.requestAsset(params);
+  }
+
   private syncHostFromWorker(context: PreviewServerContext, snap: WorkerSnapshotPayload): void {
     this.graphRevision = Math.max(this.graphRevision, snap.graphRevision);
     if (!snap.valid && snap.overlay) {
       this.activeOverlay = snap.overlay;
       return;
     }
-    context.setOptions({ ...context.options, rootDir: snap.rootDir, config: snap.config, configPath: snap.configPath, project: snap.project });
-    context.setProjectSnapshot(snap.project);
-    context.graph = new ModuleGraph(snap.project, snap.rootDir, new Map(snap.compositionsMeta));
-    this.lastGoodSnapshot = {
-      rootDir: snap.rootDir,
-      config: snap.config,
-      configPath: snap.configPath,
-      project: snap.project,
-      overrideComposition: context.overrideComposition,
-      airDocument: snap.airDocument ?? context.airDocument,
-    };
+    this.lastGoodSnapshot = syncHmrSnapshotContext(
+      context,
+      {
+        rootDir: snap.rootDir,
+        config: snap.config,
+        configPath: snap.configPath,
+        project: snap.project,
+        overrideComposition: context.overrideComposition,
+        airDocument: snap.airDocument ?? context.airDocument,
+      },
+      new Map(snap.compositionsMeta),
+    );
   }
 
   private createReloader(rootDir: string): PluginHotReloader {
@@ -183,12 +204,16 @@ export class HmrEngine {
     if (targetFiles.length === 0) return;
 
     this.activeContext = context;
+    const startedAt = Date.now();
     const run = this.queue.then(() => {
       if (this.disposed) return;
       return this.processChanges(context, targetFiles);
     });
     this.queue = run.catch(() => undefined);
     await run;
+    if (!this.activeOverlay) {
+      context.emitTerminal?.("hmr", `${Date.now() - startedAt}ms, ${context.graph.nodes.length} node(s) live`);
+    }
   }
 
   private pluginSourceMap(): Map<string, string> {
@@ -208,31 +233,34 @@ export class HmrEngine {
       for (const imp of consumePendingImportWaiters(f)) expanded.add(imp);
     }
     const files = [...expanded];
+    context.broadcast({ type: "hmr:rebuilding", version: PROTOCOL_VERSION, at: Date.now() });
     const pluginMap = this.pluginSourceMap();
     const classified = classifyChanges(files, context.options.config, context.options.rootDir, pluginMap);
 
     if (classified.sourceFiles.length > 0 && context.options.hmr) {
-      this.typecheckHost.scheduleCheck(
-        context.options.rootDir,
-        classified.sourceFiles,
-        getCachedVirtualMediaDts() ?? undefined,
-        ({ diagnostics }) => {
-          if (!this.activeContext || this.activeOverlay?.source && this.activeOverlay.source !== "typecheck") return;
-          if (diagnostics.length > 0) {
-            const tsOverlay = diagnosticsToErrorOverlay(diagnostics);
-            if (tsOverlay) {
-              this.activeOverlay = tsOverlay;
-              this.activeContext.broadcast(tsOverlay);
-            }
-          } else if (this.activeOverlay?.source === "typecheck") {
-            this.clearOverlayIfActive(this.activeContext);
-          }
-        },
-      );
+      scheduleHmrTypecheck({
+        typecheckHost: this.typecheckHost,
+        context,
+        sourceFiles: classified.sourceFiles,
+        getActiveContext: () => this.activeContext,
+        getActiveOverlay: () => this.activeOverlay,
+        setActiveOverlay: (overlay) => { this.activeOverlay = overlay; },
+        clearOverlayIfActive: (c) => this.clearOverlayIfActive(c),
+      });
     }
 
     if (this.workerHost) {
-      await this.processWorkerChanges(context, files, classified);
+      await executeWorkerHmrChanges({
+        workerHost: this.workerHost,
+        context,
+        files,
+        classified,
+        isDisposed: () => this.disposed,
+        syncHostFromWorker: (c, s) => this.syncHostFromWorker(c, s),
+        setActiveOverlay: (overlay) => { this.activeOverlay = overlay; },
+        clearOverlayIfActive: (c) => this.clearOverlayIfActive(c),
+        recordSwap: (c, rss) => this.recordSwap(c, rss),
+      });
       return;
     }
 
@@ -267,65 +295,15 @@ export class HmrEngine {
     if (classified.sourceFiles.length > 0) {
       await runFallbackSourceChanges(context, classified.sourceFiles, pluginMap, fallbackState);
       syncBack();
+      context.broadcast(buildWelcomePayload(context.graph));
     }
-  }
-
-  private async processWorkerChanges(
-    context: PreviewServerContext,
-    files: readonly string[],
-    classified: { readonly configFiles: readonly string[]; readonly pluginFiles: readonly string[]; readonly mediaFiles: readonly string[]; readonly sourceFiles: readonly string[] },
-  ): Promise<void> {
-    const wh = this.workerHost!;
-    let snap: WorkerSnapshotPayload;
-    try {
-      if (classified.configFiles.length > 0) {
-        snap = await wh.recycle({ configPath: classified.configFiles[0] ?? context.options.configPath });
-        if (snap.valid && (classified.pluginFiles.length > 0 || classified.mediaFiles.length > 0 || classified.sourceFiles.length > 0)) {
-          snap = await wh.applyChanges({
-            files,
-            pluginFiles: classified.pluginFiles,
-            mediaFiles: classified.mediaFiles,
-            sourceFiles: classified.sourceFiles,
-          });
-        }
-      } else {
-        snap = await wh.applyChanges({
-          files,
-          pluginFiles: classified.pluginFiles,
-          mediaFiles: classified.mediaFiles,
-          sourceFiles: classified.sourceFiles,
-        });
-      }
-    } catch (err) {
-      if (this.disposed) return;
-      throw err;
-    }
-    if (this.disposed) return;
-
-    this.syncHostFromWorker(context, snap);
-    if (!snap.valid && snap.overlay) {
-      this.activeOverlay = snap.overlay;
-      context.broadcast(snap.overlay);
-      context.broadcast({ type: "error", version: PROTOCOL_VERSION, code: snap.overlay.code, message: snap.overlay.message, fixHint: snap.overlay.fixHint, location: snap.overlay.location });
-      return;
-    }
-
-    for (const pluginId of snap.reloadedPlugins) {
-      context.broadcast({ type: "plugin:reloaded", version: PROTOCOL_VERSION, pluginId });
-    }
-    this.clearOverlayIfActive(context);
-    context.startWatcher();
-    const affectedNodes = snap.affectedNodeIds
-      .map((id) => context.graph.get(id))
-      .filter((n): n is DevNode => n !== undefined);
-    refreshNodesAndBroadcast(context, affectedNodes.length > 0 ? affectedNodes : context.graph.nodes);
-    await this.recordSwap(context, snap.rssBytes);
   }
 
   private clearOverlayIfActive(context: PreviewServerContext): void {
     if (!this.activeOverlay) return;
     this.activeOverlay = null;
     context.broadcast({ type: "error:cleared", version: PROTOCOL_VERSION, at: Date.now() });
+    context.emitTerminal?.("fixed", "error cleared");
   }
 
   private async recordSwap(context: PreviewServerContext, measuredRssBytes?: number): Promise<void> {
@@ -350,5 +328,6 @@ export class HmrEngine {
     clearAllPreviewCaches(context);
     context.options.onHmrRecycle?.(info);
     context.broadcast({ type: "hmr:recycled", version: PROTOCOL_VERSION, ...info });
+    context.emitTerminal?.("recycle", `worker recycled after ${info.swapCount} swap(s)`);
   }
 }

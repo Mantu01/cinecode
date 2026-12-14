@@ -22,6 +22,25 @@ Shard 3 of 7 for `cinecode/core`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `defineImage` | function | `<C = ImageBuildContext>(buildOrDef: ((context: C) => Clip...` |
+| `defineMain` | function | `<T extends MainManifest>(manifest: T): Readonly<T>` |
+| `defineMotion` | function | `(def: Omit<MotionDef, "kind">): MotionDef` |
+| `defineScene` | function | `<P = Record<string, unknown>>(nameOrDef: string \| SceneDe...` |
+| `defineSound` | function | `<P = Record<string, unknown>>(name: string, generate: (co...` |
+| `defineTimeline` | function | `<T extends Timeline \| TimelineDefInput \| ((props?: Record...` |
+| `deriveSeed` | function | `(rootSeed: number, parts: readonly SeedComponent[]): number` |
+| `deserializeComposition` | function | `(json: string): Composition` |
+| `detectHardwareAcceleration` | function | `(options?: { readonly cacheDir?: string; readonly codec?:...` |
+| `DevConfig` | type | `{ port: number; hmr: boolean; host?: string; open?: boole...` |
+| `DiffChangeType` | type | `DiffChangeType` |
+| `diffCompositions` | function | `(from: Composition, to: Composition): readonly Compositio...` |
+| `diffCompositionSemantics` | function | `(compA: Composition, compB: Composition, nameA?: string, ...` |
+| `diffSemanticTree` | function | `(compA: Composition, compB: Composition, nameA?: string, ...` |
+| `DitherMode` | type | `DitherMode` |
+| `durationToFrames` | function | `(durationSeconds: number, conversion: FrameConversion): n...` |
+| `EaseFamily` | type | `EaseFamily` |
+| `easeInBack` | const | `(t: number): number` |
+| `easeInBounce` | const | `(t: number): number` |
 | `easeInCubic` | const | `(t: number): number` |
 | `easeInElastic` | const | `(t: number): number` |
 | `easeInExpo` | const | `(t: number): number` |
@@ -54,10 +73,14 @@ Shard 3 of 7 for `cinecode/core`.
 | `encodingCacheKey` | function | `(encoding: VideoEncoding): string` |
 | `EngineKeyframe` | interface | `EngineKeyframe` |
 | `evaluateMultiCamera` | function | `(clip: Pick<MultiCameraClip, "cameras" \| "switches" \| "de...` |
-| `expandComponentClip` | function | `(clip: ComponentClip, depth?: number): ExpandedComponent ...` |
+| `expandComponentClip` | function | `(clip: ComponentClip, depth?: number, options?: ExpandCom...` |
+| `ExpandComponentOptions` | interface | `ExpandComponentOptions` |
 | `ExpandedComponent` | interface | `ExpandedComponent` |
 | `findTimelineOvershoots` | function | `(timeline: Timeline, conversion: FrameConversion, duratio...` |
 | `FitMode` | type | `FitMode` |
+| `FolderCompositingMode` | type | `FolderCompositingMode` |
+| `folderTrack` | function | `(idOrName: string, options?: Omit<VisualTrackOptions, "ki...` |
+| `FolderTrack` | interface | `FolderTrack` |
 | `FontEntry` | type | `{ family: string; src: string; weight?: string \| number; ...` |
 | `formatDiffMarkdown` | function | `(diff: CompositionSemanticDiff): string` |
 | `formatSeconds` | function | `(duration: number): string` |
@@ -65,29 +88,4 @@ Shard 3 of 7 for `cinecode/core`.
 | `Fps` | type | `Fps` |
 | `FrameConversion` | interface | `FrameConversion` |
 | `frames` | function | `(count: number): FramesMarker` |
-| `FramesMarker` | interface | `FramesMarker` |
-| `framesMarkerToFrames` | function | `(value: FramesMarker, _conversion: FrameConversion): number` |
-| `framesPerSample` | function | `(fps: Fps, samples: SampleConversion): Rational` |
-| `framesPerSecond` | function | `(fps: Fps): number` |
-| `framesToSamples` | function | `(frameCount: number, conversion: FrameConversion, samples...` |
-| `framesToSeconds` | const | `(frame: number, conversion: FrameConversion): number` |
-| `framesToTime` | function | `(regions: readonly TempoRegion[], frameNumber: number, fa...` |
-| `frameToSeconds` | function | `(frame: number, conversion: FrameConversion): number` |
-| `FrameWindow` | interface | `FrameWindow` |
-| `gcd` | function | `(a: number, b: number): number` |
-| `getDefaultSeedManager` | function | `(): SeedManager` |
-| `getTempoAt` | function | `(regions: readonly TempoRegion[], timeSeconds: number, fa...` |
-| `gradientMeshClip` | function | `(props: { gridCols: number; gridRows: number; anchors: Gr...` |
-| `GradientMeshClip` | interface | `GradientMeshClip` |
-| `GradientStop` | interface | `GradientStop` |
-| `group` | function | `(children: readonly Clip[], options?: GroupOptions): Grou...` |
-| `GroupClip` | interface | `GroupClip` |
-| `GroupOptions` | interface | `GroupOptions` |
-| `halfUp` | function | `(value: number): number` |
-| `HardwareAcceleration` | type | `"auto" \| "off" \| "nvenc" \| "amf" \| "qsv" \| "videotoolbox"...` |
-| `HardwareProberFn` | type | `HardwareProberFn` |
-| `hashSeedComponent` | function | `(component: SeedComponent): number` |
-| `image` | function | `(src: string, options?: ImageOptions): ImageClip` |
-| `ImageBuildContext` | interface | `ImageBuildContext` |
-| `ImageClip` | interface | `ImageClip` |
 <!-- GENERATED:END -->

@@ -20,6 +20,7 @@ related:
 <!-- GENERATED:START id="options" -->
 | Flags | Group | Default | Description |
 | --- | --- | --- | --- |
+| `--audio-bitrate <kbps>` | Audio & Color | unset | Audio bitrate in kbps |
 | `--color-management <space>` | Audio & Color | unset | Color pipeline space: srgb, linear |
 | `--lut <path>` | Audio & Color | unset | Path to a .cube LUT file for color grading |
 | `--no-effects` | Audio & Color | unset | Disable all post-processing effects |

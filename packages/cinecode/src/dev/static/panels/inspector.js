@@ -1,17 +1,18 @@
-import { btn, clear, el, kvRow } from "./dom.js";
+import { clear, el, kvRow } from "./dom.js";
 
-// Unified inspector for composition metadata, outputs, raycast hits, clips, degradations, profiler & dev AIR sliders
-export function createInspectorController({ inspectorEl, onPatchAir, onSaveAir }) {
+// Unified inspector for composition metadata, raycast hits, clips, degradations and profiler summaries
+export function createInspectorController({ inspectorEl }) {
   let raycastInfo = null;
-  let airDoc = null;
   let loupePixel = null;
+  let clipsTitleEl = null;
+  let clipsBodyEl = null;
 
   function setRaycastHit(hit) {
     raycastInfo = hit;
   }
 
-  function setAirDocument(doc) {
-    airDoc = doc;
+  function setAirDocument() {
+    // Note: the read-only studio has no AIR patch surface
   }
 
   function setLoupePixel(pixel) {
@@ -73,39 +74,52 @@ export function createInspectorController({ inspectorEl, onPatchAir, onSaveAir }
     inspectorEl.appendChild(sec);
   }
 
-  function appendClipsSection(state) {
+  function fillClipsBody(state) {
+    if (!clipsBodyEl) return;
+    clear(clipsBodyEl);
     const meta = state.nodeMeta;
-    if (!meta || !Array.isArray(meta.tracks)) return;
-    const fps = meta.composition?.fps || 30;
+    const fps = meta?.composition?.fps || 30;
     const nowSec = (state.frame || 0) / fps;
     const activeClips = [];
-    for (const track of meta.tracks) {
+    for (const track of meta?.tracks || []) {
       for (const clip of track.clips || []) {
         const end = clip.end ?? ((clip.start || 0) + (clip.duration ?? 999));
         if (nowSec >= (clip.start || 0) && nowSec <= end) activeClips.push({ track: track.name, clip });
       }
     }
-    const sec = el("section", "inspector-section");
-    sec.appendChild(el("div", "pane-title", `Active Clips @ Frame ${state.frame}`));
+    if (clipsTitleEl) clipsTitleEl.textContent = `Active Clips @ Frame ${state.frame}`;
     if (activeClips.length === 0) {
-      sec.appendChild(el("div", "kv-key", "None at current frame"));
-    } else {
-      for (const entry of activeClips.slice(0, 6)) {
-        const c = entry.clip;
-        sec.appendChild(kvRow(`${entry.track}: ${c.name}`, c.type));
-        const geom = [];
-        if (c.x !== undefined || c.y !== undefined) geom.push(`pos(${c.x ?? 0},${c.y ?? 0})`);
-        if (c.width !== undefined || c.height !== undefined) geom.push(`size(${c.width ?? "-"}x${c.height ?? "-"})`);
-        if (c.opacity !== undefined) geom.push(`alpha=${c.opacity}`);
-        if (c.blend) geom.push(`blend=${c.blend}`);
-        if (geom.length > 0) sec.appendChild(kvRow("Props", geom.join(" ")));
-        if (c.keyframesCount) sec.appendChild(kvRow("Keyframes", `${c.keyframesCount} curve(s)`));
-        if (Array.isArray(c.effects) && c.effects.length > 0) {
-          sec.appendChild(kvRow("Effects", c.effects.map((f) => f.name).join(", ")));
-        }
+      clipsBodyEl.appendChild(el("div", "kv-key", "None at current frame"));
+      return;
+    }
+    for (const entry of activeClips.slice(0, 6)) {
+      const c = entry.clip;
+      clipsBodyEl.appendChild(kvRow(`${entry.track}: ${c.name}`, c.type));
+      const geom = [];
+      if (c.x !== undefined || c.y !== undefined) geom.push(`pos(${c.x ?? 0},${c.y ?? 0})`);
+      if (c.width !== undefined || c.height !== undefined) geom.push(`size(${c.width ?? "-"}x${c.height ?? "-"})`);
+      if (c.opacity !== undefined) geom.push(`alpha=${c.opacity}`);
+      if (c.blend) geom.push(`blend=${c.blend}`);
+      if (geom.length > 0) clipsBodyEl.appendChild(kvRow("Props", geom.join(" ")));
+      if (c.keyframesCount) clipsBodyEl.appendChild(kvRow("Keyframes", `${c.keyframesCount} curve(s)`));
+      if (Array.isArray(c.effects) && c.effects.length > 0) {
+        clipsBodyEl.appendChild(kvRow("Effects", c.effects.map((f) => f.name).join(", ")));
       }
     }
+  }
+
+  function appendClipsSection(state) {
+    if (!state.nodeMeta || !Array.isArray(state.nodeMeta.tracks)) {
+      clipsTitleEl = null;
+      clipsBodyEl = null;
+      return;
+    }
+    const sec = el("section", "inspector-section");
+    clipsTitleEl = el("div", "pane-title", `Active Clips @ Frame ${state.frame}`);
+    clipsBodyEl = el("div", "");
+    sec.append(clipsTitleEl, clipsBodyEl);
     inspectorEl.appendChild(sec);
+    fillClipsBody(state);
   }
 
   function appendProfilerSummary(state) {
@@ -130,25 +144,6 @@ export function createInspectorController({ inspectorEl, onPatchAir, onSaveAir }
     inspectorEl.appendChild(sec);
   }
 
-  function appendAirSection(state) {
-    if (state.readOnly || !airDoc) return;
-    const sec = el("section", "inspector-section");
-    sec.appendChild(el("div", "pane-title", "Live AIR Document"));
-    sec.appendChild(kvRow("Name", airDoc.name || "-"));
-    const fpsInput = el("input");
-    fpsInput.type = "number";
-    fpsInput.min = "1";
-    fpsInput.max = "120";
-    fpsInput.value = String(airDoc.fps || 30);
-    const applyBtn = btn("Patch FPS", "Send ir/patch for AIR fps", () => {
-      onPatchAir([{ op: "replace", path: "/fps", value: Number(fpsInput.value) || 30 }]);
-    });
-    const row = el("div", "chrome-group");
-    row.append(fpsInput, applyBtn, btn("Save AIR", "Persist patched AIR to sourceDir", () => onSaveAir()));
-    sec.appendChild(row);
-    inspectorEl.appendChild(sec);
-  }
-
   function render(state) {
     clear(inspectorEl);
     appendCompositionSection(state);
@@ -157,8 +152,12 @@ export function createInspectorController({ inspectorEl, onPatchAir, onSaveAir }
     appendClipsSection(state);
     appendProfilerSummary(state);
     appendDegradationsSection(state);
-    appendAirSection(state);
   }
 
-  return { render, setRaycastHit, setAirDocument, setLoupePixel };
+  // Note: frame ticks only rewrite the active clip list; no input is recreated or re-focused
+  function updateFrame(state) {
+    fillClipsBody(state);
+  }
+
+  return { render, updateFrame, setRaycastHit, setAirDocument, setLoupePixel };
 }

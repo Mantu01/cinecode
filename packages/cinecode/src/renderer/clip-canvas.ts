@@ -2,6 +2,7 @@ import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { SKRSContext2D } from "@napi-rs/canvas";
 import type { CanvasClip, CanvasDrawContext, Clip, ComponentClip, Composition } from "../core/types/index.js";
+import type { ComponentRegistry } from "../core/define/component-registry.js";
 import { expandComponentClip } from "../core/define/component-expand.js";
 import { computeClipSpan } from "../core/validation/timeline.js";
 import { createError, ErrorCode } from "../errors/index.js";
@@ -78,8 +79,8 @@ export async function drawCanvasClip(
     if (params.transform) {
       applyTransform(ctx, { ...createDefaultTransform(), ...params.transform }, bounds.width, bounds.height);
     }
-    if (params.opacity !== undefined) {
-      ctx.globalAlpha = params.opacity;
+    if (params.opacity !== undefined && params.opacity < 1) {
+      ctx.globalAlpha *= params.opacity;
     }
     await drawFn({
       ctx,
@@ -97,26 +98,26 @@ export async function drawCanvasClip(
   }
 }
 
-function clipHasInlineCanvasDraw(clip: Clip): boolean {
+function clipHasInlineCanvasDraw(clip: Clip, registry?: ComponentRegistry, fps?: number, totalDuration?: number | string): boolean {
   if (clip.type === "canvas") {
     return typeof clip.draw === "function" && !clip.module;
   }
   if (clip.type === "group") {
-    return clip.children.some((child) => clipHasInlineCanvasDraw(child));
+    return clip.children.some((child) => clipHasInlineCanvasDraw(child, registry, fps, totalDuration));
   }
   if (clip.type === "scene" && clip.timeline) {
-    return clip.timeline.tracks.some((tr) => tr.clips.some((c) => clipHasInlineCanvasDraw(c as Clip)));
+    return clip.timeline.tracks.some((tr) => tr.clips.some((c) => clipHasInlineCanvasDraw(c as Clip, registry, fps, totalDuration)));
   }
   if (clip.type === "component") {
-    const expanded = expandComponentClip(clip as ComponentClip);
-    return expanded ? expanded.group.children.some((c) => clipHasInlineCanvasDraw(c)) : false;
+    const expanded = expandComponentClip(clip as ComponentClip, 0, { registry, fps, totalDuration });
+    return expanded ? expanded.group.children.some((c) => clipHasInlineCanvasDraw(c, registry, fps, totalDuration)) : false;
   }
   return false;
 }
 
 /** Detects inline `canvas()` closures that cannot cross worker structured/JSON serialization without a `module`. */
-export function hasNonSerializableCanvasHooks(composition: Composition): boolean {
+export function hasNonSerializableCanvasHooks(composition: Composition, componentRegistry?: ComponentRegistry): boolean {
   return composition.rootTimeline.tracks.some((track) =>
-    track.clips.some((clip) => clipHasInlineCanvasDraw(clip as Clip)),
+    track.clips.some((clip) => clipHasInlineCanvasDraw(clip as Clip, componentRegistry, composition.fps, composition.duration)),
   );
 }

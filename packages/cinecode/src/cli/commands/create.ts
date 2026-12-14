@@ -23,25 +23,38 @@ const RESOLUTION_PRESETS: Record<string, string> = Object.fromEntries(
   Object.entries(RESOLUTION_DIMENSIONS).map(([id, size]) => [id, `${size.width}x${size.height}`]),
 );
 
-function resolveScaffoldRunner(): { cmd: string; baseArgs: string[] } {
-  if (process.env.CINECODE_SCAFFOLD_BIN && existsSync(process.env.CINECODE_SCAFFOLD_BIN)) {
-    return { cmd: process.execPath, baseArgs: [process.env.CINECODE_SCAFFOLD_BIN] };
-  }
-  try {
-    const req = createRequire(import.meta.url);
-    const pkgJson = req.resolve("create-cinecode/package.json");
-    const pkg = JSON.parse(readFileSync(pkgJson, "utf8")) as Record<string, unknown>;
-    const binMap = pkg.bin as Record<string, string> | string | undefined;
-    const binRel = typeof binMap === "string" ? binMap : binMap?.["create-cinecode"];
-    if (binRel) {
-      const binPath = resolve(dirname(pkgJson), binRel);
-      if (existsSync(binPath)) return { cmd: process.execPath, baseArgs: [binPath] };
+/** Resolves the create-cinecode scaffold binary locally first; rejects implicit online npx fallback offline. */
+export function resolveScaffoldRunner(options: {
+  readonly allowNpx?: boolean;
+  readonly disableLocal?: boolean;
+} = {}): { cmd: string; baseArgs: string[] } {
+  if (!options.disableLocal) {
+    if (process.env.CINECODE_SCAFFOLD_BIN && existsSync(process.env.CINECODE_SCAFFOLD_BIN)) {
+      return { cmd: process.execPath, baseArgs: [process.env.CINECODE_SCAFFOLD_BIN] };
     }
-  } catch {
-    // Note: create-cinecode is optional in standalone installs; fall back to workspace or npx
+    try {
+      const req = createRequire(import.meta.url);
+      const pkgJson = req.resolve("create-cinecode/package.json");
+      const pkg = JSON.parse(readFileSync(pkgJson, "utf8")) as Record<string, unknown>;
+      const binMap = pkg.bin as Record<string, string> | string | undefined;
+      const binRel = typeof binMap === "string" ? binMap : binMap?.["create-cinecode"];
+      if (binRel) {
+        const binPath = resolve(dirname(pkgJson), binRel);
+        if (existsSync(binPath)) return { cmd: process.execPath, baseArgs: [binPath] };
+      }
+    } catch {
+      // Note: create-cinecode is optional in standalone installs; check workspace fallback below
+    }
+    const localDistCli = resolve(__dirname, "../../../../../create-cinecode/dist/esm/cli.js");
+    if (existsSync(localDistCli)) return { cmd: process.execPath, baseArgs: [localDistCli] };
   }
-  const localDistCli = resolve(__dirname, "../../../../create-cinecode/dist/esm/cli.js");
-  if (existsSync(localDistCli)) return { cmd: process.execPath, baseArgs: [localDistCli] };
+  if (!options.allowNpx) {
+    throw createError(
+      ErrorCode.CC7004,
+      { reason: "create-cinecode package is not installed locally and offline mode blocked network npx fallback." },
+      { fixHint: "Install create-cinecode locally or pass --allow-npx to permit downloading via npx." },
+    );
+  }
   const npx = process.platform === "win32" ? "npx.cmd" : "npx";
   return { cmd: npx, baseArgs: ["--yes", `create-cinecode@${FRAMEWORK_RANGE}`] };
 }
@@ -112,13 +125,14 @@ export interface CreateCommandOptions {
   readonly template?: string;
   readonly fps?: number | string;
   readonly resolution?: string;
-  readonly pm?: "pnpm" | "npm" | "bun";
+  readonly pm?: "pnpm" | "npm" | "yarn" | "bun";
   readonly installBinaries?: boolean;
   readonly noGit?: boolean;
   readonly localLink?: boolean;
   readonly skipInstall?: boolean;
   readonly force?: boolean;
   readonly dryRun?: boolean;
+  readonly allowNpx?: boolean;
   readonly verbose?: boolean;
 }
 
@@ -183,7 +197,7 @@ export async function createCommand(directory?: string, opts: CreateCommandOptio
     });
   }
 
-  const runner = resolveScaffoldRunner();
+  const runner = resolveScaffoldRunner({ allowNpx: opts.allowNpx === true });
   const args = [...runner.baseArgs, target, useJs ? "--js" : "--ts"];
   const noGit = opts.noGit === true;
   if (projectName) args.push("--name", projectName);
@@ -201,7 +215,7 @@ export async function createCommand(directory?: string, opts: CreateCommandOptio
 
   const captureStdout = opts.dryRun === true || runReport.isMachine();
   const result = spawnSync(runner.cmd, args, {
-    stdio: ["ignore", captureStdout ? "pipe" : "inherit", "inherit"],
+    stdio: ["ignore", captureStdout ? "pipe" : "inherit", runReport.isMachine() ? "pipe" : "inherit"],
     cwd: process.cwd(),
     encoding: "utf8",
   });

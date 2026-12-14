@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { recordProcessSpawn } from "../media/instrumentation.js";
-import { writeFileAtomicSync } from "../pipeline/atomic-write.js";
+import { writeFileAtomicSync } from "../shared/atomic-fs.js";
 
 export interface FfmpegBuildInfo {
   readonly version: string;

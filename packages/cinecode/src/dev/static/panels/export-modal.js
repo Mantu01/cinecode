@@ -1,25 +1,30 @@
-import { btn, clear, el, triggerDownload } from "./dom.js";
+import { btn, clear, el } from "./dom.js";
 
 const STREAM_FORMATS = [
   "png", "jpg", "webp", "avif", "svg", "pdf", "glb", "wav", "mp3", "flac", "mp4", "csv",
 ];
-const DISK_EXPORT_FORMATS = [
-  "mp4", "webm", "webm-alpha", "prores", "gif", "apng", "png", "jpg", "webp", "svg", "pdf", "wav", "glb",
-];
 
-// Export modal: streams RAM exports cleanly in read-only mode and optionally triggers disk writes in dev mode
-export function createExportModalController({ modalRootEl, getWriteToken, setWriteToken }) {
+// Export modal: every format streams from RAM over GET /api/studio/export/stream, so the project tree stays untouched
+export function createExportModalController({ modalRootEl }) {
   let visible = false;
   let statusText = "";
   let initialFormat = "png";
+  let progressPercent = 0;
+  let activeJobId = null;
+  let activeAbort = null;
 
   function open(presetFormat) {
     if (presetFormat) initialFormat = presetFormat;
     visible = true;
     statusText = "";
+    progressPercent = 0;
   }
 
   function close() {
+    if (activeAbort) {
+      activeAbort.abort();
+      activeAbort = null;
+    }
     visible = false;
     modalRootEl.hidden = true;
   }
@@ -28,18 +33,70 @@ export function createExportModalController({ modalRootEl, getWriteToken, setWri
     statusText = msg;
   }
 
+  function setProgress(msg) {
+    if (activeJobId && msg.jobId && msg.jobId !== activeJobId) return;
+    if (msg.type === "export:progress") {
+      const pct = typeof msg.percent === "number"
+        ? msg.percent
+        : Math.round((Number(msg.current || 0) / Math.max(1, Number(msg.total || 100))) * 100);
+      progressPercent = Math.max(0, Math.min(100, pct));
+      statusText = `${msg.phase || "exporting"} (${msg.current}/${msg.total}) ${progressPercent}%`;
+    } else if (msg.type === "export:done") {
+      progressPercent = 100;
+      activeJobId = null;
+      statusText = `Export complete: ${msg.outputPath}`;
+    } else if (msg.type === "export:error") {
+      activeJobId = null;
+      statusText = `Export failed (${msg.code}): ${msg.message}`;
+    }
+  }
+
+  async function startStreamDownload(nodeId, fmt, quality, frame, state) {
+    if (activeAbort) activeAbort.abort();
+    const jobId = `studio-${Date.now().toString(36)}`;
+    activeJobId = jobId;
+    progressPercent = 0;
+    statusText = `Starting stream ${nodeId}.${fmt}...`;
+    const ac = new AbortController();
+    activeAbort = ac;
+    render(state);
+
+    const url = `/api/studio/export/stream?target=${encodeURIComponent(nodeId)}&format=${encodeURIComponent(fmt)}&frame=${frame}&quality=${encodeURIComponent(quality)}&jobId=${encodeURIComponent(jobId)}`;
+    try {
+      const res = await fetch(url, { signal: ac.signal });
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        statusText = `Export failed: ${err?.error || `HTTP ${res.status}`}`;
+        return;
+      }
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objUrl;
+      a.download = `${nodeId}.${fmt}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+      progressPercent = 100;
+      statusText = `Downloaded ${nodeId}.${fmt} (${blob.size} bytes)`;
+    } catch (err) {
+      statusText = ac.signal.aborted ? "Export cancelled." : `Export error: ${err?.message || err}`;
+    } finally {
+      if (activeAbort === ac) activeAbort = null;
+      activeJobId = null;
+      render(state);
+    }
+  }
+
   function render(state) {
     modalRootEl.hidden = !visible;
     if (modalRootEl.hidden) return;
     clear(modalRootEl);
 
-    const ro = state.readOnly !== false;
-    const formats = ro ? STREAM_FORMATS : [...new Set([...STREAM_FORMATS, ...DISK_EXPORT_FORMATS])];
     const card = el("div", "modal-card");
-    card.appendChild(el("div", "pane-title", ro ? "Stream Download (Zero Disk Writes)" : "Export Studio Asset"));
+    card.appendChild(el("div", "pane-title", "Stream Download (Zero Disk Writes)"));
 
     const fmtSelect = el("select");
-    for (const fmt of formats) {
+    for (const fmt of STREAM_FORMATS) {
       const opt = el("option", "", fmt.toUpperCase());
       opt.value = fmt;
       if (fmt === initialFormat) opt.selected = true;
@@ -64,51 +121,23 @@ export function createExportModalController({ modalRootEl, getWriteToken, setWri
     addField("Format", fmtSelect);
     addField("Quality", qualSelect);
 
-    let outInput = null;
-    let tokInput = null;
-    if (!ro) {
-      outInput = el("input");
-      outInput.value = `${nodeId}.${fmtSelect.value}`;
-      fmtSelect.addEventListener("change", () => { outInput.value = `${nodeId}.${fmtSelect.value}`; });
-
-      tokInput = el("input");
-      tokInput.type = "password";
-      tokInput.placeholder = "Paste dev X-Cinecode-Token";
-      tokInput.value = getWriteToken();
-      tokInput.addEventListener("input", () => setWriteToken(tokInput.value.trim()));
-
-      addField("Disk Output Path (dev outputDir)", outInput);
-      addField("Dev Write Token (X-Cinecode-Token)", tokInput);
-    }
+    const track = el("div", "export-progress-track");
+    const fill = el("div", "export-progress-fill");
+    fill.style.width = `${progressPercent}%`;
+    track.appendChild(fill);
+    card.appendChild(track);
 
     const statusEl = el("div", "kv-key", statusText);
     card.appendChild(statusEl);
 
     const actions = el("div", "chrome-group");
-    actions.appendChild(btn("Download Stream", "Download via GET /api/studio/export/stream (0 project writes)", () => {
-      const fmt = fmtSelect.value;
-      const url = `/api/studio/export/stream?target=${encodeURIComponent(nodeId)}&format=${encodeURIComponent(fmt)}&frame=${state.frame || 0}&quality=${encodeURIComponent(qualSelect.value)}`;
-      triggerDownload(`${nodeId}.${fmt}`, url);
-      statusEl.textContent = `Streaming ${nodeId}.${fmt} in RAM (0 project writes).`;
-    }, "btn-primary"));
-
-    if (!ro && outInput && tokInput) {
-      actions.appendChild(btn("Write to outputDir", "Submit POST /api/studio/export", async () => {
-        const format = fmtSelect.value;
-        const token = tokInput.value.trim();
-        setWriteToken(token);
-        statusEl.textContent = "Submitting disk export job...";
-        try {
-          const res = await fetch("/api/studio/export", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "X-Cinecode-Token": token },
-            body: JSON.stringify({ node: nodeId, format, quality: qualSelect.value, out: outInput.value }),
-          });
-          const json = await res.json();
-          statusEl.textContent = res.ok ? `Queued ${json.jobId} -> ${json.outputPath}` : `${json.code ?? res.status}: ${json.error}`;
-        } catch (err) {
-          statusEl.textContent = err instanceof Error ? err.message : String(err);
-        }
+    if (!activeAbort) {
+      actions.appendChild(btn("Download Stream", "Download via GET /api/studio/export/stream (0 project writes)", () => {
+        void startStreamDownload(nodeId, fmtSelect.value, qualSelect.value, state.frame || 0, state);
+      }, "btn-primary"));
+    } else {
+      actions.appendChild(btn("Cancel Export", "Abort active stream export", () => {
+        activeAbort?.abort();
       }));
     }
 
@@ -117,5 +146,5 @@ export function createExportModalController({ modalRootEl, getWriteToken, setWri
     modalRootEl.appendChild(card);
   }
 
-  return { open, close, setExportStatus, render };
+  return { open, close, setExportStatus, setProgress, render };
 }

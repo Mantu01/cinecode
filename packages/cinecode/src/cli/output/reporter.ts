@@ -1,19 +1,21 @@
 import { createError, ErrorCode } from "../../errors/codes.js";
 import {
-  pendingDegradations,
-  pendingWarnings,
   recordDegradation,
   recordWarning,
   resetDiagnostics,
   type Degradation,
   type WarningRecord,
 } from "../../errors/degradations.js";
-import { MACHINE_SCHEMA_VERSION } from "../../contracts.js";
-import { getInstrumentationCounters } from "../../media/instrumentation.js";
 import { processStderr, processStdout, stderrIsTTY } from "./streams.js";
 import { TerminalRenderer, type TerminalLogLevel } from "./terminal-ui.js";
 import { EventStreamWriter } from "./events.js";
 import { verifyArtifact } from "./reporter-artifact.js";
+import {
+  buildReporterEnvelope,
+  degradationKey,
+  formatDegradationSummary,
+  warningKey,
+} from "./reporter-helpers.js";
 import {
   formatHumanSummary,
   serializeEnvelope,
@@ -27,10 +29,6 @@ import {
   type ResourceUsageRecord,
   type TargetSummary,
 } from "./reporter-envelope.js";
-
-const warningKey = (w: { readonly code: string; readonly message: string }): string => `${w.code}\u0000${w.message}`;
-const degradationKey = (d: { readonly code: string; readonly what?: string; readonly reason?: string }): string =>
-  `${d.code}\u0000${d.what ?? ""}\u0000${d.reason ?? ""}`;
 
 export class Reporter {
   private command = "cinecode";
@@ -126,6 +124,10 @@ export class Reporter {
     this.startedAt = new Date();
     this.syncTerminal();
     this.terminal.reset();
+    if (!this.machine && !this.quiet && this.terminal.isLiveTTY()) {
+      const header = this.command === "cinecode" ? "cinecode" : `cinecode ${this.command}`;
+      this.terminal.printLine(this.terminal.useColor() ? `\x1b[36m${header}\x1b[0m` : header);
+    }
     this.events.emitStart(this.command);
   }
 
@@ -252,29 +254,7 @@ export class Reporter {
   }
 
   degradationSummary(): string {
-    const degs = pendingDegradations();
-    if (degs.length === 0) return "";
-    return [
-      `\u26A0 Run degraded: ${degs.length} item(s)`,
-      ...degs.map((item) => {
-        const cleanWhat = (item.what ?? item.field ?? "").replace(new RegExp(`^\\[?${item.code}\\]?\\s*`), "");
-        const cleanReason = (item.instead ?? item.reason ?? "").replace(new RegExp(`^\\[?${item.code}\\]?\\s*`), "");
-        return `  [${item.code}] ${cleanWhat ? `${cleanWhat}: ` : ""}${cleanReason}`;
-      }),
-    ].join("\n");
-  }
-
-  private buildResourceUsage(): ResourceUsageRecord {
-    const counters = getInstrumentationCounters();
-    return {
-      memoryRssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
-      wallClockMs: Date.now() - this.startedAt.getTime(),
-      processSpawns: (this.resourceUsage?.processSpawns ?? 0) + counters.processSpawns,
-      framesDecoded: (this.resourceUsage?.framesDecoded ?? 0) + counters.framesDecoded,
-      framesFromCache: (this.resourceUsage?.framesFromCache ?? 0) + counters.framesFromCache,
-      bytesTransferred: (this.resourceUsage?.bytesTransferred ?? 0) + counters.bytesTransferred,
-      ...this.resourceUsage,
-    };
+    return formatDegradationSummary();
   }
 
   finish(exitCode = 0): MachineEnvelope {
@@ -285,76 +265,47 @@ export class Reporter {
         { fixHint: "The command requested an artifact but produced none. Rerun with --verbose for the encoder diagnostics." },
       );
     }
-
-    for (const art of this.artifacts) {
-      verifyArtifact(art);
-    }
-
-    const uniqueDegradations = [...pendingDegradations(), ...this.degradations].filter(
-      (deg, idx, arr) => arr.findIndex((item) => degradationKey(item) === degradationKey(deg)) === idx,
-    );
-
-    const uniqueWarnings = [...pendingWarnings(), ...this.warnings].filter(
-      (warning, idx, arr) => arr.findIndex((item) => warningKey(item) === warningKey(warning)) === idx,
-    );
-
+    for (const art of this.artifacts) verifyArtifact(art);
     this.events.emitDone(this.command, { ok: true, exitCode, artifacts: this.artifacts.length });
-    return {
-      schemaVersion: MACHINE_SCHEMA_VERSION,
+    return buildReporterEnvelope({
       command: this.command,
       ok: true,
       exitCode,
-      degraded: uniqueDegradations.length > 0,
-      timing: {
-        startedAt: this.startedAt.toISOString(),
-        durationMs: Date.now() - this.startedAt.getTime(),
-      },
+      startedAt: this.startedAt,
       project: this.projectRecord,
       selection: this.selectionTargets,
       result: this.resultPayload,
-      artifacts: [...this.artifacts],
-      warnings: uniqueWarnings,
-      degradations: uniqueDegradations,
+      artifacts: this.artifacts,
+      localWarnings: this.warnings,
+      localDegradations: this.degradations,
       issues: this.issues,
-      resourceUsage: this.buildResourceUsage(),
+      resourceUsage: this.resourceUsage,
       explain: this.explainTree,
       descriptor: this.descriptorRecord,
-    };
+    });
   }
 
   errorReport(error: MachineErrorRecord, exitCode = 1): MachineEnvelope {
-    const uniqueDegradations = [...pendingDegradations(), ...this.degradations].filter(
-      (deg, idx, arr) => arr.findIndex((item) => degradationKey(item) === degradationKey(deg)) === idx,
-    );
-    const uniqueWarnings = [...pendingWarnings(), ...this.warnings].filter(
-      (warning, idx, arr) => arr.findIndex((item) => warningKey(item) === warningKey(warning)) === idx,
-    );
     const issues = error.issues && error.issues.length > 0 ? error.issues : [error];
-
     this.events.emitError(this.command, { code: error.code, message: error.message });
     this.events.emitDone(this.command, { ok: false, exitCode, artifacts: this.artifacts.length });
-    return {
-      schemaVersion: MACHINE_SCHEMA_VERSION,
+    return buildReporterEnvelope({
       command: this.command,
       ok: false,
       exitCode,
-      degraded: uniqueDegradations.length > 0,
-      timing: {
-        startedAt: this.startedAt.toISOString(),
-        durationMs: Date.now() - this.startedAt.getTime(),
-      },
+      startedAt: this.startedAt,
       project: this.projectRecord,
       selection: this.selectionTargets,
       result: this.resultPayload,
-      artifacts: [...this.artifacts],
-      warnings: uniqueWarnings,
-      degradations: uniqueDegradations,
+      artifacts: this.artifacts,
+      localWarnings: this.warnings,
+      localDegradations: this.degradations,
       issues,
-      resourceUsage: this.buildResourceUsage(),
+      resourceUsage: this.resourceUsage,
       explain: this.explainTree,
       descriptor: this.descriptorRecord,
       error,
-    };
+    });
   }
 
   // Fixed shape human summary: 1 header line, 1 line per target, 1 artifact line per file, then warnings

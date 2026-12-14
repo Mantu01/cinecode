@@ -1,4 +1,5 @@
 import type { Clip, Composition } from "../types/index.js";
+import type { ComponentRegistry } from "../define/component-registry.js";
 import { createConversion } from "../time/index.js";
 import { timeInputToFrames } from "../time/convert.js";
 import { findTimelineOvershoots } from "../time/timeline.js";
@@ -16,6 +17,7 @@ export interface CompositionValidation {
 export interface CompositionValidationOptions {
   readonly effects?: readonly string[];
   readonly transitions?: readonly string[];
+  readonly componentRegistry?: ComponentRegistry;
 }
 
 export function isInvalidTime(value: unknown): boolean {

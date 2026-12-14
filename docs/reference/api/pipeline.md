@@ -20,7 +20,7 @@ related:
 130 exported symbols sharded across 3 leaf docs (`<=1500` tokens each).
 
 <!-- GENERATED:START id="shards" -->
-- [Part 1](./pipeline-1.md) (57 symbols)
+- [Part 1](./pipeline-1.md) (56 symbols)
 - [Part 2](./pipeline-2.md) (68 symbols)
-- [Part 3](./pipeline-3.md) (5 symbols)
+- [Part 3](./pipeline-3.md) (6 symbols)
 <!-- GENERATED:END -->

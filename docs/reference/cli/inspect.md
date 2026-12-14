@@ -26,7 +26,7 @@ Print the resolved timeline for a composition
 - **Aliases:** none
 - **Reads:** cinecode.config.ts, source composition
 - **Writes:** none
-- **Machine Result Keys:** `composition`, `tracks`, `manifest`, `compositions`, `timelines`, `scenes`, `assets`, `explain`, `references`, `resolution`, `fps`, `duration`, `totalFrames`, `background`, `validation`, `clips`, `clipInventory`, `materials3d`, `audioBuses`, `deep`, `format`, `graph`, `determinism`, `color`
+- **Machine Result Keys:** `composition`, `tracks`, `manifest`, `compositions`, `timelines`, `scenes`, `characters`, `motions`, `assets`, `explain`, `references`, `resolution`, `fps`, `duration`, `totalFrames`, `background`, `validation`, `clips`, `clipInventory`, `materials3d`, `audioBuses`, `deep`, `format`, `graph`, `determinism`, `color`
 <!-- GENERATED:END -->
 
 ## Options

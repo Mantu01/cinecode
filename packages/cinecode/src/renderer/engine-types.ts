@@ -1,5 +1,6 @@
 import type { Canvas } from "@napi-rs/canvas";
 import type { Composition, DitherMode, MotionBlurSetting, RenderBitDepth, RenderPrecision, VisualClip } from "../core/types/index.js";
+import type { ComponentRegistry } from "../core/define/component-registry.js";
 import type { Rgba, Gradient } from "./color/types.js";
 import type { FrameConversion } from "../core/time/index.js";
 import type { RenderRuntime } from "./runtime.js";
@@ -35,6 +36,10 @@ export interface RenderContext {
   readonly dither?: DitherMode;
   readonly bitDepth?: RenderBitDepth;
   readonly profiler?: FrameProfilerCollector;
+  readonly componentRegistry?: ComponentRegistry;
+  readonly rootDir?: string;
+  readonly mediaDir?: string;
+  readonly skipValidation?: boolean;
 }
 
 export interface RenderResult {
@@ -60,6 +65,10 @@ export interface RenderFrameOptions {
   readonly dither?: DitherMode;
   readonly bitDepth?: RenderBitDepth;
   readonly profiler?: FrameProfilerCollector;
+  readonly componentRegistry?: ComponentRegistry;
+  readonly rootDir?: string;
+  readonly mediaDir?: string;
+  readonly skipValidation?: boolean;
 }
 
 export interface VideoFrameRef {
@@ -74,10 +83,26 @@ export interface ClipVisualInput {
   readonly underlying: Canvas | null;
 }
 
+export interface ClipSpanInterval {
+  readonly clip: VisualClip;
+  readonly startFrames: number;
+  readonly endFrames: number;
+}
+
+export interface TrackSpanIndex {
+  readonly trackIndex: number;
+  readonly spans: readonly ClipSpanInterval[];
+  readonly cap: number;
+  readonly treeMaxEnd: Float64Array;
+}
+
 export interface CompositionIndex {
   readonly totalFrames: number;
-  readonly activeByFrame: Map<number, VisualClip[]>;
   readonly trackByClip: Map<VisualClip, number>;
+  readonly trackSpans: readonly TrackSpanIndex[];
+  readonly allVisualClips: readonly VisualClip[];
+  lastFrame?: number;
+  lastClips?: VisualClip[];
 }
 
 export const EMPTY_CLIPS: VisualClip[] = [];
@@ -98,6 +123,7 @@ export const UNBOUNDED_CLIP_TYPES = new Set([
   "scene",
   "component",
   "canvas",
+  "camera2d",
 ]);
 
 export const REJECTED_CLIP_TYPES = [] as const;
@@ -126,4 +152,6 @@ export const SUPPORTED_VISUAL_CLIP_TYPES = [
   "text3d",
   "adjustment",
   "canvas",
+  "cel",
+  "camera2d",
 ] as const;

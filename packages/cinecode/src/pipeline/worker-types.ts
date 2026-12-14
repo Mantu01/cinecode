@@ -54,6 +54,7 @@ export interface WorkerManagerOptions {
   readonly extensions?: ExtensionDescriptor;
   readonly binaries?: { readonly ffmpegPath?: string; readonly ffprobePath?: string };
   readonly verbose?: boolean;
+  readonly deterministic?: boolean;
 }
 
 export interface WorkerResult {

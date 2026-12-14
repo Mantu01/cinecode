@@ -248,7 +248,7 @@ export async function renderMotionBlurLayer(options: {
       sampleCtx.save();
       if (scale !== 1) sampleCtx.scale(scale, scale);
       sampleCtx.translate(-layerBounds.x, -layerBounds.y);
-      await drawClip(sampleCtx, perSample, sampleContext, seed);
+      await drawClip(sampleCtx, perSample, sampleContext, seed, "layer");
       sampleCtx.restore();
     }
 
@@ -339,6 +339,7 @@ export async function renderMotionBlurLayerClip(
     width,
     height,
     layerClip,
+    context.session,
   );
   return canBound ? null : finalCanvas;
 }

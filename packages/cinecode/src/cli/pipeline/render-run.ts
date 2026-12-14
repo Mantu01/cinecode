@@ -1,4 +1,4 @@
-import { readFileSync, existsSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join, dirname, resolve, isAbsolute, extname } from "node:path";
 import type { AudioPlacement, Composition } from "../../core/types/index.js";
 import { resolveVideoEncoding } from "../../core/quality.js";
@@ -34,7 +34,6 @@ export async function orchestrateRender(
   const { config, root, configPath, manifestPath, mode } = resolution;
   const cacheDir = resolution.context.roots.cache;
   const outputDir = resolution.context.roots.output;
-  const entryContent = existsSync(manifestPath) ? readFileSync(manifestPath) : "";
   const audioPlacements: AudioPlacement[] = [];
   const overwrite = options.overwrite ?? config.render?.overwrite ?? config.overwrite ?? false;
 
@@ -52,6 +51,7 @@ export async function orchestrateRender(
         id: target.id, name: target.name, width: target.width, height: target.height,
         fps: target.fps, format: target.format, codec: target.codec, quality: target.quality,
         duration: target.duration ?? target.composition.duration,
+        workArea: target.composition.workArea,
       },
       project: { root, configPath, manifestPath, mode, selection: `${target.kind} ${target.id}`, config, roots: resolution.context.roots },
       explicit: resolution.context.explicit,
@@ -223,7 +223,7 @@ export async function orchestrateRender(
             ...config.render,
             codec: parameters.codec.value,
             crf: parameters.crf.value,
-            hardwareAcceleration: parameters.hardwareAcceleration.value,
+            hardwareAcceleration: options.deterministic ? "off" : parameters.hardwareAcceleration.value,
           },
           quality: parameters.quality.value,
           cacheDir,
@@ -245,13 +245,13 @@ export async function orchestrateRender(
       fonts: config.fonts,
       projectRoot: root,
       mediaDir: config.mediaDir ?? "media",
-      strictFonts: options.strict === true,
+      strictFonts: options.deterministic === true || options.strict === true,
+      deterministic: options.deterministic === true,
       terminalProgress: false,
       gifQuality: options.gifQuality,
       gifDither: options.gifDither,
       gifMaxFrames: options.gifMaxFrames,
       verbose: options.verbose === true,
-      entryContent,
       entryPath: manifestPath,
       configPath,
     });

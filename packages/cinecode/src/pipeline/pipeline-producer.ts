@@ -15,7 +15,7 @@ import { frameAbortError, resolveFrameErrorPolicy } from "./frame-policy.js";
 import { partitionChunksForRender } from "./pipeline-chunk-partition.js";
 import { WaiterQueue } from "./waiter-queue.js";
 import { AdaptiveDispatchController } from "./adaptive-dispatch.js";
-import { emitVerbosePipelineStats, type FrameProducerContext } from "./producer-stats.js";
+import { emitVerbosePipelineStats, finalizeProcessedChunkFrames, type FrameProducerContext } from "./producer-stats.js";
 
 export type { FrameProducerContext };
 export async function executeFrameProducer(
@@ -95,6 +95,8 @@ export async function executeFrameProducer(
     mediaCache,
     composition: processedComposition,
     tempDir: decodeTempDir,
+    rootDir: options.projectRoot,
+    mediaDir: options.mediaDir,
     memoryBudgetBytes: Math.max(64 * 1024 * 1024, Math.floor(transportBudget.totalBytes * 0.4)),
     diskBudgetBytes: 1024 * 1024 * 1024,
     prefetchAhead: 8,
@@ -123,6 +125,7 @@ export async function executeFrameProducer(
     frameErrorPolicy: effectiveFrameErrorPolicy,
     alpha,
     motionBlur: options.motionBlur,
+    deterministic: options.deterministic,
     precision: options.precision,
     dither: options.dither,
     bitDepth: options.bitDepth,
@@ -219,29 +222,17 @@ export async function executeFrameProducer(
               processedComposition,
               reporter,
             });
-            for (const frame of framesToEncode) {
-              await registry.runHook("afterFrame", {
-                composition: processedComposition,
-                frame: frame.index,
-                frameNumber: frame.index,
-                totalFrames,
-                timestamp: frameToSeconds(frame.index, renderConversion),
-              });
-            }
             const cachedGaps = cachedGapsByChunk.get(result.chunkIndex);
-            let orderedFrames = framesToEncode;
-            if (cachedGaps) {
-              const renderedByIndex = new Map(framesToEncode.map((frame) => [frame.index, frame.buffer]));
-              const targetChunk = chunksToRender.find((c) => c.chunkIndex === result.chunkIndex)?.chunk;
-              const framesList = targetChunk ? targetChunk.frames : framesToEncode.map((f) => f.index);
-              orderedFrames = framesList.map((index) => {
-                const cached = cachedGaps.get(index);
-                if (cached) return { index, buffer: cached };
-                const rendered = renderedByIndex.get(index);
-                if (!rendered) throw new Error(`Resume render returned no frame ${index}`);
-                return { index, buffer: rendered };
-              });
-            }
+            const targetChunk = chunksToRender.find((c) => c.chunkIndex === result.chunkIndex)?.chunk;
+            const orderedFrames = [...await finalizeProcessedChunkFrames({
+              framesToEncode,
+              processedComposition,
+              totalFrames,
+              renderConversion,
+              registry,
+              cachedGaps,
+              targetChunkFrames: targetChunk?.frames,
+            })];
 
             const startedAt = chunkStartTimes.get(result.identity.id);
             if (startedAt !== undefined) {

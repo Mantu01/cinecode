@@ -6,6 +6,7 @@ export interface TtsOptions {
   readonly volume?: number;
   readonly language?: string;
   readonly voice?: string;
+  readonly cacheDir?: string;
 }
 
 export interface TtsVoice {

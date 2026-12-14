@@ -1,77 +1,34 @@
-import { existsSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
 import type { Composition } from "../../core/types/index.js";
-import { tryLoadAirEntry } from "./air-project.js";
-import { loadProjectContext, type ProjectContext } from "./project-context.js";
+import { createComponentRegistry, type ComponentRegistry } from "../../core/define/component-registry.js";
+import { createMotionRegistry, type MotionRegistry } from "../../core/define/motion-presets.js";
 import { createMediaCache } from "../../media/cache.js";
 import { createMediaResolver } from "../../media/index.js";
-import { createError, ErrorCode, isCinecodeError, isUserModuleLikeError, mapUserModuleError } from "../../errors/index.js";
-import { recordDegradation } from "../../errors/degradations.js";
 import {
   assembleTimelineComposition,
   composeAudioComposition,
   composeSceneComposition,
-  loadManifestProject,
-  resolveEntryFile,
-  validateManifestDocument,
-  type ManifestProject,
   type ResolvedTarget,
 } from "../../manifest/index.js";
 import { mediaIgnore } from "../shared/shared.js";
-import { loadComposition } from "./composition-loader.js";
 import { validateComposition, type CompositionValidation } from "../../core/validation/index.js";
-import { buildResolvedProjectTargets, replaceProjectPluginRegistry } from "./resolver-targets.js";
+import { buildResolvedProjectTargets } from "./resolver-targets.js";
 import {
   assertSelectors,
   invalid,
-  selectFromFile,
-  selectFromProject,
   describeResolution,
   type ResolveProjectOptions,
 } from "./project-selection.js";
+import { buildDirectoryProjectResolution, buildFileProjectResolution } from "./project-build.js";
 import type { MediaAccess, ProjectResolution } from "./project-resolver-types.js";
 
 export * from "./project-selection.js";
 export * from "./project-resolver-types.js";
 
-function manifestFailure(error: unknown, path: string): never {
-  if (isCinecodeError(error)) throw error;
-  const preserveCode = isUserModuleLikeError(error) && (
-    error.code === "USER_MODULE_UNSUPPORTED_SYNTAX" ||
-    error.code === "USER_MODULE_NOT_FOUND" ||
-    error.code === "USER_MODULE_IMPORT_NOT_FOUND"
-  );
-  const mapped = mapUserModuleError(error, path);
-  const finalErr = preserveCode
-    ? mapped
-    : createError(ErrorCode.CC1010, { path, reason: error instanceof Error ? error.message : String(error) }, {
-        location: mapped.location ?? { file: path }, codeFrame: mapped.codeFrame, cause: mapped.cause ?? error,
-      });
-  recordDegradation({
-    code: finalErr.code,
-    what: "project manifest could not be loaded",
-    reason: error instanceof Error ? error.message : String(error),
-    input: finalErr.location?.file ?? path,
-    instead: "no compositions were assembled from the manifest",
-  });
-  throw finalErr;
-}
-
-function loadProjectConfig(options: ResolveProjectOptions, allowStandalone: boolean): Promise<ProjectContext> {
-  return loadProjectContext({
-    root: options.root,
-    config: options.config,
-    cwd: options.cwd,
-    fresh: options.fresh,
-    allowStandalone,
-    allowErrors: options.forValidation === true,
-    setOverrides: options.setOverrides,
-  });
-}
-
 /** One resolution per invocation; repeated reads reuse the same promises. */
 export class ProjectResolver {
   private readonly moduleCache = new Map<string, unknown>();
+  private readonly componentRegistry: ComponentRegistry = createComponentRegistry();
+  private readonly motionRegistry: MotionRegistry = createMotionRegistry();
   private pending: Promise<ProjectResolution> | undefined;
   private mediaPending: Promise<MediaAccess> | undefined;
   private selectedPending: Promise<readonly Composition[]> | undefined;
@@ -121,7 +78,9 @@ export class ProjectResolver {
 
   validateCompositions(): Promise<readonly CompositionValidation[]> {
     this.validationPending ??= (async () => {
-      const results = (await this.all()).map((composition) => validateComposition(composition));
+      const results = (await this.all()).map((composition) =>
+        validateComposition(composition, { componentRegistry: this.componentRegistry }),
+      );
       if (this.resolved) {
         (this.resolved as { compositionValidation?: readonly CompositionValidation[] }).compositionValidation = results;
       }
@@ -192,38 +151,23 @@ export class ProjectResolver {
 
     const isReadOnly = options.readOnly === true;
     const { setHookProjectContext } = await import("../../loader/index.js");
+    const callbacks = {
+      media: () => this.media(),
+      selected: () => this.selected(),
+      all: () => this.all(),
+      targets: () => this.targets(),
+      validateCompositions: () => this.validateCompositions(),
+    };
 
     if (options.file) {
-      if (options.timeline !== undefined || options.scene !== undefined || options.all) {
-        invalid("--timeline, --scene and --all select from the manifest and cannot be combined with --file");
-      }
-      const base = await loadProjectConfig(options, true);
-      setHookProjectContext({ rootDir: base.root, mediaDir: base.roots.media, readOnly: isReadOnly });
-      const filePath = isAbsolute(options.file) ? options.file : resolve(base.root, options.file);
-      if (!existsSync(filePath)) {
-        throw createError(ErrorCode.CC1009, { path: filePath }, { location: { file: filePath } });
-      }
-      const compositions = await loadComposition(filePath, { fresh: options.fresh });
-      const pluginRegistry = await replaceProjectPluginRegistry(base.config, base.root);
-      const resolution: ProjectResolution = {
-        mode: "file",
-        root: base.root,
-        configPath: base.configPath,
-        config: base.config,
-        source: base.source,
-        context: base,
-        manifestPath: filePath,
-        manifest: null,
-        selection: selectFromFile(compositions, options),
-        compositions,
-        media: () => this.media(),
-        selected: () => this.selected(),
-        all: () => this.all(),
-        targets: () => this.targets(),
-        validateCompositions: () => this.validateCompositions(),
-        plugins: pluginRegistry.getAll(),
-        pluginRegistry,
-      };
+      const resolution = await buildFileProjectResolution({
+        options,
+        isReadOnly,
+        setHookProjectContext,
+        componentRegistry: this.componentRegistry,
+        motionRegistry: this.motionRegistry,
+        callbacks,
+      });
       this.resolved = resolution;
       return resolution;
     }
@@ -232,109 +176,15 @@ export class ProjectResolver {
       invalid("--composition selects a composition inside --file; it cannot be used without --file");
     }
 
-    const context = await loadProjectConfig(options, false);
-    const { config } = context;
-    setHookProjectContext({ rootDir: context.root, mediaDir: context.roots.media, readOnly: isReadOnly });
-
-    let airEntry: Awaited<ReturnType<typeof tryLoadAirEntry>> = null;
-    try {
-      airEntry = await tryLoadAirEntry(context, options.fresh, options.readOnly === true);
-    } catch (error) {
-      if (!options.forValidation) {
-        manifestFailure(error, resolveEntryFile(config.project?.entry ?? "./main.ts", context.root));
-      }
-    }
-    if (airEntry) {
-      const pluginRegistry = await replaceProjectPluginRegistry(config, context.root);
-      const resolution: ProjectResolution = {
-        mode: "project",
-        root: context.root,
-        configPath: context.configPath,
-        config,
-        source: context.source,
-        context,
-        manifestPath: airEntry.entryPath,
-        manifest: null,
-        selection: { kind: "timeline", id: airEntry.composition.name, ids: [airEntry.composition.name] },
-        compositions: [airEntry.composition],
-        media: () => this.media(),
-        selected: () => this.selected(),
-        all: () => this.all(),
-        targets: () => this.targets(),
-        validateCompositions: () => this.validateCompositions(),
-        plugins: pluginRegistry.getAll(),
-        pluginRegistry,
-      };
-      this.resolved = resolution;
-      return resolution;
-    }
-
-    let project: ManifestProject;
-    try {
-      project = await loadManifestProject(config, context.root, { fresh: options.fresh });
-    } catch (error) {
-      if (!options.forValidation) {
-        manifestFailure(error, resolveEntryFile(config.project?.entry ?? "./main.ts", context.root));
-      }
-      project = { rootDir: context.root, entryPath: resolveEntryFile(config.project?.entry ?? "./main.ts", context.root), config, manifest: { images: [], audio: [], scenes: [], timelines: [] }, hasManifest: false };
-    }
-
-    if (!project.hasManifest && !options.forValidation) {
-      throw createError(ErrorCode.CC1009, { path: project.entryPath }, {
-        location: { file: project.entryPath },
-        fixHint: `Create ${project.entryPath} exporting defineMain({ timelines, scenes }), or render a standalone file with --file <path>`,
-      });
-    }
-
-    const validation = await validateManifestDocument(project.rawManifest ?? project.manifest, {
-      rootDir: context.root,
-      manifestPath: project.entryPath,
-      config,
+    const resolution = await buildDirectoryProjectResolution({
+      options,
+      isReadOnly,
+      setHookProjectContext,
       moduleCache: this.moduleCache,
+      componentRegistry: this.componentRegistry,
+      motionRegistry: this.motionRegistry,
+      callbacks,
     });
-    project = { ...project, validation, moduleCache: this.moduleCache };
-
-    if (!validation.valid && validation.errors.length > 0 && !options.forValidation) {
-      const first = validation.errors[0]!;
-      Object.assign(first, { issues: validation.errors }); // Note: attach aggregate issues array to primary error
-      throw first;
-    }
-
-    const manifest = project.manifest;
-    const populated = [manifest.timelines, manifest.scenes, manifest.images, manifest.audio].some(
-      (entries) => (entries?.length ?? 0) > 0,
-    );
-    if (!populated && !options.forValidation) {
-      throw createError(ErrorCode.CC1010, {
-        path: project.entryPath,
-        reason: `manifest at ${project.entryPath} (read from config at ${context.configPath}) registers no timelines, scenes, images or audio; export defineMain(...) or use --file`,
-      }, { location: { file: project.entryPath } });
-    }
-
-    const pluginRegistry = await replaceProjectPluginRegistry(config, context.root);
-
-    const resolution: ProjectResolution = {
-      mode: "project",
-      root: context.root,
-      configPath: context.configPath,
-      config,
-      source: context.source,
-      context,
-      manifestPath: project.entryPath,
-      manifest: project,
-      validation,
-      selection: options.forValidation && !options.timeline && !options.scene && !options.all
-        ? { kind: "all", ids: (project.manifest.timelines ?? []).map((t) => t.id) }
-        : selectFromProject(project, options, context.configPath),
-      compositions: [],
-      media: () => this.media(),
-      selected: () => this.selected(),
-      all: () => this.all(),
-      targets: () => this.targets(),
-      validateCompositions: () => this.validateCompositions(),
-      plugins: pluginRegistry.getAll(),
-      pluginRegistry,
-    };
     this.resolved = resolution;
     return resolution;
   }

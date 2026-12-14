@@ -14,7 +14,7 @@ import { createError, ErrorCode } from "../errors/codes.js";
 import { outputPlanFor, resolveAudioPlan, resolveOutputPlan, STREAM_FORMATS, OUTPUT_PLANS } from "../core/output-plan.js";
 import { ffmpegLayoutForChannelCount } from "../audio/channels.js";
 import { planMuxAudio, type MuxAudioPlan } from "../audio/muxer.js";
-import { getUseSystemFonts } from "../renderer/text/font-fallback.js";
+import { getUseSystemFonts, setUseSystemFonts } from "../renderer/text/font-fallback.js";
 import { collectCompositionMediaDigests, collectTransitiveDependencies } from "./dependency-fingerprint.js";
 import { computeCanonicalCacheIdentity, fingerprintFonts } from "./cache.js";
 import { CINECODE_VERSION } from "../version.js";
@@ -35,6 +35,7 @@ export interface PreparedPipeline {
   readonly effectiveFromFrame: number;
   readonly effectiveToFrame: number;
   readonly compositionHash: string;
+  readonly outputIdentityHash: string;
   readonly canonicalCache: ReturnType<typeof computeCanonicalCacheIdentity>;
   readonly mediaDigests: ReadonlyMap<string, string>;
   readonly diskChunkCacheAllowed: boolean;
@@ -53,7 +54,7 @@ export async function preparePipeline(
     encoding: encodingOption,
     format: requestedFormat,
     alpha: alphaOption,
-    fromFrame = 0,
+    fromFrame,
     toFrame,
   } = options;
   let noCache = options.noCache;
@@ -94,17 +95,23 @@ export async function preparePipeline(
     });
   }
 
-  preflightText(composition, { strictFonts: options.strictFonts });
+  if (options.deterministic === true) {
+    setUseSystemFonts(false);
+  }
+  preflightText(composition, { strictFonts: options.deterministic === true || options.strictFonts === true });
 
   const plan = outputPlanFor(requestedFormat);
   const baseEncoding: VideoEncoding =
     encodingOption ??
     resolveVideoEncoding({
+      render: options.deterministic === true ? { hardwareAcceleration: "off" } : undefined,
       quality: quality ? normalizeQuality(quality) : undefined,
       cacheDir: options.cacheDir,
       strict: options.strict,
     });
-  const encoding: VideoEncoding = baseEncoding;
+  const encoding: VideoEncoding = options.deterministic === true
+    ? { ...baseEncoding, backend: "software" }
+    : baseEncoding;
   const output = resolveOutputPlan({
     format: requestedFormat,
     alpha: alphaOption === true,
@@ -222,7 +229,7 @@ export async function preparePipeline(
   } catch {
     // Note: handled: ffmpeg absence or non-video renders omit ffmpeg checksum cleanly
   }
-  const useSystemFonts = options.useSystemFonts ?? getUseSystemFonts();
+  const useSystemFonts = options.deterministic === true ? false : (options.useSystemFonts ?? getUseSystemFonts());
   const canonicalCache = computeCanonicalCacheIdentity({
     composition,
     seed,
@@ -268,7 +275,8 @@ export async function preparePipeline(
   if (canonicalCache.bypassCache && options.resume !== true) {
     noCache = true;
   }
-  const compositionHash = canonicalCache.identityHash;
+  const compositionHash = canonicalCache.frameIdentityHash;
+  const outputIdentityHash = canonicalCache.identityHash;
   const totalFrames = frameWindow.totalFrames;
 
   return {
@@ -285,6 +293,7 @@ export async function preparePipeline(
     effectiveFromFrame: frameWindow.from,
     effectiveToFrame: frameWindow.to,
     compositionHash,
+    outputIdentityHash,
     canonicalCache,
     mediaDigests: mediaDigestResult.digests,
     diskChunkCacheAllowed: canonicalCache.diskChunkCacheAllowed,

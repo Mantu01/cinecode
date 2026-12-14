@@ -145,6 +145,7 @@ export async function render(options: RenderApiOptions): Promise<TypedRenderJob>
       height: target.height,
       fps: target.fps,
       duration: target.duration,
+      workArea: target.workArea,
     },
     project: {
       root,

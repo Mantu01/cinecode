@@ -6,6 +6,8 @@ import { compositionTotalFrames } from "../core/time/index.js";
 import type { ManifestProject } from "../manifest/index.js";
 import type { DevNodeKind, StudioWorkspaceMode } from "./types.js";
 
+import { classifyDevNode, type NodeClassificationOptions } from "./node-classify.js";
+export { classifyDevNode, type NodeClassificationOptions };
 export interface StudioOutputSummary {
   readonly path?: string;
   readonly format: string;
@@ -30,6 +32,7 @@ export interface StudioCapabilities {
   readonly hasSubtitles: boolean;
   readonly hasCanvas: boolean;
   readonly hasVideo: boolean;
+  readonly hasAnime2d: boolean;
   readonly isSingleStill: boolean;
   readonly outputFormats: readonly string[];
   readonly outputs: readonly StudioOutputSummary[];
@@ -54,6 +57,7 @@ const MARKER_SPECS: ReadonlyArray<readonly [string, string]> = [
   ["subtitle", "subtitle"], ["dataViz", "dataViz"], ["sticker", "sticker"],
   ["gradient-mesh", "gradientMesh"], ["meshwarp", "meshWarp"], ["text3d", "text3d"],
   ["multiCamera", "multiCamera"], ["adjustment", "adjustment"], ["canvas", "canvas"],
+  ["cel", "cel|drawing"], ["anime", "animeStage"],
 ];
 
 const STATIC_CLIP_MARKERS = MARKER_SPECS.map(([type, calls]) => [
@@ -61,7 +65,7 @@ const STATIC_CLIP_MARKERS = MARKER_SPECS.map(([type, calls]) => [
   new RegExp(`\\b(?:${calls})\\s*\\(|type\\s*:\\s*["']${type}["']`, "g"),
 ] as const);
 
-function collectClipsFromComposition(composition: Composition, counts: Record<string, number>): void {
+export function collectClipsFromComposition(composition: Composition, counts: Record<string, number>): void {
   const visitClip = (clip: Clip): void => {
     counts[clip.type] = (counts[clip.type] ?? 0) + 1;
     if (clip.type === "group") {
@@ -80,7 +84,7 @@ function collectClipsFromComposition(composition: Composition, counts: Record<st
   }
 }
 
-function collectStaticSourceHints(filePath: string, counts: Record<string, number>): void {
+export function collectStaticSourceHints(filePath: string, counts: Record<string, number>): void {
   if (!existsSync(filePath)) return;
   try {
     const source = readFileSync(filePath, "utf8");
@@ -148,6 +152,8 @@ export function buildStudioCapabilitiesFromCounts(
   const hasAudio = audioCount > 0 || Boolean(options.hasManifestAudio) || (options.audioBuses?.length ?? 0) > 0;
   const hasCanvas = c("canvas") > 0;
   const hasVideo = videoCount > 0;
+  const animeCount = c("cel") + c("anime");
+  const hasAnime2d = animeCount > 0;
 
   const otherVisual =
     c("text") + c("image") + c("solid") + c("particle") + c("noise") +
@@ -158,6 +164,7 @@ export function buildStudioCapabilitiesFromCounts(
     if (!workspaces.includes(mode)) workspaces.push(mode);
   };
   if (hasVideo || options.hasTimelineEntries || otherVisual > 0 || totalClips === 0) addWorkspace("timeline");
+  if (hasAnime2d) addWorkspace("anime-2d");
   if (has3d) addWorkspace("3d");
   if (hasVector || options.hasImageEntries || c("gradient-mesh") > 0 || c("sticker") > 0) addWorkspace("graphic");
   if (hasPdf) addWorkspace("document");
@@ -169,6 +176,7 @@ export function buildStudioCapabilitiesFromCounts(
   let primaryMode: StudioWorkspaceMode = options.defaultPrimary ?? "timeline";
   if (hasPdf && !has3d && !hasVideo && !hasDataViz) primaryMode = "document";
   else if (has3d && threeDCount >= nonSpecializedVisual && threeDCount >= dataCount) primaryMode = "3d";
+  else if (hasAnime2d && animeCount >= videoCount && !has3d && !hasPdf) primaryMode = "anime-2d";
   else if (hasDataViz && dataCount >= nonSpecializedVisual) primaryMode = "dataviz";
   else if (hasVector && nonSpecializedVisual === 0 && !has3d && !hasDataViz) primaryMode = "graphic";
   else if (options.hasImageEntries && !options.hasTimelineEntries && !hasVideo && !has3d) primaryMode = "graphic";
@@ -202,6 +210,7 @@ export function buildStudioCapabilitiesFromCounts(
     hasSubtitles,
     hasCanvas,
     hasVideo,
+    hasAnime2d,
     isSingleStill,
     outputFormats,
     outputs,
@@ -210,7 +219,7 @@ export function buildStudioCapabilitiesFromCounts(
   };
 }
 
-function collectCompositionMeta(
+export function collectCompositionMeta(
   compList: readonly Composition[],
   formats: string[],
   outputs: StudioOutputSummary[],
@@ -285,58 +294,4 @@ export function computeStudioCapabilities(
     hasImageEntries: (project.manifest?.images?.length ?? 0) > 0,
     hasTimelineEntries: (project.manifest?.timelines?.length ?? 0) > 0,
   });
-}
-
-export interface NodeClassificationOptions {
-  readonly composition?: Composition;
-  readonly files?: readonly string[];
-  readonly outputFormats?: readonly string[];
-  readonly hasAudioRef?: boolean;
-}
-
-/** Classifies a single manifest entry into its Studio DevNodeKind and capabilities. */
-export function classifyDevNode(
-  manifestKind: "image" | "audio" | "scene" | "timeline",
-  options: NodeClassificationOptions,
-): NodeClassification {
-  if (manifestKind === "audio") {
-    const capabilities = buildStudioCapabilitiesFromCounts(
-      { audio: 1 },
-      { hasManifestAudio: true, defaultPrimary: "audio", outputFormats: options.outputFormats, audioBuses: ["master"] },
-    );
-    return { kind: "audio", manifestKind, primaryMode: "audio", capabilities };
-  }
-
-  const counts: Record<string, number> = {};
-  const formats: string[] = [...(options.outputFormats ?? [])];
-  const outputs: StudioOutputSummary[] = [];
-  const chapters: ChapterMarker[] = [];
-  const audioBuses = new Set<string>();
-  let totalFrames = 0;
-  if (options.composition) {
-    collectClipsFromComposition(options.composition, counts);
-    totalFrames = collectCompositionMeta([options.composition], formats, outputs, chapters, audioBuses);
-  } else {
-    for (const file of options.files ?? []) collectStaticSourceHints(file, counts);
-  }
-
-  const capabilities = buildStudioCapabilitiesFromCounts(counts, {
-    outputFormats: formats,
-    outputs,
-    chapters,
-    audioBuses: [...audioBuses],
-    totalFrames,
-    hasManifestAudio: options.hasAudioRef,
-    hasImageEntries: manifestKind === "image",
-    hasTimelineEntries: manifestKind === "timeline",
-    defaultPrimary: manifestKind === "image" ? "graphic" : "timeline",
-  });
-
-  let kind: DevNodeKind = manifestKind;
-  if (capabilities.hasPdf && (manifestKind === "timeline" || formats.includes("pdf"))) kind = "document";
-  else if (capabilities.primaryMode === "3d") kind = "3d";
-  else if (capabilities.primaryMode === "dataviz") kind = "data";
-  else if (capabilities.primaryMode === "graphic" && capabilities.hasVector) kind = "vector";
-
-  return { kind, manifestKind, primaryMode: capabilities.primaryMode, capabilities };
 }

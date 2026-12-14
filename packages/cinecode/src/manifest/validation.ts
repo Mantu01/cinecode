@@ -1,17 +1,17 @@
-import { existsSync, realpathSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { CinecodeConfig, MainManifest, ManifestEntryBase } from "../core/types/index.js";
 import { createError, ErrorCode, isCinecodeError, type CinecodeError } from "../errors/index.js";
 import { validateManifestShape } from "../config/zod-schema.js";
-import { loadModuleFile } from "./loader.js";
 import { parseDurationInput } from "../core/time-input.js";
 import { validateSerializableProps } from "../core/define/props.js";
-import { checkEntryExport } from "./brands.js";
+import type { ComponentRegistry } from "../core/define/component-registry.js";
 import { assertDeterministicAuthoredModules } from "./determinism.js";
 import { resolveMediaFilePath } from "../media/paths.js";
 import { referenceWarnings } from "./references.js";
+import { validateCharacterAndMotionRefs } from "./asset-refs.js";
 import { deepFreezeManifest } from "./contract.js";
-import { validateEntryDuration, validateTimelineRefsDuration } from "./duration.js";
+import { validateTimelineRefsDuration } from "./duration.js";
+import { validateManifestEntryFile } from "./validation-entry-file.js";
 
 /** Manifest keys that were accepted before and had no consumer. */
 const REMOVED_MANIFEST_KEYS: Readonly<Record<string, string>> = {
@@ -31,6 +31,7 @@ export interface ManifestValidationOptions {
   readonly manifestPath: string;
   readonly config: CinecodeConfig;
   readonly moduleCache?: Map<string, unknown>;
+  readonly componentRegistry?: ComponentRegistry;
 }
 
 // Parses and validates a duration with the one time grammar.
@@ -65,7 +66,7 @@ export async function validateManifestDocument(
         const suggestion =
           REMOVED_MANIFEST_KEYS[`${collection}.${key}`] ??
           REMOVED_MANIFEST_KEYS[key] ??
-          "Supported manifest collections: images, audio, scenes, timelines.";
+          "Supported manifest collections: images, audio, scenes, timelines, characters, motions.";
         errors.push(createError(
           ErrorCode.CC1002,
           { key: fullKey, suggestion },
@@ -116,17 +117,10 @@ export async function validateManifestDocument(
         },
       ));
     } else {
-      const isCustomReason = issue.message.includes("reserved");
       errors.push(createError(
         ErrorCode.CC1010,
-        { path: manifestPath, reason: isCustomReason ? issue.message : `${issue.path || "manifest"}: ${issue.message}` },
-        {
-          location: { file: manifestPath },
-          cause: issue,
-          fixHint: issue.message.includes("reserved")
-            ? 'Remove "characters" or "motions" from main.ts'
-            : undefined,
-        },
+        { path: manifestPath, reason: `${issue.path || "manifest"}: ${issue.message}` },
+        { location: { file: manifestPath }, cause: issue },
       ));
     }
   }
@@ -137,6 +131,8 @@ export async function validateManifestDocument(
     { kind: "audio", entries: manifest.audio ?? [] },
     { kind: "scene", entries: manifest.scenes ?? [] },
     { kind: "timeline", entries: manifest.timelines ?? [] },
+    { kind: "character", entries: manifest.characters ?? [] },
+    { kind: "motion", entries: manifest.motions ?? [] },
   ] as const;
 
   // 3. Entry props must survive serialisation: the render pipeline reads them from a worker.
@@ -184,6 +180,7 @@ export async function validateManifestDocument(
     for (const ref of timeline.sceneRefs ?? []) checkRef(timeline.id, ref, sceneIds, "scene", availableScenes);
     for (const ref of timeline.audioRef ?? []) checkRef(timeline.id, ref, audioIds, "audio", availableAudio);
   }
+  errors.push(...validateCharacterAndMotionRefs(manifest, manifestPath, options.componentRegistry));
 
   // 6, 7 & 8: Files, exported kinds, value ranges, media references
   for (const col of collections) {
@@ -239,95 +236,17 @@ export async function validateManifestDocument(
 
       // Entry file validation
       if (entry.file) {
-        if (isAbsolute(entry.file)) {
-          errors.push(createError(
-            ErrorCode.CC1003,
-            {
-              key: `${col.kind}s[${i}].file`,
-              path: entry.file,
-              reason: `entry "${entry.id}" declared path "${entry.file}" must be relative to the manifest`,
-            },
-            { location: { file: manifestPath, clip: entry.id } },
-          ));
-          continue;
-        }
-
-        const manifestDir = resolve(manifestPath, "..");
-        const resolvedFile = resolve(manifestDir, entry.file);
-
-        const sourceDir = resolve(root, options.config.project?.sourceDir ?? options.config.sourceDir ?? "./src");
-        let realFile: string;
-        // Note: handled: default value used when optional input is unreadable
-        try { realFile = realpathSync.native(resolvedFile); } catch { realFile = resolvedFile; }
-        let realSource: string;
-        // Note: handled: default value used when optional input is unreadable
-        try { realSource = realpathSync.native(sourceDir); } catch { realSource = sourceDir; }
-
-        const relToSource = relative(realSource, realFile);
-        const outsideSource = relToSource.startsWith("..") || isAbsolute(relToSource);
-        const relToRoot = relative(root, realFile);
-        const outsideRoot = relToRoot.startsWith("..") || isAbsolute(relToRoot);
-
-        if (outsideRoot || (outsideSource && (options.config.project?.sourceDir !== undefined || options.config.sourceDir !== undefined))) {
-          errors.push(createError(
-            ErrorCode.CC1003,
-            {
-              key: `${col.kind}s[${i}].file`,
-              path: entry.file,
-              reason: `entry "${entry.id}" declared path "${entry.file}" resolves outside source directory "${realSource}" (resolved: "${realFile}")`,
-            },
-            { location: { file: manifestPath, clip: entry.id } },
-          ));
-          continue;
-        }
-
-        if (!existsSync(resolvedFile)) {
-          errors.push(createError(
-            ErrorCode.CC1009,
-            { path: `${resolvedFile} (entry "${entry.id}", declared: "${entry.file}")` },
-            {
-              location: { file: resolvedFile, clip: entry.id },
-              fixHint: `Create file "${resolvedFile}" for entry "${entry.id}" or update declared path "${entry.file}" in ${manifestPath}`,
-            },
-          ));
-          continue;
-        }
-
-        // Exported kind validation with cached module loading
-        let moduleExports: unknown;
-        try {
-          if (options.moduleCache?.has(resolvedFile)) {
-            moduleExports = options.moduleCache.get(resolvedFile);
-          } else {
-            moduleExports = await loadModuleFile<unknown>(resolvedFile, manifestDir, {});
-            options.moduleCache?.set(resolvedFile, moduleExports);
-            options.moduleCache?.set(entry.file, moduleExports);
-          }
-        } catch (error) {
-          errors.push(createError(
-            ErrorCode.CC1010,
-            { path: entry.file, reason: `failed to load module for entry "${entry.id}": ${error instanceof Error ? error.message : String(error)}` },
-            { location: { file: resolvedFile, clip: entry.id }, cause: error },
-          ));
-          continue;
-        }
-
-        const exported = checkEntryExport(col.kind, moduleExports);
-        if (!exported.ok) {
-          errors.push(createError(
-            ErrorCode.CC3008,
-            {
-              path: entry.file,
-              expected: `${exported.expected} for entry "${entry.id}"; received ${exported.received}`,
-            },
-            {
-              location: { file: resolvedFile, clip: entry.id },
-              fixHint: `Export ${exported.expected} from "${entry.file}" for entry "${entry.id}"`,
-            },
-          ));
-        } else if (col.kind === "scene" || col.kind === "timeline") {
-          errors.push(...validateEntryDuration(entry, col.kind, moduleExports, fps, manifestPath));
-        }
+        await validateManifestEntryFile({
+          kind: col.kind,
+          index: i,
+          entry: entry as ManifestEntryBase & { readonly file: string },
+          root,
+          manifestPath,
+          fps,
+          config: options.config,
+          moduleCache: options.moduleCache,
+          errors,
+        });
       } else if (col.kind === "timeline") {
         errors.push(...validateTimelineRefsDuration(entry, manifest.scenes, fps, manifestPath, options.moduleCache));
       }

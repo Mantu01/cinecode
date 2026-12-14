@@ -20,6 +20,7 @@ function binFrom(pkgDir, pkgName, binName = pkgName) {
 function buildSteps() {
   const cineTsc = binFrom(cinecodeDir, "typescript", "tsc");
   const createTsc = binFrom(createDir, "typescript", "tsc");
+  const rootTsc = binFrom(repoRoot, "typescript", "tsc");
   const cineEslint = binFrom(cinecodeDir, "eslint", "eslint");
   const createEslint = binFrom(createDir, "eslint", "eslint");
 
@@ -36,8 +37,7 @@ function buildSteps() {
     { name: "create-cinecode:typecheck", args: [createTsc, "--noEmit", "-p", "tsconfig.json"], cwd: createDir },
     { name: "cinecode:lint", args: [cineEslint, "src"], cwd: cinecodeDir },
     { name: "create-cinecode:lint", args: [createEslint, "src"], cwd: createDir },
-    { name: "cinecode:ensure-version", args: [path.join(cinecodeDir, "scripts", "ensure-version.mjs")], cwd: cinecodeDir, group: "tests" },
-    { name: "cinecode:build-test", args: [cineTsc, "-p", "tsconfig.test.json"], cwd: cinecodeDir, group: "tests" },
+    { name: "tests:typecheck", args: [rootTsc, "--noEmit", "-p", "tsconfig.test.json"], cwd: repoRoot, group: "tests" },
     { name: "cinecode:test", args: [path.join(cinecodeDir, "scripts", "run-tests.mjs")], cwd: cinecodeDir, group: "tests" },
     { name: "create-cinecode:test", args: [path.join(createDir, "scripts", "run-tests.mjs")], cwd: createDir, group: "tests" },
   ];

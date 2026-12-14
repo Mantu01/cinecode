@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
-import { writeFileAtomicSync } from "../pipeline/atomic-write.js";
+import { writeFileAtomicSync } from "../shared/atomic-fs.js";
 
 export type GpuBackendApi = "vulkan" | "metal" | "d3d12";
 
@@ -25,8 +25,18 @@ export interface GpuProbeReport {
   readonly adapters: readonly GpuAdapterInfo[];
 }
 
-function detectDriverIdentity(): { readonly driverIdentity: string; readonly gpuNames: readonly string[] } {
+const gpuReportMemoryCache = new Map<string, GpuProbeReport>();
+let cachedDriverIdentity: { readonly driverIdentity: string; readonly gpuNames: readonly string[] } | null = null;
+
+export function resetGpuProbeCache(): void {
+  gpuReportMemoryCache.clear();
+  cachedDriverIdentity = null;
+}
+
+function detectDriverIdentity(refresh = false): { readonly driverIdentity: string; readonly gpuNames: readonly string[] } {
+  if (!refresh && cachedDriverIdentity) return cachedDriverIdentity;
   const platform = os.platform();
+  let detected: { readonly driverIdentity: string; readonly gpuNames: readonly string[] } | null = null;
   try {
     if (platform === "win32") {
       const res = spawnSync(
@@ -37,36 +47,37 @@ function detectDriverIdentity(): { readonly driverIdentity: string; readonly gpu
       if (res.status === 0) {
         const lines = (res.stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
         if (lines.length > 0) {
-          return {
+          detected = {
             driverIdentity: `${platform}:${os.arch()}:${lines.join(";")}`,
             gpuNames: lines.map((l) => l.split("|")[0] ?? "GPU"),
           };
         }
       }
     } else if (platform === "darwin") {
-      const res = spawnSync("system_profiler", ["SPDisplaysDataType", "-json"], { encoding: "utf8", timeout: 1500 });
+      const res = spawnSync("system_profiler", ["SPDisplaysDataType", "-json"], { encoding: "utf8", timeout: 1500, windowsHide: true });
       if (res.status === 0 && res.stdout) {
         try {
           const parsed = JSON.parse(res.stdout) as { SPDisplaysDataType?: Array<{ sppci_model?: string; _name?: string }> };
           const names = (parsed.SPDisplaysDataType ?? [])
             .map((d) => d.sppci_model ?? d._name)
             .filter((n): n is string => typeof n === "string" && n.trim().length > 0);
-          return { driverIdentity: `${platform}:${os.arch()}:${names.join(";") || os.release()}`, gpuNames: names.length > 0 ? names : ["Apple GPU"] };
+          detected = { driverIdentity: `${platform}:${os.arch()}:${names.join(";") || os.release()}`, gpuNames: names.length > 0 ? names : ["Apple GPU"] };
         } catch {
-          return { driverIdentity: `${platform}:${os.arch()}:${os.release()}`, gpuNames: ["Apple GPU"] };
+          detected = { driverIdentity: `${platform}:${os.arch()}:${os.release()}`, gpuNames: ["Apple GPU"] };
         }
       }
-    } else {
-      const res = spawnSync("vulkaninfo", ["--summary"], { encoding: "utf8", timeout: 1500 });
+    } else if (platform === "linux") {
+      const res = spawnSync("vulkaninfo", ["--summary"], { encoding: "utf8", timeout: 1500, windowsHide: true });
       if (res.status === 0 && res.stdout) {
         const match = res.stdout.match(/deviceName\s*=\s*(.+)/);
         const name = match ? match[1]!.trim() : "Vulkan GPU";
-        return { driverIdentity: `${platform}:${os.arch()}:${name}`, gpuNames: [name] };
+        detected = { driverIdentity: `${platform}:${os.arch()}:${name}`, gpuNames: [name] };
       }
     }
-    } catch { // Note: handled: probe must never throw on missing OS tools
+  } catch { // Note: handled: probe must never throw on missing OS tools
   }
-  return { driverIdentity: `${platform}:${os.arch()}:${os.release()}`, gpuNames: [] };
+  cachedDriverIdentity = detected ?? { driverIdentity: `${platform}:${os.arch()}:${os.release()}`, gpuNames: [] };
+  return cachedDriverIdentity;
 }
 
 async function probeWebGpuAdapter(api: GpuBackendApi): Promise<GpuAdapterInfo | null> {
@@ -98,14 +109,22 @@ export async function probeGpuAdapters(options: {
 } = {}): Promise<GpuProbeReport> {
   const started = Date.now(); // Note: nondeterminism-allowed: probe latency measurement only
   const platform = os.platform();
-  const { driverIdentity, gpuNames } = detectDriverIdentity();
+  const { driverIdentity, gpuNames } = detectDriverIdentity(options.refresh);
   const cachePath = options.cacheDir ? join(options.cacheDir, "gpu-probe.json") : null;
+  const memKey = `${platform}:${driverIdentity}:${cachePath ?? "mem"}`;
+
+  if (!options.refresh) {
+    const memHit = gpuReportMemoryCache.get(memKey);
+    if (memHit) return { ...memHit, cached: true };
+  }
 
   if (cachePath && !options.refresh && existsSync(cachePath)) {
     try {
       const parsed = JSON.parse(readFileSync(cachePath, "utf8")) as GpuProbeReport;
       if (parsed && parsed.driverIdentity === driverIdentity && Array.isArray(parsed.adapters)) {
-        return { ...parsed, cached: true };
+        const cachedReport = { ...parsed, cached: true };
+        gpuReportMemoryCache.set(memKey, cachedReport);
+        return cachedReport;
       }
     } catch { // Note: handled: corrupt cache falls through to fresh probe
     }
@@ -125,7 +144,7 @@ export async function probeGpuAdapters(options: {
       adapters.push({ api, name: gpuNames[0]!, available: true, driver: driverIdentity.split("|")[1] });
     } else if (api === "metal" && platform === "darwin" && gpuNames.length > 0) {
       adapters.push({ api, name: gpuNames[0]!, available: true });
-    } else if (api === "vulkan") {
+    } else if (api === "vulkan" && platform === "linux") {
       let vulkanOk: boolean;
       try {
         const res = spawnSync("vulkaninfo", ["--summary"], { encoding: "utf8", timeout: 1000, windowsHide: true });
@@ -153,6 +172,7 @@ export async function probeGpuAdapters(options: {
     adapters,
   };
 
+  gpuReportMemoryCache.set(memKey, report);
   if (cachePath) {
     try {
       writeFileAtomicSync(cachePath, JSON.stringify(report, null, 2));

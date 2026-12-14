@@ -1,5 +1,4 @@
 import { existsSync, statSync } from "node:fs";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import type { Composition } from "../../core/types/index.js";
 import { allClips } from "../../core/types/tracks.js";
@@ -12,6 +11,7 @@ import type { PreflightContext } from "../gate/preflight.js";
 import { runReport } from "../output/run-report.js";
 import { createProjectResolver, reportResolution, type ProjectResolution } from "../resolve/project-resolver.js";
 import { resolveOutputPath } from "../shared/shared.js";
+import { writeFileAtomic } from "../../shared/atomic-fs.js";
 import { registerMediaExportTargets } from "./export-targets.js";
 
 export const EXPORT_TARGET_FORMATS = [
@@ -57,7 +57,9 @@ export interface ExportTargetContext {
   readonly writeExtraArtifact?: (targetPath: string, data: string | Buffer, unitLabel?: string) => Promise<void>;
 }
 
-export type ExportTargetHandler = (ctx: ExportTargetContext) => Promise<string | Buffer>;
+export type ExportTargetResult = string | Buffer | { readonly alreadyWritten: true; readonly bytes: number };
+
+export type ExportTargetHandler = (ctx: ExportTargetContext) => Promise<ExportTargetResult>;
 
 const TARGET_HANDLERS = new Map<ExportTargetFormat, ExportTargetHandler>();
 
@@ -135,17 +137,9 @@ function inferTarget(options: ExportCliOptions): ExportTargetFormat {
 }
 
 async function writeAtomicExport(targetPath: string, data: string | Buffer): Promise<number> {
-  await mkdir(dirname(targetPath), { recursive: true });
-  const tempPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
   const buf = typeof data === "string" ? Buffer.from(data, "utf8") : data;
-  try {
-    await writeFile(tempPath, buf);
-    await rename(tempPath, targetPath);
-    return buf.byteLength;
-  } catch (err) {
-    await rm(tempPath, { force: true }).catch(() => undefined);
-    throw err;
-  }
+  await writeFileAtomic(targetPath, buf);
+  return buf.byteLength;
 }
 
 export async function exportCommand(options: ExportCliOptions = {}, context?: PreflightContext): Promise<void> {
@@ -220,7 +214,7 @@ export async function exportCommand(options: ExportCliOptions = {}, context?: Pr
         supported: [...TARGET_HANDLERS.keys()].join(", "),
       },
       {
-        fixHint: `Export target '${target}' requires Phase 9/10 exporter wiring. Currently ready targets: ${[...TARGET_HANDLERS.keys()].join(", ")}.`,
+        fixHint: `Choose one of the ready export targets: ${[...TARGET_HANDLERS.keys()].join(", ")}. Run 'cinecode export --help' for the full flag list.`,
       },
     );
   }
@@ -242,7 +236,10 @@ export async function exportCommand(options: ExportCliOptions = {}, context?: Pr
       runReport.artifact({ kind: "export", path: resolvedExtra, units: 1, unit: unitLabel });
     },
   });
-  const bytes = await writeAtomicExport(outputPath, payload);
+  const bytes =
+    payload !== null && typeof payload === "object" && !Buffer.isBuffer(payload) && "alreadyWritten" in payload
+      ? payload.bytes
+      : await writeAtomicExport(outputPath, payload);
   runReport.artifact({ kind: "export", path: outputPath, units: 1, unit: "file" });
   runReport.result({ ...planSummary, bytes, ...(extraPaths.length > 0 ? { extraOutputs: extraPaths } : {}), ...(assetStats ? { assetStats } : {}) });
   if (!runReport.isMachine()) {

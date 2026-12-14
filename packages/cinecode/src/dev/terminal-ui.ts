@@ -1,6 +1,7 @@
 import pc from "picocolors";
 import { CINECODE_VERSION } from "../version.js";
 import type { ErrorOverlayPayload } from "./hmr/overlay.js";
+import { clockStamp, shouldUseColor } from "../shared/ansi-ui.js";
 
 export type TerminalEventKind = "hmr" | "type" | "render" | "error" | "fixed" | "export" | "recycle" | "watch";
 
@@ -22,7 +23,6 @@ export interface StartupBannerInfo {
   readonly targetSummary: string;
   readonly readyMs: number;
   readonly memoryBudgetMb: number;
-  readonly writeToken?: string;
 }
 
 export interface TerminalUiController {
@@ -37,23 +37,9 @@ export interface TerminalUiController {
   }): () => void;
 }
 
-function clockStamp(): string {
-  const now = new Date();
-  const hh = String(now.getHours()).padStart(2, "0");
-  const mm = String(now.getMinutes()).padStart(2, "0");
-  const ss = String(now.getSeconds()).padStart(2, "0");
-  return `${hh}:${mm}:${ss}`;
-}
-
-function shouldUseColor(opts: TerminalUiOptions): boolean {
-  if (opts.noColor || opts.json) return false;
-  if (process.env.NO_COLOR && !process.env.FORCE_COLOR) return false;
-  return Boolean(process.stderr.isTTY || process.env.FORCE_COLOR);
-}
-
 /** Creates a Vite/Next-grade stderr control-plane terminal reporter for dev/preview. */
 export function createTerminalUi(options: TerminalUiOptions): TerminalUiController {
-  const color = shouldUseColor(options);
+  const color = shouldUseColor({ noColor: options.noColor, machine: options.json, isTTY: Boolean(process.stderr.isTTY) });
   const paint = color ? pc : {
     cyan: (s: string) => s,
     green: (s: string) => s,
@@ -114,9 +100,6 @@ export function createTerminalUi(options: TerminalUiOptions): TerminalUiControll
         `  ${paint.green("➜")}  ${paint.bold("Target:")}    ${info.targetSummary}`,
         `  ${paint.green("➜")}  ${paint.bold("Storage:")}   ${storage}`,
       ];
-      if (!options.readOnly && info.writeToken) {
-        lines.push(`  ${paint.green("➜")}  ${paint.bold("Token:")}     ${info.writeToken}`);
-      }
       if (process.stdin.isTTY) {
         lines.push(`  ${paint.green("➜")}  ${paint.bold("Shortcuts:")} press ${paint.bold("h")} + enter to show help`);
       }

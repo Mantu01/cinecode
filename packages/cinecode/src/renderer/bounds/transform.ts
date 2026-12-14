@@ -1,16 +1,33 @@
 import type { VisualClip } from "../../core/types/index.js";
 import type { Transform } from "../shapes/primitives.js";
+import { composeTransformMatrix, projectBoundsWithMatrix } from "../transform-matrix.js";
 import type { Bounds, ContentBox, Margin } from "./types.js";
 
 /** Mirrors `applyTransform` so measurement and drawing share one transform model. */
 export function clipTransform(clip: VisualClip): Transform {
   const t = clip.transform ?? {};
+  const flat = clip as {
+    readonly x?: number;
+    readonly y?: number;
+    readonly rotation?: number;
+    readonly scale?: number;
+    readonly scaleX?: number;
+    readonly scaleY?: number;
+    readonly pivot?: { readonly x: number; readonly y: number };
+    readonly pivotUnit?: "px" | "percent";
+    readonly skewX?: number;
+    readonly skewY?: number;
+  };
+  const pivot = t.pivot ?? flat.pivot;
+  const pivotUnit = t.pivotUnit ?? flat.pivotUnit;
+  const skewX = t.skewX ?? flat.skewX;
+  const skewY = t.skewY ?? flat.skewY;
   return {
-    translateX: t.x ?? 0,
-    translateY: t.y ?? 0,
-    rotate: t.rotation ?? 0,
-    scaleX: t.scaleX ?? 1,
-    scaleY: t.scaleY ?? 1,
+    translateX: t.x ?? flat.x ?? 0,
+    translateY: t.y ?? flat.y ?? 0,
+    rotate: t.rotation ?? flat.rotation ?? 0,
+    scaleX: t.scaleX ?? flat.scaleX ?? flat.scale ?? 1,
+    scaleY: t.scaleY ?? flat.scaleY ?? flat.scale ?? 1,
     anchorX:
       t.anchor === "top-left" || t.anchor === "left" || t.anchor === "bottom-left"
         ? 0
@@ -23,37 +40,16 @@ export function clipTransform(clip: VisualClip): Transform {
         : t.anchor === "bottom-left" || t.anchor === "bottom" || t.anchor === "bottom-right"
           ? 1
           : 0.5,
+    ...(pivot !== undefined ? { pivot } : {}),
+    ...(pivotUnit !== undefined ? { pivotUnit } : {}),
+    ...(skewX !== undefined ? { skewX } : {}),
+    ...(skewY !== undefined ? { skewY } : {}),
   };
 }
 
 export function transformBox(box: ContentBox, transform: Transform): Bounds {
-  const { bounds } = box;
-  const cx = transform.anchorX * box.anchorWidth;
-  const cy = transform.anchorY * box.anchorHeight;
-  const radians = (transform.rotate * Math.PI) / 180;
-  const cos = Math.cos(radians);
-  const sin = Math.sin(radians);
-  const corners = [
-    { x: bounds.x, y: bounds.y },
-    { x: bounds.x + bounds.width, y: bounds.y },
-    { x: bounds.x + bounds.width, y: bounds.y + bounds.height },
-    { x: bounds.x, y: bounds.y + bounds.height },
-  ];
-  let minX = Number.POSITIVE_INFINITY;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-  for (const corner of corners) {
-    const sx = (corner.x - cx) * transform.scaleX;
-    const sy = (corner.y - cy) * transform.scaleY;
-    const x = transform.translateX + cx + sx * cos - sy * sin;
-    const y = transform.translateY + cy + sx * sin + sy * cos;
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
-    maxX = Math.max(maxX, x);
-    maxY = Math.max(maxY, y);
-  }
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  const m = composeTransformMatrix(transform, box.anchorWidth, box.anchorHeight);
+  return projectBoundsWithMatrix(box.bounds, m);
 }
 
 export function expandBounds(bounds: Bounds, margin: Margin): Bounds {

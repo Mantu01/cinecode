@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { syncMediaTypes, validateAirMediaRefs } from "../../authoring/media.js";
+import type { ComponentRegistry } from "../../core/define/component-registry.js";
+import type { MotionRegistry } from "../../core/define/motion-presets.js";
 import type { Composition } from "../../core/types/index.js";
 import { createError } from "../../errors/index.js";
 import { compileAir, parseAir } from "../../ir/index.js";
@@ -12,6 +14,7 @@ export async function tryLoadAirEntry(
   context: ProjectContext,
   fresh?: boolean,
   readOnly = false,
+  compileOptions?: { readonly componentRegistry?: ComponentRegistry; readonly motionRegistry?: MotionRegistry },
 ): Promise<{ readonly entryPath: string; readonly composition: Composition } | null> {
   if (readOnly) {
     setHookProjectContext({ rootDir: context.root, mediaDir: context.roots.media, readOnly: true });
@@ -65,5 +68,5 @@ export async function tryLoadAirEntry(
     );
   }
   validateAirMediaRefs(parsed.air, context.roots.media, context.root);
-  return { entryPath, composition: compileAir(parsed.air) };
+  return { entryPath, composition: compileAir(parsed.air, compileOptions) };
 }

@@ -16,7 +16,9 @@ import type {
 } from "./clips-media.js";
 import type {
   AudioVisualizerClip,
+  Camera2DClip,
   CanvasClip,
+  CelClip,
   ChromaKeyClip,
   DataVizClip,
   GradientMeshClip,
@@ -39,7 +41,7 @@ export type Clip =
   | SceneClip | ComponentClip | AudioClip | SoundClip | TtsClip | Model3dClip
   | SvgClip | ParticleClip | NoiseClip | AudioVisualizerClip | ChromaKeyClip
   | SubtitleClip | DataVizClip | StickerClip | GradientMeshClip | MeshWarpClip
-  | Text3dClip | MultiCameraClip | AdjustmentClip | CanvasClip;
+  | Text3dClip | MultiCameraClip | AdjustmentClip | CanvasClip | CelClip | Camera2DClip;
 
 export type VisualClip = Exclude<Clip, AudioClip | SoundClip | TtsClip>;
 
@@ -92,6 +94,10 @@ export function clipName(clip: Clip): string {
       return `group(${clip.children.length})`;
     case "canvas":
       return clip.id ?? (clip.module ? `canvas(${clip.module})` : "canvas");
+    case "cel":
+      return clip.id ?? "cel";
+    case "camera2d":
+      return clip.id ?? "camera2d";
   }
   return "clip";
 }

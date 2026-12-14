@@ -2,7 +2,11 @@ import type { AudioMuxCodec } from "../../audio/muxer.js";
 import type { GifDitherMode } from "../../core/output-plan.js";
 import type { FullPlatformPreset } from "../../encoder/platform-presets.js";
 import type { CinecodeConfig } from "../../core/types/index.js";
-import type { PrecedenceFlags, ResolvedField } from "./precedence-types.js";
+import { durationToFrames, createConversion } from "../../core/time/index.js";
+import { createError, ErrorCode } from "../../errors/index.js";
+import { recordDegradation } from "../../errors/degradations.js";
+import { parseFrameOrTimeArgument } from "../shared/shared.js";
+import type { PrecedenceFlags, PrecedenceSelection, ResolvedField, ResolvedFrameWindow } from "./precedence-types.js";
 
 export function field<T>(
   flagVal: { value: T; source: string } | undefined,
@@ -131,4 +135,110 @@ export function resolveAuxiliaryParameters(
   const frameErrorPolicy = field(flagFrameErrorPolicy, undefined, cfgFrameErrorPolicy, "auto" as "auto" | "placeholder" | "repeat-previous" | "abort");
 
   return { audioCodec, audioBitrate, gifQuality, gifDither, gifMaxFrames, seed, effects, noEffects, strictFonts, frameErrorPolicy };
+}
+
+export function resolveFrameWindowField(
+  flags: PrecedenceFlags,
+  sel: PrecedenceSelection | undefined,
+  config: CinecodeConfig | undefined,
+  explicit: ReadonlySet<string>,
+  parsedFps: number,
+  isStill: boolean,
+): ResolvedField<ResolvedFrameWindow> {
+  if (flags.range !== undefined && (flags.from !== undefined || flags.to !== undefined)) {
+    throw createError(ErrorCode.CC0001, {
+      reason: "Conflicting options: --range cannot be used together with --from or --to",
+    });
+  }
+
+  const conv = createConversion(parsedFps);
+  let computedDurationFrames = 0;
+  if (sel?.duration !== undefined) {
+    const rawDur = typeof sel.duration === "number" ? sel.duration : parseFloat(String(sel.duration));
+    if (Number.isFinite(rawDur)) computedDurationFrames = durationToFrames(rawDur, conv);
+  } else if (explicit.has("video.defaultDuration") && config?.video?.defaultDuration !== undefined) {
+    const rawDur = typeof config.video.defaultDuration === "number" ? config.video.defaultDuration : parseFloat(String(config.video.defaultDuration));
+    if (Number.isFinite(rawDur)) computedDurationFrames = durationToFrames(rawDur, conv);
+  }
+
+  let rangeFrom: number | undefined;
+  let rangeTo: number | undefined;
+  if (flags.range !== undefined) {
+    const rangeStr = String(flags.range).trim();
+    const parts = rangeStr.split("-");
+    if (parts.length === 2 && parts[0]!.trim().length > 0 && parts[1]!.trim().length > 0) {
+      rangeFrom = parseFrameOrTimeArgument(parts[0]!.trim(), parsedFps);
+      rangeTo = parseFrameOrTimeArgument(parts[1]!.trim(), parsedFps);
+    } else {
+      throw createError(ErrorCode.CC0001, {
+        reason: `Invalid --range value "${rangeStr}". Expected format "start-end" (e.g. 0-100 or 0s-5s)`,
+      });
+    }
+  }
+
+  const workArea = sel?.workArea;
+  const useWorkArea =
+    workArea !== undefined &&
+    flags.range === undefined &&
+    flags.from === undefined &&
+    flags.to === undefined;
+  const rawFrom = rangeFrom ?? flags.from;
+  const startFrame = rawFrom !== undefined
+    ? parseFrameOrTimeArgument(rawFrom, parsedFps)
+    : useWorkArea
+      ? workArea.inFrame
+      : 0;
+  if (startFrame < 0) {
+    throw createError(ErrorCode.CC0001, { reason: `Frame window start frame must be non-negative, got ${startFrame}` });
+  }
+
+  const lastCompFrame = computedDurationFrames > 0 ? computedDurationFrames - 1 : 0;
+  const rawTo = rangeTo ?? flags.to;
+  let endFrame: number;
+
+  if (isStill) {
+    endFrame = startFrame;
+  } else if (rawTo !== undefined) {
+    endFrame = parseFrameOrTimeArgument(rawTo, parsedFps);
+    if (endFrame < startFrame) {
+      throw createError(ErrorCode.CC0001, {
+        reason: `Frame window start frame ${startFrame} cannot be greater than end frame ${endFrame}`,
+      });
+    }
+    if (computedDurationFrames > 0 && endFrame > lastCompFrame) {
+      recordDegradation({
+        code: ErrorCode.CC4001,
+        what: "frame window extends beyond composition duration",
+        reason: `requested to=${endFrame} exceeds composition duration (last frame ${lastCompFrame})`,
+        instead: `clamped to=${lastCompFrame}`,
+      });
+      endFrame = lastCompFrame;
+    }
+  } else if (useWorkArea) {
+    const requestedEnd = Math.max(startFrame, workArea.outFrame);
+    endFrame = computedDurationFrames > 0 ? Math.min(lastCompFrame, requestedEnd) : requestedEnd;
+  } else {
+    endFrame = computedDurationFrames > 0 ? lastCompFrame : startFrame;
+  }
+
+  const totalFrames = isStill ? 1 : Math.max(0, endFrame - startFrame + 1);
+  const resolvedWindow: ResolvedFrameWindow = { from: startFrame, to: endFrame, totalFrames };
+  const windowSource = flags.range !== undefined
+    ? "--range"
+    : flags.from !== undefined && flags.to !== undefined
+      ? "--from/--to"
+      : flags.from !== undefined
+        ? "--from"
+        : flags.to !== undefined
+          ? "--to"
+          : useWorkArea
+            ? "workArea"
+            : undefined;
+
+  return field(
+    windowSource !== undefined ? { value: resolvedWindow, source: windowSource } : undefined,
+    sel?.duration !== undefined ? { value: resolvedWindow, source: "selection" } : undefined,
+    explicit.has("video.defaultDuration") ? { value: resolvedWindow, key: "video.defaultDuration" } : undefined,
+    resolvedWindow,
+  );
 }

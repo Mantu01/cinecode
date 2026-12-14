@@ -54,6 +54,8 @@ export interface PendingFrameRequest {
 export interface EphemeralSessionOverrides {
   seedOffset?: number;
   audioBus?: Record<string, number>;
+  cadenceHold?: 1 | 2 | 3;
+  onionSkin?: import("./hmr/worker-types.js").PreviewOnionSkinConfig;
 }
 
 export interface ClientSession {
@@ -78,7 +80,7 @@ export interface ClientSession {
 
 export interface PreviewServerContext {
   readonly options: DevServerOptions;
-  readonly writeToken: string;
+  emitTerminal?: (kind: "hmr" | "type" | "render" | "error" | "fixed" | "recycle" | "watch" | "export", message: string, overlay?: import("./hmr/overlay.js").ErrorOverlayPayload) => void;
   setOptions: (opts: DevServerOptions) => void;
   graph: ModuleGraph;
   projectSnapshot: ManifestProject;

@@ -130,7 +130,7 @@ export function applyKenBurns(input: EffectInput, params: KenBurnsParams = {}): 
   const state = evaluateKenBurns(params, Math.max(0, Math.min(1, progress)));
   const viewport = kenBurnsViewport(state, input.width, input.height);
 
-  const tmp = getTempCanvas(input.width, input.height, "ken-burns");
+  const tmp = getTempCanvas(input.width, input.height, "ken-burns", input.session);
   const tmpCtx = tmp.getContext("2d");
   tmpCtx.clearRect(0, 0, input.width, input.height);
   tmpCtx.drawImage(input.canvas, 0, 0);

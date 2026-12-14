@@ -21,6 +21,7 @@ import { bindWorkerEvents } from "./worker-events.js";
 import { shutdownWorkerPool } from "./worker-shutdown.js";
 import { executeWorkQueue } from "./worker-runner.js";
 import { resolveConcurrency, resolveWorkerSlotCount, spawnWorkerPool } from "./worker-slot-config.js";
+import { buildWorkerPayloadBase, createActiveWorkerRecord, formatWorkerPoolStats, summarizeWorkerStartup, summarizeWorkerThroughput } from "./worker-ipc.js";
 
 export * from "./chunk-identity.js";
 export * from "./worker-types.js";
@@ -125,7 +126,7 @@ export class WorkerManager {
   }
 
   getStats(): WorkerPoolStats {
-    return {
+    return formatWorkerPoolStats({
       chunksInFlight: this.activeWorkers.length,
       reservedBytes: this.reservations.total(),
       peakReservedBytes: this.budget?.peakBytes ?? 0,
@@ -136,9 +137,8 @@ export class WorkerManager {
       renderDurationMs: this.renderDurationMs,
       cacheHits: this.cacheHits,
       failures: this.failures,
-      activeWorkerCount: this.activeWorkers.length,
       peakActiveWorkers: this.peakActiveWorkers,
-    };
+    });
   }
 
   private bindEvents(worker: Worker): void {
@@ -188,23 +188,7 @@ export class WorkerManager {
       cacheProvider: this.options.cacheProvider ?? (async () => undefined),
       batchCacheProvider: this.options.batchCacheProvider,
       startup: this.startup,
-      payloadBase: {
-        compositionJson: this.compositionJson,
-        seed: this.options.seed,
-        cacheDir: this.options.cacheDir,
-        errorPolicy: this.options.errorPolicy ?? "placeholder",
-        alpha: this.options.alpha === true,
-        motionBlur: this.options.motionBlur,
-        precision: this.options.precision,
-        dither: this.options.dither,
-        colorTransform: this.options.colorTransform,
-        fonts: this.options.fonts,
-        crashOnFrame: this.options.crashOnFrame,
-        plugins: this.options.plugins,
-        extensions: this.options.extensions,
-        binaries: this.options.binaries,
-        verbose: this.options.verbose === true,
-      },
+      payloadBase: buildWorkerPayloadBase(this.options, this.compositionJson),
       onWorker: (worker, slotPool, detach) => {
         this.slotPools.set(worker, slotPool);
         this.cacheChannelCleanups.push(detach);
@@ -218,21 +202,11 @@ export class WorkerManager {
   }
 
   getStartupMeasurement(): WorkerStartupMeasurement {
-    return {
-      workers: this.workers.length,
-      startupMs: this.startupMs,
-      perWorkerMs: this.startup.length === 0 ? 0 : Math.round(this.startup.reduce((sum, ms) => sum + ms, 0) / this.startup.length),
-    };
+    return summarizeWorkerStartup(this.workers.length, this.startupMs, this.startup);
   }
 
   getThroughput(): WorkerThroughputMeasurement {
-    const seconds = this.renderDurationMs / 1000;
-    const fps = seconds > 0 ? this.renderedFrames / seconds : 0;
-    return {
-      frames: this.renderedFrames,
-      durationMs: this.renderDurationMs,
-      fps: Math.round(fps * 10) / 10,
-    };
+    return summarizeWorkerThroughput(this.renderedFrames, this.renderDurationMs);
   }
 
   private dispatch(
@@ -244,26 +218,7 @@ export class WorkerManager {
     onChunk?: (result: WorkerResult) => Promise<void> | void,
   ): void {
     this.reservations.track(chunk.identity.id, estimatedBytes);
-    let internalResolve!: (result: WorkerResult) => void;
-    let internalReject!: (error: Error) => void;
-    const promise = new Promise<WorkerResult>((res, rej) => {
-      internalResolve = res;
-      internalReject = rej;
-    });
-    promise.catch(() => undefined);
-    this.activeWorkers.push({
-      worker,
-      promise,
-      resolve,
-      reject,
-      onChunk,
-      identity: chunk.identity,
-      chunkIndex: chunk.identity.chunkIndex,
-      estimatedBytes,
-      collectedSlots: [],
-      internalResolve,
-      internalReject,
-    });
+    this.activeWorkers.push(createActiveWorkerRecord(worker, chunk, estimatedBytes, resolve, reject, onChunk));
     this.peakActiveWorkers = Math.max(this.peakActiveWorkers, this.activeWorkers.length);
     worker.postMessage({ frames: chunk.frames, chunkId: chunk.identity.id });
   }

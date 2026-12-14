@@ -4,17 +4,15 @@ import { getPreset, listPresetIds, validatePreset, type FullPlatformPreset } fro
 import { DEFAULT_RENDER } from "../../config/defaults.js";
 import { outputPlanFor } from "../../core/output-plan.js";
 import { createError, ErrorCode } from "../../errors/index.js";
-import { recordDegradation } from "../../errors/degradations.js";
-import { parseFrameOrTimeArgument, OUTPUT_SUBDIRS } from "../shared/shared.js";
-import { durationToFrames, createConversion } from "../../core/time/index.js";
+import { OUTPUT_SUBDIRS } from "../shared/shared.js";
 import { parseMemoryBudgetMb } from "../parse/option-parser.js";
 import { createResourcePlan } from "../../pipeline/resource-planner.js";
 import type {
   ColorManagementInput, ExplainReport, PrecedenceOptions,
-  ResolvedFrameWindow, ResolvedRenderParameters,
+  ResolvedRenderParameters,
 } from "./precedence-types.js";
 import { validatePrecedenceConflicts } from "./precedence-validate.js";
-import { field, resolveAuxiliaryParameters } from "./precedence-aux.js";
+import { field, resolveAuxiliaryParameters, resolveFrameWindowField } from "./precedence-aux.js";
 
 function normalizeConcurrency(value: number | "auto"): number | "auto" {
   if (value === "auto") return value;
@@ -213,96 +211,7 @@ export function resolveRenderParameters(options: PrecedenceOptions): {
   const twoPass = field(flagTwoPass, undefined, cfgTwoPass, false);
 
   // 12. Frame Window
-  if (flags.range !== undefined && (flags.from !== undefined || flags.to !== undefined)) {
-    throw createError(ErrorCode.CC0001, {
-      reason: "Conflicting options: --range cannot be used together with --from or --to",
-    });
-  }
-
-  const parsedFps = fps.value;
-  const conv = createConversion(parsedFps);
-  let computedDurationFrames = 0;
-  if (sel?.duration !== undefined) {
-    const rawDur = typeof sel.duration === "number" ? sel.duration : parseFloat(String(sel.duration));
-    if (Number.isFinite(rawDur)) computedDurationFrames = durationToFrames(rawDur, conv);
-  } else if (explicit.has("video.defaultDuration") && config?.video?.defaultDuration !== undefined) {
-    const rawDur = typeof config.video.defaultDuration === "number" ? config.video.defaultDuration : parseFloat(String(config.video.defaultDuration));
-    if (Number.isFinite(rawDur)) computedDurationFrames = durationToFrames(rawDur, conv);
-  }
-
-  let rangeFrom: number | undefined;
-  let rangeTo: number | undefined;
-  if (flags.range !== undefined) {
-    const rangeStr = String(flags.range).trim();
-    const parts = rangeStr.split("-");
-    if (parts.length === 2 && parts[0]!.trim().length > 0 && parts[1]!.trim().length > 0) {
-      rangeFrom = parseFrameOrTimeArgument(parts[0]!.trim(), parsedFps);
-      rangeTo = parseFrameOrTimeArgument(parts[1]!.trim(), parsedFps);
-    } else {
-      throw createError(ErrorCode.CC0001, {
-        reason: `Invalid --range value "${rangeStr}". Expected format "start-end" (e.g. 0-100 or 0s-5s)`,
-      });
-    }
-  }
-
-  const rawFrom = rangeFrom ?? flags.from;
-  const startFrame = rawFrom !== undefined
-    ? parseFrameOrTimeArgument(rawFrom, parsedFps)
-    : 0;
-  if (startFrame < 0) {
-    throw createError(ErrorCode.CC0001, { reason: `Frame window start frame must be non-negative, got ${startFrame}` });
-  }
-
-  const lastCompFrame = computedDurationFrames > 0 ? computedDurationFrames - 1 : 0;
-  const rawTo = rangeTo ?? flags.to;
-  let endFrame: number;
-
-  if (isStill) {
-    endFrame = startFrame;
-  } else if (rawTo !== undefined) {
-    endFrame = parseFrameOrTimeArgument(rawTo, parsedFps);
-    if (endFrame < startFrame) {
-      throw createError(ErrorCode.CC0001, {
-        reason: `Frame window start frame ${startFrame} cannot be greater than end frame ${endFrame}`,
-      });
-    }
-    if (computedDurationFrames > 0 && endFrame > lastCompFrame) {
-      recordDegradation({
-        code: ErrorCode.CC4001,
-        what: "frame window extends beyond composition duration",
-        reason: `requested to=${endFrame} exceeds composition duration (last frame ${lastCompFrame})`,
-        instead: `clamped to=${lastCompFrame}`,
-      });
-      endFrame = lastCompFrame;
-    }
-  } else {
-    endFrame = computedDurationFrames > 0 ? lastCompFrame : startFrame;
-  }
-
-  const totalFrames = isStill ? 1 : Math.max(0, endFrame - startFrame + 1);
-
-  const resolvedWindow: ResolvedFrameWindow = {
-    from: startFrame,
-    to: endFrame,
-    totalFrames,
-  };
-
-  const windowSource = flags.range !== undefined
-    ? "--range"
-    : flags.from !== undefined && flags.to !== undefined
-      ? "--from/--to"
-      : flags.from !== undefined
-        ? "--from"
-        : flags.to !== undefined
-          ? "--to"
-          : undefined;
-
-  const frameWindow = field(
-    windowSource !== undefined ? { value: resolvedWindow, source: windowSource } : undefined,
-    sel?.duration !== undefined ? { value: resolvedWindow, source: "selection" } : undefined,
-    explicit.has("video.defaultDuration") ? { value: resolvedWindow, key: "video.defaultDuration" } : undefined,
-    resolvedWindow,
-  );
+  const frameWindow = resolveFrameWindowField(flags, sel, config, explicit, fps.value, isStill);
 
   // 13. Output Path
   const targetExt = isStill ? formatPlan.extension || `.${format.value}` : formatPlan.extension;
@@ -371,7 +280,7 @@ export function resolveRenderParameters(options: PrecedenceOptions): {
   const resourcePlan = createResourcePlan({
     width: parameters.width.value,
     height: parameters.height.value,
-    frameCount: resolvedWindow.totalFrames,
+    frameCount: frameWindow.value.totalFrames,
     concurrency: parameters.concurrency.value,
     chunkSize: parameters.chunkSize.value,
     memoryBudgetMb: parameters.memoryBudgetMb.value,
@@ -383,7 +292,7 @@ export function resolveRenderParameters(options: PrecedenceOptions): {
     manifestPath: project?.manifestPath ?? "",
     mode: project?.mode ?? "file",
     selection: project?.selection ?? (sel?.id ? `timeline ${sel.id}` : sel?.name ? `composition ${sel.name}` : "none"),
-    frameWindow: resolvedWindow,
+    frameWindow: frameWindow.value,
     parameters,
     resourcePlan,
   };

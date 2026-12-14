@@ -7,7 +7,7 @@ import { assertNonEmptyMediaFile, assertSafeMediaDimensions } from "./limits.js"
 import type { MediaMetadata, MediaCache } from "./cache.js";
 
 export interface InspectorOptions {
-  cache: MediaCache;
+  cache?: MediaCache | null;
   sourceDir: string;
 }
 
@@ -80,7 +80,7 @@ export async function inspectMedia(
   filePath: string,
   options: InspectorOptions
 ): Promise<MediaMetadata> {
-  const cached = await options.cache.getMetadata(filePath);
+  const cached = options.cache ? await options.cache.getMetadata(filePath) : null;
   if (cached) return cached;
 
   const result = await probeMediaFile(filePath);
@@ -96,7 +96,9 @@ export async function inspectMedia(
     pixelFormat: result.pixelFormat,
   };
 
-  await options.cache.setMetadata(filePath, metadata);
+  if (options.cache) {
+    await options.cache.setMetadata(filePath, metadata);
+  }
   return metadata;
 }
 

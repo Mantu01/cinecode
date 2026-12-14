@@ -1,22 +1,20 @@
-import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CachedAudioResult, FrameCacheKeyOptions, MediaMetadata } from "../media/cache.js";
+import { getGlobalCacheService } from "../pipeline/global-cache.js";
 import { canonicalPathIdentity } from "../media/paths.js";
+import {
+  cleanupMemorySpillDir,
+  computeMemoryCacheStats,
+  hashMemoryCacheKey,
+  type MemoryRamEntry,
+} from "./memory-cache-helpers.js";
 
 export const DEFAULT_DEV_MEMORY_BUDGET_MB = 512;
 const DEFAULT_MAX_RAM_ENTRIES = 2048;
 
-interface RamEntry {
-  readonly kind: "metadata" | "frame" | "audio" | "remote" | "waveform";
-  readonly sourceId?: string;
-  readonly mtimeMs?: number;
-  readonly size?: number;
-  readonly bytes: number;
-  readonly data: unknown;
-}
+type RamEntry = MemoryRamEntry;
 
 /** Bounded in-memory cache implementing MediaCache semantics with zero project-tree disk writes. */
 export class MemoryCacheBackend {
@@ -41,8 +39,7 @@ export class MemoryCacheBackend {
   }
 
   private hashKey(filePath: string, extra = ""): string {
-    const identity = canonicalPathIdentity(filePath);
-    return createHash("sha256").update(identity).update(extra).digest("hex");
+    return hashMemoryCacheKey(filePath, extra);
   }
 
   private trackSource(sourceId: string | undefined, key: string): void {
@@ -64,6 +61,7 @@ export class MemoryCacheBackend {
       }
     }
     this.totalBytes = Math.max(0, this.totalBytes - entry.bytes);
+    getGlobalCacheService().delete("preview-ram", key);
     const spill = this.spillFiles.get(key);
     if (spill) {
       this.spillFiles.delete(key);
@@ -81,6 +79,7 @@ export class MemoryCacheBackend {
     this.totalBytes += entry.bytes;
     this.trackSource(entry.sourceId, key);
     this.evictIfNeeded();
+    getGlobalCacheService().set("preview-ram", key, entry.kind, entry.bytes, { suppressReplaceEvict: true });
   }
 
   private touchEntry(key: string): RamEntry | undefined {
@@ -309,22 +308,7 @@ export class MemoryCacheBackend {
   }
 
   getStats(): { hits: number; misses: number; hitRate: number; frameCount: number; frameBytes: number } {
-    const total = this.hits + this.misses;
-    let frameCount = 0;
-    let frameBytes = 0;
-    for (const entry of this.entries.values()) {
-      if (entry.kind === "frame") {
-        frameCount += 1;
-        frameBytes += entry.bytes;
-      }
-    }
-    return {
-      hits: this.hits,
-      misses: this.misses,
-      hitRate: total > 0 ? this.hits / total : 0,
-      frameCount,
-      frameBytes,
-    };
+    return computeMemoryCacheStats(this.entries.values(), this.hits, this.misses);
   }
 
   dispose(): void {
@@ -332,14 +316,8 @@ export class MemoryCacheBackend {
     this.keysBySource.clear();
     this.spillFiles.clear();
     this.totalBytes = 0;
-    if (this.roTempDir) {
-      try {
-        rmSync(this.roTempDir, { recursive: true, force: true });
-      } catch {
-        // Note: handled: best-effort cleanup of temp read-only spill directory
-      }
-      this.roTempDir = null;
-    }
+    cleanupMemorySpillDir(this.roTempDir);
+    this.roTempDir = null;
   }
 }
 

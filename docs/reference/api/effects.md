@@ -20,9 +20,9 @@ related:
 249 exported symbols sharded across 5 leaf docs (`<=1500` tokens each).
 
 <!-- GENERATED:START id="shards" -->
-- [Part 1](./effects-1.md) (62 symbols)
-- [Part 2](./effects-2.md) (57 symbols)
+- [Part 1](./effects-1.md) (63 symbols)
+- [Part 2](./effects-2.md) (55 symbols)
 - [Part 3](./effects-3.md) (63 symbols)
-- [Part 4](./effects-4.md) (62 symbols)
-- [Part 5](./effects-5.md) (6 symbols)
+- [Part 4](./effects-4.md) (63 symbols)
+- [Part 5](./effects-5.md) (18 symbols)
 <!-- GENERATED:END -->

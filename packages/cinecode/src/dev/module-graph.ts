@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import type { Composition } from "../core/types/index.js";
-import type { ManifestEntryBase } from "../core/types/manifest.js";
+import type { CharacterEntry, ManifestEntryBase, MotionEntry } from "../core/types/manifest.js";
 import { getTrackedReverseDeps, normalizeHmrTarget } from "../loader/hmr-state.js";
 import { isInsideDir, resolveProjectRelativePath } from "../loader/resolve-specifier.js";
 import type { ManifestProject } from "../manifest/index.js";
@@ -13,6 +13,8 @@ import { recordPendingImportWaiter, VIRTUAL_MEDIA_URL } from "../loader/index.js
 export class ModuleGraph {
   readonly nodes: DevNode[];
   readonly capabilities: StudioCapabilities;
+  readonly characters: readonly CharacterEntry[];
+  readonly motions: readonly MotionEntry[];
   private readonly directByFile = new Map<string, DevNode[]>();
   private readonly reverseDeps = new Map<string, Set<string>>();
   private readonly mediaByFile = new Map<string, Set<string>>();
@@ -26,6 +28,8 @@ export class ModuleGraph {
     compositionsById?: ReadonlyMap<string, Composition>,
   ) {
     this.rootDir = rootDir;
+    this.characters = project.manifest?.characters ?? [];
+    this.motions = project.manifest?.motions ?? [];
     const manifestDir = project.entryPath ? dirname(project.entryPath) : rootDir;
     const rawEntries: Array<{
       readonly id: string;
@@ -260,6 +264,8 @@ export class ModuleGraph {
   allTrackedFiles(): readonly string[] {
     const all = new Set<string>();
     for (const node of this.nodes) all.add(node.file);
+    for (const c of this.characters) if (c.file) all.add(resolve(this.rootDir, c.file));
+    for (const m of this.motions) if (m.file) all.add(resolve(this.rootDir, m.file));
     for (const f of this.reverseDeps.keys()) all.add(f);
     for (const [child, parents] of getTrackedReverseDeps()) {
       if (!child.startsWith("cinecode-media://") && isInsideDir(this.rootDir, child)) all.add(child);

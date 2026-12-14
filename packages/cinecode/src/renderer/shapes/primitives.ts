@@ -1,5 +1,6 @@
 import type { Rgba, Gradient } from "../color/types.js";
 import type { GlobalCompositeOperation, SKRSContext2D, Canvas, Path2D, CanvasGradient } from "@napi-rs/canvas";
+import { composeTransformMatrix } from "../transform-matrix.js";
 
 export interface Point {
   readonly x: number;
@@ -44,6 +45,10 @@ export interface Transform {
   readonly scaleY: number;
   readonly anchorX: number;
   readonly anchorY: number;
+  readonly pivot?: { readonly x: number; readonly y: number };
+  readonly pivotUnit?: "px" | "percent";
+  readonly skewX?: number;
+  readonly skewY?: number;
 }
 
 export interface DrawContext {
@@ -89,12 +94,19 @@ export function createDefaultTransform(): Transform {
 }
 
 export function applyTransform(ctx: SKRSContext2D, transform: Transform, width: number, height: number): void {
-  const cx = transform.anchorX * width;
-  const cy = transform.anchorY * height;
-  ctx.translate(transform.translateX + cx, transform.translateY + cy);
-  ctx.rotate((transform.rotate * Math.PI) / 180);
-  ctx.scale(transform.scaleX, transform.scaleY);
-  ctx.translate(-cx, -cy);
+  if (
+    transform.translateX === 0 &&
+    transform.translateY === 0 &&
+    transform.rotate === 0 &&
+    transform.scaleX === 1 &&
+    transform.scaleY === 1 &&
+    !transform.skewX &&
+    !transform.skewY
+  ) {
+    return;
+  }
+  const m = composeTransformMatrix(transform, width, height);
+  ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
 }
 
 export function applyBlendMode(ctx: SKRSContext2D, mode: BlendMode): void {

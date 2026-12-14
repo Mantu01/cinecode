@@ -45,7 +45,8 @@ export interface ComposeOptions {
   readonly defaultDuration?: AirTimeValue;
   readonly readingWpm?: number;
   readonly minTextDuration?: AirTimeValue;
-  readonly markers?: Readonly<Record<string, AirTimeValue>>;
+  readonly markers?: AirDocument["markers"];
+  readonly workArea?: AirDocument["workArea"];
   readonly background?: string;
   readonly safeArea?: boolean;
   readonly lang?: string;
@@ -56,7 +57,24 @@ export interface ComposeOptions {
 export interface TrackOptions {
   readonly id?: string;
   readonly kind?: AirTrack["kind"];
+  readonly parentTrackId?: string;
+  readonly compositing?: AirTrack["compositing"];
+  readonly blendMode?: BlendMode;
+  readonly blend?: BlendMode;
+  readonly visible?: boolean;
+  readonly solo?: boolean;
+  readonly locked?: boolean;
+  readonly muted?: boolean;
+  readonly volume?: number;
+  readonly busId?: string;
   readonly opacity?: number;
+  readonly trackMatte?: AirTrack["trackMatte"];
+  readonly timeStep?: number;
+  readonly holdFrames?: number;
+  readonly timeScale?: number;
+  readonly loop?: boolean | "pingpong";
+  readonly depth?: number;
+  readonly parallax?: number | { readonly x: number; readonly y: number };
 }
 
 export interface OverlayOptions {
@@ -90,6 +108,14 @@ export interface ChainableNode<T extends AirNode = AirNode> {
   anchor(value: "top-left" | "top" | "top-right" | "left" | "center" | "right" | "bottom-left" | "bottom" | "bottom-right"): ChainableNode<T>;
   scale(value: number): ChainableNode<T>;
   rotation(degrees: number): ChainableNode<T>;
+  pivot(x: number, y: number, unit?: "px" | "percent"): ChainableNode<T>;
+  skew(skewX: number, skewY?: number): ChainableNode<T>;
+  parent(parentId: string): ChainableNode<T>;
+  cadence(timeStep: number, holdFrames?: number): ChainableNode<T>;
+  depth(value: number): ChainableNode<T>;
+  parallax(x: number, y?: number): ChainableNode<T>;
+  motion(ref: string): ChainableNode<T>;
+  character(ref: string): ChainableNode<T>;
   id(value: string): ChainableNode<T>;
   marker(name: string): ChainableNode<T>;
   volume(value: number): ChainableNode<T>;

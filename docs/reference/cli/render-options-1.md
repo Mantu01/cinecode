@@ -59,6 +59,7 @@ related:
 | `--resume` | Execution & Cache | `false` | Resume an interrupted render from checkpoint |
 | `--overwrite` | Execution & Cache | unset | Overwrite existing output file |
 | `--seed <number>` | Execution & Cache | unset | Deterministic seed |
+| `--deterministic` | Execution & Cache | `false` | Force software encoding/3D, bundled fonts, and cached TTS for cross-OS determ... |
 | `--strict` | Execution & Cache | unset | Fail when text glyphs fall back or warnings occur |
 | `--allow-invalid` | Execution & Cache | `false` | Proceed despite timeline validation errors |
 | `--dry-run` | Execution & Cache | `false` | Print render plan without rendering |
@@ -66,5 +67,4 @@ related:
 | `--profile` | Execution & Cache | `false` | Collect and report per-target timing and performance breakdown |
 | `--with-audio` | Audio & Color | `false` | Include audio stream even when mix is silent |
 | `--audio-codec <codec>` | Audio & Color | unset | Audio mux codec: aac, ac3, eac3, flac, opus, pcm_s24le |
-| `--audio-bitrate <kbps>` | Audio & Color | unset | Audio bitrate in kbps |
 <!-- GENERATED:END -->

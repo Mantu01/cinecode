@@ -7,9 +7,13 @@ import { compositionTotalFrames } from "../../core/time/index.js";
 import type { Composition } from "../../core/types/index.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { renderStill, setMediaCacheForRenderer } from "../../renderer/engine.js";
+import { registerProjectFonts } from "../../renderer/text/fonts.js";
 import type { PreflightContext } from "../gate/preflight.js";
+import { colorEnabled } from "../../observability/invocation-context.js";
 import { runReport } from "../output/run-report.js";
+import { renderTable, sectionHeader, statusPill } from "../output/table.js";
 import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
+import { comparePixels } from "../../shared/pixel-compare.js";
 
 export interface TestCommandOptions {
   readonly file?: string;
@@ -91,80 +95,23 @@ async function computePixelMetrics(
   expected: { width: number; height: number; data: Uint8ClampedArray },
   maxLevelDiff: number,
 ): Promise<ImageMetrics> {
-  const w = actual.width;
-  const h = actual.height;
-  const n = w * h;
-  const diffCanvas = new Canvas(w, h);
+  const diffCanvas = new Canvas(actual.width, actual.height);
   const diffCtx = diffCanvas.getContext("2d");
-  const diffData = diffCtx.createImageData(w, h);
-
-  let diffPixels = 0;
-  let sqSum = 0;
-  let sumA = 0;
-  let sumB = 0;
-  let sumA2 = 0;
-  let sumB2 = 0;
-  let sumAB = 0;
-
-  for (let i = 0; i < actual.data.length; i += 4) {
-    const ar = actual.data[i]!;
-    const ag = actual.data[i + 1]!;
-    const ab = actual.data[i + 2]!;
-    const aa = actual.data[i + 3]!;
-    const er = expected.data[i]!;
-    const eg = expected.data[i + 1]!;
-    const eb = expected.data[i + 2]!;
-    const ea = expected.data[i + 3]!;
-
-    const dr = Math.abs(ar - er);
-    const dg = Math.abs(ag - eg);
-    const db = Math.abs(ab - eb);
-    const da = Math.abs(aa - ea);
-    const maxCh = Math.max(dr, dg, db, da);
-    sqSum += dr * dr + dg * dg + db * db;
-
-    const lumA = 0.2126 * ar + 0.7152 * ag + 0.0722 * ab;
-    const lumB = 0.2126 * er + 0.7152 * eg + 0.0722 * eb;
-    sumA += lumA;
-    sumB += lumB;
-    sumA2 += lumA * lumA;
-    sumB2 += lumB * lumB;
-    sumAB += lumA * lumB;
-
-    if (maxCh > maxLevelDiff) {
-      diffPixels += 1;
-      diffData.data[i] = 255;
-      diffData.data[i + 1] = 48;
-      diffData.data[i + 2] = 48;
-      diffData.data[i + 3] = 255;
-    } else {
-      diffData.data[i] = Math.round(ar * 0.35);
-      diffData.data[i + 1] = Math.round(ag * 0.35);
-      diffData.data[i + 2] = Math.round(ab * 0.35);
-      diffData.data[i + 3] = 255;
-    }
-  }
+  const diffData = diffCtx.createImageData(actual.width, actual.height);
+  const stats = comparePixels(actual.data, expected.data, { width: actual.width, height: actual.height }, {
+    threshold: maxLevelDiff,
+    thresholdMetric: "max",
+    overlay: diffData.data,
+    dimFactor: 0.35,
+  });
   diffCtx.putImageData(diffData, 0, 0);
   const diffPng = await diffCanvas.encode("png");
 
-  const mse = sqSum / Math.max(1, n * 3);
-  const psnr = mse === 0 ? 999 : Math.round(10 * Math.log10((255 * 255) / mse) * 100) / 100;
-
-  const muA = sumA / Math.max(1, n);
-  const muB = sumB / Math.max(1, n);
-  const varA = Math.max(0, sumA2 / Math.max(1, n) - muA * muA);
-  const varB = Math.max(0, sumB2 / Math.max(1, n) - muB * muB);
-  const cov = sumAB / Math.max(1, n) - muA * muB;
-  const c1 = (0.01 * 255) ** 2;
-  const c2 = (0.03 * 255) ** 2;
-  const denom = (muA * muA + muB * muB + c1) * (varA + varB + c2);
-  const ssim = denom > 0 ? Math.round((((2 * muA * muB + c1) * (2 * cov + c2)) / denom) * 10000) / 10000 : 1;
-
   return {
-    diffPixels,
-    diffRatio: n > 0 ? diffPixels / n : 0,
-    ssim,
-    psnr,
+    diffPixels: stats.differingPixels,
+    diffRatio: stats.diffRatio,
+    ssim: stats.ssim,
+    psnr: stats.psnr,
     diffPng,
   };
 }
@@ -238,6 +185,22 @@ export async function testCommand(
       path: resolution.manifestPath,
       reason: "No compositions found to test",
     });
+  }
+
+  const fontResult = registerProjectFonts(resolution.config.fonts, {
+    projectRoot: resolution.root,
+    mediaDir: resolution.config.mediaDir ?? "media",
+  });
+  if (fontResult.errors.length > 0) {
+    const font = fontResult.errors[0]!;
+    throw createError(
+      ErrorCode.CC3006,
+      { family: font.family, missing: font.message || "font file unavailable" },
+      { location: { file: font.path }, fixHint: "Fix the font entry path or place a supported font inside the media root." },
+    );
+  }
+  for (const warn of fontResult.warnings) {
+    runReport.warn(ErrorCode.CC3006, warn.message ?? `Font warning for '${warn.family}'`, warn.path);
   }
 
   const media = await resolution.media();
@@ -347,10 +310,17 @@ export async function testCommand(
   runReport.result({ total: cases.length, passed, failed, updated, skipped: 0, ...(reportPath ? { reportPath } : {}), cases });
 
   if (!runReport.isMachine()) {
-    for (const c of cases) {
-      const badge = c.status === "failed" ? "✗" : c.status === "updated" ? "↻" : "✓";
-      const metric = c.ssim !== undefined ? ` (SSIM ${c.ssim}, PSNR ${c.psnr}dB)` : "";
-      runReport.diagnostic(`  ${badge} ${c.name} frame ${c.frame}: ${c.status}${metric}${c.reason ? ` — ${c.reason}` : ""}`);
+    const useColor = colorEnabled() && Boolean(process.stderr?.isTTY);
+    const rows = cases.map((c) => [
+      statusPill(c.status === "failed" ? "FAIL" : c.status === "updated" ? "INFO" : "PASS", { color: useColor }),
+      c.name,
+      `f${c.frame}`,
+      c.status,
+      c.ssim !== undefined ? `SSIM ${c.ssim}, PSNR ${c.psnr}dB` : (c.reason ?? "-"),
+    ]);
+    runReport.diagnostic(sectionHeader("Golden Tests", cases.length));
+    if (rows.length > 0) {
+      runReport.diagnostic(renderTable(rows, { headers: ["STATUS", "COMPOSITION", "FRAME", "OUTCOME", "DETAIL"], separator: true, indent: 2 }));
     }
     runReport.diagnostic(`Test summary: ${passed} passed, ${updated} updated, ${failed} failed (${cases.length} total)`);
   }

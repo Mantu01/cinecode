@@ -70,6 +70,8 @@ export interface MuxerOptions extends MuxAudioFormat {
   readonly overwrite?: boolean;
   readonly videoDuration?: number;
   readonly signal?: AbortSignal;
+  readonly chapterMetadata?: string;
+  readonly metadataTempDir?: string;
 }
 
 export interface MuxResult {

@@ -25,7 +25,7 @@ Start the dev server with HMR and live preview
 - **Category / Kind:** product / read (outcome: none)
 - **Aliases:** none
 - **Reads:** cinecode.config.ts, source timelines and assets
-- **Writes:** .cinecode/cache, .cinecode/spool
+- **Writes:** none
 - **Machine Result Keys:** `port`, `host`, `url`, `pid`
 <!-- GENERATED:END -->
 

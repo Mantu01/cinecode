@@ -1,21 +1,21 @@
-import "../renderer/canvas-init.js";
+import { initCanvasBackend } from "../renderer/canvas-init.js";
 import { join, resolve } from "node:path";
 import { parentPort } from "node:worker_threads";
 import { ensureUnifiedModuleHook, setHookProjectContext } from "../loader/ts-hook.js";
-import type { Composition, FontEntry } from "../core/types/index.js";
+import type { Composition } from "../core/types/index.js";
 import {
   primeVideoFramesForRange,
   createRenderSession,
 } from "../renderer/engine.js";
 import { createMediaCache } from "../media/cache.js";
 import { registerProjectFonts } from "../renderer/text/fonts.js";
+import { setUseSystemFonts } from "../renderer/text/font-fallback.js";
 import { setExtensions } from "../extensions/index.js";
-import { installExtensionDescriptor, type ExtensionDescriptor } from "../plugin/descriptor.js";
+import { installExtensionDescriptor } from "../plugin/descriptor.js";
 import { loadPlugin } from "../plugin/loader.js";
 import { assertFrameCapability, registerPluginExtensions } from "../plugin/registry.js";
 import { createRenderRuntime, type RenderRuntime } from "../renderer/runtime.js";
-import { frameTransfer } from "./frame-format.js";
-import { SharedSlotPool, type SlotPoolDescriptor, type WorkerSlotView } from "./slot-pool.js";
+import { SharedSlotPool, type WorkerSlotView } from "./slot-pool.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { setBinaryConfig } from "../binary/resolver.js";
 import { setInvocationState } from "../observability/invocation-context.js";
@@ -33,63 +33,21 @@ import {
   resolveFrameErrorPolicy,
 } from "./frame-policy.js";
 import { renderFrameBatch } from "./frame-batch.js";
-import { serializeWorkerError, type SerializedWorkerError } from "./worker-errors.js";
+import { serializeWorkerError } from "./worker-errors.js";
+import {
+  buildChunkDonePayload,
+  packWorkerTransferFrames,
+  type ChunkInput,
+  type InitMessage,
+  type WorkerMessage,
+  type WorkerOutput,
+  type WorkerStartup,
+  type WorkerState,
+} from "./worker-ipc.js";
 
 ensureUnifiedModuleHook();
 
 export type { FrameErrorPolicy, FrameFailure };
-
-interface WorkerStartup {
-  compositionJson: string;
-  seed: number;
-  cacheDir: string;
-  errorPolicy?: FrameErrorPolicy;
-  maxConsecutiveFailures?: number;
-  frameWidth?: number;
-  frameHeight?: number;
-  alpha?: boolean;
-  motionBlur?: import("../core/types/index.js").MotionBlurSetting;
-  precision?: import("../core/types/index.js").RenderPrecision;
-  dither?: import("../core/types/index.js").DitherMode;
-  bitDepth?: import("../core/types/index.js").RenderBitDepth;
-  colorTransform?: { readonly from: import("../renderer/color/profiles.js").ColorSpace; readonly to: import("../renderer/color/profiles.js").ColorSpace };
-  fonts?: readonly FontEntry[];
-  projectRoot?: string;
-  mediaDir?: string;
-  crashOnFrame?: number;
-  plugins?: readonly {
-    readonly name: string;
-    readonly source?: string;
-    readonly options?: Readonly<Record<string, unknown>>;
-  }[];
-  binaries?: {
-    readonly ffmpegPath?: string;
-    readonly ffprobePath?: string;
-  };
-  extensions?: ExtensionDescriptor;
-  verbose?: boolean;
-  slotPool?: SlotPoolDescriptor;
-}
-
-interface ChunkInput {
-  frames: readonly number[];
-  chunkId?: string;
-}
-
-interface WorkerOutput {
-  frames: readonly { index: number; buffer: Buffer; slotIndex?: number }[];
-  error?: string;
-  failures?: readonly FrameFailure[];
-  aborted?: boolean;
-  diagnostics?: string;
-  serializedError?: SerializedWorkerError;
-  cacheHits?: number;
-}
-
-interface TransportFrame {
-  readonly index: number;
-  readonly pixels: Uint8Array;
-}
 
 
 async function processFrames(
@@ -109,6 +67,7 @@ async function processFrames(
   chunkId?: string,
   colorTransform?: { readonly from: import("../renderer/color/profiles.js").ColorSpace; readonly to: import("../renderer/color/profiles.js").ColorSpace },
 ): Promise<WorkerOutput> {
+  initCanvasBackend();
   const session = workerSession;
   if (!session) {
     throw createError(ErrorCode.CC4008, { path: "worker", reason: "workerSession not initialized" });
@@ -157,39 +116,6 @@ if (!parentPort) {
   );
 }
 
-interface InitMessage {
-  readonly type: "init";
-  readonly payload: WorkerStartup;
-}
-
-interface ResetMessage {
-  readonly type: "reset";
-}
-
-interface ShutdownMessage {
-  readonly type: "shutdown";
-}
-
-type WorkerMessage = ChunkInput | InitMessage | ResetMessage | ShutdownMessage | { type: "cache-response" };
-
-interface WorkerState {
-  readonly composition: Composition;
-  readonly seed: number;
-  readonly cacheDir: string;
-  readonly policy: ResolvedFrameErrorPolicy;
-  readonly maxConsecutiveFailures: number;
-  readonly frameWidth: number;
-  readonly frameHeight: number;
-  readonly runtime: RenderRuntime;
-  readonly alpha: boolean;
-  readonly motionBlur?: import("../core/types/index.js").MotionBlurSetting;
-  readonly precision?: import("../core/types/index.js").RenderPrecision;
-  readonly dither?: import("../core/types/index.js").DitherMode;
-  readonly bitDepth?: import("../core/types/index.js").RenderBitDepth;
-  readonly colorTransform?: { readonly from: import("../renderer/color/profiles.js").ColorSpace; readonly to: import("../renderer/color/profiles.js").ColorSpace };
-  readonly crashOnFrame?: number;
-}
-
 let state: WorkerState | null = null;
 let workerSession: import("../renderer/engine.js").RenderSession | null = null;
 let workerSlotView: WorkerSlotView | null = null;
@@ -212,6 +138,7 @@ async function initialize(startup: WorkerStartup): Promise<void> {
   const mediaDir = startup.mediaDir ? resolve(rootDir, startup.mediaDir) : resolve(rootDir, "media");
   ensureUnifiedModuleHook({ rootDir, mediaDir });
   setHookProjectContext({ rootDir, mediaDir });
+  if (startup.deterministic) setUseSystemFonts(false);
   if (startup.verbose !== undefined) setInvocationState({ verbose: startup.verbose });
   if (startup.binaries) {
     setBinaryConfig({
@@ -247,7 +174,13 @@ async function initialize(startup: WorkerStartup): Promise<void> {
   }
   releaseWorkerSession();
   const workerMediaCache = createMediaCache(join(startup.cacheDir, "media"));
-  workerSession = createRenderSession({ mediaCache: workerMediaCache, disableLocalVideoDecode: true });
+  workerSession = createRenderSession({
+    mediaCache: workerMediaCache,
+    disableLocalVideoDecode: true,
+    rootDir,
+    mediaDir,
+    deterministic: startup.deterministic,
+  });
 
   const workerRegistry = await installExtensionDescriptor(
     startup.extensions ?? { version: "1", plugins: [], effects: [], transitions: [] },
@@ -350,31 +283,11 @@ parentPort.on("message", (msg: WorkerMessage) => {
     )
     .then((output) => {
       if (workerSlotView) {
-        parentPort!.postMessage({
-          type: "chunk-done",
-          chunkId,
-          frames: output.frames.map((f) => ({ index: f.index, slotIndex: f.slotIndex })),
-          error: output.error,
-          failures: output.failures,
-          aborted: output.aborted,
-          diagnostics: output.diagnostics,
-          serializedError: output.serializedError,
-          cacheHits: output.cacheHits,
-        });
+        parentPort!.postMessage(buildChunkDonePayload(output, chunkId));
         return;
       }
-      const frames: TransportFrame[] = [];
-      const transfer: ArrayBuffer[] = [];
-      const moved = new Set<ArrayBuffer>();
-      for (const frame of output.frames) {
-        // Note: repeat-previous reuses one buffer; duplicate buffers must be cloned
-        const buffer = moved.has(frame.buffer.buffer as ArrayBuffer) ? Buffer.from(frame.buffer) : frame.buffer;
-        const sent = frameTransfer(buffer);
-        moved.add(sent.transfer);
-        frames.push({ index: frame.index, pixels: sent.view });
-        transfer.push(sent.transfer);
-      }
-      parentPort!.postMessage({ ...output, frames }, transfer);
+      const { message, transfer } = packWorkerTransferFrames(output);
+      parentPort!.postMessage(message, transfer);
     })
     .catch((error) => {
       const serialized = serializeWorkerError(error);

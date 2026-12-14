@@ -106,9 +106,16 @@ export function resolveTimePass(air: AirDocument, ctx: TimeResolveContext = {}):
 
   const markers = new Map<string, number>();
   if (air.markers) {
-    for (const [k, v] of Object.entries(air.markers)) {
-      const sec = parseTimeSec(v, fpsFloat);
-      if (sec !== undefined) markers.set(k, sec);
+    if (Array.isArray(air.markers)) {
+      for (const m of air.markers) {
+        const sec = m.frame !== undefined ? m.frame / fpsFloat : parseTimeSec(m.time, fpsFloat);
+        if (sec !== undefined) markers.set(m.id ?? m.label, sec);
+      }
+    } else {
+      for (const [k, v] of Object.entries(air.markers)) {
+        const sec = parseTimeSec(v, fpsFloat);
+        if (sec !== undefined) markers.set(k, sec);
+      }
     }
   }
 

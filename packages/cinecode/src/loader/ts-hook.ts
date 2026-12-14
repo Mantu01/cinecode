@@ -61,6 +61,7 @@ let hooksRegistered = false;
 let activeRootDir = process.env.CINECODE_PROJECT_ROOT
   ? canonicalPath(process.env.CINECODE_PROJECT_ROOT)
   : canonicalPath(process.cwd());
+let activeMediaExplicit = Boolean(process.env.CINECODE_MEDIA_DIR);
 let activeMediaDir = process.env.CINECODE_MEDIA_DIR
   ? canonicalPath(process.env.CINECODE_MEDIA_DIR)
   : canonicalPath(resolve(activeRootDir, "media"));
@@ -127,6 +128,7 @@ export function setHookProjectContext(ctx: HookProjectContext): void {
   if (typeof ctx.readOnly === "boolean") {
     activeReadOnly = ctx.readOnly;
   }
+  const prevRoot = activeRootDir;
   if (ctx.rootDir) {
     activeRootDir = canonicalPath(ctx.rootDir);
   }
@@ -134,11 +136,17 @@ export function setHookProjectContext(ctx: HookProjectContext): void {
     activeMediaDir = isAbsolute(ctx.mediaDir)
       ? canonicalPath(ctx.mediaDir)
       : canonicalPath(resolve(activeRootDir, ctx.mediaDir));
+    activeMediaExplicit = true;
     virtualMediaDtsCache = null;
-  } else if (ctx.rootDir) {
+  } else if (ctx.rootDir && (canonicalPath(ctx.rootDir) !== prevRoot || !activeMediaExplicit)) {
     activeMediaDir = canonicalPath(resolve(activeRootDir, "media"));
+    activeMediaExplicit = false;
     virtualMediaDtsCache = null;
   }
+}
+
+export function updateLoaderMediaDir(mediaDir: string, rootDir?: string): void {
+  setHookProjectContext({ ...(rootDir ? { rootDir } : {}), mediaDir });
 }
 
 export function clearTrackedModuleState(): void {
@@ -146,6 +154,7 @@ export function clearTrackedModuleState(): void {
   clearPendingImportWaiters();
   virtualMediaDtsCache = null;
   activeReadOnly = false;
+  activeMediaExplicit = false;
   resolvedRelative = 0;
   resolvedVirtualMedia = 0;
   resolvedPackageFallback = 0;

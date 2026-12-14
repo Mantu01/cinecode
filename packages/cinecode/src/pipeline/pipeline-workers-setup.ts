@@ -34,6 +34,7 @@ export function createPipelineWorkerManager(params: {
   readonly extensionDescriptor: ExtensionDescriptor;
   readonly binaries?: { readonly ffmpegPath?: string; readonly ffprobePath?: string };
   readonly verbose: boolean;
+  readonly deterministic?: boolean;
   readonly decodeService: SharedDecodeService;
   readonly onWarning: (msg: string) => void;
 }): FrameManager {
@@ -62,6 +63,7 @@ export function createPipelineWorkerManager(params: {
     extensionDescriptor,
     binaries,
     verbose,
+    deterministic,
     decodeService,
     onWarning,
   } = params;
@@ -98,6 +100,7 @@ export function createPipelineWorkerManager(params: {
     extensions: extensionDescriptor,
     binaries,
     verbose,
+    deterministic,
     cacheProvider: assetProvider.single,
     batchCacheProvider: assetProvider.batch,
     onMemoryWarning: (usage: number, budget: number) => {

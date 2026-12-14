@@ -89,6 +89,7 @@ export const RENDER_OPTIONS: readonly CommandOptionSpec[] = [
   { name: "resume", flags: "--resume", description: "Resume an interrupted render from checkpoint", type: "boolean", group: "Execution & Cache", default: false },
   { name: "overwrite", flags: "--overwrite", description: "Overwrite existing output file", type: "boolean", group: "Execution & Cache", default: undefined },
   { name: "seed", flags: "--seed <number>", description: "Deterministic seed", type: "number", bounds: { min: 0 }, group: "Execution & Cache", default: undefined },
+  { name: "deterministic", flags: "--deterministic", description: "Force software encoding/3D, bundled fonts, and cached TTS for cross-OS determinism", type: "boolean", group: "Execution & Cache", default: false },
   { name: "strict", flags: "--strict", description: "Fail when text glyphs fall back or warnings occur", type: "boolean", group: "Execution & Cache", default: undefined },
   { name: "allowInvalid", flags: "--allow-invalid", description: "Proceed despite timeline validation errors", type: "boolean", group: "Execution & Cache", default: false },
   { name: "dryRun", flags: "--dry-run", description: "Print render plan without rendering", type: "boolean", group: "Execution & Cache", default: false },

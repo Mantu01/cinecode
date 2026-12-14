@@ -28,6 +28,7 @@ Import from `cinecode/pdf` (26 exported symbol(s)).
 | `drawCircle` | function | `(page: PDFPage, circle: { readonly cx: number; readonly c...` |
 | `drawPath` | function | `(page: PDFPage, segments: readonly PathSegment[], style: ...` |
 | `drawRect` | function | `(page: PDFPage, rect: { readonly x: number; readonly y: n...` |
+| `drawSvgPathString` | function | `(page: PDFPage, d: string, style: ShapeStyle, pageHeight?...` |
 | `generatePdf` | function | `(pages: PdfPageContent[][], options?: PdfOptions): Promis...` |
 | `hexToRgb` | function | `(hex: string): ReturnType<typeof rgb>` |
 | `hexToRgba` | function | `(hex: string): { readonly color: ReturnType<typeof rgb>; ...` |

@@ -11,6 +11,7 @@ const presetsRoot = path.join(templatesRoot, "presets");
 const CANONICAL_FILES = [
   ".gitignore",
   "AGENTS.md",
+  "cinecode.config.ts",
   "jsconfig.json",
   "main.ts",
   "media/.gitkeep",
@@ -25,6 +26,7 @@ const EXPECTED = {
   typescript: [
     ".gitignore",
     "AGENTS.md",
+    "cinecode.config.ts",
     "main.ts",
     "media/.gitkeep",
     "output/.gitkeep",
@@ -36,6 +38,7 @@ const EXPECTED = {
   javascript: [
     ".gitignore",
     "AGENTS.md",
+    "cinecode.config.js",
     "jsconfig.json",
     "main.js",
     "media/.gitkeep",
@@ -47,7 +50,7 @@ const EXPECTED = {
 };
 
 const LANGUAGES = ["typescript", "javascript"];
-const PRESET_NAMES = ["starter", "video", "3d", "graphic", "audio", "pdf"];
+const PRESET_NAMES = ["starter", "video", "3d", "graphic", "audio", "pdf", "anime"];
 
 function filesUnder(dir) {
   const found = [];
@@ -118,13 +121,16 @@ function buildVariants() {
   const tsconfig = readCanonical("tsconfig.json");
   const jsconfig = readCanonical("jsconfig.json");
 
-  const jsPkg = JSON.parse(readCanonical("package.json").replaceAll("{{TYPECHECK_SCRIPT}}", "node --check main.js"));
+  const jsPkg = JSON.parse(
+    readCanonical("package.json").replaceAll("{{TYPECHECK_SCRIPT}}", "node --check main.js && node --check cinecode.config.js"),
+  );
   delete jsPkg.devDependencies?.typescript;
   delete jsPkg.devDependencies?.["typescript-eslint"];
 
   const typescript = {
     ".gitignore": shared[".gitignore"],
     "AGENTS.md": shared["AGENTS.md"],
+    "cinecode.config.ts": withExt("cinecode.config.ts", "ts"),
     "main.ts": withExt("main.ts", "ts"),
     "package.json": readCanonical("package.json").replaceAll("{{TYPECHECK_SCRIPT}}", "tsc --noEmit"),
     "tsconfig.json": tsconfig,
@@ -137,6 +143,7 @@ function buildVariants() {
   const javascript = {
     ".gitignore": shared[".gitignore"],
     "AGENTS.md": shared["AGENTS.md"],
+    "cinecode.config.js": withExt("cinecode.config.ts", "js"),
     "main.js": withExt("main.ts", "js"),
     "package.json": JSON.stringify(jsPkg, null, 2) + "\n",
     "jsconfig.json": jsconfig,
@@ -308,11 +315,14 @@ if (invokedDirectly) {
       process.exit(1);
     }
     console.log("templates match the canonical sources");
+  } else if (process.argv.includes("--write")) {
+    writeTemplates(templatesRoot);
+    console.log(`templates written to ${templatesRoot}`);
   } else {
     const outIndex = process.argv.indexOf("--out");
     const outDir = outIndex === -1 ? undefined : process.argv[outIndex + 1];
     if (!outDir) {
-      console.error("usage: generate-templates.mjs --out <dir> | --check");
+      console.error("usage: generate-templates.mjs --write | --out <dir> | --check");
       process.exit(2);
     }
     writeTemplates(path.resolve(outDir));

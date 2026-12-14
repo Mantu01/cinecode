@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { SubtitleClip } from "../core/types/clips.js";
+import { getGlobalCacheService } from "../pipeline/global-cache.js";
 import { detectSubtitleFormat, parseSubtitleText } from "./load.js";
 import { parseVttCueStyles, type SubtitleCueStyle, type SubtitleEntry } from "./parser.js";
 
@@ -82,10 +83,14 @@ export async function getSubtitleData(filePath: string): Promise<SubtitleCacheDa
     throw error;
   });
   subtitleCache.set(key, { signature, promise });
+  getGlobalCacheService().set("subtitles", key, signature, Math.max(256, info.size), {
+    onEvict: (evictedKey) => subtitleCache.delete(evictedKey),
+  });
   while (subtitleCache.size > MAX_SUBTITLE_CACHE) {
     const oldest = subtitleCache.keys().next().value;
     if (oldest === undefined) break;
     subtitleCache.delete(oldest);
+    getGlobalCacheService().delete("subtitles", oldest);
   }
   return promise;
 }
@@ -129,6 +134,7 @@ export async function resolveClipSubtitleData(
 
 export function clearSubtitleCache(): void {
   subtitleCache.clear();
+  getGlobalCacheService().clear("subtitles");
 }
 
 export function isSubtitleCached(filePath: string): boolean {

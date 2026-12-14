@@ -1,4 +1,6 @@
 import type { Composition } from "../../core/types/index.js";
+import type { ComponentRegistry } from "../../core/define/component-registry.js";
+import type { Matrix2D } from "../transform-matrix.js";
 import type { RenderSession } from "../session.js";
 
 /** Device-space box in composition pixels, after every clip transform. */
@@ -27,6 +29,8 @@ export interface BoundsContext {
   readonly time?: number;
   readonly session?: RenderSession;
   readonly composition?: Composition;
+  readonly extraMatrix?: Matrix2D;
+  readonly componentRegistry?: ComponentRegistry;
 }
 
 /**

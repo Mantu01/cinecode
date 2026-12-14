@@ -57,6 +57,7 @@ export interface FrameCacheKeyExtra {
   readonly format?: string;
   readonly revision?: number | string;
   readonly seed?: number;
+  readonly onionKey?: string;
 }
 
 export function formatFrameCacheKey(
@@ -76,10 +77,11 @@ export function formatFrameCacheKey(
   const fmt = extra?.format ?? "png";
   const rev = extra?.revision ?? 0;
   const seed = extra?.seed ?? 0;
-  if (effectsMode === "full" && pass === "final" && lsKey === "none" && fmt === "png" && rev === 0 && seed === 0) {
+  const onion = extra?.onionKey ?? "";
+  if (effectsMode === "full" && pass === "final" && lsKey === "none" && fmt === "png" && rev === 0 && seed === 0 && onion === "") {
     return `${nodeId}:${frame}:${scale}:${camKey}`;
   }
-  return `${nodeId}:${frame}:${scale}:${fmt}:${effectsMode}:${pass}:${rev}:${lsKey}:${camKey}:${seed}`;
+  return `${nodeId}:${frame}:${scale}:${fmt}:${effectsMode}:${pass}:${rev}:${lsKey}:${camKey}:${seed}:${onion}`;
 }
 
 export function putSessionFrameCache(

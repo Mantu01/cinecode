@@ -26,10 +26,10 @@ Composition defaults, still settings, fonts, and HMR dev server.
 | `video.width` | integer | `1920` | `src/cli/parse/set-overrides.ts`, `src/cli/pipeline/preview-host.ts` |
 | `video.height` | integer | `1080` | `src/cli/parse/set-overrides.ts`, `src/cli/pipeline/preview-host.ts` |
 | `video.fps` | number | `30` | `src/cli/parse/set-overrides.ts`, `src/cli/pipeline/preview-host.ts` |
-| `video.defaultDuration` | number or string | — | `src/cli/parse/set-overrides.ts`, `src/cli/resolve/precedence.ts` |
+| `video.defaultDuration` | number or string | — | `src/cli/parse/set-overrides.ts`, `src/cli/resolve/precedence-aux.ts` |
 | `video.background` | string (pattern) | `"#000000"` | `src/cli/parse/set-overrides.ts`, `src/cli/resolve/air-project.ts` |
 | `video.lang` | string | `"en"` | `src/config/normalize.ts`, `src/config/validator.ts` |
-| `images` | object (defaultFormat, quality, s... | `{"defaultFormat":"png","... | `src/cli/gate/validation-gates.ts`, `src/cli/resolve/explain.ts` |
+| `images` | object (defaultFormat, quality, s... | `{"defaultFormat":"png","... | `src/cli/gate/validation-project-gates.ts`, `src/cli/resolve/explain.ts` |
 | `images.defaultFormat` | "png" \| "jpg" \| "webp" \| "avif" | `"png"` | `src/config/normalize.ts`, `src/config/validator.ts` |
 | `images.quality` | integer | `90` | `src/config/envsubst.ts`, `src/config/normalize.ts` |
 | `images.scaleFactor` | number | `1` | `src/config/envsubst.ts`, `src/config/validator.ts` |
@@ -40,8 +40,8 @@ Composition defaults, still settings, fonts, and HMR dev server.
 | `dev.hmr` | boolean | `true` | `src/cli/pipeline/preview-host.ts`, `src/config/envsubst.ts` |
 | `dev.maxHmrRevisions` | integer | — | `src/cli/pipeline/preview-host.ts`, `src/config/envsubst.ts` |
 | `dev.memoryBudgetMb` | integer | — | `src/cli/pipeline/preview-host.ts`, `src/cli/resolve/project-resolver.ts` |
-| `fonts` | array<object (family, src, weight... | — | `src/api/render.ts`, `src/cli/commands/still.ts` |
-| `fonts[]` | object (family, src, weight, style) | — | `src/api/render.ts`, `src/cli/commands/still.ts` |
+| `fonts` | array<object (family, src, weight... | — | `src/api/render.ts`, `src/cli/commands/compare.ts` |
+| `fonts[]` | object (family, src, weight, style) | — | `src/api/render.ts`, `src/cli/commands/compare.ts` |
 | `fonts[].family` | string | — | `src/renderer/text/bundled-fonts.ts`, `src/renderer/text/fonts.ts` |
 | `fonts[].src` | string | — | `src/pipeline/dependency-fingerprint.ts`, `src/renderer/text/fonts.ts` |
 | `fonts[].weight` | number or string | — | `src/renderer/text/bundled-fonts.ts`, `src/renderer/text/engine.ts` |

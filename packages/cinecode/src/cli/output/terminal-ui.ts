@@ -1,4 +1,7 @@
 import { processStderr, stderrIsTTY } from "./streams.js";
+import { shouldUseColor, stripAnsiSequences, supportsUnicode } from "../../shared/ansi-ui.js";
+
+export { stripAnsiSequences, supportsUnicode };
 
 export interface TerminalProgressInput {
   readonly phase?: string;
@@ -30,33 +33,6 @@ export interface TerminalRendererOptions {
 
 const UNICODE_SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
 const ASCII_SPINNER = ["|", "/", "-", "\\"] as const;
-const CSI_LEAD = `[${String.fromCharCode(27, 155)}]`;
-const ANSI_PATTERN = new RegExp(`${CSI_LEAD}\\[[0-9;?]*[ -/]*[@-~]`, "g");
-
-/** Removes ANSI CSI escape sequences from terminal text. */
-export function stripAnsiSequences(text: string): string {
-  return text.replace(ANSI_PATTERN, "");
-}
-
-/** Detects whether the active terminal reliably supports Unicode box/spinner glyphs. */
-export function supportsUnicode(
-  env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform,
-): boolean {
-  if (env.TERM === "dumb") return false;
-  if (platform === "win32") {
-    return Boolean(
-      env.WT_SESSION ||
-        env.ConEmuANSI === "ON" ||
-        env.TERM_PROGRAM === "vscode" ||
-        env.TERM_PROGRAM === "WezTerm" ||
-        env.TERM === "xterm-256color",
-    );
-  }
-  const locale = (env.LC_ALL ?? env.LC_CTYPE ?? env.LANG ?? "").trim().toUpperCase();
-  if (locale === "C" || locale === "POSIX") return false;
-  return true;
-}
 
 function formatClock(ms: number | undefined): string | undefined {
   if (ms === undefined || !Number.isFinite(ms) || ms < 0) return undefined;
@@ -134,10 +110,7 @@ export class TerminalRenderer {
   }
 
   useColor(): boolean {
-    if (this.noColor || this.machine) return false;
-    if (this.env.NO_COLOR || this.env.TERM === "dumb") return false;
-    if (this.env.FORCE_COLOR && this.env.FORCE_COLOR !== "0") return true;
-    return this.stderrTTY;
+    return shouldUseColor({ noColor: this.noColor, machine: this.machine, env: this.env, isTTY: this.stderrTTY });
   }
 
   isLiveTTY(): boolean {

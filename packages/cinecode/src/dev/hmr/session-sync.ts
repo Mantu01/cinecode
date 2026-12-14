@@ -1,6 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
-import { syncMediaTypes } from "../../authoring/media.js";
 import { createProjectResolver, type ProjectResolution } from "../../cli/resolve/project-resolver.js";
 import type { CinecodeConfig, Composition } from "../../core/types/index.js";
 import type { AirDocument } from "../../ir/schema.js";
@@ -23,6 +22,24 @@ export interface HmrSnapshot {
   readonly project: ManifestProject;
   readonly overrideComposition?: Composition;
   readonly airDocument?: AirDocument;
+}
+
+export function syncHmrSnapshotContext(
+  context: PreviewServerContext,
+  snapshot: HmrSnapshot,
+  compositions: Map<string, Composition>,
+): HmrSnapshot {
+  context.setOptions({
+    ...context.options,
+    rootDir: snapshot.rootDir,
+    config: snapshot.config,
+    configPath: snapshot.configPath,
+    project: snapshot.project,
+  });
+  context.setProjectSnapshot(snapshot.project);
+  context.setOverrideComposition?.(snapshot.overrideComposition);
+  context.graph = new ModuleGraph(snapshot.project, snapshot.rootDir, compositions);
+  return snapshot;
 }
 
 export async function resolveFreshProject(
@@ -119,6 +136,8 @@ export function buildWelcomePayload(graph: ModuleGraph): Record<string, unknown>
       ...(n.capabilities ? { capabilities: n.capabilities } : {}),
     })),
     capabilities: graph.capabilities,
+    ...(graph.characters.length > 0 ? { characters: graph.characters } : {}),
+    ...(graph.motions.length > 0 ? { motions: graph.motions } : {}),
   };
 }
 
@@ -156,10 +175,15 @@ export async function applyConfigReload(
   const overrideComp = resolution.manifest ? undefined : (compositions[0] ?? context.overrideComposition);
   const compMap = buildCompositionMap(project, compositions);
 
-  context.setOptions({ ...context.options, rootDir: resolution.root, config: resolution.config, configPath: resolution.configPath, project });
-  context.setProjectSnapshot(project);
-  context.setOverrideComposition?.(overrideComp);
-  context.graph = new ModuleGraph(project, resolution.root, compMap);
+  const snapshot: HmrSnapshot = {
+    rootDir: resolution.root,
+    config: resolution.config,
+    configPath: resolution.configPath,
+    project,
+    overrideComposition: overrideComp,
+    airDocument: context.airDocument,
+  };
+  syncHmrSnapshotContext(context, snapshot, compMap);
   await context.rebuildCaches();
   clearAllPreviewCaches(context);
 
@@ -172,7 +196,7 @@ export async function applyConfigReload(
     context.requestFrame(session, session.currentFrame);
   }
   context.broadcast(buildWelcomePayload(context.graph));
-  return { rootDir: resolution.root, config: resolution.config, configPath: resolution.configPath, project, overrideComposition: overrideComp, airDocument: context.airDocument };
+  return snapshot;
 }
 
 export async function applyMediaReload(
@@ -180,12 +204,7 @@ export async function applyMediaReload(
   mediaFiles: readonly string[],
 ): Promise<{ readonly sourceImporters: readonly string[] }> {
   const mediaDir = resolve(context.options.rootDir, context.options.config.mediaDir ?? "./media");
-  const cacheDir = resolve(context.options.rootDir, context.options.config.cacheDir ?? ".cinecode/cache");
-  if (context.readOnly) {
-    buildVirtualMediaDts(mediaDir);
-  } else {
-    syncMediaTypes(mediaDir, cacheDir);
-  }
+  buildVirtualMediaDts(mediaDir);
 
   const inv = invalidateTransitiveGraph([VIRTUAL_MEDIA_URL], context.graph, context.options.rootDir);
   const sourceImporters = inv.invalidatedFiles.filter((f) => f !== VIRTUAL_MEDIA_URL);

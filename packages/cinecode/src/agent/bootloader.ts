@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { writeFileAtomicSync } from "../shared/atomic-fs.js";
 
 export const AGENT_BOOTLOADER_BEGIN = "<!-- BEGIN:cinecode-agent-rules -->";
 export const AGENT_BOOTLOADER_END = "<!-- END:cinecode-agent-rules -->";
@@ -88,8 +89,15 @@ export function isAgentRulesOptedOut(projectRoot: string, options: AgentBootload
 }
 
 /** Renders updated AGENTS.md content with one idempotent managed bootloader block. */
-export function renderBootloaderDocument(existingContent: string | null): string {
-  if (existingContent === null) return `${AGENT_BOOTLOADER_BLOCK}\n`;
+/** Returns the managed marker block from a template, or the trimmed template when it has none. */
+export function extractManagedBlock(content: string): string {
+  const match = content.match(MARKER_BLOCK_PATTERN);
+  return match?.[0] ?? content.trim();
+}
+
+/** Merges one managed block into existing content, keeping user rules and dropping legacy or duplicate blocks. */
+export function mergeManagedBlock(existingContent: string | null, managedBlock: string): string {
+  if (existingContent === null) return `${managedBlock}\n`;
 
   const newline = existingContent.includes("\r\n") && !existingContent.includes("\n") ? "\r\n" : "\n";
   const normalized = existingContent.replace(/\r\n/g, "\n");
@@ -98,8 +106,8 @@ export function renderBootloaderDocument(existingContent: string | null): string
 
   if (matches.length === 0) {
     const trimmed = withoutLegacy.trim();
-    if (trimmed.length === 0) return `${AGENT_BOOTLOADER_BLOCK}\n`;
-    return `${AGENT_BOOTLOADER_BLOCK}\n\n${trimmed}\n`;
+    if (trimmed.length === 0) return `${managedBlock}\n`;
+    return `${managedBlock}\n\n${trimmed}\n`;
   }
 
   // Note: replace the first marker block in place and remove any duplicate marker blocks
@@ -107,7 +115,7 @@ export function renderBootloaderDocument(existingContent: string | null): string
   let updated = withoutLegacy.replace(MARKER_BLOCK_PATTERN, () => {
     if (!replacedFirst) {
       replacedFirst = true;
-      return AGENT_BOOTLOADER_BLOCK;
+      return managedBlock;
     }
     return "";
   });
@@ -117,19 +125,13 @@ export function renderBootloaderDocument(existingContent: string | null): string
   return newline === "\r\n" ? out.replace(/\n/g, "\r\n") : out;
 }
 
-function writeAtomic(targetPath: string, content: string): void {
-  mkdirSync(dirname(targetPath), { recursive: true });
-  const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
-  try {
-    writeFileSync(tmpPath, content, "utf8");
-    renameSync(tmpPath, targetPath);
-  } catch (error) {
-    if (existsSync(tmpPath)) rmSync(tmpPath, { force: true });
-    throw error;
-  }
+/** Idempotently injects or updates the managed Cinecode bootloader block inside AGENTS.md. */
+
+/** Renders updated AGENTS.md content with one idempotent managed bootloader block. */
+export function renderBootloaderDocument(existingContent: string | null): string {
+  return mergeManagedBlock(existingContent, AGENT_BOOTLOADER_BLOCK);
 }
 
-/** Idempotently injects or updates the managed Cinecode bootloader block inside AGENTS.md. */
 export function upsertAgentBootloader(
   projectRoot: string,
   options: AgentBootloaderOptions = {},
@@ -150,6 +152,6 @@ export function upsertAgentBootloader(
     return { path: targetPath, changed: false, created: false, skipped: false, tokens };
   }
 
-  writeAtomic(targetPath, next);
+  writeFileAtomicSync(targetPath, next);
   return { path: targetPath, changed: true, created: !existed, skipped: false, tokens };
 }

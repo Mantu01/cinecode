@@ -21,5 +21,5 @@ related:
 
 <!-- GENERATED:START id="shards" -->
 - [Part 1](./media-1.md) (57 symbols)
-- [Part 2](./media-2.md) (41 symbols)
+- [Part 2](./media-2.md) (42 symbols)
 <!-- GENERATED:END -->

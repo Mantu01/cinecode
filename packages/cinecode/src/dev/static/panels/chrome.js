@@ -3,6 +3,9 @@ import { btn, clear, el, kvRow } from "./dom.js";
 // Top bar chrome and collapsible diagnostics telemetry drawer
 export function createChromeController({ headerEl, drawerEl, onSelectNode, onEffectsMode, onFinalFrame, onOpenExport, onOpenErrorOverlay }) {
   let diagOpen = false;
+  let statusDotEl = null;
+  let statusTextEl = null;
+  let passBadgeEl = null;
 
   function renderDiagnostics(state) {
     drawerEl.hidden = !diagOpen;
@@ -32,10 +35,11 @@ export function createChromeController({ headerEl, drawerEl, onSelectNode, onEff
     left.appendChild(modeBadge);
 
     const hasErr = state.errors.length > 0 || Boolean(state.activeOverlay);
-    const dot = el("span", `dot ${hasErr ? "err" : state.hmrState === "rebuilding" ? "warn" : state.connection === "connected" ? "on" : ""}`);
-    left.appendChild(dot);
+    statusDotEl = el("span", `dot ${hasErr ? "err" : state.hmrState === "rebuilding" ? "warn" : state.connection === "connected" ? "on" : ""}`);
+    left.appendChild(statusDotEl);
     const hmrText = state.hmrState === "rebuilding" ? "Rebuilding..." : hasErr ? "Error" : state.connection;
-    left.appendChild(el("span", "", hmrText));
+    statusTextEl = el("span", "", hmrText);
+    left.appendChild(statusTextEl);
 
     const targetSelect = el("select");
     targetSelect.title = "Active target";
@@ -52,7 +56,8 @@ export function createChromeController({ headerEl, drawerEl, onSelectNode, onEff
     left.appendChild(targetSelect);
 
     const right = el("div", "chrome-group");
-    right.appendChild(el("span", `badge ${state.pass === "final" ? "final" : "draft"}`, `${state.pass} ${state.scale ?? "-"}x`));
+    passBadgeEl = el("span", `badge ${state.pass === "final" ? "final" : "draft"}`, `${state.pass} ${state.scale ?? "-"}x`);
+    right.appendChild(passBadgeEl);
 
     const fxSelect = el("select");
     fxSelect.title = "Effect preview fidelity";
@@ -82,5 +87,18 @@ export function createChromeController({ headerEl, drawerEl, onSelectNode, onEff
     renderDiagnostics(state);
   }
 
-  return { render };
+  // Note: hot path for frame ticks and HMR state changes; keeps the header controls stable
+  function updateHot(state) {
+    const hasErr = state.errors.length > 0 || Boolean(state.activeOverlay);
+    if (statusDotEl) statusDotEl.className = `dot ${hasErr ? "err" : state.hmrState === "rebuilding" ? "warn" : state.connection === "connected" ? "on" : ""}`;
+    if (statusTextEl) statusTextEl.textContent = state.hmrState === "rebuilding" ? "Rebuilding..." : hasErr ? "Error" : state.connection;
+    if (passBadgeEl) {
+      passBadgeEl.className = `badge ${state.pass === "final" ? "final" : "draft"}`;
+      passBadgeEl.textContent = `${state.pass} ${state.scale ?? "-"}x`;
+      passBadgeEl.title = state.cached ? "cached frame" : state.renderTimeMs !== null ? `${state.renderTimeMs} ms` : "";
+    }
+    if (diagOpen) renderDiagnostics(state);
+  }
+
+  return { render, updateHot };
 }

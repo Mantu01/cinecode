@@ -1,8 +1,11 @@
 import { existsSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import type { CinecodeConfig } from "../core/types/index.js";
 import { createError, ErrorCode } from "../errors/codes.js";
 import { emitDiagnosticNote } from "../observability/notes.js";
+import { CASE_INSENSITIVE_PATHS, isPathInside } from "../shared/path-guard.js";
+
+export { isPathInside };
 
 const WIN_DEVICE_RE = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$/i;
 
@@ -83,18 +86,6 @@ export function toPosixRelative(from: string, to: string): string {
   return relative(from, to).replace(/\\/g, "/");
 }
 
-const CASE_INSENSITIVE_OS = process.platform === "win32" || process.platform === "darwin";
-
-/** Checks whether `child` is located inside `parent`, handling case-insensitivity on Windows and macOS. */
-export function isPathInside(parent: string, child: string): boolean {
-  const p = resolve(parent);
-  const c = resolve(child);
-  const pNorm = CASE_INSENSITIVE_OS ? p.toLowerCase() : p;
-  const cNorm = CASE_INSENSITIVE_OS ? c.toLowerCase() : c;
-  const rel = relative(pNorm, cNorm);
-  return !rel.startsWith("..") && !isAbsolute(rel);
-}
-
 /** Canonical path identity for caching and indexing (resolved, lowercase on Windows/macOS, with optional mtime/size). */
 export function canonicalPathIdentity(
   filePath: string,
@@ -107,7 +98,7 @@ export function canonicalPathIdentity(
   } catch {
     // Note: fallback to lexical path if file does not exist yet
   }
-  if (CASE_INSENSITIVE_OS) {
+  if (CASE_INSENSITIVE_PATHS) {
     resolved = resolved.toLowerCase();
   }
   const posix = resolved.replace(/\\/g, "/");
@@ -301,6 +292,56 @@ export function resolveMediaFilePath(
       fixHint: `Verify media exists in media root at ${mediaDir} or enable allowCoLocatedMedia in config`,
     },
   );
+}
+
+/** Resolves a readable project asset strictly inside `mediaDir` or `sourceDir`, enforcing Four-Roots isolation. */
+export function resolveProjectReadPath(
+  ref: string,
+  rootDir: string,
+  options: { readonly mediaDir?: string; readonly sourceDir?: string; readonly reportNote?: boolean } = {},
+): string {
+  const projectRoot = resolve(rootDir);
+  const mediaDir = resolve(projectRoot, options.mediaDir ?? "media");
+  const sourceDir = resolve(projectRoot, options.sourceDir ?? "src");
+  const lexicalMedia = resolve(mediaDir, ref);
+  const lexicalSource = resolve(sourceDir, ref);
+  if (!isPathInside(mediaDir, lexicalMedia) && !isPathInside(sourceDir, lexicalSource)) {
+    throw createError(
+      ErrorCode.CC1003,
+      {
+        key: "media",
+        path: ref,
+        reason: `asset reference "${ref}" escapes Four-Roots read boundaries (${mediaDir} / ${sourceDir})`,
+      },
+      {
+        location: { file: lexicalMedia },
+        fixHint: `Keep asset references inside mediaDir "${mediaDir}" or sourceDir "${sourceDir}"`,
+      },
+    );
+  }
+  const resolved = resolveMediaFilePath(
+    ref,
+    projectRoot,
+    { mediaDir, sourceDir, allowCoLocatedMedia: true },
+    { reportNote: options.reportNote ?? false },
+  );
+  const canonicalMedia = existsSync(mediaDir) ? realpathSync(mediaDir) : mediaDir;
+  const canonicalSource = existsSync(sourceDir) ? realpathSync(sourceDir) : sourceDir;
+  if (!isPathInside(canonicalMedia, resolved) && !isPathInside(canonicalSource, resolved)) {
+    throw createError(
+      ErrorCode.CC1003,
+      {
+        key: "media",
+        path: ref,
+        reason: `asset reference "${ref}" resolves via symlink outside Four-Roots read boundaries (${mediaDir} / ${sourceDir})`,
+      },
+      {
+        location: { file: resolved },
+        fixHint: `Keep symlink targets inside mediaDir "${mediaDir}" or sourceDir "${sourceDir}"`,
+      },
+    );
+  }
+  return resolved;
 }
 
 /** Resolves an explicit output path against the project root. */

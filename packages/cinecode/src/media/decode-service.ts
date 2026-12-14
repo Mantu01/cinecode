@@ -1,14 +1,12 @@
-import { execFile, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import type { ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import type { Composition } from "../core/types/index.js";
-import { resolveBinary } from "../binary/resolver.js";
-import { recordProcessSpawn } from "./instrumentation.js";
 import { createError, ErrorCode } from "../errors/codes.js";
 import { createScopedTempDirSync, type ScopedTempDir } from "../pipeline/temp-dir.js";
 import type { MediaCache, MediaMetadata } from "./cache.js";
 import { closeDecoderPipe, openDecoderPipe, pullNextPipeFrame, type PipeHost } from "./decode-pipe.js";
 import { DecodeFrameStore } from "./decode-spill.js";
+import { probeIdrKeyframes, resolveAndCacheMediaMetadata } from "./decode-metadata.js";
 import {
   DEFAULT_DISK_BUDGET,
   DEFAULT_MEMORY_BUDGET,
@@ -19,7 +17,6 @@ import {
   type SharedDecodeService,
   type SharedDecodeServiceOptions,
 } from "./decode-types.js";
-import { inspectMedia } from "./inspector.js";
 
 export type {
   DecodedFrame,
@@ -28,26 +25,13 @@ export type {
   SharedDecodeServiceOptions,
 } from "./decode-types.js";
 
-function findAffectedClips(composition: Composition | undefined, src: string): string[] {
-  if (!composition) return [];
-  const affected: string[] = [];
-  for (const track of composition.rootTimeline.tracks) {
-    const trackName = (track as { id?: string; name?: string }).id ?? (track as { name?: string }).name ?? track.kind;
-    for (const clip of track.clips) {
-      if ((clip as { src?: string }).src === src) {
-        const clipId = (clip as { id?: string; name?: string }).id ?? (clip as { name?: string }).name ?? clip.type;
-        affected.push(`${trackName}:${clipId}`);
-      }
-    }
-  }
-  return affected;
-}
-
 export class DefaultSharedDecodeService implements SharedDecodeService {
   private readonly mediaCache: MediaCache;
   private readonly composition?: Composition;
   private readonly tempDir: string;
   private readonly ownedTemp: ScopedTempDir | null;
+  private readonly rootDir?: string;
+  private readonly mediaDir?: string;
   private readonly prefetchAhead: number;
   private readonly onDecode?: (info: { src: string; startFrame: number; count: number }) => void;
 
@@ -66,6 +50,8 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
   constructor(options: SharedDecodeServiceOptions) {
     this.mediaCache = options.mediaCache;
     this.composition = options.composition;
+    this.rootDir = options.rootDir;
+    this.mediaDir = options.mediaDir;
     const memoryBudgetBytes = options.memoryBudgetBytes ?? DEFAULT_MEMORY_BUDGET;
     const diskBudgetBytes = options.diskBudgetBytes ?? DEFAULT_DISK_BUDGET;
     this.prefetchAhead = options.prefetchAhead ?? DEFAULT_PREFETCH_AHEAD;
@@ -99,42 +85,6 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
     return this.activePipes.size;
   }
 
-  private async probeIdrKeyframes(src: string, fps: number): Promise<number[] | null> {
-    let ffprobePath: string;
-    try {
-      ffprobePath = resolveBinary("ffprobe").path;
-    } catch {
-      return null;
-    }
-    return new Promise((resolvePromise) => {
-      recordProcessSpawn();
-      execFile(
-        ffprobePath,
-        ["-v", "error", "-select_streams", "v:0", "-show_packets", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", src],
-        { windowsHide: true, timeout: 10000, maxBuffer: 4 * 1024 * 1024 },
-        (error, stdout) => {
-          if (error || !stdout) {
-            resolvePromise(null);
-            return;
-          }
-          const keyframes = new Set<number>([0]);
-          for (const rawLine of stdout.split(/\r?\n/)) {
-            const line = rawLine.trim();
-            if (!line) continue;
-            const [ptsStr, flags = ""] = line.split(",");
-            if (!flags.includes("K")) continue;
-            const pts = Number.parseFloat(ptsStr ?? "");
-            if (Number.isFinite(pts) && pts >= 0) {
-              keyframes.add(Math.max(0, Math.round(pts * fps)));
-            }
-          }
-          const sorted = [...keyframes].sort((a, b) => a - b);
-          resolvePromise(sorted.length > 0 ? sorted : null);
-        },
-      );
-    });
-  }
-
   async getKeyframeIndex(src: string): Promise<readonly number[]> {
     const cached = this.keyframeCache.get(src);
     if (cached) return cached;
@@ -144,7 +94,7 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
       this.keyframeCache.set(src, existing);
       return existing;
     }
-    const probed = await this.probeIdrKeyframes(src, metadata.fps);
+    const probed = await probeIdrKeyframes(src, metadata.fps);
     if (probed && probed.length > 0) {
       this.keyframeCache.set(src, probed);
       await this.mediaCache.setMetadata(src, { ...metadata, keyframes: probed }).catch(() => undefined);
@@ -287,48 +237,15 @@ export class DefaultSharedDecodeService implements SharedDecodeService {
     }
   }
 
-  async getMetadata(src: string): Promise<MediaMetadata> {
-    const resolvedPath = resolve(src);
-    let identity = resolvedPath;
-    try {
-      if (existsSync(resolvedPath)) {
-        const stat = statSync(resolvedPath);
-        identity = `${resolvedPath}:${stat.mtimeMs}:${stat.size}`;
-      }
-    } catch {
-      // Note: stat error falls back to unsuffixed identity
-    }
-
-    const cached = this.metadataCache.get(identity);
-    if (cached) return cached;
-
-    const fromMediaCache = await this.mediaCache.getMetadata(src).catch(() => null);
-    if (fromMediaCache) {
-      this.metadataCache.set(identity, fromMediaCache);
-      return fromMediaCache;
-    }
-
-    try {
-      const inspected = await inspectMedia(src, { cache: this.mediaCache, sourceDir: process.cwd() });
-      this.metadataCache.set(identity, inspected);
-      return inspected;
-    } catch (err: unknown) {
-      const affected = findAffectedClips(this.composition, src);
-      const reason =
-        affected.length > 0
-          ? `failed to inspect media (affected clips: ${affected.join(", ")}): ${err instanceof Error ? err.message : String(err)}`
-          : `failed to inspect media: ${err instanceof Error ? err.message : String(err)}`;
-      throw createError(
-        ErrorCode.CC4001,
-        {
-          frame: 0,
-          source: src,
-          reason,
-          ...(affected.length > 0 ? { affectedClips: affected.join(", ") } : {}),
-        },
-        { location: { file: src }, cause: err },
-      );
-    }
+  getMetadata(src: string): Promise<MediaMetadata> {
+    return resolveAndCacheMediaMetadata({
+      src,
+      mediaCache: this.mediaCache,
+      metadataCache: this.metadataCache,
+      composition: this.composition,
+      rootDir: this.rootDir,
+      mediaDir: this.mediaDir,
+    });
   }
 
   async cancel(): Promise<void> {

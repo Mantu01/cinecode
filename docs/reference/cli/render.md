@@ -33,7 +33,7 @@ Render timelines or a composition to a video
 
 <!-- GENERATED:START id="options" -->
 - [Options Part 1](./render-options-1.md) (47 flags)
-- [Options Part 2](./render-options-2.md) (4 flags)
+- [Options Part 2](./render-options-2.md) (5 flags)
 <!-- GENERATED:END -->
 
 ## Example

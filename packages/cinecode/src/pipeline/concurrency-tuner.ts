@@ -1,6 +1,8 @@
-import { availableParallelism, cpus } from "node:os";
-import type { Composition } from "../core/types/index.js";
+import type { Clip, Composition } from "../core/types/index.js";
+import { createConversion } from "../core/time/convert.js";
+import { computeClipSpan } from "../core/validation/timeline.js";
 import { estimateFrameBytes } from "./memory.js";
+import { detectCoreCount } from "./scheduler.js";
 
 export type WorkloadClass = "cpu-bound" | "io-bound" | "balanced";
 
@@ -27,21 +29,13 @@ export interface WorkloadAnalysisOptions {
   readonly toFrame?: number;
 }
 
-function clipSpanRange(clip: { start?: number | string; duration?: number | string; end?: number | string }, fps: number): { start: number; end: number } {
-  const start = typeof clip.start === "number" ? clip.start : Number.parseFloat(String(clip.start ?? 0)) || 0;
-  let end: number;
-  if (typeof clip.end === "number") end = clip.end;
-  else if (typeof clip.duration === "number") end = start + clip.duration;
-  else end = Number.parseFloat(String(clip.end ?? clip.duration ?? 0)) || start + 1;
-  return { start: Math.floor(start * fps), end: Math.ceil(end * fps) };
-}
-
 export function analyzeWorkload(
   composition: Composition,
   options: WorkloadAnalysisOptions = {},
 ): WorkloadProfile {
   const fromFrame = options.fromFrame ?? 0;
   const toFrame = options.toFrame ?? Number.POSITIVE_INFINITY;
+  const conversion = createConversion(composition.fps);
   let mediaClipCount = 0;
   let proceduralClipCount = 0;
   let effectCount = 0;
@@ -50,8 +44,8 @@ export function analyzeWorkload(
   for (const track of composition.rootTimeline.tracks) {
     if (track.kind === "audio") continue;
     for (const clip of track.clips) {
-      const span = clipSpanRange(clip as { start?: number | string; duration?: number | string; end?: number | string }, composition.fps);
-      if (span.end < fromFrame || span.start > toFrame) continue;
+      const span = computeClipSpan(clip as Clip, conversion);
+      if (span.endFrames < fromFrame || span.startFrames > toFrame) continue;
       layerCount += 1;
       const typed = clip as { type: string; effects?: readonly unknown[]; preprocess?: unknown };
       if (IO_CLIP_TYPES.has(typed.type) || (typed.type === "video" && typed.preprocess !== undefined)) mediaClipCount += 1;
@@ -99,7 +93,7 @@ export interface TuningResult {
 }
 
 export function tuneConcurrency(profile: WorkloadProfile, limits: TuningLimits = {}): TuningResult {
-  const detectedCores = typeof availableParallelism === "function" ? availableParallelism() : cpus().length;
+  const detectedCores = detectCoreCount();
   const defaultCores = detectedCores > 2 ? detectedCores - 1 : detectedCores;
   const cpuCount = Math.max(1, Math.floor(limits.cpuCount ?? defaultCores));
   const minWorkers = Math.max(1, limits.minWorkers ?? 1);

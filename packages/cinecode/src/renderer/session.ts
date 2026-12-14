@@ -1,90 +1,27 @@
-import { createCanvas, createContext } from "./composite/engine.js";
+import { createCanvas, createContext, disposeCompositePools } from "./composite/engine.js";
+import { resetTempCanvasPool } from "../effects/engine.js";
 import {
   ByteBoundedCache,
   createCanvasPool,
   unregisterByteCache,
-  type CacheStats,
-  type CanvasAcquireOptions,
-  type CanvasPoolEntry,
 } from "./pool.js";
-import type { Canvas, SKRSContext2D, ImageData } from "@napi-rs/canvas";
+import type { Canvas } from "@napi-rs/canvas";
 import type { ExtractedFrame } from "../media/frames.js";
 import type { CubeTexture } from "../model-3d/environment/cubeMap.js";
-import type { MediaCache } from "../media/cache.js";
 import type { Model3dRenderer } from "../model-3d/renderer.js";
 import type { CompositionIndex } from "./engine-types.js";
-import type { Rect } from "./layout/engine.js";
 import { getProcessCacheRegistry, releaseSessionCaches } from "./cache-registry.js";
-import { createHotBufferPool, type HotBufferPool } from "./hot-buffers.js";
+import { createHotBufferPool } from "./hot-buffers.js";
 import type { StaticLayerEntry } from "./static-cache.js";
+import {
+  canvasBytes,
+  canvasPairBytes,
+  type CreateRenderSessionOptions,
+  type FrameSurfaceState,
+  type RenderSession,
+} from "./session-types.js";
 
-export function canvasBytes(canvas: Canvas): number {
-  return canvas.width * canvas.height * 4;
-}
-
-export function canvasPairBytes(pair: [Canvas, Canvas]): number {
-  return canvasBytes(pair[0]) + canvasBytes(pair[1]);
-}
-
-export interface FrameSurfaceState {
-  readonly composition: object;
-  readonly frame: number;
-  readonly rects: readonly Rect[];
-  readonly canvas: Canvas;
-}
-
-export interface RenderSession {
-  readonly id: string;
-  isDisposed: boolean;
-  lastFrameSurface: FrameSurfaceState | null;
-  lastFrameSignature: string | null;
-  consecutiveFullRedraws: number;
-
-  readonly imageCache: ByteBoundedCache<string, Canvas>;
-  readonly rgbaBufferCache: ByteBoundedCache<string, Uint8ClampedArray>;
-  readonly hotBuffers: HotBufferPool;
-  readonly videoFrameCache: ByteBoundedCache<string, ExtractedFrame>;
-  readonly videoFrameOrigin: Map<string, string>;
-  readonly drawBufferCache: ByteBoundedCache<string, [Canvas, Canvas]>;
-  readonly renderTargetCache: ByteBoundedCache<string, Canvas>;
-  readonly groupCanvasCache: ByteBoundedCache<string, Canvas>;
-  readonly transitionCanvasCache: ByteBoundedCache<string, [Canvas, Canvas]>;
-  readonly transparentCanvasCache: ByteBoundedCache<string, Canvas>;
-  readonly particleCanvasCache: ByteBoundedCache<string, Canvas>;
-  readonly noiseTextureCache: ByteBoundedCache<string, Canvas>;
-  readonly skyboxCache: Map<string, Promise<CubeTexture>>;
-  readonly videoFrameCanvasPool: ByteBoundedCache<string, Canvas>;
-  readonly model3dRendererCache: Map<string, Model3dRenderer>;
-  readonly chromaKeyCanvasCache: ByteBoundedCache<string, Canvas>;
-  readonly scaledSurfaceCache: ByteBoundedCache<string, Canvas>;
-  readonly staticLayerCache: ByteBoundedCache<string, StaticLayerEntry>;
-  readonly matteCanvasPool: Map<string, Canvas>;
-  readonly tempCanvasPool: Canvas[];
-  readonly imageDataPool: Map<string, ImageData>;
-  readonly indexCache: WeakMap<object, CompositionIndex>;
-  readonly assetDigests: Map<string, string>;
-
-  mediaCache: MediaCache | null;
-  disableLocalVideoDecode: boolean;
-
-  getRenderTarget(width: number, height: number): Canvas;
-  getDrawBuffers(width: number, height: number): [Canvas, Canvas];
-  getGroupCanvas(width: number, height: number): Canvas;
-  getTransitionBuffers(width: number, height: number): [Canvas, Canvas];
-  getTransparentCanvas(width: number, height: number): Canvas;
-  getParticleCanvas(width: number, height: number): Canvas;
-  getNoiseTexture(width: number, height: number): Canvas;
-  getChromaKeyCanvas(width: number, height: number): Canvas;
-  getScaledSurface(width: number, height: number): Canvas;
-  getTempCanvas(width: number, height: number): Canvas;
-  getImageData(ctx: SKRSContext2D, width: number, height: number): ImageData;
-  acquireBoundedLayer(width: number, height: number, options?: CanvasAcquireOptions): CanvasPoolEntry;
-  releaseBoundedLayer(entry: CanvasPoolEntry): void;
-  clearTempCanvases(): void;
-
-  getCacheStats(): readonly CacheStats[];
-  dispose(): void;
-}
+export type { CreateRenderSessionOptions, FrameSurfaceState, RenderSession };
 
 let liveSessionCount = 0;
 
@@ -97,13 +34,6 @@ export function resetLiveSessionCount(): void {
 }
 
 let sessionCounter = 0;
-
-export interface CreateRenderSessionOptions {
-  readonly id?: string;
-  readonly mediaCache?: MediaCache | null;
-  readonly disableLocalVideoDecode?: boolean;
-  readonly assetDigests?: ReadonlyMap<string, string>;
-}
 
 export function createRenderSession(idOrOptions?: string | CreateRenderSessionOptions): RenderSession {
   const opts = typeof idOrOptions === "string" ? { id: idOrOptions } : (idOrOptions ?? {});
@@ -137,11 +67,12 @@ export function createRenderSession(idOrOptions?: string | CreateRenderSessionOp
   const chromaKeyCanvasCache = new ByteBoundedCache<string, Canvas>(`${sessionId}:chromakey`, canvasLimit, canvasBytes, undefined, globalService);
   const scaledSurfaceCache = new ByteBoundedCache<string, Canvas>(`${sessionId}:scaled-surfaces`, canvasLimit, canvasBytes, undefined, globalService);
   const staticLayerCache = new ByteBoundedCache<string, StaticLayerEntry>(`${sessionId}:static-layers`, canvasLimit, (entry) => canvasBytes(entry.canvas), undefined, globalService);
+  const effectTempCanvases = new ByteBoundedCache<string, Canvas>(`${sessionId}:effect-canvases`, canvasLimit, canvasBytes, undefined, globalService);
   const matteCanvasPool = new Map<string, Canvas>();
   const tempCanvasPool: Canvas[] = [];
   const boundedLayerPool = createCanvasPool(8);
   const hotBuffers = createHotBufferPool();
-  const imageDataPool = new Map<string, ImageData>();
+  const imageDataPool = new Map<string, import("@napi-rs/canvas").ImageData>();
   const indexCache = new WeakMap<object, CompositionIndex>();
   const assetDigests = new Map<string, string>(opts.assetDigests);
 
@@ -160,6 +91,7 @@ export function createRenderSession(idOrOptions?: string | CreateRenderSessionOp
     chromaKeyCanvasCache,
     scaledSurfaceCache,
     staticLayerCache,
+    effectTempCanvases,
   ];
 
   const session: RenderSession = {
@@ -187,6 +119,7 @@ export function createRenderSession(idOrOptions?: string | CreateRenderSessionOp
     chromaKeyCanvasCache,
     scaledSurfaceCache,
     staticLayerCache,
+    effectTempCanvases,
     matteCanvasPool,
     tempCanvasPool,
     imageDataPool,
@@ -195,6 +128,9 @@ export function createRenderSession(idOrOptions?: string | CreateRenderSessionOp
 
     mediaCache: opts.mediaCache ?? null,
     disableLocalVideoDecode: opts.disableLocalVideoDecode ?? false,
+    rootDir: opts.rootDir,
+    mediaDir: opts.mediaDir,
+    deterministic: opts.deterministic,
 
     getRenderTarget(width, height) {
       const key = `${width}x${height}`;
@@ -352,6 +288,10 @@ export function createRenderSession(idOrOptions?: string | CreateRenderSessionOp
       imageDataPool.clear();
       assetDigests.clear();
       releaseSessionCaches(sessionId);
+      if (liveSessionCount === 0 || !isJob) {
+        disposeCompositePools();
+        resetTempCanvasPool();
+      }
       this.mediaCache = null;
     },
   };

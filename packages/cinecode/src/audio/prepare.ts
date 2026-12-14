@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { AudioClip, SoundClip, TtsClip } from "../core/types/index.js";
+import type { AudioClip, KeyframeTrack, SoundClip, TtsClip } from "../core/types/index.js";
 import { synthesizeTts } from "../tts/produce.js";
 import type { MediaCache } from "../media/cache.js";
 import type { AudioBuffer, AudioTrackState } from "./types.js";
@@ -31,6 +31,8 @@ interface AuthoredAudioClip {
     readonly velocity?: { readonly x?: number; readonly y?: number; readonly z?: number };
   };
   readonly sidechainFrom?: string;
+  readonly busId?: string;
+  readonly timeRemap?: KeyframeTrack<number>;
   readonly stem?: StemName;
   readonly stemModel?: string;
 }
@@ -41,9 +43,13 @@ export interface AudioPrepareOptions {
   readonly channels: number;
   readonly duration: number;
   readonly trackMuted?: boolean;
+  readonly trackSolo?: boolean;
+  readonly trackVolume?: number;
+  readonly trackBusId?: string;
   readonly stemCacheDir?: string;
   readonly conversion: FrameConversion;
   readonly trackNames: readonly string[];
+  readonly deterministic?: boolean;
 }
 
 function toSeconds(
@@ -157,7 +163,13 @@ export async function prepareAudioTracks(
     const clip = clips[clipIndex]!;
     const synthesized = clip.type === "tts";
     const authored: AuthoredAudioClip = synthesized
-      ? { ...(clip as TtsClip), buffer: await synthesizeTts(clip as TtsClip, { cacheDir: options.stemCacheDir }) }
+      ? {
+          ...(clip as TtsClip),
+          buffer: await synthesizeTts(clip as TtsClip, {
+            cacheDir: options.stemCacheDir,
+            deterministic: options.deterministic,
+          }),
+        }
       : (clip as AuthoredAudioClip);
     const clipId = authored.name ?? authored.src ?? `audio clip ${clipIndex}`;
     const speed = synthesized ? 1 : (authored.speed ?? 1);
@@ -245,11 +257,16 @@ export async function prepareAudioTracks(
       fadeInFrames: Math.round(Math.max(0, toSeconds(authored.fadeIn, 0, options.conversion)) * sampleRate),
       fadeOutFrames: Math.round(Math.max(0, toSeconds(authored.fadeOut, 0, options.conversion)) * sampleRate),
       position3d: authored.position3d,
+      timeRemap: authored.timeRemap,
+      videoFps: options.conversion.fpsFloat,
     });
 
+    const busId = authored.busId ?? options.trackBusId;
+    const trackVol = options.trackVolume ?? 1;
     tracks.push({
       id: authored.name ? `${authored.name}-${clipIndex}` : `audio-${clipIndex}`,
       name: authored.name,
+      ...(busId ? { busId } : {}),
       sidechainFrom: authored.sidechainFrom,
       blockSource: streaming,
       get buffer(): AudioBuffer {
@@ -257,9 +274,10 @@ export async function prepareAudioTracks(
       },
       startSample,
       endSample: startSample + streaming.length,
-      volume: authored.volume ?? 1,
+      volume: (authored.volume ?? 1) * trackVol,
       pan: authored.position3d ? 0 : (authored.pan ?? 0),
       muted: (options.trackMuted ?? false) || (authored.muted ?? false),
+      ...(options.trackSolo ? { solo: true } : {}),
     });
   }
 

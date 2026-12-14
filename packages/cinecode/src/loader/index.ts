@@ -27,6 +27,7 @@ export {
   resetHmrSwapCount,
   resolveProjectRelativePath,
   setHookProjectContext,
+  updateLoaderMediaDir,
   VIRTUAL_MEDIA_URL,
   type HookProjectContext,
   type ModuleHookStats,
@@ -164,7 +165,7 @@ function userModuleFailure(error: unknown, file: string): Error {
 
 /** User modules read their own assets relative to the project root, never the caller's cwd. */
 async function importFromRoot(url: URL, rootDir: string): Promise<unknown> {
-  ensureUnifiedModuleHook({ rootDir, mediaDir: resolve(rootDir, "media") });
+  ensureUnifiedModuleHook({ rootDir });
   if (!isMainThread) {
     return import(url.href);
   }

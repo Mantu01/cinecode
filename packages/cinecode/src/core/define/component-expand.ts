@@ -1,28 +1,94 @@
 import { createError, ErrorCode } from "../../errors/index.js";
+import { parseTimeInput } from "../time-input.js";
 import type { Clip, ComponentClip, GroupClip, Timeline, VisualClip } from "../types/index.js";
+import { ComponentRegistry } from "./component-registry.js";
 import type { ComponentDef } from "./definitions.js";
 
-const componentRegistry = new Map<string, ComponentDef<Record<string, unknown>>>();
+export { ComponentRegistry, createComponentRegistry } from "./component-registry.js";
 
-export function registerComponentDef<P>(def: ComponentDef<P>): void {
-  componentRegistry.set(def.name, def as unknown as ComponentDef<Record<string, unknown>>);
+export interface ExpandComponentOptions {
+  readonly registry?: ComponentRegistry;
+  readonly fps?: number;
+  readonly totalDuration?: number | string;
 }
 
-export function resolveComponentDef(ref: string): ComponentDef<Record<string, unknown>> | undefined {
-  return componentRegistry.get(ref);
+export function registerComponentDef<P>(def: ComponentDef<P>, registry?: ComponentRegistry): void {
+  if (registry) registry.register(def);
 }
 
-export function listComponentDefs(): readonly string[] {
-  return [...componentRegistry.keys()].sort();
+export function resolveComponentDef(
+  ref: string,
+  registry?: ComponentRegistry,
+): ComponentDef<Record<string, unknown>> | undefined {
+  return registry?.resolve(ref);
+}
+
+export function listComponentDefs(registry?: ComponentRegistry): readonly string[] {
+  return registry?.list() ?? [];
 }
 
 function isAudioClipEntry(clip: Clip): boolean {
   return clip.type === "audio" || clip.type === "sound" || clip.type === "tts";
 }
 
-function resolveOffsetSeconds(val: number | string | undefined): number {
-  if (typeof val === "number" && Number.isFinite(val)) return val;
-  return 0;
+function resolveTimeValue(
+  val: number | string | undefined,
+  fps: number,
+  totalDuration?: number,
+): number | undefined {
+  if (typeof val === "number") return Number.isFinite(val) ? val : undefined;
+  if (typeof val !== "string") return undefined;
+  const trimmed = val.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.endsWith("%") && totalDuration !== undefined && Number.isFinite(totalDuration)) {
+    const pct = Number(trimmed.slice(0, -1));
+    if (Number.isFinite(pct)) return (pct / 100) * totalDuration;
+  }
+  const parsed = parseTimeInput(trimmed, fps);
+  return parsed.ok ? parsed.time.seconds : undefined;
+}
+
+function resolveOffsetSeconds(val: number | string | undefined, fps: number, totalDuration?: number): number {
+  return resolveTimeValue(val, fps, totalDuration) ?? 0;
+}
+
+function inferTimelineDuration(timeline: Timeline, fps: number, fallback?: number): number | undefined {
+  let maxEnd = 0;
+  for (const track of timeline.tracks) {
+    for (const raw of track.clips) {
+      const c = raw as { start?: number | string; duration?: number | string; end?: number | string };
+      const s = resolveTimeValue(c.start, fps, fallback) ?? 0;
+      const e = c.end !== undefined ? resolveTimeValue(c.end, fps, fallback) : undefined;
+      const d = c.duration !== undefined ? resolveTimeValue(c.duration, fps, fallback) : undefined;
+      const end = e ?? (d !== undefined ? s + d : s);
+      if (end > maxEnd) maxEnd = end;
+    }
+  }
+  return maxEnd > 0 ? maxEnd : fallback;
+}
+
+function normalizeChildTiming<T extends Clip>(
+  clip: T,
+  fps: number,
+  parentDuration: number | undefined,
+): T {
+  const c = clip as unknown as Record<string, unknown>;
+  const resolvedStart = resolveTimeValue(c.start as number | string | undefined, fps, parentDuration);
+  const resolvedDuration = resolveTimeValue(c.duration as number | string | undefined, fps, parentDuration);
+  const resolvedEnd = resolveTimeValue(c.end as number | string | undefined, fps, parentDuration);
+  if (
+    resolvedStart === undefined &&
+    resolvedDuration === undefined &&
+    resolvedEnd === undefined
+  ) {
+    return clip;
+  }
+  return {
+    ...c,
+    ...(resolvedStart !== undefined ? { start: resolvedStart } : {}),
+    ...(resolvedDuration !== undefined ? { duration: resolvedDuration } : {}),
+    ...(resolvedEnd !== undefined ? { end: resolvedEnd } : {}),
+  } as unknown as T;
 }
 
 export interface ExpandedComponent {
@@ -31,10 +97,14 @@ export interface ExpandedComponent {
 }
 
 /**
- * Expands a `ComponentClip` (from embedded `timeline` or registered `defineComponent`) into a
- * scoped `GroupClip` plus hoisted audio clips. Returns `null` when unresolved.
+ * Expands a `ComponentClip` (from embedded `timeline` or a scoped `ComponentRegistry`) into a
+ * `GroupClip` plus hoisted audio clips. Returns `null` when unresolved.
  */
-export function expandComponentClip(clip: ComponentClip, depth = 0): ExpandedComponent | null {
+export function expandComponentClip(
+  clip: ComponentClip,
+  depth = 0,
+  options: ExpandComponentOptions = {},
+): ExpandedComponent | null {
   if (depth > 16) {
     throw createError(ErrorCode.CC3007, {
       kind: "component",
@@ -43,34 +113,72 @@ export function expandComponentClip(clip: ComponentClip, depth = 0): ExpandedCom
     });
   }
 
+  const fps = options.fps && options.fps > 0 ? options.fps : 30;
+  const fallbackTotalDuration = resolveTimeValue(options.totalDuration, fps);
   let timeline: Timeline | undefined = clip.timeline;
+  const def = resolveComponentDef(clip.ref, options.registry);
   if (!timeline) {
-    const def = resolveComponentDef(clip.ref);
     if (!def) return null;
     timeline = def.build(clip.props ?? {});
   }
 
+  const ownDuration =
+    resolveTimeValue(clip.duration, fps, fallbackTotalDuration) ??
+    (clip.end !== undefined
+      ? Math.max(0, (resolveTimeValue(clip.end, fps, fallbackTotalDuration) ?? 0) - resolveOffsetSeconds(clip.start, fps, fallbackTotalDuration))
+      : undefined) ??
+    inferTimelineDuration(timeline, fps, fallbackTotalDuration);
+
+  const effectiveTimeScale = clip.timeScale ?? def?.timeScale;
+  const effectiveHoldFrames = clip.holdFrames ?? def?.holdFrames;
+  const effectiveTimeStep = clip.timeStep ?? def?.timeStep;
+  const effectiveCompositing = (clip as { compositing?: "passthrough" | "isolated" }).compositing ?? def?.compositing;
+  const effectiveLoop = clip.loop;
+  const effectiveTimeRemap = clip.timeRemap;
+  const speedScale = effectiveTimeScale !== undefined && Number.isFinite(effectiveTimeScale) && effectiveTimeScale > 0
+    ? effectiveTimeScale
+    : 1;
+
   const visuals: Clip[] = [];
   const audio: Clip[] = [];
-  const baseStart = resolveOffsetSeconds(clip.start);
+  const baseStart = resolveOffsetSeconds(clip.start, fps, fallbackTotalDuration);
+
+  const hoistAudio = (rawAudio: Clip): Clip => {
+    const normalized = normalizeChildTiming(rawAudio, fps, ownDuration);
+    const localStart = resolveOffsetSeconds((normalized as { start?: number | string }).start, fps, ownDuration);
+    const localDur = resolveTimeValue((normalized as { duration?: number | string }).duration, fps, ownDuration);
+    const rec = normalized as unknown as Record<string, unknown>;
+    const existingSpeed = typeof rec.speed === "number" && Number.isFinite(rec.speed) ? rec.speed : 1;
+    return {
+      ...rec,
+      start: baseStart + localStart / speedScale,
+      ...(localDur !== undefined ? { duration: localDur / speedScale } : {}),
+      ...(speedScale !== 1 && (rec.type === "audio" || rec.type === "tts") ? { speed: existingSpeed * speedScale } : {}),
+      ...(effectiveTimeScale !== undefined && rec.timeScale === undefined ? { timeScale: effectiveTimeScale } : {}),
+      ...(effectiveHoldFrames !== undefined && rec.holdFrames === undefined ? { holdFrames: effectiveHoldFrames } : {}),
+      ...(effectiveTimeStep !== undefined && rec.timeStep === undefined ? { timeStep: effectiveTimeStep } : {}),
+      ...(effectiveLoop !== undefined && rec.loop === undefined ? { loop: effectiveLoop } : {}),
+      ...(effectiveTimeRemap !== undefined && rec.timeRemap === undefined ? { timeRemap: effectiveTimeRemap } : {}),
+    } as unknown as Clip;
+  };
 
   for (const track of timeline.tracks) {
     const trackOpacity = typeof track.opacity === "number" ? track.opacity : 1;
     for (const rawChild of track.clips) {
       const child = rawChild as Clip;
       if (track.kind === "audio" || isAudioClipEntry(child)) {
-        const childStart = resolveOffsetSeconds((child as { start?: number | string }).start);
-        audio.push({ ...child, start: baseStart + childStart } as Clip);
+        audio.push(hoistAudio(child));
         continue;
       }
-      let visual = child as VisualClip;
+      let visual = normalizeChildTiming(child as VisualClip, fps, ownDuration);
       if (visual.type === "component") {
-        const nested = expandComponentClip(visual, depth + 1);
+        const nested = expandComponentClip(visual, depth + 1, {
+          registry: options.registry,
+          fps,
+          totalDuration: ownDuration,
+        });
         if (!nested) return null;
-        for (const a of nested.audio) {
-          const aStart = resolveOffsetSeconds((a as { start?: number | string }).start);
-          audio.push({ ...a, start: baseStart + aStart } as Clip);
-        }
+        for (const a of nested.audio) audio.push(hoistAudio(a));
         visual = nested.group;
       }
       if (trackOpacity < 1) {
@@ -87,6 +195,12 @@ export function expandComponentClip(clip: ComponentClip, depth = 0): ExpandedCom
   delete rest.timeline;
 
   const group: GroupClip = {
+    ...(effectiveCompositing !== undefined ? { compositing: effectiveCompositing } : {}),
+    ...(effectiveTimeStep !== undefined ? { timeStep: effectiveTimeStep } : {}),
+    ...(effectiveHoldFrames !== undefined ? { holdFrames: effectiveHoldFrames } : {}),
+    ...(effectiveTimeScale !== undefined ? { timeScale: effectiveTimeScale } : {}),
+    ...(effectiveLoop !== undefined ? { loop: effectiveLoop } : {}),
+    ...(effectiveTimeRemap !== undefined ? { timeRemap: effectiveTimeRemap } : {}),
     ...(rest as Omit<ComponentClip, "type" | "ref" | "props" | "timeline">),
     type: "group",
     children: visuals,
@@ -94,4 +208,3 @@ export function expandComponentClip(clip: ComponentClip, depth = 0): ExpandedCom
 
   return { group, audio };
 }
-

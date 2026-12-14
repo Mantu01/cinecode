@@ -99,18 +99,15 @@ export async function handleServerRequest(
   const pathname = url.pathname;
   const method = req.method ?? "GET";
   const mode = context.options.mode ?? "preview";
-  const allowDevPost = !context.readOnly && mode === "dev" && method === "POST" && pathname.startsWith("/api/studio/");
 
-  if (method !== "GET" && method !== "HEAD" && !allowDevPost) {
+  if (method !== "GET" && method !== "HEAD") {
     res.writeHead(405, {
-      "Allow": !context.readOnly && mode === "dev" ? "GET, HEAD, POST" : "GET, HEAD",
+      "Allow": "GET, HEAD",
       "Content-Type": "application/json; charset=utf-8",
     });
     res.end(JSON.stringify({
       code: "CC6001",
-      error: context.readOnly || mode === "preview"
-        ? "Preview server is read-only. Only GET and HEAD methods are allowed."
-        : "Method not allowed on this route.",
+      error: "Dev and preview servers are read-only. Only GET and HEAD methods are allowed.",
     }));
     return;
   }
@@ -206,6 +203,8 @@ export async function handleServerRequest(
         fps: composition.fps,
         frames,
         scale: context.scale,
+        ...(composition.workArea ? { workArea: composition.workArea } : {}),
+        ...(composition.markers ? { markers: composition.markers } : {}),
         clipCount: tracks.reduce((total, track) => total + track.clipCount, 0),
         tracks,
       }));
@@ -235,6 +234,8 @@ export async function handleServerRequest(
         width: composition.width,
         height: composition.height,
         scale: context.scale,
+        ...(composition.workArea ? { workArea: composition.workArea } : {}),
+        ...(composition.markers ? { markers: composition.markers } : {}),
       }));
     } catch (error) {
       sendPayload(500, { "Content-Type": "application/json" }, JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
@@ -304,7 +305,10 @@ export async function handleServerRequest(
         const seedVal = seedParam !== null && Number.isFinite(Number(seedParam)) ? Math.round(Number(seedParam)) : 0;
         const fx = url.searchParams.get("effects") ?? context.effectsMode ?? "auto";
         const version = context.previews.get(id)?.version ?? 0;
-        const key = `${node.id}:${safeFrame}:${reqScale}:${safeFormat}:${fx}:${version}:none:default:${seedVal}`;
+        const cameraHash = url.searchParams.get("camera") ?? "none";
+        const layerStateHash = url.searchParams.get("layers") ?? "default";
+        const graphRevision = context.hmrEngine?.getGraphRevision() ?? 0;
+        const key = `${node.id}:${safeFrame}:${reqScale}:${safeFormat}:${fx}:${version}:${cameraHash}:${layerStateHash}:${graphRevision}:${seedVal}`;
         const cached = context.previewLru.get(key);
         const preview = cached ?? context.cachePreview(key, await context.producePreview(node, safeFrame, { scale: reqScale, format: safeFormat, seed: seedVal }));
         if (preview.buffer.length > 0 && !context.previews.has(id)) {

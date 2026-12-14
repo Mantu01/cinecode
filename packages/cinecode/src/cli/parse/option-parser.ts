@@ -161,12 +161,7 @@ export function preParseArgs(
 
     // Positional argument
     if (commandToken === undefined) {
-      if (isKnownCommand(arg)) {
-        commandToken = arg;
-      } else {
-        // Bare positional or unknown command
-        commandToken = arg;
-      }
+      commandToken = arg;
     } else {
       // Bare positional after command token
       commandArgs.push(arg);

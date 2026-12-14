@@ -24,11 +24,14 @@ Shard 1 of 5 for `cinecode/effects`.
 | --- | --- | --- |
 | `anamorphicFlare` | function | `(input: EffectInput, params: FlareParams): void` |
 | `anamorphicFlareEffect` | const | `EffectProcessor` |
+| `ANIME_EFFECTS` | const | `readonly EffectProcessor[]` |
 | `AnsiSegment` | interface | `AnsiSegment` |
+| `applyCameraShakeEffect` | function | `(input: EffectInput, params: Record<string, unknown>): void` |
 | `applyCubeLut` | function | `(input: EffectInput, lut: CubeLut, options?: LutApplyOpti...` |
 | `applyKenBurns` | function | `(input: EffectInput, params?: KenBurnsParams): void` |
 | `applyLut3D` | function | `(input: EffectInput, lut: Lut3D, strength?: number, inter...` |
 | `applyOverlay` | function | `(input: EffectInput, params: OverlayParams, frames?: read...` |
+| `applySpeedLines` | function | `(input: EffectInput, params: Record<string, unknown>): void` |
 | `blendOverlayCanvas` | function | `(input: EffectInput, source: Canvas, mode?: OverlayBlendM...` |
 | `bloomEffect` | const | `EffectProcessor` |
 | `boxBlur` | function | `(input: EffectInput, params: BoxBlurParams): void` |
@@ -42,6 +45,7 @@ Shard 1 of 5 for `cinecode/effects`.
 | `CalligraphyCharState` | interface | `CalligraphyCharState` |
 | `CalligraphyDrawOptions` | interface | `CalligraphyDrawOptions` |
 | `CalligraphyParams` | interface | `CalligraphyParams` |
+| `cameraShakeEffect` | const | `EffectProcessor` |
 | `chromaKey` | function | `(input: EffectInput, params: ChromaKeyParams): void` |
 | `chromaKeyEffect` | const | `EffectProcessor` |
 | `ChromaKeyParams` | interface | `ChromaKeyParams` |
@@ -75,13 +79,10 @@ Shard 1 of 5 for `cinecode/effects`.
 | `DenoiseParams` | interface | `DenoiseParams` |
 | `depthOfFieldEffect` | const | `EffectProcessor` |
 | `detectEdges` | function | `(data: Uint8ClampedArray, width: number, height: number, ...` |
+| `directionalBlurEffect` | const | `EffectProcessor` |
 | `DitherOptions` | interface | `DitherOptions` |
 | `drawBrowserChrome` | function | `(ctx: SKRSContext2D, options?: BrowserChromeOptions): Bro...` |
 | `drawCalligraphy` | function | `(ctx: SKRSContext2D, text: string, timeSeconds: number, o...` |
 | `drawCodeEditor` | function | `(ctx: SKRSContext2D, options?: CodeEditorOptions): void` |
 | `drawKinetic` | function | `(ctx: SKRSContext2D, text: string, timeSeconds: number, o...` |
-| `drawLetterScatter` | function | `(ctx: SKRSContext2D, layout: readonly LetterLayout[], tim...` |
-| `drawMobileFrame` | function | `(ctx: SKRSContext2D, options?: MobileFrameOptions): Mobil...` |
-| `drawScaledContent` | function | `(ctx: SKRSContext2D, content: Canvas, target: Rect, mode?...` |
-| `drawTerminal` | function | `(ctx: SKRSContext2D, options?: TerminalOptions): void` |
 <!-- GENERATED:END -->

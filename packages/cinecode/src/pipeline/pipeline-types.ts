@@ -108,6 +108,7 @@ export interface RenderOptions {
   readonly pluginSources?: readonly (string | undefined)[];
   readonly forceCache?: boolean;
   readonly useSystemFonts?: boolean;
+  readonly deterministic?: boolean;
   readonly planner?: "direct" | "legacy";
   /** Write a poster image selected from the rendered composition. */
   readonly generateThumbnail?:

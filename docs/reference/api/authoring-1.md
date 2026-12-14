@@ -22,26 +22,35 @@ Shard 1 of 2 for `cinecode/authoring`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
-| `adjustment` | function | `(effects?: readonly { readonly name: string; readonly par...` |
+| `adjustment` | function | `(effects?: readonly { readonly name: string; readonly ena...` |
 | `audio` | function | `(src: MediaInput, options?: Record<string, unknown>): Cha...` |
 | `audioVisualizer` | function | `(trackRef: string, options?: Record<string, unknown>): Ch...` |
+| `autoBlink` | function | `(options: AutoBlinkOptions): ChainableNode` |
+| `AutoBlinkOptions` | interface | `AutoBlinkOptions` |
+| `bone` | function | `(name: string, options?: BoneOptions): BoneNodeSpec` |
+| `BoneNodeSpec` | interface | `BoneNodeSpec` |
+| `BoneOptions` | interface | `BoneOptions` |
+| `camera2d` | function | `(options?: Record<string, unknown>): ChainableNode` |
 | `canvas` | function | `(drawOrOptions: ((context: CanvasDrawContext) => void \| P...` |
 | `CanvasBuilderOptions` | interface | `CanvasBuilderOptions` |
+| `cel` | function | `(options?: Record<string, unknown>): ChainableNode` |
+| `celShade` | function | `(child: ChildInput, config?: CelShadeConfig & Record<stri...` |
 | `ChainableNode` | interface | `ChainableNode<T>` |
 | `ChildInput` | type | `ChildInput` |
 | `chromakey` | function | `(src: MediaInput, options?: Record<string, unknown>): Cha...` |
 | `clip` | function | `(src: MediaInput, options?: Record<string, unknown>): Cha...` |
 | `column` | const | `(children: readonly ChildInput[], options?: Record<string...` |
-| `COMMON_KEYS` | const | `readonly ["id", "at", "for", "after", "during", "start", ...` |
+| `COMMON_KEYS` | const | `readonly ["id", "parentId", "attachBone", "zIndex", "stat...` |
 | `component` | function | `<P = Record<string, unknown>>(refOrDef: string \| Componen...` |
 | `compose` | function | `(options?: ComposeOptions, children?: readonly ComposeChi...` |
 | `ComposeChild` | type | `ComposeChild` |
 | `ComposeOptions` | interface | `ComposeOptions` |
-| `CONTAINER_KEYS` | const | `readonly ["id", "at", "for", "after", "during", "start", ...` |
+| `CONTAINER_KEYS` | const | `readonly ["id", "parentId", "attachBone", "zIndex", "stat...` |
 | `crossfade` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |
 | `dataViz` | function | `(data: readonly number[] \| ReadonlyArray<{ readonly label...` |
 | `DiscoveredFont` | interface | `DiscoveredFont` |
 | `dissolve` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |
+| `drive` | function | `(property: string, fn: (time: number, progress: number) =...` |
 | `DuckOptions` | interface | `DuckOptions` |
 | `EffectSpec` | interface | `EffectSpec` |
 | `ensureMediaVirtualModuleHook` | function | `(): void` |
@@ -54,10 +63,15 @@ Shard 1 of 2 for `cinecode/authoring`.
 | `grid` | const | `(children: readonly ChildInput[], options?: Record<string...` |
 | `group` | const | `(children: readonly ChildInput[], options?: Record<string...` |
 | `image` | function | `(src: MediaInput, options?: Record<string, unknown>): Cha...` |
+| `impactFrame` | function | `(options?: ImpactFrameOptions): ChainableNode` |
+| `ImpactFrameOptions` | interface | `ImpactFrameOptions` |
+| `inkStroke` | function | `(spine: readonly Point[], options?: VariableWidthPathOpti...` |
 | `iris` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |
 | `irisClose` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |
 | `irisOpen` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |
 | `KeyframeSpec` | interface | `KeyframeSpec` |
+| `lipSync` | function | `(options: LipSyncOptions): ChainableNode` |
+| `LipSyncOptions` | interface | `LipSyncOptions` |
 | `makeTransition` | function | `(name: string, duration?: AirTimeValue, params?: Readonly...` |
 | `MediaCatalogResult` | interface | `MediaCatalogResult` |
 | `MediaInput` | type | `MediaInput` |
@@ -66,16 +80,4 @@ Shard 1 of 2 for `cinecode/authoring`.
 | `meshWarp` | function | `(src: MediaInput, options: Record<string, unknown>): Chai...` |
 | `model3d` | function | `(srcOrScene: MediaInput \| Record<string, unknown>, option...` |
 | `MotionSpec` | interface | `MotionSpec` |
-| `multiCamera` | function | `(src: MediaInput, options: Record<string, unknown>): Chai...` |
-| `noise` | function | `(params: Record<string, unknown>, options?: Record<string...` |
-| `OverlayOptions` | interface | `OverlayOptions` |
-| `parallel` | const | `(children: readonly ChildInput[], options?: Record<string...` |
-| `particle` | function | `(params: Record<string, unknown>, options?: Record<string...` |
-| `proceduralTexture` | function | `(kind: "marble" \| "wood" \| "metal" \| "fabric" \| "concrete...` |
-| `push` | const | `(duration?: AirTimeValue, params?: Readonly<Record<string...` |
-| `row` | const | `(children: readonly ChildInput[], options?: Record<string...` |
-| `scanMediaCatalog` | function | `(mediaDir: string): MediaCatalogResult` |
-| `scene` | const | `(children: readonly ChildInput[], options?: Record<string...` |
-| `sequence` | const | `(children: readonly ChildInput[], options?: Record<string...` |
-| `setActiveMediaDir` | function | `(mediaDir: string): void` |
 <!-- GENERATED:END -->

@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
 import { platform } from "node:os";
-import { upsertAgentBootloader } from "../../agent/bootloader.js";
 import { createTerminalUi, PreviewHost, type DevServerMode } from "../../dev/index.js";
 import { DEFAULT_DEV_MEMORY_BUDGET_MB } from "../../dev/memory-cache-backend.js";
 import { setHotReload } from "../../loader/index.js";
@@ -72,9 +71,6 @@ export async function startPreviewHost(
     }, { fixHint: "Run dev/preview through the CLI so the project manifest resolves first." });
   }
   const { config, root, configPath } = resolution;
-  if (!readOnly && !startupError) {
-    upsertAgentBootloader(root, { agentRules: config.agentRules });
-  }
   const selectedId = resolution.selection.id;
   const overrideComposition = resolution.manifest
     ? undefined
@@ -166,7 +162,6 @@ export async function runPreviewHost(
     targetSummary,
     readyMs: Date.now() - startedAt,
     memoryBudgetMb,
-    writeToken: readOnly ? undefined : server.writeToken,
   });
 
   const initialOverlay = server.hmrEngine.getActiveOverlay();

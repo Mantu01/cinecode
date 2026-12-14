@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { isAbsolute, relative } from "node:path";
 import { pc } from "../output/palette.js";
+import { statusPill } from "../output/table.js";
 import { isCinecodeError } from "../../errors/codes.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { runReport } from "../output/run-report.js";
@@ -44,20 +45,9 @@ function isColorEnabled(noColorOption?: boolean): boolean {
   return Boolean(process.stderr?.isTTY) && pc.isColorSupported;
 }
 
+// Note: one shared pill renderer keeps doctor aligned with render, plugin and media tables
 function formatStatus(status: HealthSectionStatus, useColor: boolean): string {
-  if (!useColor) return `[${status}]`;
-  switch (status) {
-    case "PASS":
-      return pc.green("[PASS]");
-    case "WARN":
-      return pc.yellow("[WARN]");
-    case "FAIL":
-      return pc.red("[FAIL]");
-    case "INFO":
-      return pc.cyan("[INFO]");
-    case "SKIPPED":
-      return pc.dim("[SKIP]");
-  }
+  return statusPill(status === "SKIPPED" ? "SKIP" : status, { color: useColor });
 }
 
 export async function doctorCommand(

@@ -1,6 +1,8 @@
 import {
   audioVisualizerClip,
+  camera2d,
   canvasClip,
+  celClip,
   chromaKeyClip,
   dataVizClip,
   gradientMeshClip,
@@ -16,10 +18,19 @@ import {
   text3dClip,
   ttsClip,
 } from "../core/index.js";
-import type { CanvasDrawContext, Clip, ComponentClip, EffectRef, Timeline, TransitionRef, VisualProps } from "../core/types/index.js";
+import type { CanvasDrawContext, Clip, ComponentClip, EffectRef, Timeline, TransitionRef, VisualClip, VisualProps } from "../core/types/index.js";
+import type { ComponentRegistry } from "../core/define/component-registry.js";
 import { expandComponentClip, listComponentDefs } from "../core/define/component-expand.js";
 import { createError, ErrorCode } from "../errors/index.js";
-import type { AirLeafNode } from "./schema.js";
+import type { AirLeafNode, AirNode } from "./schema.js";
+export {
+  lowerAirMarkers,
+  lowerAirTrackList,
+  lowerEffects,
+  lowerTimeRemap,
+  resolveAirSeconds,
+  type LowerableEffectRef,
+} from "./lower-shared.js";
 
 export type LeafCommon = VisualProps & {
   readonly start: number;
@@ -37,11 +48,34 @@ export type LeafCommon = VisualProps & {
   readonly transitionOut?: TransitionRef;
 };
 
+function lowerCelSequenceItem(entry: unknown, lowerItem?: (node: AirNode) => VisualClip | null): unknown {
+  let raw = entry;
+  if (raw && typeof raw === "object" && "node" in raw && "for" in raw) {
+    raw = (raw as { readonly node: unknown }).node;
+  }
+  if (
+    lowerItem &&
+    raw &&
+    typeof raw === "object" &&
+    "type" in raw &&
+    typeof (raw as { type: unknown }).type === "string" &&
+    !("kind" in raw) &&
+    typeof (raw as { start?: unknown }).start !== "number"
+  ) {
+    return lowerItem(raw as AirNode) ?? raw;
+  }
+  return raw;
+}
+
 /** Lowers advanced procedural, 3D, vector, and audio AIR leaf nodes into Core clips. */
 export function lowerAdvancedLeaf(
   node: AirLeafNode,
   common: LeafCommon,
   timing: { readonly start: number; readonly duration: number },
+  compileOptions?: { readonly componentRegistry?: ComponentRegistry },
+  fps = 30,
+  totalDuration?: number,
+  lowerItem?: (child: AirNode) => VisualClip | null,
 ): Clip | null {
   switch (node.type) {
     case "canvas":
@@ -59,6 +93,8 @@ export function lowerAdvancedLeaf(
     case "model3d":
       return model3d(node.src, {
         ...common,
+        ...(node.scene3d !== undefined ? { scene3d: node.scene3d } : {}),
+        ...(node.backend !== undefined ? { backend: node.backend } : {}),
         ...(typeof node.width === "number" ? { width: node.width } : {}),
         ...(typeof node.height === "number" ? { height: node.height } : {}),
         ...(node.camera ? { camera: node.camera } : {}),
@@ -192,7 +228,9 @@ export function lowerAdvancedLeaf(
         ...(node.volume !== undefined ? { volume: node.volume } : {}),
         ...(node.pan !== undefined ? { pan: node.pan } : {}),
         ...(node.muted !== undefined ? { muted: node.muted } : {}),
-        ...(node.loop !== undefined ? { loop: node.loop } : {}),
+        ...(node.busId !== undefined ? { busId: node.busId } : {}),
+        ...(common.timeRemap !== undefined ? { timeRemap: common.timeRemap } : {}),
+        ...(node.loop !== undefined ? { loop: Boolean(node.loop) } : {}),
         ...(node.speed !== undefined ? { speed: node.speed } : {}),
         ...(node.params ? { params: node.params } : {}),
       });
@@ -209,6 +247,8 @@ export function lowerAdvancedLeaf(
         ...(node.volume !== undefined ? { volume: node.volume } : {}),
         ...(node.pan !== undefined ? { pan: node.pan } : {}),
         ...(node.muted !== undefined ? { muted: node.muted } : {}),
+        ...(node.busId !== undefined ? { busId: node.busId } : {}),
+        ...(common.timeRemap !== undefined ? { timeRemap: common.timeRemap } : {}),
       });
     case "subtitle":
       return subtitleClip(node.src ?? "", {
@@ -226,16 +266,45 @@ export function lowerAdvancedLeaf(
         ...(node.props ? { props: node.props } : {}),
         ...(node.timeline ? { timeline: node.timeline as Timeline } : {}),
       };
-      const expanded = expandComponentClip(compClip);
+      const expanded = expandComponentClip(compClip, 0, { registry: compileOptions?.componentRegistry, fps, totalDuration });
       if (!expanded) {
-        throw createError(ErrorCode.CC3007, {
-          kind: "component",
-          id: node.ref,
-          available: listComponentDefs().join(", ") || "none",
-        });
+        throw createError(ErrorCode.CC3007, { kind: "component", id: node.ref, available: listComponentDefs(compileOptions?.componentRegistry).join(", ") || "none" });
       }
       return expanded.group;
     }
+    case "cel":
+      return celClip({
+        ...common,
+        ...(node.frames ? { frames: node.frames.map((item) => lowerCelSequenceItem(item, lowerItem)) as never } : {}),
+        ...(node.cues
+          ? {
+              cues: node.cues.map((cue) => ({
+                ...cue,
+                item: lowerCelSequenceItem(cue.item, lowerItem),
+              })) as never,
+            }
+          : {}),
+        ...(node.playMode !== undefined ? { playMode: node.playMode } : {}),
+        ...(node.index !== undefined ? { index: node.index } : {}),
+        ...(typeof node.width === "number" ? { width: node.width } : {}),
+        ...(typeof node.height === "number" ? { height: node.height } : {}),
+      });
+    case "camera2d":
+      return camera2d({
+        ...common,
+        ...(node.x !== undefined ? { x: node.x } : {}),
+        ...(node.y !== undefined ? { y: node.y } : {}),
+        ...(node.zoom !== undefined ? { zoom: node.zoom } : {}),
+        ...(node.rotation !== undefined ? { rotation: node.rotation } : {}),
+        ...(node.anchor !== undefined ? { anchor: node.anchor } : {}),
+        ...(node.pivot !== undefined ? { pivot: node.pivot } : {}),
+        ...(node.follow !== undefined ? { follow: node.follow } : {}),
+        ...(node.followDamping !== undefined ? { followDamping: node.followDamping } : {}),
+        ...(node.followOffset !== undefined ? { followOffset: node.followOffset } : {}),
+        ...(node.dof !== undefined ? { dof: node.dof } : {}),
+        ...(node.shake !== undefined ? { shake: node.shake } : {}),
+        ...(node.priority !== undefined ? { priority: node.priority } : {}),
+      });
     default:
       return null;
   }

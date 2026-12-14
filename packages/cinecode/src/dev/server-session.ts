@@ -50,6 +50,7 @@ function resolveRenderPassPlan(
   readonly shouldScheduleRefine: boolean;
 } {
   const prefMode = session.effectsMode ?? context.effectsMode ?? "auto";
+  const isPlaying = session.transport?.playing === true;
   if (requestOptions?.pass === "final") {
     return {
       scale: requestedScale ?? 1,
@@ -61,6 +62,7 @@ function resolveRenderPassPlan(
   }
 
   const isDraftTrigger =
+    isPlaying ||
     requestOptions?.interactive === true ||
     requestOptions?.pass === "draft" ||
     (requestedScale === undefined && prefMode === "auto");
@@ -71,7 +73,7 @@ function resolveRenderPassPlan(
       effectsMode: prefMode === "off" ? "off" : prefMode === "full" ? "full" : "fast",
       pass: "draft",
       format: "jpeg",
-      shouldScheduleRefine: requestOptions?.pass !== "draft" || requestOptions?.interactive === true || prefMode === "auto",
+      shouldScheduleRefine: !isPlaying && (requestOptions?.pass !== "draft" || requestOptions?.interactive === true || prefMode === "auto"),
     };
   }
 
@@ -142,10 +144,11 @@ export async function renderFrameForSession(
     }
 
     const plan = resolveRenderPassPlan(context, session, requestedScale, requestOptions);
-    if (plan.shouldScheduleRefine) {
-      clearSessionTimers(session);
+    clearSessionTimers(session);
+    if (plan.shouldScheduleRefine && !session.transport?.playing) {
       session.idleRefineTimer = setTimeout(() => {
         session.idleRefineTimer = null;
+        if (session.transport?.playing) return;
         if (context.sessions.get(session.client.id) !== session) return;
         if (clientSeq !== undefined && (session.requestSeq ?? 0) !== clientSeq) return;
         if ((session.serverSeq ?? 0) !== serverSeq) return;
@@ -153,12 +156,19 @@ export async function renderFrameForSession(
       }, IDLE_REFINE_DEBOUNCE_MS);
     }
 
+    const hold = session.ephemeralOverrides?.cadenceHold ?? 1;
+    const renderFrameIndex = hold > 1 ? Math.floor(frame / hold) * hold : frame;
+    const onionSkin = session.ephemeralOverrides?.onionSkin?.enabled ? session.ephemeralOverrides.onionSkin : undefined;
+    const onionKey = onionSkin
+      ? `${onionSkin.prevFrames ?? 1},${onionSkin.nextFrames ?? 1},${onionSkin.opacity ?? 0.35}`
+      : "";
     const seed = session.ephemeralOverrides?.seedOffset ?? 0;
     const rev = context.graphRevision ?? 0;
-    const cacheKey = formatFrameCacheKey(node.id, frame, plan.scale, session.camera, plan.effectsMode, plan.pass, session.layerState, {
+    const cacheKey = formatFrameCacheKey(node.id, renderFrameIndex, plan.scale, session.camera, plan.effectsMode, plan.pass, session.layerState, {
       format: plan.format,
       revision: rev,
       seed,
+      onionKey,
     });
     const cachedEntry = session.frameCache.get(cacheKey);
     if (cachedEntry) {
@@ -171,7 +181,7 @@ export async function renderFrameForSession(
         type: "frame",
         version: PROTOCOL_VERSION,
         node: node.id,
-        frame: cachedEntry.frame,
+        frame,
         generation,
         camera: session.camera ? { ...session.camera } : null,
         scale: cachedEntry.scale,
@@ -187,11 +197,12 @@ export async function renderFrameForSession(
         ...(cachedEntry.profile ? { profile: cachedEntry.profile } : {}),
       };
       context.send(session.client, msg);
-      session.client.sendBinary(encodeFrameBinary(cachedEntry.frame, cachedEntry.width, cachedEntry.height, binFormat, cachedEntry.buffer, { pass: msg.pass, requestSeq: clientSeq ?? serverSeq }));
+      session.client.sendBinary(encodeFrameBinary(frame, cachedEntry.width, cachedEntry.height, binFormat, cachedEntry.buffer, { pass: msg.pass, requestSeq: clientSeq ?? serverSeq }));
+      context.emitTerminal?.("render", `${plan.pass} cache hit ${Date.now() - started}ms`);
       return;
     }
 
-    const preview = await context.producePreview(node, frame, {
+    const preview = await context.producePreview(node, renderFrameIndex, {
       scale: plan.scale,
       camera: session.camera,
       effectsMode: plan.effectsMode,
@@ -200,10 +211,11 @@ export async function renderFrameForSession(
       seed,
       abortSignal: abortController.signal,
       overrideComposition: context.overrideComposition,
+      ...(onionSkin ? { onionSkin } : {}),
     });
     if (isSuperseded()) return;
 
-    const frameIndex = preview.frame ?? 0;
+    const frameIndex = frame;
     const width = preview.width ?? 0;
     const height = preview.height ?? 0;
     const actualFormat = preview.contentType === "image/jpeg" ? "jpeg" : "png";

@@ -25,6 +25,7 @@ Shard 1 of 2 for `cinecode/ir`.
 | `AIR_PASS_PIPELINE` | const | `readonly AirCompilerPass[]` |
 | `AirAdjustmentClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"adjustment">; width: z....` |
 | `AirAnchorSchema` | const | `z.ZodEnum<{ "top-left": "top-left"; center: "center"; top...` |
+| `AirAudioBusSchema` | const | `z.ZodObject<{ id: z.ZodString; parentBusId: z.ZodOptional...` |
 | `AirAudioClip` | type | `{ type: "audio"; src: string; volume?: number; pan?: numb...` |
 | `AirAudioClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"audio">; src: z.ZodStri...` |
 | `AirAudioConfigSchema` | const | `z.ZodObject<{ sampleRate: z.ZodOptional<z.ZodNumber>; cha...` |
@@ -33,8 +34,11 @@ Shard 1 of 2 for `cinecode/ir`.
 | `AirAudioTrimSchema` | const | `z.ZodUnion<readonly [z.ZodUnion<readonly [z.ZodNumber, z....` |
 | `AirAudioVisualizerClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"audioVisualizer">; trac...` |
 | `AirBlendModeSchema` | const | `z.ZodEnum<{ normal: "normal"; multiply: "multiply"; scree...` |
+| `AirCamera2DClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"camera2d">; x: z.ZodOpt...` |
 | `AirCanvasClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"canvas">; width: z.ZodO...` |
+| `AirCelClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"cel">; frames: z.ZodOpt...` |
 | `AirChromaKeyClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"chromakey">; src: z.Zod...` |
+| `AirCompileOptions` | interface | `AirCompileOptions` |
 | `AirCompilerPass` | type | `AirCompilerPass` |
 | `AirComponentClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"component">; ref: z.Zod...` |
 | `AirContainerChild` | type | `AirContainerChild` |
@@ -55,8 +59,9 @@ Shard 1 of 2 for `cinecode/ir`.
 | `AirKeyframeSpecSchema` | const | `z.ZodObject<{ at: z.ZodUnion<readonly [z.ZodNumber, z.Zod...` |
 | `AirLeafNode` | type | `{ type: "text"; text: string; fontSize?: number; fontFami...` |
 | `AirLeafNodeSchema` | const | `z.ZodDiscriminatedUnion<[z.ZodObject<{ type: z.ZodLiteral...` |
+| `AirMarkerEntrySchema` | const | `z.ZodObject<{ id: z.ZodOptional<z.ZodString>; time: z.Zod...` |
 | `AirMaskSchema` | const | `z.ZodObject<{ kind: z.ZodEnum<{ path: "path"; shape: "sha...` |
-| `AirMatteSchema` | const | `z.ZodObject<{ kind: z.ZodEnum<{ alpha: "alpha"; luminance...` |
+| `AirMatteSchema` | const | `z.ZodObject<{ kind: z.ZodEnum<{ alpha: "alpha"; "alpha-in...` |
 | `AirMeshWarpClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"meshwarp">; src: z.ZodS...` |
 | `AirModel3dClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"model3d">; src: z.ZodSt...` |
 | `AirMultiCameraClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"multiCamera">; src: z.Z...` |
@@ -64,9 +69,4 @@ Shard 1 of 2 for `cinecode/ir`.
 | `AirNodeSchema` | const | `z.ZodType<AirNode, unknown, z.core.$ZodTypeInternals<AirN...` |
 | `AirNoiseClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"noise">; params: z.ZodO...` |
 | `AirOutputDescriptor` | type | `{ path: string; format?: string; quality?: "draft" \| "pre...` |
-| `AirOutputDescriptorSchema` | const | `z.ZodObject<{ path: z.ZodString; format: z.ZodOptional<z....` |
-| `AirPaintSchema` | const | `z.ZodUnion<readonly [z.ZodString, z.ZodObject<{ type: z.Z...` |
-| `AirParseError` | interface | `AirParseError` |
-| `AirParticleClipSchema` | const | `z.ZodObject<{ type: z.ZodLiteral<"particle">; params: z.Z...` |
-| `AirPositionSchema` | const | `z.ZodObject<{ x: z.ZodUnion<readonly [z.ZodNumber, z.ZodS...` |
 <!-- GENERATED:END -->

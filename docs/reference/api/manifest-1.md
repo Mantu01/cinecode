@@ -46,7 +46,7 @@ Shard 1 of 2 for `cinecode/manifest`.
 | `isTimeline` | function | `(value: unknown): value is Timeline` |
 | `loadManifestProject` | function | `(config: CinecodeConfig, rootDir?: string, options?: { re...` |
 | `makeTimeline` | function | `(...inputs: Array<readonly AnyTrack[] \| AnyTrack \| Timeli...` |
-| `makeTrack` | function | `(name: string, clips: readonly VisualClip[], options?: { ...` |
+| `makeTrack` | function | `(name: string, clips: readonly VisualClip[], options?: Vi...` |
 | `ManifestId` | type | `ManifestId` |
 | `ManifestProject` | interface | `ManifestProject` |
 | `ManifestValidationOptions` | interface | `ManifestValidationOptions` |

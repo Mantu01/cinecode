@@ -77,6 +77,7 @@
     "./subtitles": { "types": "./dist/esm/subtitles/index.d.ts", "import": "./dist/esm/subtitles/index.js" },
     "./authoring": { "types": "./dist/esm/authoring/index.d.ts", "import": "./dist/esm/authoring/index.js" },
     "./ir": { "types": "./dist/esm/ir/index.d.ts", "import": "./dist/esm/ir/index.js" },
+    "./agent": { "types": "./dist/esm/agent/index.d.ts", "import": "./dist/esm/agent/index.js" },
     "./package.json": "./package.json"
   },
   "bin": {
@@ -99,8 +100,7 @@
   "sideEffects": false,
   "scripts": {
     "build": "node ./scripts/build.mjs",
-    "build:test": "node ./scripts/ensure-version.mjs && tsc -p tsconfig.test.json",
-    "test": "npm run build:test && node ./scripts/run-tests.mjs",
+    "test": "node ./scripts/run-tests.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint src"
   },

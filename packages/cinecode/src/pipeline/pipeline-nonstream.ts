@@ -10,8 +10,8 @@ import { compositionConversion } from "../core/time/index.js";
 import type { PluginRegistry } from "../plugin/registry.js";
 import type { FrameSink } from "./strategy-sinks.js";
 import { createStrategySink } from "./strategy-sinks.js";
-import { collectFrameCacheGarbage, formatCacheGcResult } from "./cache-gc.js";
 import type { RenderCache } from "./cache.js";
+import { finalizePipelineLifecycle } from "./pipeline-lifecycle.js";
 import type { CheckpointManager } from "./checkpoint.js";
 import type { ProgressReporter } from "./progress.js";
 import type { RenderSession } from "../renderer/engine.js";
@@ -72,12 +72,19 @@ export async function executeNonStreamStrategy(params: NonStreamExecutionParams)
     onAbortSignal,
   } = params;
 
-  const finalizeLifecycle = async (): Promise<void> => {
-    await checkpointManager.clear();
-    renderSession.dispose();
-    cancellation.dispose();
-    options.signal?.removeEventListener("abort", onAbortSignal);
-  };
+  const finalizeLifecycle = (flushCache = false): Promise<void> =>
+    finalizePipelineLifecycle({
+      cacheDir,
+      noCache: flushCache ? noCache : true,
+      renderCache,
+      checkpointManager,
+      reporter,
+      renderSession,
+      cancellation,
+      signal: options.signal,
+      onAbortSignal,
+      flushCache,
+    });
 
   if (plan.strategy === "audio") {
     const result = await renderAudioOnly({
@@ -97,6 +104,7 @@ export async function executeNonStreamStrategy(params: NonStreamExecutionParams)
       renderConversion,
       mediaCache,
       startedAtMs: startTime,
+      deterministic: options.deterministic,
     });
     await finalizeLifecycle();
     return result;
@@ -202,12 +210,7 @@ export async function executeNonStreamStrategy(params: NonStreamExecutionParams)
   const cacheReuseFrames = params.getCacheReuseFrames();
   const cacheReuse = totalFrames > 0 ? (cacheReuseFrames / totalFrames) * 100 : 0;
   reporter.reportDone(outputPath, outputDuration, sinkResult.fileSize, cacheReuse);
-  await renderCache.flushIndexes();
-  if (!noCache) {
-    const quota = await collectFrameCacheGarbage({ cacheDir });
-    if (quota.removedObjects > 0) reporter.reportWarning(`[CC7108] ${formatCacheGcResult(quota)}`);
-  }
-  await finalizeLifecycle();
+  await finalizeLifecycle(true);
   await registry.runHook("afterRender", {
     composition: processedComposition,
     outputPath,

@@ -3,6 +3,7 @@ import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { categorizeError, createError, ErrorCode, ErrorMessages, FIX_HINTS } from "../../errors/index.js";
 import { runReport } from "../output/run-report.js";
+import { renderTable } from "../output/table.js";
 import { exitCodeForError } from "../shared/exit-codes.js";
 
 export interface ExplainCommandOptions {
@@ -104,13 +105,12 @@ export async function explainCommand(
     runReport.result({ mode: "list", docsRoot: docsRoot ?? undefined, errors, topics });
     if (!runReport.isMachine()) {
       runReport.diagnostic(`Documentation topics (${topics.length}):`);
-      for (const topic of topics) {
-        runReport.diagnostic(`  ${topic.path.padEnd(36)} ${topic.title}`);
-      }
+      runReport.diagnostic(renderTable(topics.map((topic) => [topic.title, topic.path])));
       runReport.diagnostic(`\nError codes (${errors.length}):`);
-      for (const entry of errors) {
-        runReport.diagnostic(`  ${entry.code} (${entry.category}, exit ${entry.exitCode}): ${entry.message}`);
-      }
+      runReport.diagnostic(renderTable(
+        errors.map((entry) => [entry.code, entry.category, `exit ${entry.exitCode}`, entry.message]),
+        { headers: ["CODE", "CATEGORY", "EXIT", "MESSAGE"], separator: true },
+      ));
     }
     return;
   }

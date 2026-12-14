@@ -5,14 +5,14 @@ import { fileURLToPath } from "node:url";
 import { checkTemplates } from "./generate-templates.mjs";
 
 const pkgDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const testsDir = path.join(pkgDir, "tests");
 
-function discoverTests(dir, ext, inTestsDir = false, out = []) {
+function discoverTests(dir, out = []) {
   if (!existsSync(dir)) return out;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      discoverTests(full, ext, inTestsDir || entry.name === "__tests__", out);
-    } else if (entry.isFile() && inTestsDir && entry.name.endsWith(ext)) {
+    if (entry.isDirectory()) discoverTests(full, out);
+    else if (entry.isFile() && entry.name.endsWith(".test.ts")) {
       out.push(path.relative(pkgDir, full).replaceAll("\\", "/"));
     }
   }
@@ -34,35 +34,20 @@ for (const arg of args) {
   else filters.push(arg.replaceAll("\\", "/").toLowerCase());
 }
 
-const distTests = discoverTests(path.join(pkgDir, "dist-test"), ".test.js");
-const sourceTests = distTests.length > 0 ? distTests : discoverTests(path.join(pkgDir, "src"), ".test.ts");
-const allTests = sourceTests.sort();
-
+const allTests = discoverTests(testsDir).sort();
 const selected =
-  filters.length === 0
-    ? allTests
-    : allTests.filter((file) => {
-        const lower = file.toLowerCase();
-        return filters.some((filter) => lower.includes(filter));
-      });
+  filters.length === 0 ? allTests : allTests.filter((file) => filters.some((filter) => file.toLowerCase().includes(filter)));
 
-if (filters.length > 0 && selected.length === 0) {
-  console.error(`no test files matched filter(s): ${filters.join(", ")}`);
+if (selected.length === 0) {
+  console.error(
+    filters.length === 0 ? `no test files found under ${testsDir}` : `no test files matched filter(s): ${filters.join(", ")}`,
+  );
   process.exit(1);
 }
 
-if (selected.length === 0) {
-  console.log("create-cinecode: template checks passed (0 test files present)");
-  process.exit(0);
-}
-
-const result = spawnSync(process.execPath, ["--test", ...flags, ...selected], {
-  cwd: pkgDir,
-  stdio: "inherit",
-});
+const result = spawnSync(process.execPath, ["--test", ...flags, ...selected], { cwd: pkgDir, stdio: "inherit" });
 if (result.error) {
   console.error(`failed to launch node --test: ${result.error.message}`);
   process.exit(1);
 }
-
 process.exit(result.status ?? 1);

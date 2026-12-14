@@ -24,10 +24,13 @@ Shard 1 of 3 for `cinecode/renderer`.
 | --- | --- | --- |
 | `alpha` | function | `(color: string \| Rgba, a: number): Rgba` |
 | `applyCameraPose` | function | `(camera: Camera, pose: CameraPose): void` |
+| `beat` | function | `(time: number, bpm: number): { readonly index: number; re...` |
 | `Bone` | interface | `Bone` |
+| `bounce` | function | `(from: number, to: number, time: number, duration: number...` |
 | `Bounds` | interface | `Bounds` |
 | `BoundsContext` | interface | `BoundsContext` |
 | `BoundsResult` | type | `Bounds` |
+| `buildScopedRasterComposition` | function | `(composition: Composition, leafClip: VisualClip, ancestor...` |
 | `BUNDLED_FONT_FAMILIES` | const | `readonly string[]` |
 | `BundledFontRecord` | interface | `BundledFontRecord` |
 | `CacheCategory` | type | `CacheCategory` |
@@ -41,8 +44,6 @@ Shard 1 of 3 for `cinecode/renderer`.
 | `CameraRigRegistry` | class | `typeof CameraRigRegistry` |
 | `CameraState` | interface | `CameraState` |
 | `CameraTrack` | interface | `CameraTrack` |
-| `canvasBytes` | function | `(canvas: Canvas): number` |
-| `canvasPairBytes` | function | `(pair: [Canvas, Canvas]): number` |
 | `CATEGORY_QUOTA_RATIOS` | const | `Record<CacheCategory, number>` |
 | `checkMissingGlyphs` | function | `(text: string, style: TextStyle): string[]` |
 | `clearMultiCameraCache` | function | `(session?: RenderSession): void` |
@@ -54,6 +55,7 @@ Shard 1 of 3 for `cinecode/renderer`.
 | `ColorSpaceDefinition` | interface | `ColorSpaceDefinition` |
 | `ColorTransform` | interface | `ColorTransform` |
 | `compositeCameraTransition` | function | `(state: MultiCameraFrameState, fromCanvas: Canvas, toCanv...` |
+| `concatAncestorMatrix` | function | `(parent: Matrix2D, local: Matrix2D): Matrix2D` |
 | `configureProcessCacheRegistry` | function | `(budgetBytes: number): void` |
 | `ConicGradient` | interface | `ConicGradient` |
 | `ContentBox` | interface | `ContentBox` |
@@ -65,11 +67,14 @@ Shard 1 of 3 for `cinecode/renderer`.
 | `createOrbitCamera` | function | `(options?: OrbitCameraOptions): OrbitCamera` |
 | `createRenderSession` | function | `(idOrOptions?: string \| CreateRenderSessionOptions): Rend...` |
 | `CreateRenderSessionOptions` | interface | `CreateRenderSessionOptions` |
+| `cycle` | function | `(time: number, duration: number): number` |
 | `darken` | function | `(color: string \| Rgba, amount: number): Rgba` |
+| `decomposeMatrix2d` | function | `(m: Matrix2D): { readonly x: number; readonly y: number; ...` |
 | `DEFAULT_ORTHOGRAPHIC` | const | `OrthographicProjection` |
 | `DEFAULT_PERSPECTIVE` | const | `PerspectiveProjection` |
 | `drawSkeleton` | function | `(ctx: SKRSContext2D, skeleton: Skeleton, pose?: Pose, par...` |
 | `DrawSkeletonParams` | interface | `DrawSkeletonParams` |
+| `effectiveClipTransform` | function | `(clip: VisualClip): Transform \| undefined` |
 | `evaluateCameraTrack` | function | `(track: CameraTrack, timeSeconds: number): CameraPose \| null` |
 | `flushFontFallbackWarnings` | function | `(): string \| null` |
 | `focalLengthToFov` | function | `(focalLengthMm: number, sensorHeightMm?: number): number` |
@@ -81,11 +86,4 @@ Shard 1 of 3 for `cinecode/renderer`.
 | `FontFace` | interface | `FontFace` |
 | `FontFallbackEvent` | interface | `FontFallbackEvent` |
 | `FontFallbackResolver` | class | `typeof FontFallbackResolver` |
-| `FontRun` | interface | `FontRun` |
-| `forwardVector` | function | `(orientation: Quat): Vec3` |
-| `fovToFocalLength` | function | `(fovDegrees: number, sensorHeightMm?: number): number` |
-| `FrameSurfaceState` | interface | `FrameSurfaceState` |
-| `getBoundsMissCounts` | function | `(): Readonly<Record<string, number>>` |
-| `getBundledFontPath` | function | `(family: string): string \| undefined` |
-| `getDefaultFontFallbackResolver` | function | `(): FontFallbackResolver` |
 <!-- GENERATED:END -->

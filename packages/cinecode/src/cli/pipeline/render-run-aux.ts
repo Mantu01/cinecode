@@ -57,6 +57,7 @@ export interface RenderCliOptions {
   verbose?: boolean;
   allowInvalid?: boolean;
   strict?: boolean;
+  deterministic?: boolean;
   gifQuality?: number;
   gifDither?: "floyd-steinberg" | "sierra-2" | "atkinson" | "none";
   gifMaxFrames?: number;

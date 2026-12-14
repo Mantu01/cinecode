@@ -188,7 +188,7 @@ function backendFor(
 }
 
 export interface ResolveEncodingOptions {
-  readonly render?: RenderConfig;
+  readonly render?: Partial<RenderConfig>;
   /** Explicit override from the CLI (`--quality`). */
   readonly quality?: QualitySetting;
   readonly cacheDir?: string;

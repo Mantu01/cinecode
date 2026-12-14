@@ -39,7 +39,7 @@ Every agent modifying code or documentation in this repository must uphold these
 4. **Machine Mode & Stream Separation:** When `--json` is passed, `stdout` must output **exactly one** valid JSON envelope. All human progress, warnings, and diagnostic logs write strictly to `stderr`.
 5. **Coded Errors:** Every error carries a unique `CCxxxx` error code (from [`docs/messages/index.md`](docs/messages/index.md)), descriptive reason, and actionable `fixHint`. Never fabricate phantom files.
 6. **Zero Git Operations:** Do not run `git commit`, `git push`, `git checkout -b`, or `git tag` unless explicitly commanded by the user.
-7. **Testing & Deterministic Coverage:** Behaviour changes require tests. Tests live in `__tests__` or the golden corpus, are deterministic and offline, and clean up temporary directories.
+7. **Testing & Deterministic Coverage:** Behaviour changes require tests. Each package keeps its own suite in `packages/<name>/tests/` (`unit/`, `integration/`, `golden/`, `helpers/`, `fixtures/`), run deterministically and offline against the built `dist/esm` output, and clean up temporary directories.
 
 ---
 

@@ -1,5 +1,6 @@
 import type { CanvasDrawContext } from "../core/types/index.js";
 import type { ComponentDef } from "../core/define/definitions.js";
+import type { ComponentRegistry } from "../core/define/component-registry.js";
 import { resolveComponentDef } from "../core/define/component-expand.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { assertKnownKeys, resolveMediaSrc, wrapNode } from "./chain.js";
@@ -27,8 +28,10 @@ const GRADIENT_MESH_KEYS = [...COMMON_KEYS, "gridCols", "gridRows", "anchors", "
 const MESH_WARP_KEYS = [...COMMON_KEYS, "cols", "rows", "warpPoints", "animated", "width", "height"] as const;
 const STICKER_KEYS = [...COMMON_KEYS, "size", "font"] as const;
 const CHROMAKEY_KEYS = [...COMMON_KEYS, "keyColor", "similarity", "spillSuppress", "softness", "fit", "width", "height"] as const;
-const SOUND_KEYS = [...COMMON_KEYS, "volume", "pan", "muted", "speed", "fadeIn", "fadeOut", "params"] as const;
-const TTS_KEYS = [...COMMON_KEYS, "voice", "speed", "pitch", "language", "engine", "volume", "pan", "muted"] as const;
+const SOUND_KEYS = [...COMMON_KEYS, "volume", "pan", "muted", "busId", "speed", "fadeIn", "fadeOut", "params"] as const;
+const TTS_KEYS = [...COMMON_KEYS, "voice", "speed", "pitch", "language", "engine", "volume", "pan", "muted", "busId"] as const;
+const CEL_KEYS = [...COMMON_KEYS, "frames", "cues", "playMode", "index", "width", "height"] as const;
+const CAMERA2D_KEYS = [...COMMON_KEYS, "x", "y", "zoom", "rotation", "anchor", "pivot", "follow", "followDamping", "followOffset", "dof", "shake", "priority"] as const;
 
 export interface CanvasBuilderOptions extends Record<string, unknown> {
   readonly id?: string;
@@ -172,18 +175,39 @@ export function tts(content: string, options: Record<string, unknown> = {}): Cha
 export function component<P = Record<string, unknown>>(
   refOrDef: string | ComponentDef<P>,
   props?: P,
-  options: Record<string, unknown> = {},
+  options: Record<string, unknown> & { readonly registry?: ComponentRegistry } = {},
 ): ChainableNode {
-  assertKnownKeys(options, COMMON_KEYS, "component");
+  const { registry, ...cleanOptions } = options;
+  assertKnownKeys(cleanOptions, COMMON_KEYS, "component");
   const resolvedProps = (props ?? {}) as Record<string, unknown>;
   if (typeof refOrDef === "object" && refOrDef !== null && refOrDef.kind === "component") {
     const timeline = refOrDef.build(resolvedProps as P);
-    return wrapNode({ type: "component", ref: refOrDef.name, props: resolvedProps, timeline, ...options } as never);
+    return wrapNode({
+      ...(refOrDef.compositing !== undefined ? { compositing: refOrDef.compositing } : {}),
+      ...(refOrDef.timeStep !== undefined ? { timeStep: refOrDef.timeStep } : {}),
+      ...(refOrDef.holdFrames !== undefined ? { holdFrames: refOrDef.holdFrames } : {}),
+      ...(refOrDef.timeScale !== undefined ? { timeScale: refOrDef.timeScale } : {}),
+      type: "component",
+      ref: refOrDef.name,
+      props: resolvedProps,
+      timeline,
+      ...cleanOptions,
+    } as never);
   }
   const ref = String(refOrDef);
-  const def = resolveComponentDef(ref);
+  const def = resolveComponentDef(ref, registry);
   const timeline = def?.build(resolvedProps);
-  return wrapNode({ type: "component", ref, props: resolvedProps, ...(timeline ? { timeline } : {}), ...options } as never);
+  return wrapNode({
+    ...(def?.compositing !== undefined ? { compositing: def.compositing } : {}),
+    ...(def?.timeStep !== undefined ? { timeStep: def.timeStep } : {}),
+    ...(def?.holdFrames !== undefined ? { holdFrames: def.holdFrames } : {}),
+    ...(def?.timeScale !== undefined ? { timeScale: def.timeScale } : {}),
+    type: "component",
+    ref,
+    props: resolvedProps,
+    ...(timeline ? { timeline } : {}),
+    ...cleanOptions,
+  } as never);
 }
 
 /** Declarative kinetic / animated typography node powered by built-in typography effects. */
@@ -214,6 +238,35 @@ export function proceduralTexture(
     ...(height !== undefined ? { height } : {}),
     effects: Object.freeze([Object.freeze({ name: "procedural-texture", params: { texture: kind, ...params } })]),
   } as never);
+}
+
+/** Indexed drawing-swap cel clip supporting stepped frames, cues, or keyframed index lookup. */
+export function cel(options: Record<string, unknown> = {}): ChainableNode {
+  assertKnownKeys(options, CEL_KEYS, "cel");
+  const unwrapMaybe = (entry: unknown): unknown => {
+    if (entry && typeof entry === "object" && "node" in entry && "for" in entry) {
+      return (entry as ChainableNode).node;
+    }
+    return entry;
+  };
+  const next: Record<string, unknown> = { ...options };
+  if (Array.isArray(options.frames)) {
+    next.frames = options.frames.map((frameItem) => unwrapMaybe(frameItem));
+  }
+  if (Array.isArray(options.cues)) {
+    next.cues = options.cues.map((cue) =>
+      cue && typeof cue === "object" && "item" in cue
+        ? { ...(cue as Record<string, unknown>), item: unwrapMaybe((cue as { item: unknown }).item) }
+        : cue,
+    );
+  }
+  return wrapNode({ type: "cel", ...next } as never);
+}
+
+/** 2D scene camera clip driving parallax-scaled pan, zoom, rotation, and shake. */
+export function camera2d(options: Record<string, unknown> = {}): ChainableNode {
+  assertKnownKeys(options, CAMERA2D_KEYS, "camera2d");
+  return wrapNode({ type: "camera2d", ...options } as never);
 }
 
 /** Declarative UI frame/terminal/editor overlay layer (`browser-chrome`, `terminal`, `code-editor`, `mobile-frame`). */

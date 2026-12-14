@@ -1,4 +1,5 @@
 import { BUILTIN_EFFECTS, type EffectProcessor } from "../effects/engine.js";
+import { ANIME_EFFECTS } from "../effects/anime.js";
 import { BUILTIN_TRANSITIONS, type TransitionProcessor } from "../transitions/engine.js";
 import { anamorphicFlareEffect, filmBorderEffect } from "../effects/film-border.js";
 import { bloomEffect } from "../effects/bloom.js";
@@ -35,6 +36,7 @@ export const EXTENSION_REGISTRY_VERSION = "1";
 
 export const BUILTIN_EFFECT_PROCESSORS: readonly EffectProcessor[] = [
   ...BUILTIN_EFFECTS,
+  ...ANIME_EFFECTS,
   bloomEffect,
   boxBlurEffect,
   gaussianBlurEffect,

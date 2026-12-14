@@ -36,6 +36,8 @@ Shard 1 of 7 for `cinecode/core`.
 | `attachTempo` | function | `(conversion: FrameConversion, tempo: TempoMap): FrameConv...` |
 | `audio` | function | `(src: string, options?: AudioOptions): AudioClip` |
 | `AudioBuildContext` | interface | `AudioBuildContext` |
+| `AudioBus` | interface | `AudioBus` |
+| `AudioBusEffect` | interface | `AudioBusEffect` |
 | `AudioChannels` | type | `2 \| 1 \| 6` |
 | `AudioClip` | interface | `AudioClip` |
 | `AudioConfig` | type | `{ sampleRate?: 22050 \| 44100 \| 48000 \| 96000; channels?: ...` |
@@ -54,9 +56,16 @@ Shard 1 of 7 for `cinecode/core`.
 | `AuthoringCode` | type | `AuthoringCode` |
 | `authoringIssue` | function | `(code: AuthoringCode, message: string, extra?: Partial<Om...` |
 | `AV1_QUALITY_PROFILES` | const | `Readonly<Record<QualityPreset, { readonly crf: number; re...` |
+| `beat` | function | `(time: number, bpm: number): { readonly index: number; re...` |
+| `BezierContour` | interface | `BezierContour` |
 | `BlendMode` | type | `BlendMode` |
+| `bounce` | function | `(from: number, to: number, time: number, duration: number...` |
 | `BoundaryBehavior` | type | `BoundaryBehavior` |
 | `buildPropertyMap` | function | `(entries: readonly (readonly [property: string, keyframes...` |
+| `camera2d` | function | `(props?: Omit<Camera2DClip, "type">): Camera2DClip` |
+| `Camera2DClip` | interface | `Camera2DClip` |
+| `CameraDofParams` | interface | `CameraDofParams` |
+| `CameraShakeParams` | interface | `CameraShakeParams` |
 | `CameraSwitchEvent` | interface | `CameraSwitchEvent` |
 | `CameraTransitionType` | type | `CameraTransitionType` |
 | `cameraViewFromPose` | function | `(pose: CameraPose, projectionMatrix: Float32Array, camera...` |
@@ -64,7 +73,12 @@ Shard 1 of 7 for `cinecode/core`.
 | `canvasClip` | function | `(props: Omit<CanvasClip, "type">): CanvasClip` |
 | `CanvasClip` | interface | `CanvasClip` |
 | `CanvasDrawContext` | interface | `CanvasDrawContext` |
+| `celClip` | function | `(props: Omit<CelClip, "type">): CelClip` |
+| `CelClip` | interface | `CelClip` |
+| `CelCue` | interface | `CelCue` |
+| `CelPlayMode` | type | `CelPlayMode` |
 | `ChapterMarker` | interface | `ChapterMarker` |
+| `CharacterDef` | interface | `CharacterDef<P>` |
 | `CharacterEntry` | interface | `CharacterEntry` |
 | `checkPropType` | function | `(props: Record<string, unknown>, key: string, expected: "...` |
 | `chromaKeyClip` | function | `(src: string, props?: Omit<ChromaKeyClip, "type" \| "src">...` |
@@ -76,16 +90,4 @@ Shard 1 of 7 for `cinecode/core`.
 | `Clip` | type | `Clip` |
 | `CLIP_TYPES` | const | `Set<string>` |
 | `clipAnchorOffset` | function | `(clip: VisualClip, anchor: Anchor): Point` |
-| `clipAt` | function | `(clip: VisualClip, conversion: FrameConversion): { start:...` |
-| `clipName` | function | `(clip: Clip): string` |
-| `clipSize` | function | `(clip: VisualClip): Size \| undefined` |
-| `ClipSpan` | interface | `ClipSpan` |
-| `CloudMediaEntry` | type | `{ url: string; name?: string; sha256?: string; }` |
-| `collectEntries` | function | `(manifest: MainManifest, kind: ManifestKind): readonly Ma...` |
-| `colorAt` | function | `(from: string, to: string, t: number): string` |
-| `ColorSpec` | type | `ColorSpec` |
-| `ColorValue` | type | `ColorValue` |
-| `component` | function | `(refOrDef: string \| ComponentDef<Record<string, unknown>>...` |
-| `ComponentClip` | interface | `ComponentClip` |
-| `ComponentDef` | interface | `ComponentDef<P>` |
 <!-- GENERATED:END -->

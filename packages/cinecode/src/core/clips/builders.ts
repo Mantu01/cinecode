@@ -1,74 +1,56 @@
 import type {
   AudioClip,
   Clip,
-  DataVizClip,
   EffectRef,
-  GradientMeshClip,
-  MeshWarpClip,
   SoundClip,
-  StickerClip,
   SubtitleClip,
-  Text3dClip,
   TransitionRef,
   VisualClip,
 } from "../types/clips.js";
-import type { AudioTrack, AnyTrack, Timeline, VisualTrack, SubtitleTrack } from "../types/tracks.js";
+import type { AudioTrack, AnyTrack, FolderTrack, Timeline, TrackMatteSpec, VisualTrack, SubtitleTrack, FolderCompositingMode } from "../types/tracks.js";
 import { brandDefinition } from "../../manifest/brands.js";
 import type { Composition, CompositionProps } from "../types/composition.js";
 import type { BlendMode } from "../types/visual.js";
 import { type FrameConversion, createConversion, timeInputToFrames } from "../time/convert.js";
 import { computeClipSpan } from "../validation/timeline.js";
 import { createError, ErrorCode } from "../../errors/index.js";
+import {
+  dataVizClip,
+  gradientMeshClip,
+  meshWarpClip,
+  stickerClip,
+  text3dClip,
+  validateBuilderOptions,
+} from "./builder-clips.js";
 
-function validateBuilderOptions(
-  options: Record<string, unknown>,
-  validKeys: readonly string[],
-  kind: string,
-): void {
-  for (const key of Object.keys(options)) {
-    if (!validKeys.includes(key)) {
-      throw createError(ErrorCode.CC1014, {
-        kind: `${kind} option`,
-        name: key,
-        available: validKeys.join(", "),
-      });
-    }
-  }
-}
+export { dataVizClip, gradientMeshClip, meshWarpClip, stickerClip, text3dClip };
 
-const TRACK_OPTION_KEYS: readonly string[] = ["muted", "opacity", "blend"];
-const AUDIO_TRACK_OPTION_KEYS: readonly string[] = ["muted", "volume"];
-const SUBTITLE_TRACK_OPTION_KEYS: readonly string[] = ["muted"];
+const TRACK_OPTION_KEYS: readonly string[] = [
+  "id", "parentTrackId", "compositing", "blendMode", "muted", "visible", "solo", "locked", "opacity", "blend", "trackMatte", "kind", "timeStep", "holdFrames", "timeScale", "loop", "depth", "parallax",
+];
+const AUDIO_TRACK_OPTION_KEYS: readonly string[] = [
+  "id", "parentTrackId", "muted", "visible", "solo", "locked", "volume", "busId",
+];
+const SUBTITLE_TRACK_OPTION_KEYS: readonly string[] = ["id", "parentTrackId", "muted", "visible", "solo", "locked"];
+const FOLDER_TRACK_OPTION_KEYS: readonly string[] = [
+  "id", "parentTrackId", "compositing", "blendMode", "muted", "visible", "solo", "locked", "opacity", "blend", "trackMatte", "busId", "depth", "parallax",
+];
 const SEQUENCE_OPTION_KEYS: readonly string[] = ["trackName", "start", "muted", "opacity", "blend"];
 const TIMELINE_OPTION_KEYS: readonly string[] = ["name", "speed", "offset", "duration"];
-const DATAVIZ_KEYS: readonly string[] = [
-  "start", "end", "duration", "name", "transform", "opacity", "blend",
-  "chartType", "data", "xAxisLabel", "yAxisLabel", "colors", "showValues", "animDuration",
-  "color", "width", "height", "title",
-];
-const STICKER_KEYS: readonly string[] = [
-  "start", "end", "duration", "name", "transform", "opacity", "blend",
-  "emoji", "size", "font", "fit",
-];
-const GRADIENT_MESH_KEYS: readonly string[] = [
-  "start", "end", "duration", "name", "transform", "opacity", "blend",
-  "gridCols", "gridRows", "anchors", "width", "height",
-];
-const TEXT3D_KEYS: readonly string[] = [
-  "start", "end", "duration", "name", "transform", "opacity", "blend",
-  "content", "fontFamily", "fontWeight", "fontStyle", "fontSize", "extrusionDepth", "bevel",
-  "bevelDepth", "frontColor", "sideColor", "backColor", "rotationY", "rotationX", "width", "height",
-  "text", "depth", "color", "material",
-];
-const MESHWARP_KEYS: readonly string[] = [
-  "start", "end", "duration", "name", "transform", "opacity", "blend",
-  "src", "cols", "rows", "warpPoints", "animated", "displacements", "width", "height",
-];
+
+export interface VisualTrackOptions {
+  readonly id?: string; readonly parentTrackId?: string; readonly compositing?: FolderCompositingMode;
+  readonly blendMode?: BlendMode; readonly muted?: boolean; readonly visible?: boolean;
+  readonly solo?: boolean; readonly locked?: boolean; readonly opacity?: number;
+  readonly blend?: BlendMode; readonly trackMatte?: TrackMatteSpec; readonly kind?: "visual" | "video";
+  readonly timeStep?: number; readonly holdFrames?: number; readonly timeScale?: number; readonly loop?: boolean | "pingpong";
+  readonly depth?: number; readonly parallax?: number | { readonly x: number; readonly y: number };
+}
 
 export function track(
   name: string,
   clips: readonly VisualClip[],
-  options: { readonly muted?: boolean; readonly opacity?: number; readonly blend?: BlendMode } = {},
+  options: VisualTrackOptions = {},
 ): VisualTrack {
   validateBuilderOptions(options as Record<string, unknown>, TRACK_OPTION_KEYS, "track");
   if (options.muted !== undefined && typeof options.muted !== "boolean") {
@@ -91,19 +73,40 @@ export function track(
     })
     .map((item) => item.c);
   return {
+    ...options,
     name,
-    kind: "visual",
+    kind: options.kind ?? "visual",
     clips: sorted as readonly VisualClip[],
-    muted: options.muted,
-    opacity: options.opacity,
-    blend: options.blend,
+  };
+}
+
+export function folderTrack(
+  idOrName: string,
+  options: Omit<VisualTrackOptions, "kind"> & { readonly name?: string; readonly busId?: string } = {},
+): FolderTrack {
+  validateBuilderOptions(options as Record<string, unknown>, FOLDER_TRACK_OPTION_KEYS, "folderTrack");
+  return {
+    id: options.id ?? idOrName,
+    name: options.name ?? idOrName,
+    kind: "folder",
+    clips: [],
+    ...options,
   };
 }
 
 export function audioTrack(
   name: string,
   clips: readonly (AudioClip | SoundClip)[],
-  options: { readonly muted?: boolean; readonly volume?: number } = {},
+  options: {
+    readonly id?: string;
+    readonly parentTrackId?: string;
+    readonly muted?: boolean;
+    readonly visible?: boolean;
+    readonly solo?: boolean;
+    readonly locked?: boolean;
+    readonly volume?: number;
+    readonly busId?: string;
+  } = {},
 ): AudioTrack {
   validateBuilderOptions(options as Record<string, unknown>, AUDIO_TRACK_OPTION_KEYS, "audioTrack");
   return { name, kind: "audio", clips, ...options };
@@ -112,42 +115,17 @@ export function audioTrack(
 export function subtitleTrack(
   name: string,
   clips: readonly SubtitleClip[],
-  options: { readonly muted?: boolean } = {},
+  options: {
+    readonly id?: string;
+    readonly parentTrackId?: string;
+    readonly muted?: boolean;
+    readonly visible?: boolean;
+    readonly solo?: boolean;
+    readonly locked?: boolean;
+  } = {},
 ): SubtitleTrack {
   validateBuilderOptions(options as Record<string, unknown>, SUBTITLE_TRACK_OPTION_KEYS, "subtitleTrack");
   return { name, kind: "subtitle", clips, ...options };
-}
-
-export function dataVizClip(props: Omit<DataVizClip, "type">): DataVizClip {
-  validateBuilderOptions(props as Record<string, unknown>, DATAVIZ_KEYS, "dataVizClip");
-  return { type: "dataViz", ...props };
-}
-
-export function stickerClip(emoji: string, size: number, overrides: Partial<StickerClip> = {}): StickerClip {
-  validateBuilderOptions(overrides as Record<string, unknown>, STICKER_KEYS, "stickerClip");
-  return { type: "sticker", emoji, size, ...overrides };
-}
-
-export function gradientMeshClip(
-  props: { gridCols: number; gridRows: number; anchors: GradientMeshClip["anchors"] },
-  overrides: Partial<GradientMeshClip> = {},
-): GradientMeshClip {
-  validateBuilderOptions(overrides as Record<string, unknown>, GRADIENT_MESH_KEYS, "gradientMeshClip");
-  return { type: "gradient-mesh", ...props, ...overrides };
-}
-
-export function text3dClip(props: Omit<Text3dClip, "type">): Text3dClip {
-  validateBuilderOptions(props as Record<string, unknown>, TEXT3D_KEYS, "text3dClip");
-  return { type: "text3d", ...props };
-}
-
-export function meshWarpClip(
-  src: string,
-  params: { cols: number; rows: number },
-  overrides: Partial<MeshWarpClip> = {},
-): MeshWarpClip {
-  validateBuilderOptions(overrides as Record<string, unknown>, MESHWARP_KEYS, "meshWarpClip");
-  return { type: "meshwarp", src, ...params, ...overrides };
 }
 
 export interface SequenceOptions {

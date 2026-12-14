@@ -45,6 +45,7 @@ export interface AudioOnlyRenderOptions {
   readonly renderConversion?: ReturnType<typeof compositionConversion>;
   readonly mediaCache?: ReturnType<typeof createMediaCache>;
   readonly startedAtMs?: number;
+  readonly deterministic?: boolean;
 }
 
 /** Encode an already-rendered AudioBuffer atomically to WAV, MP3, or FLAC without video stages. */
@@ -124,6 +125,7 @@ export async function renderAudioOnly(options: AudioOnlyRenderOptions): Promise<
     muxPlan: null,
     registry: options.registry,
     reporter: options.reporter,
+    deterministic: options.deterministic,
   });
 
   options.reporter.setStage("encoding");

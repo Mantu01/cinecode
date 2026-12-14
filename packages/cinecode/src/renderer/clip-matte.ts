@@ -9,11 +9,14 @@ import { applyEffects } from "./clip-effects.js";
 import { getMask } from "./shapes-render.js";
 import { loadCachedImage } from "./video-cache.js";
 
+export type DrawClipMode = "direct" | "layer";
+
 export type DrawClipFn = (
   ctx: SKRSContext2D,
   clip: VisualClip,
   context: RenderContext,
   seed: number,
+  drawMode?: DrawClipMode,
 ) => Promise<void>;
 
 function findNamedClip(
@@ -21,7 +24,7 @@ function findNamedClip(
   sourceName: string,
 ): { readonly clip: VisualClip; readonly active: boolean } | null {
   for (const track of context.composition.rootTimeline.tracks) {
-    if (track.kind === "audio" || track.kind === "subtitle" || track.muted === true) continue;
+    if (track.kind === "audio" || track.kind === "subtitle" || track.kind === "folder" || track.muted === true) continue;
     for (const raw of track.clips) {
       const candidate = raw as VisualClip & { id?: string };
       if (candidate.name !== sourceName && candidate.id !== sourceName) continue;

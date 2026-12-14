@@ -1,6 +1,6 @@
-import { readFile, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
-import { writeFileAtomic } from "../pipeline/atomic-write.js";
+import { mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { writeFileAtomic } from "../shared/atomic-fs.js";
 
 export interface MediaLruRecord {
   readonly size: number;
@@ -8,6 +8,15 @@ export interface MediaLruRecord {
 }
 
 const INDEX_FILENAME = "meta.json";
+
+export function mediaFrameShardedPath(frameDir: string, key: string): string {
+  const shard = key.slice(0, 2) || "00";
+  return join(frameDir, shard, `${key}.binz`);
+}
+
+export function mediaFrameLegacyPath(frameDir: string, key: string): string {
+  return join(frameDir, `${key}.bin`);
+}
 
 /** O(1) LRU index for cached decoded media frames backed by atomic `meta.json` persistence. */
 export class MediaFrameLru {
@@ -54,17 +63,29 @@ export class MediaFrameLru {
     } catch {
       // Note: fallback to directory scan if meta.json does not exist yet
     }
-    const files = await import("node:fs/promises")
-      .then((fs) => fs.readdir(this.frameDir))
-      .catch(() => [] as string[]);
-    for (const file of files.sort()) {
-      if (!file.endsWith(".bin")) continue;
-      const key = file.slice(0, -4);
-      const st = await stat(join(this.frameDir, file)).catch(() => null);
-      const size = st?.size ?? 0;
-      this.entries.set(key, { size });
-      this.totalBytes += size;
+    const entries = await readdir(this.frameDir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.isDirectory()) {
+        const subDir = join(this.frameDir, entry.name);
+        const files = await readdir(subDir).catch(() => [] as string[]);
+        for (const file of files.sort()) {
+          if (!file.endsWith(".binz")) continue;
+          const key = file.slice(0, -5);
+          const st = await stat(join(subDir, file)).catch(() => null);
+          const size = st?.size ?? 0;
+          this.entries.set(key, { size });
+          this.totalBytes += size;
+        }
+      } else if (entry.isFile() && entry.name.endsWith(".bin")) {
+        const key = entry.name.slice(0, -4);
+        const st = await stat(join(this.frameDir, entry.name)).catch(() => null);
+        const size = st?.size ?? 0;
+        this.entries.set(key, { size });
+        this.totalBytes += size;
+      }
     }
+    void mkdir;
+    void dirname;
   }
 
   private trackSource(sourceId: string, key: string): void {
@@ -114,11 +135,30 @@ export class MediaFrameLru {
       const oldestKey = this.entries.keys().next().value;
       if (!oldestKey) break;
       this.deleteKey(oldestKey);
-      await rm(join(this.frameDir, `${oldestKey}.bin`), { force: true }).catch(() => undefined);
+      await Promise.all([
+        rm(mediaFrameShardedPath(this.frameDir, oldestKey), { force: true }).catch(() => undefined),
+        rm(mediaFrameLegacyPath(this.frameDir, oldestKey), { force: true }).catch(() => undefined),
+      ]);
     }
     if (this.dirty) {
       await this.flush();
     }
+  }
+
+  async evictToBytes(targetBytes: number): Promise<number> {
+    const limit = Math.max(0, Math.floor(targetBytes));
+    let reclaimed = 0;
+    while (this.totalBytes > limit && this.entries.size > 0) {
+      const oldestKey = this.entries.keys().next().value;
+      if (!oldestKey) break;
+      reclaimed += this.deleteKey(oldestKey);
+      await Promise.all([
+        rm(mediaFrameShardedPath(this.frameDir, oldestKey), { force: true }).catch(() => undefined),
+        rm(mediaFrameLegacyPath(this.frameDir, oldestKey), { force: true }).catch(() => undefined),
+      ]);
+    }
+    if (this.dirty) await this.flush();
+    return reclaimed;
   }
 
   async flush(): Promise<void> {

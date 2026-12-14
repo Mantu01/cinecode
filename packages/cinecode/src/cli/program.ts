@@ -1,14 +1,7 @@
-import { Command, CommanderError } from "commander";
+import { CommanderError } from "commander";
 import { CINECODE_VERSION } from "../version.js";
-import {
-  COMMANDS,
-  findCommand,
-  suggestCommand,
-  formatHelpText,
-  commandNames,
-} from "./registry/assemble.js";
-import { buildCommanderCommand, attachCommandHelp } from "./registry/build.js";
-import type { CommandSpec } from "./registry/types.js";
+import { findCommand, formatHelpText, suggestCommand, commandNames } from "./registry/assemble.js";
+import { buildCommanderCommand } from "./registry/build.js";
 import { EXIT_CODES } from "./shared/exit-codes.js";
 import { UsageError } from "./shared/usage-error.js";
 import { loadEnabledAliases, resolveAliases } from "./parse/profiles.js";
@@ -16,79 +9,20 @@ import { reportError } from "./output/failure-report.js";
 import { runReport } from "./output/run-report.js";
 import { Reporter } from "./output/reporter.js";
 import { processStderr, processStdout, stderrIsTTY } from "./output/streams.js";
-
-async function updateInvocationState(patch: {
-  verbose?: boolean;
-  noColor?: boolean;
-  machine?: boolean;
-  quiet?: boolean;
-  logLevel?: "silent" | "error" | "warn" | "info" | "debug";
-}): Promise<void> {
-  const { setInvocationState } = await import("../observability/invocation-context.js");
-  setInvocationState(patch);
-}
-
+import {
+  INFORMATIONAL_COMMANDS,
+  configureRunOutput,
+  createProgram,
+  describeSpec,
+  registerStubs,
+  scanRawGlobals,
+  updateInvocationState,
+} from "./bootstrap.js";
 import { preParseArgs, validateLogLevel, type CliLogLevel } from "./parse/option-parser.js";
 
-/** Single source for the global options every command exposes. */
-export const GLOBAL_OPTIONS: ReadonlyArray<readonly [string, string]> = [
-  ["--root <dir>", "Project root directory"],
-  ["--config <path>", "Config file path"],
-  ["--json", "Emit machine-readable output"],
-  ["--no-color", "Disable coloured output"],
-  ["-v, --verbose", "Verbose output"],
-  ["--quiet", "Suppress progress and success output"],
-  ["--log-level <level>", "Log level (silent, error, warn, info, debug)"],
-  ["--events [path]", "Stream NDJSON progress events to stderr or file"],
-  ["--set <path=value>", "Override a config key (repeatable)"],
-  ["--licence", "Show licence information"],
-];
+export { GLOBAL_OPTIONS, applyGlobalOptions, createProgram } from "./bootstrap.js";
 
 const PASSTHROUGH_TOKENS = new Set(["help", "version"]);
-
-function longFlagOf(flags: string): string {
-  return flags.split(/[ ,]+/).find((part) => part.startsWith("--"))!;
-}
-
-/** Adds the global options, the deprecated alias and the in-process exit guard. */
-export function applyGlobalOptions(command: Command): Command {
-  for (const [flags, description] of GLOBAL_OPTIONS) {
-    const long = longFlagOf(flags);
-    if (!command.options.some((option) => option.long === long)) {
-      if (long === "--set") {
-        command.option(flags, description, (val: string, prev?: string[]) => [...(prev ?? []), val]);
-      } else {
-        command.option(flags, description);
-      }
-    }
-  }
-  command.exitOverride();
-  for (const child of command.commands) applyGlobalOptions(child);
-  return command;
-}
-
-function describeCommand(command: Command, spec: CommandSpec): Command {
-  applyGlobalOptions(command);
-  attachCommandHelp(command, spec);
-  return command;
-}
-
-function registerStubs(program: Command): void {
-  const existing = new Set(program.commands.map((command) => command.name()));
-  for (const spec of COMMANDS) {
-    if (existing.has(spec.name)) continue;
-    const command = program.command(spec.name).description(spec.summary).allowUnknownOption().allowExcessArguments();
-    if (spec.aliases) {
-      for (const alias of spec.aliases) {
-        command.alias(alias);
-      }
-    }
-    describeCommand(command, spec);
-  }
-}
-
-/** Informational commands print text only: no envelope, no summary, no error line. */
-export const INFORMATIONAL_COMMANDS = new Set(["help", "version"]);
 
 export interface RunCliOptions {
   readonly cwd?: string;
@@ -96,40 +30,6 @@ export interface RunCliOptions {
   readonly stdout?: (text: string) => void;
   readonly stderr?: (text: string) => void;
   readonly stderrIsTTY?: boolean;
-}
-
-interface RawGlobals {
-  readonly json: boolean;
-  readonly noColor: boolean;
-  readonly verbose: boolean;
-  readonly quiet: boolean;
-}
-
-function scanRawGlobals(raw: readonly string[]): RawGlobals {
-  const has = (flag: string): boolean => raw.some((arg) => arg === flag || arg === `${flag}=true`);
-  const noColorEnv = Boolean(process.env.NO_COLOR) && !process.env.FORCE_COLOR;
-  return {
-    json: has("--json"),
-    noColor: has("--no-color") || noColorEnv,
-    verbose: raw.some((arg) => arg === "--verbose" || arg === "-v"),
-    quiet: has("--quiet"),
-  };
-}
-
-function configureRunOutput(command: Command, reporter: Reporter): { readonly getCapturedErr: () => string } {
-  let errBuffer = "";
-  const output = {
-    writeOut: (text: string) => reporter.writeRawStdout(text),
-    writeErr: (text: string) => {
-      errBuffer += text;
-    },
-  };
-  const apply = (target: Command): void => {
-    target.configureOutput(output);
-    for (const child of target.commands) apply(child);
-  };
-  apply(command);
-  return { getCapturedErr: () => errBuffer };
 }
 
 /**
@@ -152,7 +52,6 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
     stderrIsTTY: isStderrTTY,
   });
   runReport.setReporter(reporter);
-  reporter.start("cinecode", rawGlobals.json);
 
   let preParsed: ReturnType<typeof preParseArgs>;
   try {
@@ -189,9 +88,15 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
     (preParsed.commandToken !== undefined && INFORMATIONAL_COMMANDS.has(preParsed.commandToken));
 
   if (!preParsed.commandToken && !preParsed.globalOptions.help && !preParsed.globalOptions.version) {
-    reporter.writeRawStdout(
-      `Cinecode v${CINECODE_VERSION} — Code-first 2D animation engine and video generation framework\n\n${program.helpInformation()}`,
-    );
+    if (machine) {
+      reporter.start("cinecode", true);
+      reporter.result({ version: CINECODE_VERSION, commands: commandNames() });
+      reporter.writeDocument(reporter.finish(EXIT_CODES.success));
+      return EXIT_CODES.success;
+    }
+    const useColor = !noColor && (isStderrTTY || forceColor);
+    const title = `Cinecode v${CINECODE_VERSION} — Code-first 2D animation engine and video generation framework`;
+    reporter.writeRawStdout(`${useColor ? `\x1b[36m${title}\x1b[0m` : title}\n\n${program.helpInformation()}${formatHelpText(showAll)}\n`);
     return EXIT_CODES.success;
   }
 
@@ -205,7 +110,7 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
     });
   }
 
-  reporter.start("cinecode", machine);
+  reporter.setMachine(machine);
   reporter.setQuiet(quiet);
   reporter.setLogLevel(initialLogLevel);
   if (preParsed.globalOptions.events !== undefined) {
@@ -267,16 +172,29 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
 
     reporter.relabel(token ?? "cinecode");
     const spec = token ? findCommand(token) : undefined;
+    if (!isInformationalInvocation) {
+      reporter.start(spec?.name ?? token ?? "cinecode", machine);
+    }
     if (token && spec && preParsed.globalOptions.all && !preParsed.globalOptions.help && !spec.options.some((opt) => opt.name === "all")) {
       throw new UsageError(`error: unknown option '--all' for command '${spec.name}'`);
+    }
+    if (!isInformationalInvocation && spec) {
+      if (spec.needsModuleHook) {
+        const { ensureUnifiedModuleHook } = await import("../loader/ts-hook.js");
+        ensureUnifiedModuleHook();
+      }
+      if (spec.needsCanvas) {
+        const { initCanvasBackend } = await import("../renderer/canvas-init.js");
+        initCanvasBackend();
+      }
     }
 
     if (spec) {
       reporter.describe(spec);
-      program.addCommand(describeCommand(buildCommanderCommand(spec, commandNames(), false), spec));
+      program.addCommand(describeSpec(buildCommanderCommand(spec, commandNames(), false), spec));
     } else if (token === "help") {
       const target = commandArgs[0] ? findCommand(commandArgs[0]) : undefined;
-      if (target) program.addCommand(describeCommand(buildCommanderCommand(target, commandNames(), false), target));
+      if (target) program.addCommand(describeSpec(buildCommanderCommand(target, commandNames(), false), target));
       else registerStubs(program);
     } else {
       registerStubs(program);
@@ -362,20 +280,4 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
       resetInvocationState();
     }
   }
-}
-
-export function createProgram(showAll = false): Command {
-  const program = new Command()
-    .name("cinecode")
-    .description("Code-first 2D animation engine and video generation framework")
-    .version(CINECODE_VERSION, "-V, --version", "Show version number")
-    .allowExcessArguments(false)
-    .enablePositionalOptions()
-    .showSuggestionAfterError(true)
-    .exitOverride();
-
-  applyGlobalOptions(program);
-  program.addHelpText("after", formatHelpText(showAll));
-
-  return program;
 }

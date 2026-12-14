@@ -1,7 +1,9 @@
 import type { AudioBuffer } from "../audio/types.js";
 import { measureTruePeakDb } from "../audio/limiter.js";
 import { measureLoudness } from "../audio/loudness.js";
+import { compositionTotalFrames } from "../core/time/index.js";
 import type { Composition } from "../core/types/index.js";
+import type { PreviewOnionSkinConfig } from "./hmr/worker-types.js";
 import {
   assembleTimelineComposition,
   composeSceneComposition,
@@ -35,6 +37,70 @@ export interface ServerPreviewOptions {
   readonly engine?: PreviewEngine;
   readonly abortSignal?: AbortSignal;
   readonly seed?: number;
+  readonly onionSkin?: PreviewOnionSkinConfig;
+}
+
+async function applyOnionSkinOverlay(
+  engine: PreviewEngine,
+  composition: Composition,
+  mainCanvas: import("@napi-rs/canvas").Canvas,
+  safeFrame: number,
+  config: PreviewOnionSkinConfig,
+): Promise<import("@napi-rs/canvas").Canvas> {
+  const prevCount = Math.max(0, Math.min(3, Math.round(config.prevFrames ?? 1)));
+  const nextCount = Math.max(0, Math.min(3, Math.round(config.nextFrames ?? 1)));
+  if (prevCount === 0 && nextCount === 0) return mainCanvas;
+  const { createCanvas } = await import("@napi-rs/canvas");
+  const w = mainCanvas.width;
+  const h = mainCanvas.height;
+  const out = createCanvas(w, h);
+  const outCtx = out.getContext("2d");
+  outCtx.drawImage(mainCanvas, 0, 0);
+
+  const mainCtx = mainCanvas.getContext("2d");
+  const baseData = mainCtx.getImageData(0, 0, w, h).data;
+  const hasOpaqueBg = (baseData[3] ?? 0) > 240;
+  const bgR = baseData[0] ?? 0;
+  const bgG = baseData[1] ?? 0;
+  const bgB = baseData[2] ?? 0;
+  const baseOpacity = Math.max(0.08, Math.min(0.65, config.opacity ?? 0.35));
+  const totalFrames = Math.max(1, compositionTotalFrames(composition));
+  const ghostScratch = createCanvas(w, h);
+  const ghostCtx = ghostScratch.getContext("2d");
+
+  const drawGhost = async (targetFrame: number, alpha: number, tint: readonly [number, number, number]): Promise<void> => {
+    const res = await engine.render(targetFrame);
+    const srcCtx = res.canvas.getContext("2d");
+    const img = srcCtx.getImageData(0, 0, w, h);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const a = d[i + 3] ?? 0;
+      if (a === 0) continue;
+      if (hasOpaqueBg) {
+        const diff = Math.abs((d[i] ?? 0) - bgR) + Math.abs((d[i + 1] ?? 0) - bgG) + Math.abs((d[i + 2] ?? 0) - bgB);
+        if (diff <= 14) {
+          d[i + 3] = 0;
+          continue;
+        }
+      }
+      d[i] = tint[0];
+      d[i + 1] = tint[1];
+      d[i + 2] = tint[2];
+    }
+    ghostCtx.putImageData(img, 0, 0);
+    outCtx.save();
+    outCtx.globalAlpha = alpha;
+    outCtx.drawImage(ghostScratch, 0, 0);
+    outCtx.restore();
+  };
+
+  for (let i = 1; i <= prevCount; i += 1) {
+    if (safeFrame - i >= 0) await drawGhost(safeFrame - i, baseOpacity / i, [244, 96, 108]);
+  }
+  for (let i = 1; i <= nextCount; i += 1) {
+    if (safeFrame + i < totalFrames) await drawGhost(safeFrame + i, baseOpacity / i, [56, 189, 248]);
+  }
+  return out;
 }
 
 function resolveManifestKind(
@@ -233,9 +299,12 @@ export async function produceServerPreview(
         if (opts.abortSignal?.aborted) {
           throw createError(ErrorCode.CC4003, { reason: "Preview frame request superseded" });
         }
-        const encoded = encodeCanvasFrame(renderResult.canvas, format, quality);
-        const width = renderResult.canvas.width;
-        const height = renderResult.canvas.height;
+        const finalCanvas = opts.onionSkin?.enabled
+          ? await applyOnionSkinOverlay(engine, composition, renderResult.canvas, safeFrame, opts.onionSkin)
+          : renderResult.canvas;
+        const encoded = encodeCanvasFrame(finalCanvas, format, quality);
+        const width = finalCanvas.width;
+        const height = finalCanvas.height;
         return {
           buffer: encoded.buffer,
           contentType: encoded.contentType,

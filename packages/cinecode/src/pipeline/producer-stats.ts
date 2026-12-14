@@ -12,6 +12,7 @@ import type { ExtensionDescriptor } from "../plugin/descriptor.js";
 import type { ProgressReporter, ProgressHandler } from "./progress.js";
 import type { ColorTransform } from "../renderer/color/profiles.js";
 import { getFrameTransportStats } from "./frame-format.js";
+import { frameToSeconds } from "../core/time/index.js";
 import { formatBytes, type ByteBudget, type TransportBudget } from "./memory.js";
 import { getRendererCacheStats } from "../renderer/engine.js";
 
@@ -85,4 +86,35 @@ export function emitVerbosePipelineStats(params: {
   process.stderr.write(
     `[CC7102] renderer caches: ${caches.length} bounded cache(s), ${formatBytes(cacheBytes)} retained, ${caches.reduce((total, cache) => total + cache.evictions, 0)} eviction(s)\n`,
   );
+}
+
+export async function finalizeProcessedChunkFrames(params: {
+  readonly framesToEncode: readonly { readonly index: number; readonly buffer: Buffer }[];
+  readonly processedComposition: Composition;
+  readonly totalFrames: number;
+  readonly renderConversion: ReturnType<typeof compositionConversion>;
+  readonly registry: PluginRegistry;
+  readonly cachedGaps: ReadonlyMap<number, Buffer> | undefined;
+  readonly targetChunkFrames?: readonly number[];
+}): Promise<readonly { readonly index: number; readonly buffer: Buffer }[]> {
+  const { framesToEncode, processedComposition, totalFrames, renderConversion, registry, cachedGaps, targetChunkFrames } = params;
+  for (const frame of framesToEncode) {
+    await registry.runHook("afterFrame", {
+      composition: processedComposition,
+      frame: frame.index,
+      frameNumber: frame.index,
+      totalFrames,
+      timestamp: frameToSeconds(frame.index, renderConversion),
+    });
+  }
+  if (!cachedGaps) return framesToEncode;
+  const renderedByIndex = new Map(framesToEncode.map((frame) => [frame.index, frame.buffer]));
+  const framesList = targetChunkFrames ?? framesToEncode.map((f) => f.index);
+  return framesList.map((index) => {
+    const cached = cachedGaps.get(index);
+    if (cached) return { index, buffer: cached };
+    const rendered = renderedByIndex.get(index);
+    if (!rendered) throw new Error(`Resume render returned no frame ${index}`);
+    return { index, buffer: rendered };
+  });
 }

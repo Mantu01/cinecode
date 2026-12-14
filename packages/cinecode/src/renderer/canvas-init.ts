@@ -11,7 +11,6 @@ export function initCanvasBackend(): void {
 }
 
 export function getActiveTextRenderer(): "portable" | "system" {
+  initCanvasBackend();
   return getTextRenderer();
 }
-
-initCanvasBackend();

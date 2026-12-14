@@ -41,6 +41,8 @@ export interface SceneEntry extends ManifestEntryBase {
   readonly height?: number;
   readonly fps?: number;
   readonly background?: string;
+  readonly characterRefs?: readonly string[];
+  readonly motionRefs?: readonly string[];
 }
 
 /** A multi-scene timeline registered in `main.ts`. */
@@ -57,15 +59,37 @@ export interface TimelineEntry extends ManifestEntryBase {
   readonly quality?: QualitySetting;
   readonly sceneRefs?: readonly string[];
   readonly audioRef?: readonly string[];
+  readonly characterRefs?: readonly string[];
+  readonly motionRefs?: readonly string[];
 }
 
-/** Extensibility contract reserved for future character rigs. */
+/** Reusable character rig contract declared in `main.ts`. */
 export interface CharacterEntry extends ManifestEntryBase {
+  /** Registered `defineComponent` name backing this character rig. */
+  readonly componentId?: string;
+  /** Optional root clip/group id inside the character rig. */
+  readonly rigRoot?: string;
+  /** Ordered viseme frame labels or map for procedural/cel lip-sync. */
+  readonly mouthVisemes?: readonly string[] | Readonly<Record<string, string>>;
+  /** Tags categorizing assets owned by this character. */
+  readonly assetTags?: readonly string[];
+  /** Motion preset ids bound to this character. */
+  readonly motionRefs?: readonly string[];
   readonly props?: Record<string, unknown>;
 }
 
-/** Extensibility contract reserved for future motion presets. */
+/** Reusable motion preset contract declared in `main.ts`. */
 export interface MotionEntry extends ManifestEntryBase {
+  /** Named built-in preset (`bounce`, `float`, `popIn`, `fadeIn`, `slideUp`, `squashStretch`). */
+  readonly preset?: string;
+  /** Default transform delta/fields merged into referencing nodes. */
+  readonly transform?: Record<string, unknown>;
+  /** Effects merged onto referencing nodes. */
+  readonly effects?: readonly Record<string, unknown>[];
+  /** Keyframe curves merged onto referencing nodes. */
+  readonly keyframes?: Record<string, unknown>;
+  readonly duration?: number | string;
+  readonly easing?: string;
   readonly props?: Record<string, unknown>;
 }
 
@@ -78,9 +102,7 @@ export interface MainManifest {
   readonly audio?: readonly AudioEntry[];
   readonly scenes?: readonly SceneEntry[];
   readonly timelines?: readonly TimelineEntry[];
-  /** Reserved for future-proofing. */
   readonly characters?: readonly CharacterEntry[];
-  /** Reserved for future-proofing. */
   readonly motions?: readonly MotionEntry[];
 }
 
@@ -105,7 +127,8 @@ export function collectEntries(
     case "timeline":
       return manifest.timelines ?? [];
     case "character":
+      return manifest.characters ?? [];
     case "motion":
-      return [];
+      return manifest.motions ?? [];
   }
 }

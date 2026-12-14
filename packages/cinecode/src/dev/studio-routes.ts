@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { encodeWavBuffer } from "../audio/muxer.js";
 import { serializeFrameToSvg } from "../svg/serializer.js";
@@ -6,9 +5,7 @@ import { computeAudioWaveform } from "./server-render.js";
 import type { PreviewServerContext } from "./server-types.js";
 import { buildNodeMeta, renderNodePdfBuffer, renderNodePdfPageBuffer, resolveNodeAudioBuffer, resolveNodeGlb, sliceAudioBuffer } from "./studio-assets.js";
 import { buildNodeSceneState } from "./studio-meta.js";
-import { startStudioExportJob, streamStudioExport, type StudioExportRequest } from "./studio-export.js";
-
-const MAX_POST_BODY_BYTES = 64 * 1024;
+import { streamStudioExport } from "./studio-stream-export.js";
 
 function sendJson(res: ServerResponse, method: string, status: number, payload: unknown): void {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -20,32 +17,6 @@ function sendBinary(res: ServerResponse, method: string, status: number, content
   res.writeHead(status, { "Content-Type": contentType, "Cache-Control": "no-store" });
   if (method === "HEAD") res.end();
   else res.end(body);
-}
-
-function isValidWriteToken(providedHeader: string | string[] | undefined, expectedToken: string): boolean {
-  const raw = Array.isArray(providedHeader) ? providedHeader[0] : providedHeader;
-  if (typeof raw !== "string" || raw.length === 0) return false;
-  const a = Buffer.from(raw);
-  const b = Buffer.from(expectedToken);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  let total = 0;
-  for await (const chunk of req) {
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    total += buf.length;
-    if (total > MAX_POST_BODY_BYTES) throw new Error("Request body exceeds 64KB limit.");
-    chunks.push(buf);
-  }
-  const text = Buffer.concat(chunks).toString("utf8").trim();
-  if (!text) return {};
-  const parsed = JSON.parse(text) as unknown;
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("Expected a JSON object body.");
-  }
-  return parsed as Record<string, unknown>;
 }
 
 export async function handleStudioRequest(
@@ -66,7 +37,6 @@ export async function handleStudioRequest(
       ...context.graph.capabilities,
       mode,
       readOnly,
-      hasWriteToken: !readOnly && Boolean(context.writeToken),
       effectsMode: context.effectsMode ?? "auto",
       nodes: context.graph.nodes,
     });
@@ -74,8 +44,13 @@ export async function handleStudioRequest(
   }
 
   if (pathname === "/api/studio/export/stream" && (method === "GET" || method === "HEAD")) {
+    const abortController = new AbortController();
+    const onClose = (): void => {
+      if (!res.writableFinished) abortController.abort();
+    };
+    if (typeof res.once === "function") res.once("close", onClose);
     try {
-      const result = await streamStudioExport(context, url);
+      const result = await streamStudioExport(context, url, abortController.signal);
       res.writeHead(200, {
         "Content-Type": result.contentType,
         "Content-Disposition": `attachment; filename="${result.filename}"`,
@@ -87,33 +62,11 @@ export async function handleStudioRequest(
     } catch (err: unknown) {
       const code = (err as { code?: string } | null)?.code ?? "CC4002";
       const status = code === "CC3007" ? 404 : code === "CC1008" ? 400 : 500;
-      sendJson(res, method, status, { code, error: err instanceof Error ? err.message : String(err) });
-    }
-    return true;
-  }
-
-  if (pathname === "/api/studio/export" && method === "POST") {
-    if (readOnly) {
-      sendJson(res, method, 405, { code: "CC6001", error: "Server is read-only. Use GET /api/studio/export/stream to download in memory." });
-      return true;
-    }
-    if (!isValidWriteToken(req.headers["x-cinecode-token"], context.writeToken)) {
-      sendJson(res, method, 403, { code: "CC6001", error: "Write operation requires a valid X-Cinecode-Token header." });
-      return true;
-    }
-    try {
-      const body = await readJsonBody(req);
-      const job = startStudioExportJob(context, {
-        node: typeof body.node === "string" ? body.node : undefined,
-        format: typeof body.format === "string" ? body.format : undefined,
-        out: typeof body.out === "string" ? body.out : undefined,
-        quality: typeof body.quality === "string" ? body.quality : undefined,
-      } satisfies StudioExportRequest);
-      sendJson(res, method, 202, { ok: true, ...job });
-    } catch (err: unknown) {
-      const code = (err as { code?: string } | null)?.code ?? "CC1012";
-      const status = code === "CC1003" ? 403 : 400;
-      sendJson(res, method, status, { code, error: err instanceof Error ? err.message : String(err) });
+      if (!res.headersSent) {
+        sendJson(res, method, status, { code, error: err instanceof Error ? err.message : String(err) });
+      }
+    } finally {
+      if (typeof res.off === "function") res.off("close", onClose);
     }
     return true;
   }
@@ -134,8 +87,12 @@ export async function handleStudioRequest(
   }
 
   try {
+    const frameParam = url.searchParams.get("frame");
+    const frame = frameParam !== null && Number.isFinite(Number(frameParam)) ? Math.max(0, Math.floor(Number(frameParam))) : 0;
+    const useWorker = Boolean(context.hmrEngine?.hasWorker() && !context.overrideComposition);
+
     if (action === "meta") {
-      sendJson(res, method, 200, await buildNodeMeta(context, node));
+      sendJson(res, method, 200, await buildNodeMeta(context, node, frame));
       return true;
     }
     if (action === "audio.wav") {
@@ -143,6 +100,11 @@ export async function handleStudioRequest(
       const durParam = url.searchParams.get("duration");
       const startSec = startParam !== null ? Number(startParam) : undefined;
       const durSec = durParam !== null ? Number(durParam) : undefined;
+      if (useWorker) {
+        const asset = await context.hmrEngine!.requestAsset({ nodeId: node.id, asset: "audio", frame, startSec, durSec });
+        sendBinary(res, method, 200, asset.contentType ?? "audio/wav", asset.buffer ?? Buffer.alloc(0));
+        return true;
+      }
       const full = await resolveNodeAudioBuffer(context, node);
       const sliced = sliceAudioBuffer(full, startSec, durSec);
       sendBinary(res, method, 200, "audio/wav", encodeWavBuffer(sliced, 16));
@@ -151,11 +113,28 @@ export async function handleStudioRequest(
     if (action === "waveform") {
       const bucketsParam = url.searchParams.get("buckets");
       const buckets = bucketsParam !== null ? Number(bucketsParam) : 128;
+      const safeBuckets = Number.isFinite(buckets) ? buckets : 128;
+      if (useWorker) {
+        const asset = await context.hmrEngine!.requestAsset({ nodeId: node.id, asset: "waveform", frame, buckets: safeBuckets });
+        sendJson(res, method, 200, asset.json);
+        return true;
+      }
       const full = await resolveNodeAudioBuffer(context, node);
-      sendJson(res, method, 200, computeAudioWaveform(full, Number.isFinite(buckets) ? buckets : 128));
+      sendJson(res, method, 200, computeAudioWaveform(full, safeBuckets));
       return true;
     }
     if (action === "scene.glb") {
+      if (useWorker) {
+        try {
+          const asset = await context.hmrEngine!.requestAsset({ nodeId: node.id, asset: "glb", frame });
+          sendBinary(res, method, 200, asset.contentType ?? "model/gltf-binary", asset.buffer ?? Buffer.alloc(0));
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          const status = msg.includes("contains no 3D scene") ? 404 : 500;
+          sendJson(res, method, status, { code: status === 404 ? "CC3007" : "CC4001", error: msg });
+        }
+        return true;
+      }
       const glb = await resolveNodeGlb(context, node);
       if (!glb) {
         sendJson(res, method, 404, { code: "CC3007", error: `Node '${node.id}' contains no 3D scene.` });
@@ -164,9 +143,18 @@ export async function handleStudioRequest(
       sendBinary(res, method, 200, "model/gltf-binary", glb);
       return true;
     }
-    const frameParam = url.searchParams.get("frame");
-    const frame = frameParam !== null && Number.isFinite(Number(frameParam)) ? Math.max(0, Math.floor(Number(frameParam))) : 0;
     if (action === "scene-state") {
+      if (useWorker) {
+        try {
+          const asset = await context.hmrEngine!.requestAsset({ nodeId: node.id, asset: "scene-state", frame });
+          sendJson(res, method, 200, asset.json);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          const status = msg.includes("no 3D composition") ? 400 : 500;
+          sendJson(res, method, status, { code: status === 400 ? "CC1008" : "CC4001", error: msg });
+        }
+        return true;
+      }
       const sceneState = await buildNodeSceneState(context, node, frame);
       if (!sceneState) {
         sendJson(res, method, 400, { code: "CC1008", error: "Node has no 3D composition scene state." });
@@ -182,6 +170,18 @@ export async function handleStudioRequest(
         return true;
       }
       const pageIndex = Number.parseInt(pageStr, 10);
+      if (useWorker) {
+        try {
+          const asset = await context.hmrEngine!.requestAsset({ nodeId: node.id, asset: "pdf-page", frame: pageIndex, pageIndex });
+          res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-store", ...(asset.headers ?? {}) });
+          if (method === "HEAD") res.end();
+          else res.end(asset.buffer ?? Buffer.alloc(0));
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          sendJson(res, method, msg.includes("unavailable") ? 404 : 500, { code: "CC3007", error: msg });
+        }
+        return true;
+      }
       const rendered = await renderNodePdfPageBuffer(context, node, pageIndex);
       if (!rendered) {
         sendJson(res, method, 404, { code: "CC3007", error: `PDF page ${pageIndex} unavailable for '${node.id}'.` });
@@ -200,15 +200,25 @@ export async function handleStudioRequest(
       return true;
     }
     if (action === "svg") {
+      if (useWorker) {
+        const asset = await context.hmrEngine!.requestAsset({ nodeId: node.id, asset: "svg", frame });
+        sendBinary(res, method, 200, asset.contentType ?? "image/svg+xml; charset=utf-8", asset.text ?? "");
+        return true;
+      }
       const comp = await context.resolveComposition(node);
       if (!comp) {
         sendJson(res, method, 400, { code: "CC1008", error: "Node is not a composition." });
         return true;
       }
-      sendBinary(res, method, 200, "image/svg+xml; charset=utf-8", serializeFrameToSvg(comp, frame));
+      sendBinary(res, method, 200, "image/svg+xml; charset=utf-8", serializeFrameToSvg(comp, frame, { rootDir: context.options.rootDir, mediaDir: context.options.config.mediaDir, sourceDir: context.options.config.sourceDir }));
       return true;
     }
     if (action === "pdf") {
+      if (useWorker) {
+        const asset = await context.hmrEngine!.requestAsset({ nodeId: node.id, asset: "pdf", frame });
+        sendBinary(res, method, 200, asset.contentType ?? "application/pdf", asset.buffer ?? Buffer.alloc(0));
+        return true;
+      }
       const pdf = await renderNodePdfBuffer(context, node, frame);
       if (!pdf) {
         sendJson(res, method, 400, { code: "CC1008", error: "Node is not a composition." });

@@ -1,3 +1,13 @@
+export {
+  buildEdgeSsml,
+  buildWordBoundaries,
+  segmentToEdgeSsmlMarkup,
+  toSystemSpeechSteps,
+  visemeForWord,
+  type SystemSpeechStep,
+  type WordBoundary,
+} from "./ssml-output.js";
+
 export type SsmlEmphasisLevel = "strong" | "moderate" | "reduced" | "none";
 export type SsmlInterpretAs = "cardinal" | "ordinal" | "characters" | "date" | "time" | "fraction" | "telephone";
 
@@ -284,94 +294,4 @@ export function parseSsml(input: string): ParsedSsml {
 
 export function ssmlToPlainText(input: string): string {
   return parseSsml(input).plainText;
-}
-
-function escapeXml(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
-export function segmentToEdgeSsmlMarkup(segment: SsmlSegment): string {
-  let markup = escapeXml(segment.text);
-  if (segment.phoneme && segment.phoneme.ph.length > 0) {
-    markup = `<phoneme alphabet="${escapeXml(segment.phoneme.alphabet)}" ph="${escapeXml(segment.phoneme.ph)}">${markup}</phoneme>`;
-  }
-  if (segment.emphasis !== "none") {
-    markup = `<emphasis level="${segment.emphasis}">${markup}</emphasis>`;
-  }
-  const rate = Math.round(segment.rate * 100);
-  markup = `<prosody rate="${rate}%" pitch="${segment.pitchSemitones >= 0 ? "+" : ""}${segment.pitchSemitones.toFixed(1)}st" volume="${segment.volumeDb >= 0 ? "+" : ""}${segment.volumeDb.toFixed(1)}dB">${markup}</prosody>`;
-  if (segment.breakBeforeMs > 0) {
-    markup = `<break time="${Math.round(segment.breakBeforeMs)}ms"/>${markup}`;
-  }
-  if (segment.breakAfterMs > 0) {
-    markup = `${markup}<break time="${Math.round(segment.breakAfterMs)}ms"/>`;
-  }
-  return markup;
-}
-
-export function buildEdgeSsml(parsed: ParsedSsml): string {
-  const body = parsed.segments.map(segmentToEdgeSsmlMarkup).join("");
-  const voiceAttribute = parsed.voice ? ` voice="${escapeXml(parsed.voice)}"` : "";
-  return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${escapeXml(parsed.language)}"${voiceAttribute}>${body}</speak>`;
-}
-
-export interface SystemSpeechStep {
-  readonly text: string;
-  readonly pauseBeforeMs: number;
-  readonly rate: number;
-  readonly pitchSemitones: number;
-  readonly volumeDb: number;
-}
-
-export function toSystemSpeechSteps(parsed: ParsedSsml): readonly SystemSpeechStep[] {
-  return parsed.segments
-    .filter((segment) => segment.text.trim().length > 0 || segment.breakBeforeMs > 0)
-    .map((segment) => ({
-      text: segment.text,
-      pauseBeforeMs: segment.breakBeforeMs,
-      rate: segment.rate,
-      pitchSemitones: segment.pitchSemitones,
-      volumeDb: segment.volumeDb,
-    }));
-}
-
-const VISEME_BY_LETTER: Readonly<Record<string, string>> = {
-  a: "aa", b: "PP", c: "kk", d: "DD", e: "E", f: "FF", g: "kk", h: "hh",
-  i: "I", j: "JJ", k: "kk", l: "nn", m: "PP", n: "nn", o: "O", p: "PP",
-  q: "kk", r: "RR", s: "ss", t: "DD", u: "U", v: "FF", w: "U", x: "ks",
-  y: "I", z: "ss",
-};
-
-export function visemeForWord(word: string): string {
-  for (const letter of word.toLowerCase()) {
-    const viseme = VISEME_BY_LETTER[letter];
-    if (viseme) return viseme;
-  }
-  return "sil";
-}
-
-export interface WordBoundary {
-  readonly text: string;
-  readonly startSeconds: number;
-  readonly endSeconds: number;
-  readonly viseme: string;
-}
-
-export function buildWordBoundaries(text: string, startSeconds: number, durationSeconds: number): readonly WordBoundary[] {
-  const words = text.split(/\s+/).filter((word) => word.length > 0);
-  if (words.length === 0 || durationSeconds <= 0) return [];
-  const weights = words.map((word) => Math.max(1, word.replace(/[^\p{L}\p{N}]/gu, "").length));
-  const total = weights.reduce((sum, weight) => sum + weight, 0);
-  let cursor = startSeconds;
-  return words.map((word, index) => {
-    const span = (durationSeconds * (weights[index]! / total));
-    const boundary: WordBoundary = {
-      text: word,
-      startSeconds: cursor,
-      endSeconds: cursor + span,
-      viseme: visemeForWord(word),
-    };
-    cursor += span;
-    return boundary;
-  });
 }

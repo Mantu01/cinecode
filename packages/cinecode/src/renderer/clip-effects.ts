@@ -7,6 +7,8 @@ import { createError, ErrorCode, type ErrorLocation } from "../errors/index.js";
 import { recordDegradation } from "../errors/degradations.js";
 import { getDefaultRenderRuntime } from "./runtime.js";
 import { computeClipSpan } from "../core/validation/timeline.js";
+import { resolveEffectParams } from "../core/keyframes/engine.js";
+import { quantizeFrame, timeQuantizeOptionsOf } from "../core/time-quantize.js";
 import { getFallbackSession } from "./session.js";
 import type { RenderContext, ClipVisualInput } from "./engine-types.js";
 
@@ -57,7 +59,7 @@ export function unknownExtensionError(
   );
 }
 
-const PIXEL_EFFECT_PARAMS = new Set(["radius", "blurRadius", "size", "spread"]);
+const PIXEL_EFFECT_PARAMS = new Set(["radius", "blurRadius", "size", "spread", "distancePx", "thickness", "maxOffset"]);
 
 function scaleEffectParams(params: Record<string, unknown>, scale: number): Record<string, unknown> {
   if (scale === 1) return params;
@@ -70,10 +72,35 @@ function scaleEffectParams(params: Record<string, unknown>, scale: number): Reco
   return out;
 }
 
-export function applyEffects(canvas: Canvas, clip: VisualClip, context: RenderContext): Canvas {
-  if (!clip.effects || clip.effects.length === 0) return canvas;
+export function applyEffects(
+  canvas: Canvas,
+  clip: VisualClip,
+  context: RenderContext,
+  localFrame?: number,
+  fps?: number,
+  logicalBounds?: { readonly width: number; readonly height: number },
+): Canvas {
+  if (!clip.effects || clip.effects.length === 0 || clip.muted === true) return canvas;
   const runtime = context.runtime ?? getDefaultRenderRuntime();
   const scale = context.resolutionScale ?? 1;
+  const span = computeClipSpan(clip, context.conversion);
+  const clipStartSeconds = span.startFrames / context.conversion.fpsFloat;
+  const clipDurationFrames = Math.max(1, span.endFrames - span.startFrames);
+  const clipDurationSeconds = Math.max(1e-6, clipDurationFrames / context.conversion.fpsFloat);
+  const qOpts = timeQuantizeOptionsOf(clip);
+  const quantizedLocal =
+    localFrame !== undefined
+      ? localFrame
+      : (quantizeFrame(context.frame - span.startFrames, {
+          ...qOpts,
+          ...(clip.loop ? { durationFrames: clipDurationFrames } : {}),
+        }) ?? 0);
+  const resolvedLocalFrame = quantizedLocal;
+  const resolvedFps = fps ?? context.composition.fps;
+  const resolvedTime =
+    clip.timeStep !== undefined || clip.holdFrames !== undefined || clip.timeScale !== undefined || clip.loop !== undefined
+      ? clipStartSeconds + resolvedLocalFrame / context.conversion.fpsFloat
+      : context.time;
   let current = canvas;
   for (const effectRef of clip.effects) {
     if (!isEffectActive(effectRef, context)) continue;
@@ -86,18 +113,15 @@ export function applyEffects(canvas: Canvas, clip: VisualClip, context: RenderCo
         clipLocation(context.composition, clip, context),
       );
     }
-    const span = computeClipSpan(clip, context.conversion);
-    const clipStartSeconds = span.startFrames / context.conversion.fpsFloat;
-    const clipDurationSeconds = Math.max(1e-6, (span.endFrames - span.startFrames) / context.conversion.fpsFloat);
-    const rawParams = effectRef.params ?? {};
+    const rawParams = resolveEffectParams(effectRef.params, effectRef.keyframes, resolvedLocalFrame, resolvedFps);
     const scaledParams = scaleEffectParams(rawParams, scale);
     const effectiveParams =
       effectRef.name === "ken-burns" && scaledParams.durationSeconds === undefined && scaledParams.duration === undefined
         ? { ...scaledParams, durationSeconds: clipDurationSeconds }
         : scaledParams;
     const effectTime =
-      effectRef.name === "ken-burns" ? Math.max(0, context.time - clipStartSeconds) : context.time;
-    const input = createEffectInput(current, createContext(current), effectTime, context.seed);
+      effectRef.name === "ken-burns" ? Math.max(0, resolvedTime - clipStartSeconds) : resolvedTime;
+    const input = createEffectInput(current, createContext(current), effectTime, context.seed, context.session, logicalBounds);
     const fxStart = context.profiler ? performance.now() : 0;
     effect.apply(input, effectiveParams);
     if (context.profiler) {
@@ -165,7 +189,8 @@ export function evaluateClipVisual({
   const inExit = exitFrames > 0 && context.frame >= exitStart;
   if (!inEntry && !inExit) return clipCanvas;
 
-  const { width, height } = context;
+  const width = clipCanvas.width;
+  const height = clipCanvas.height;
   const transparent = (context.session ?? getFallbackSession()).getTransparentCanvas(width, height);
   const bufferPair = (context.session ?? getFallbackSession()).getTransitionBuffers(width, height);
   const fromCanvas = inEntry ? (underlying ?? transparent) : clipCanvas;
@@ -208,7 +233,8 @@ export function applyPostProcessing(
         time: `${context.time.toFixed(3)}s (frame ${context.frame})`,
       });
     }
-    const params = scaleEffectParams(definition.params ?? {}, scale);
+    const resolvedParams = resolveEffectParams(definition.params, definition.keyframes, context.frame, context.composition.fps);
+    const params = scaleEffectParams(resolvedParams, scale);
     entries.push({
       name: definition.name,
       priority: definition.priority ?? 0,
@@ -217,7 +243,7 @@ export function applyPostProcessing(
     });
   }
   if (entries.length === 0) return;
-  const input = createEffectInput(ctx.canvas, ctx, context.time, seed);
+  const input = createEffectInput(ctx.canvas, ctx, context.time, seed, context.session);
   const applied = new Set<EffectBatchEntry>();
   try {
     createEffectGraphOptimizer().execute(input, entries, (entry) => applied.add(entry));

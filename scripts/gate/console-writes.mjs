@@ -20,7 +20,7 @@ export function checkConsoleWrites(dirs = targetDirs) {
       for (const entry of entries) {
         const fullPath = path.join(currentDir, entry.name);
         if (entry.isDirectory()) {
-          if (entry.name !== "node_modules" && entry.name !== "__tests__" && entry.name !== "dist") {
+          if (entry.name !== "node_modules" && entry.name !== "dist") {
             scan(fullPath);
           }
         } else if (entry.isFile() && entry.name.endsWith(".ts") && !entry.name.endsWith(".d.ts") && !entry.name.endsWith(".test.ts")) {

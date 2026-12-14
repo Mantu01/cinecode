@@ -203,3 +203,19 @@ export function parseGlbBuffer(buffer) {
 
   return { items, cameras: gltf.cameras || [] };
 }
+
+export function exportMeshesToObj(items) {
+  const lines = ["# Exported by Cinecode Studio"];
+  let vOffset = 1;
+  for (const item of items) {
+    lines.push(`o ${item.name.replace(/\s+/g, "_")}`);
+    for (let i = 0; i < item.positions.length; i += 3) {
+      lines.push(`v ${item.positions[i].toFixed(5)} ${item.positions[i + 1].toFixed(5)} ${item.positions[i + 2].toFixed(5)}`);
+    }
+    for (let i = 0; i < item.indices.length; i += 3) {
+      lines.push(`f ${item.indices[i] + vOffset} ${item.indices[i + 1] + vOffset} ${item.indices[i + 2] + vOffset}`);
+    }
+    vOffset += Math.floor(item.positions.length / 3);
+  }
+  return lines.join("\n") + "\n";
+}

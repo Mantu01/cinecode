@@ -5,6 +5,7 @@ import { parseDurationInput } from "../core/time-input.js";
 import { createRenderSession, renderFrame } from "../renderer/engine.js";
 import { createMediaCache } from "../media/cache.js";
 import { prepareAudioTracks } from "../audio/prepare.js";
+import { resolveAudioTrackContext } from "../audio/bus-mixer.js";
 import { mixAudioTracks } from "../audio/mixer.js";
 import { encodeWavBuffer } from "../audio/muxer.js";
 import { extractCompositionScene3d } from "../model-3d/export-scene-extract.js";
@@ -181,6 +182,7 @@ export async function buildInteractiveStoryBundle(
       const conversion = compositionConversion(composition);
       const tracks = [];
       for (const track of audioTracks) {
+        const resolved = resolveAudioTrackContext(composition, track);
         const prepared = await prepareAudioTracks(track.clips, {
           cache: mediaCache,
           sampleRate,
@@ -189,7 +191,10 @@ export async function buildInteractiveStoryBundle(
           stemCacheDir: options.cacheDir,
           conversion,
           trackNames: [track.name ?? "audio"],
-          trackMuted: track.muted ?? false,
+          trackMuted: resolved.muted,
+          trackSolo: resolved.solo,
+          trackVolume: track.volume,
+          trackBusId: resolved.busId,
         });
         tracks.push(...prepared);
       }
@@ -199,6 +204,8 @@ export async function buildInteractiveStoryBundle(
           channels,
           masterVolume: composition.audio?.masterVolume ?? 1,
           duration,
+          sidechains: composition.audio?.sidechains,
+          buses: composition.audio?.buses,
         });
         if (!mixed.report.silent && mixed.buffer.length > 0) {
           const wav = encodeWavBuffer(mixed.buffer, 16);

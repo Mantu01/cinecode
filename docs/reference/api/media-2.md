@@ -49,6 +49,7 @@ Shard 2 of 2 for `cinecode/media`.
 | `ResolvedMedia` | interface | `ResolvedMedia` |
 | `resolveMediaFilePath` | function | `(ref: string, rootDir: string, config: Partial<CinecodeCo...` |
 | `resolveOutputPath` | function | `(projectRoot: string, outputPath: string): string` |
+| `resolveProjectReadPath` | function | `(ref: string, rootDir: string, options?: { readonly media...` |
 | `ResolverChain` | class | `typeof ResolverChain` |
 | `resolveRealPathOrAncestor` | function | `(filePath: string): string` |
 | `ResolverFetchOptions` | interface | `ResolverFetchOptions` |

@@ -29,7 +29,7 @@ function blendWithBlur(
   const scale = aperture >= 12 ? 4 : aperture >= 4 ? 2 : 1;
   const smallW = Math.max(1, Math.round(width / scale));
   const smallH = Math.max(1, Math.round(height / scale));
-  const tmp = getTempCanvas(smallW, smallH, "dof-blur");
+  const tmp = getTempCanvas(smallW, smallH, "dof-blur", input.session);
   const tmpCtx = tmp.getContext("2d");
   tmpCtx.clearRect(0, 0, smallW, smallH);
   tmpCtx.imageSmoothingEnabled = true;

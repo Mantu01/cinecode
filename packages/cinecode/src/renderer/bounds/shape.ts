@@ -1,3 +1,4 @@
+import { resolveSvgPathToSegments } from "../../core/geometry/path-morph.js";
 import type { ShapeClip, SolidClip } from "../../core/types/index.js";
 import { MITER_LIMIT, strokeMargin, ZERO_MARGIN } from "./margins.js";
 import type { Bounds, BoundsContext, ContentBox } from "./types.js";
@@ -48,8 +49,9 @@ export function measureShapeClip(
   let bounds: Bounds;
   if (clip.type === "shape" && clip.shapeType === "polygon" && clip.points) {
     bounds = pointsBox(clip.points) ?? frameBox(context);
-  } else if (clip.type === "shape" && clip.shapeType === "path" && clip.path) {
-    bounds = pathBox(clip.path) ?? frameBox(context);
+  } else if (clip.type === "shape" && clip.shapeType === "path" && (clip.path || clip.d)) {
+    const segs = clip.path ?? resolveSvgPathToSegments(clip.d!);
+    bounds = pathBox(segs) ?? frameBox(context);
   } else if (clip.width !== undefined && clip.height !== undefined) {
     bounds = { x: 0, y: 0, width: clip.width, height: clip.height };
   } else {

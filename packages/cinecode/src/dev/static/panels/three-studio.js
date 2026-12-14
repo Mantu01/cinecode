@@ -1,22 +1,6 @@
 import { btn, clear, el, triggerDownload } from "./dom.js";
-import { parseGlbBuffer } from "./glb-loader.js";
+import { exportMeshesToObj, parseGlbBuffer } from "./glb-loader.js";
 import { createPbrProgram, LIGHTING_PRESETS, mat4Invert, mat4LookAt, mat4Multiply, mat4Perspective, rayIntersectsAabb, unprojectRay } from "./pbr-shaders.js";
-
-function exportMeshesToObj(items) {
-  const lines = ["# Exported by Cinecode Studio"];
-  let vOffset = 1;
-  for (const item of items) {
-    lines.push(`o ${item.name.replace(/\s+/g, "_")}`);
-    for (let i = 0; i < item.positions.length; i += 3) {
-      lines.push(`v ${item.positions[i].toFixed(5)} ${item.positions[i + 1].toFixed(5)} ${item.positions[i + 2].toFixed(5)}`);
-    }
-    for (let i = 0; i < item.indices.length; i += 3) {
-      lines.push(`f ${item.indices[i] + vOffset} ${item.indices[i + 1] + vOffset} ${item.indices[i + 2] + vOffset}`);
-    }
-    vOffset += Math.floor(item.positions.length / 3);
-  }
-  return lines.join("\n") + "\n";
-}
 
 // Interactive WebGL2 3D PBR Studio with zero-leak VAO disposal, frame-synced transforms & CPU parity toggle
 export function createThreeStudioController({
@@ -50,6 +34,7 @@ export function createThreeStudioController({
   let cameraSendTimer = null;
   let stateFetchInFlight = false;
   let pendingSyncFrame = null;
+  let loadError = null;
 
   function initGl() {
     if (gl) return true;
@@ -153,6 +138,9 @@ export function createThreeStudioController({
     outlinerSectionEl.hidden = !active;
     if (!active) return;
     clear(outlinerTreeEl);
+    if (loadError) {
+      outlinerTreeEl.appendChild(el("div", "badge err", loadError));
+    }
     for (const item of scene.items) {
       const row = el("div", `outliner-item ${item.id === selectedItemId ? "active" : ""}`);
       row.appendChild(el("span", "", `${item.name} (${item.triangles})`));
@@ -269,6 +257,7 @@ export function createThreeStudioController({
   async function activate(nodeId, frame = 0) {
     active = true;
     currentNodeId = nodeId;
+    loadError = null;
     if (rafId) cancelAnimationFrame(rafId);
     if (parityMode === "gpu" && initGl()) {
       glCanvasEl.hidden = false;
@@ -276,16 +265,26 @@ export function createThreeStudioController({
       emptyEl.style.display = "none";
       try {
         const res = await fetch(`/api/studio/nodes/${encodeURIComponent(nodeId)}/scene.glb`);
-        if (res.ok) {
-          scene = parseGlbBuffer(await res.arrayBuffer());
-          sceneCameras = scene.cameras || [];
-          uploadBuffers();
-          await syncFrameState(nodeId, frame);
+        if (!res.ok) {
+          const errPayload = await res.json().catch(() => null);
+          throw new Error(errPayload?.error || `HTTP ${res.status} loading scene.glb`);
         }
-      // Note: handled: falls back to server frame when WebGL/GLB unavailable
-      } catch {
+        scene = parseGlbBuffer(await res.arrayBuffer());
+        sceneCameras = scene.cameras || [];
+        uploadBuffers();
+        await syncFrameState(nodeId, frame);
+      } catch (err) {
+        loadError = `3D fallback (CPU parity): ${err?.message || "GLB unavailable"}`;
         parityMode = "cpu";
+        glCanvasEl.hidden = true;
+        frameEl.hidden = false;
+        sendWs?.({ type: "frame/request", frame, scale: 1, pass: "final", requestSeq: nextSeq ? nextSeq() : 1 });
       }
+    } else if (parityMode === "gpu") {
+      loadError = "3D fallback (CPU parity): WebGL2 context unavailable.";
+      parityMode = "cpu";
+      glCanvasEl.hidden = true;
+      frameEl.hidden = false;
     }
     renderOutliner();
     if (parityMode === "gpu") drawFrame();

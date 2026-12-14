@@ -8,17 +8,34 @@ import { containsEnvPlaceholder, DEFERRED_ENV_CONFIG_SYMBOL } from "../../config
 import { ErrorCode } from "../../errors/code-enum.js";
 import { brandDefinition } from "../../manifest/brands.js";
 import { deepFreezeManifest, validateMainDefinition } from "../../manifest/contract.js";
-import { registerComponentDef } from "./component-expand.js";
+import type { ComponentRegistry } from "./component-registry.js";
+
+export interface ComponentDefOptions {
+  readonly timeStep?: number;
+  readonly holdFrames?: number;
+  readonly timeScale?: number;
+  readonly compositing?: "passthrough" | "isolated";
+  readonly registry?: ComponentRegistry;
+}
 
 export interface ComponentDef<P> {
   readonly kind: "component";
   readonly name: string;
   readonly build: (props: P) => Timeline;
+  readonly timeStep?: number;
+  readonly holdFrames?: number;
+  readonly timeScale?: number;
+  readonly compositing?: "passthrough" | "isolated";
 }
 
-export function defineComponent<P = Record<string, unknown>>(name: string, build: (props: P) => Timeline): ComponentDef<P> {
-  const def: ComponentDef<P> = { kind: "component", name, build };
-  registerComponentDef(def);
+export function defineComponent<P = Record<string, unknown>>(
+  name: string,
+  build: (props: P) => Timeline,
+  options: ComponentDefOptions = {},
+): ComponentDef<P> {
+  const { registry, ...meta } = options;
+  const def: ComponentDef<P> = { kind: "component", name, build, ...meta };
+  if (registry) registry.register(def);
   return def;
 }
 
@@ -125,6 +142,48 @@ export interface TimelineDefInput {
   readonly offset?: number | string;
   readonly speed?: number;
   readonly duration?: number | string;
+}
+
+export interface CharacterDef<P = Record<string, unknown>> {
+  readonly kind: "character";
+  readonly id?: string;
+  readonly name?: string;
+  readonly componentId?: string;
+  readonly rigRoot?: string;
+  readonly mouthVisemes?: readonly string[] | Readonly<Record<string, string>>;
+  readonly assetTags?: readonly string[];
+  readonly motionRefs?: readonly string[];
+  readonly build?: (props: P) => Timeline | Composition | Clip | readonly Clip[];
+  readonly props?: P;
+}
+
+export interface MotionDef {
+  readonly kind: "motion";
+  readonly id?: string;
+  readonly name?: string;
+  readonly preset?: string;
+  readonly transform?: Record<string, unknown>;
+  readonly effects?: readonly Record<string, unknown>[];
+  readonly keyframes?: Record<string, unknown>;
+  readonly duration?: number | string;
+  readonly easing?: string;
+  readonly props?: Record<string, unknown>;
+}
+
+/**
+ * Defines and brands a reusable character rig descriptor for manifest `characters` entries.
+ */
+export function defineCharacter<P = Record<string, unknown>>(
+  def: Omit<CharacterDef<P>, "kind">,
+): CharacterDef<P> {
+  return brandDefinition({ kind: "character", ...def }, "character");
+}
+
+/**
+ * Defines and brands a reusable motion preset descriptor for manifest `motions` entries.
+ */
+export function defineMotion(def: Omit<MotionDef, "kind">): MotionDef {
+  return brandDefinition({ kind: "motion", ...def }, "motion");
 }
 
 /**

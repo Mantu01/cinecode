@@ -22,6 +22,10 @@ Shard 2 of 5 for `cinecode/effects`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `drawLetterScatter` | function | `(ctx: SKRSContext2D, layout: readonly LetterLayout[], tim...` |
+| `drawMobileFrame` | function | `(ctx: SKRSContext2D, options?: MobileFrameOptions): Mobil...` |
+| `drawScaledContent` | function | `(ctx: SKRSContext2D, content: Canvas, target: Rect, mode?...` |
+| `drawTerminal` | function | `(ctx: SKRSContext2D, options?: TerminalOptions): void` |
 | `drawTypewriter` | function | `(ctx: SKRSContext2D, text: string, timeSeconds: number, o...` |
 | `drawWindowShadow` | function | `(ctx: SKRSContext2D, x: number, y: number, width: number,...` |
 | `drawWordReveal` | function | `(ctx: SKRSContext2D, text: string, timeSeconds: number, o...` |
@@ -73,10 +77,4 @@ Shard 2 of 5 for `cinecode/effects`.
 | `getPooledFloat32Buffer` | function | `(length: number, slot?: string): Float32Array` |
 | `getPooledInt32Buffer` | function | `(length: number, slot?: string): Int32Array` |
 | `getPreloadedLut` | function | `(filePath: string): CubeLut \| undefined` |
-| `getTempCanvas` | function | `(width: number, height: number, slot?: string): Canvas` |
-| `glitch` | function | `(input: EffectInput, params: GlitchParams): void` |
-| `glitchEffect` | const | `EffectProcessor` |
-| `GlitchParams` | interface | `GlitchParams` |
-| `hexToRgb` | function | `(value: string, fallback?: Rgb): Rgb` |
-| `Hsv` | type | `Hsv` |
 <!-- GENERATED:END -->

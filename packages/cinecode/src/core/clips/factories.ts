@@ -17,6 +17,7 @@ import type { AudioLikeProps, MediaProps, TimeRange, VisualProps } from "../type
 import type { ColorValue, FitMode, Point, Shadow, Stroke } from "../types/visual.js";
 import type { Timeline } from "../types/tracks.js";
 import type { ComponentDef } from "../define/definitions.js";
+import type { ComponentRegistry } from "../define/component-registry.js";
 import { resolveComponentDef } from "../define/component-expand.js";
 import { COMMON_VISUAL_KEYS, validateClipOptions, type WithVisual } from "./factories-validation.js";
 
@@ -81,6 +82,8 @@ const SHAPE_KEYS: readonly string[] = [
   "radius",
   "points",
   "path",
+  "d",
+  "morphKeyframes",
   "fill",
   "stroke",
   "shadow",
@@ -89,19 +92,19 @@ const SHAPE_KEYS: readonly string[] = [
 ];
 
 const SOLID_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height"];
-const ADJUSTMENT_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height"];
-const GROUP_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "children"];
+const ADJUSTMENT_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height", "scope"];
+const GROUP_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "children", "compositing", "skeleton", "pose"];
 const SCENE_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height", "timeline"];
-const COMPONENT_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "timeline"];
+const COMPONENT_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "timeline", "compositing"];
 
 const AUDIO_KEYS: readonly string[] = [
   "start", "end", "duration", "name", "volume", "gain", "pan", "fadeIn", "fadeOut",
-  "trimStart", "trimEnd", "sidechainFrom", "position3d", "reverse", "loop", "muted", "speed", "extra",
+  "trimStart", "trimEnd", "sidechainFrom", "busId", "timeRemap", "position3d", "reverse", "loop", "muted", "speed", "extra",
 ];
 
 const SOUND_KEYS: readonly string[] = [
   "start", "end", "duration", "name", "volume", "gain", "pan", "fadeIn", "fadeOut",
-  "loop", "muted", "speed", "params",
+  "busId", "timeRemap", "loop", "muted", "speed", "params",
 ];
 
 export interface VideoOptions extends WithVisual, MediaProps {
@@ -146,6 +149,8 @@ export interface ShapeOptions extends WithVisual {
   readonly radius?: number;
   readonly points?: readonly Point[];
   readonly path?: ShapeClip["path"];
+  readonly d?: string;
+  readonly morphKeyframes?: ShapeClip["morphKeyframes"];
   readonly fill?: ColorValue;
   readonly stroke?: Stroke;
   readonly shadow?: Shadow;
@@ -159,6 +164,7 @@ export interface SolidOptions extends WithVisual {
 
 export interface GroupOptions extends WithVisual {
   readonly children?: readonly Clip[];
+  readonly compositing?: "passthrough" | "isolated";
 }
 
 export interface AudioOptions extends TimeRange, AudioLikeProps {
@@ -196,7 +202,9 @@ export function solid(color: ColorValue, options: SolidOptions = {}): SolidClip 
   return { type: "solid", color, ...options };
 }
 
-export function adjustment(options: VisualProps & { readonly width?: number; readonly height?: number } = {}): import("../types/index.js").AdjustmentClip {
+export function adjustment(
+  options: VisualProps & { readonly width?: number; readonly height?: number; readonly scope?: "below" | "folder" } = {},
+): import("../types/index.js").AdjustmentClip {
   validateClipOptions(options as Record<string, unknown>, ADJUSTMENT_KEYS, "adjustment");
   return { type: "adjustment", ...options };
 }
@@ -206,7 +214,7 @@ export function group(children: readonly Clip[], options: GroupOptions = {}): Gr
   return { type: "group", children, ...options };
 }
 
-export function scene(ref: string, props?: Record<string, unknown>, options: Omit<VisualProps, "name"> = {}): SceneClip {
+export function scene(ref: string, props?: Record<string, unknown>, options: Omit<VisualProps, "name"> & { readonly width?: number; readonly height?: number; readonly timeline?: Timeline } = {}): SceneClip {
   validateClipOptions(options as Record<string, unknown>, SCENE_KEYS, "scene");
   return { type: "scene", ref, props, ...options };
 }
@@ -214,17 +222,42 @@ export function scene(ref: string, props?: Record<string, unknown>, options: Omi
 export function component(
   refOrDef: string | ComponentDef<Record<string, unknown>>,
   props?: Record<string, unknown>,
-  options: Omit<VisualProps, "name"> & { readonly timeline?: Timeline } = {},
+  options: Omit<VisualProps, "name"> & {
+    readonly timeline?: Timeline;
+    readonly compositing?: "passthrough" | "isolated";
+    readonly registry?: ComponentRegistry;
+  } = {},
 ): ComponentClip {
-  validateClipOptions(options as Record<string, unknown>, COMPONENT_KEYS, "component");
+  const { registry, ...cleanOptions } = options;
+  validateClipOptions(cleanOptions as Record<string, unknown>, COMPONENT_KEYS, "component");
   if (typeof refOrDef === "object" && refOrDef !== null && refOrDef.kind === "component") {
-    const timeline = options.timeline ?? refOrDef.build(props ?? {});
-    return { type: "component", ref: refOrDef.name, props, timeline, ...options };
+    const timeline = cleanOptions.timeline ?? refOrDef.build(props ?? {});
+    return {
+      ...(refOrDef.compositing !== undefined ? { compositing: refOrDef.compositing } : {}),
+      ...(refOrDef.timeStep !== undefined ? { timeStep: refOrDef.timeStep } : {}),
+      ...(refOrDef.holdFrames !== undefined ? { holdFrames: refOrDef.holdFrames } : {}),
+      ...(refOrDef.timeScale !== undefined ? { timeScale: refOrDef.timeScale } : {}),
+      type: "component",
+      ref: refOrDef.name,
+      props,
+      timeline,
+      ...cleanOptions,
+    };
   }
   const ref = String(refOrDef);
-  const def = resolveComponentDef(ref);
-  const timeline = options.timeline ?? def?.build(props ?? {});
-  return { type: "component", ref, props, ...(timeline ? { timeline } : {}), ...options };
+  const def = resolveComponentDef(ref, registry);
+  const timeline = cleanOptions.timeline ?? def?.build(props ?? {});
+  return {
+    ...(def?.compositing !== undefined ? { compositing: def.compositing } : {}),
+    ...(def?.timeStep !== undefined ? { timeStep: def.timeStep } : {}),
+    ...(def?.holdFrames !== undefined ? { holdFrames: def.holdFrames } : {}),
+    ...(def?.timeScale !== undefined ? { timeScale: def.timeScale } : {}),
+    type: "component",
+    ref,
+    props,
+    ...(timeline ? { timeline } : {}),
+    ...cleanOptions,
+  };
 }
 
 export function audio(src: string, options: AudioOptions = {}): AudioClip {

@@ -1,6 +1,8 @@
 import { createError, ErrorCode } from "../../errors/index.js";
+import { colorEnabled } from "../../observability/invocation-context.js";
 import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
 import { runReport } from "../output/run-report.js";
+import { renderTable, sectionHeader, statusPill } from "../output/table.js";
 import {
   runValidation,
   applySafeFixes,
@@ -22,16 +24,20 @@ export interface ValidateOptions {
 }
 
 export function printContractTable(contract: ProjectContractSummary): void {
-  runReport.diagnostic("Project Contract:");
-  runReport.diagnostic(`  source   : ${contract.roots.source.path} [exists: ${contract.roots.source.exists ? "yes" : "no"}, writable: ${contract.roots.source.writable ? "yes" : "no"}]`);
-  runReport.diagnostic(`  media    : ${contract.roots.media.path} [exists: ${contract.roots.media.exists ? "yes" : "no"}, writable: ${contract.roots.media.writable ? "yes" : "no"}]`);
-  runReport.diagnostic(`  output   : ${contract.roots.output.path} [exists: ${contract.roots.output.exists ? "yes" : "no"}, writable: ${contract.roots.output.writable ? "yes" : "no"}]`);
-  runReport.diagnostic(`  cache    : ${contract.roots.cache.path} [exists: ${contract.roots.cache.exists ? "yes" : "no"}, writable: ${contract.roots.cache.writable ? "yes" : "no"}]`);
-  runReport.diagnostic(`  entry    : ${contract.entry.path} [exists: ${contract.entry.exists ? "yes" : "no"}, readable: ${contract.entry.readable ? "yes" : "no"}]`);
-  runReport.diagnostic(`  manifest : ${contract.manifest.path} [exists: ${contract.manifest.exists ? "yes" : "no"}, readable: ${contract.manifest.readable ? "yes" : "no"}]`);
+  const rows = [
+    ["source", contract.roots.source.path, contract.roots.source.exists ? "yes" : "no", contract.roots.source.writable ? "yes" : "no"],
+    ["media", contract.roots.media.path, contract.roots.media.exists ? "yes" : "no", contract.roots.media.writable ? "yes" : "no"],
+    ["output", contract.roots.output.path, contract.roots.output.exists ? "yes" : "no", contract.roots.output.writable ? "yes" : "no"],
+    ["cache", contract.roots.cache.path, contract.roots.cache.exists ? "yes" : "no", contract.roots.cache.writable ? "yes" : "no"],
+    ["entry", contract.entry.path, contract.entry.exists ? "yes" : "no", contract.entry.readable ? "yes" : "no"],
+    ["manifest", contract.manifest.path, contract.manifest.exists ? "yes" : "no", contract.manifest.readable ? "yes" : "no"],
+  ];
+  runReport.diagnostic(sectionHeader("Project Contract:"));
+  runReport.diagnostic(renderTable(rows, { headers: ["ROOT", "PATH", "EXISTS", "ACCESS"], separator: true, indent: 2 }));
 }
 
 export function printGroupedIssues(issues: readonly ValidationIssue[]): void {
+  const useColor = colorEnabled() && Boolean(process.stderr?.isTTY);
   const byFile = new Map<string, ValidationIssue[]>();
   for (const issue of issues) {
     const key = issue.file ?? "(project)";
@@ -44,8 +50,8 @@ export function printGroupedIssues(issues: readonly ValidationIssue[]): void {
     runReport.diagnostic(`\n${file}:`);
     for (const issue of fileIssues) {
       const loc = issue.line !== undefined ? `:${issue.line}${issue.column !== undefined ? `:${issue.column}` : ""}` : "";
-      const prefix = issue.severity === "error" ? "  error" : "  warn ";
-      runReport.diagnostic(`${prefix} [${issue.code}] ${issue.message}${loc}`);
+      const pill = statusPill(issue.severity === "error" ? "FAIL" : "WARN", { color: useColor });
+      runReport.diagnostic(`  ${pill} [${issue.code}] ${issue.message}${loc}`);
       if (issue.fix || issue.fixHint) {
         runReport.diagnostic(`    fix: ${issue.fix ?? issue.fixHint}`);
       }

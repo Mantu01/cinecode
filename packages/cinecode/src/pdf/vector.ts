@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
+import { resolveClipKeyframes } from "../core/keyframes/engine.js";
 import type {
   Clip,
   ColorValue,
@@ -9,8 +10,14 @@ import type {
   Point,
   Stroke,
   Transform,
+  VisualClip,
 } from "../core/types/index.js";
 import { parseColor } from "../renderer/color/parse.js";
+import {
+  decomposeMatrix2d,
+  effectiveClipTransform,
+  resolveRenderableFrameClips,
+} from "../renderer/frame-eval.js";
 import { parseSvgSource } from "../svg/parser.js";
 import { findRootSvg, type ParsedNode } from "../svg/tree.js";
 import { segmentsToSvgPath } from "../svg/serializer-helpers.js";
@@ -92,12 +99,24 @@ export async function appendVectorPage(
     page.drawRectangle({ x: 0, y: 0, width: options.width, height: options.height, color: hexToRgb(composition.background) });
   }
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-  const time = frame / (composition.fps || 30);
-  for (const track of composition.rootTimeline.tracks) {
-    if (track.kind === "audio") continue;
-    for (const clip of track.clips) {
-      await renderVectorClip(page, clip, time, composition.fps || 30, options, font, pdfDoc);
-    }
+  const fps = composition.fps || 30;
+  const resolved = resolveRenderableFrameClips(composition, frame, options.width, options.height);
+  for (const item of resolved) {
+    const itemFrame = item.effectiveFrame ?? item.trackFrame ?? frame;
+    const itemTime = itemFrame / fps;
+    const dec = item.ancestorMatrix ? decomposeMatrix2d(item.ancestorMatrix) : undefined;
+    const parentTransform: Transform | undefined =
+      dec || item.trackOpacity !== 1
+        ? {
+            ...(dec ? { x: dec.x, y: dec.y, scaleX: dec.scaleX, scaleY: dec.scaleY, rotation: dec.rotation } : {}),
+            ...(item.trackOpacity !== 1 ? { anchor: String(item.trackOpacity) as never } : {}),
+          }
+        : undefined;
+    const adjustedClip =
+      item.trackOpacity < 1
+        ? ({ ...item.activeClip, opacity: (item.activeClip.opacity ?? 1) * item.trackOpacity } as VisualClip)
+        : item.activeClip;
+    await renderVectorClip(page, adjustedClip, itemTime, fps, options, font, pdfDoc, dec ? parentTransform : undefined, itemFrame);
   }
 }
 
@@ -110,19 +129,30 @@ export async function renderVectorClip(
   defaultFont: PDFFont,
   pdfDoc?: PDFDocument,
   parentTransform?: Transform,
+  evalFrame?: number,
 ): Promise<void> {
+  if ("muted" in clip && clip.muted === true) return;
   if (!isClipActive(clip, time, fps)) return;
+  const eff = effectiveClipTransform(clip as VisualClip);
   const ox = (options.offsetX ?? 0) + (parentTransform?.x ?? 0);
   const oy = (options.offsetY ?? 0) + (parentTransform?.y ?? 0);
-  const tx = ox + ("transform" in clip && clip.transform?.x ? clip.transform.x : 0);
-  const ty = oy + ("transform" in clip && clip.transform?.y ? clip.transform.y : 0);
-  const sx = ("transform" in clip && clip.transform?.scaleX !== undefined ? clip.transform.scaleX : 1) * (parentTransform?.scaleX ?? 1);
-  const sy = ("transform" in clip && clip.transform?.scaleY !== undefined ? clip.transform.scaleY : 1) * (parentTransform?.scaleY ?? 1);
+  const tx = ox + (eff?.x ?? 0);
+  const ty = oy + (eff?.y ?? 0);
+  const sx = (eff?.scaleX ?? 1) * (parentTransform?.scaleX ?? 1);
+  const sy = (eff?.scaleY ?? 1) * (parentTransform?.scaleY ?? 1);
   const opacity = "opacity" in clip && clip.opacity !== undefined ? clip.opacity : 1;
 
   if (clip.type === "group") {
-    for (const child of clip.children) {
-      await renderVectorClip(page, child, time, fps, options, defaultFont, pdfDoc, { x: tx, y: ty, scaleX: sx, scaleY: sy });
+    const startSec = typeof clip.start === "number" ? clip.start : 0;
+    const groupLocalTime = Math.max(0, time - startSec);
+    const baseF = evalFrame ?? Math.round(time * fps);
+    const localF = Math.max(0, baseF - Math.round(startSec * fps));
+    for (const rawChild of clip.children) {
+      if (rawChild.type === "audio" || rawChild.type === "sound" || rawChild.type === "tts") continue;
+      const activeChild = resolveClipKeyframes(rawChild as VisualClip, localF, fps, baseF);
+      const childWithOpacity =
+        opacity < 1 ? ({ ...activeChild, opacity: (activeChild.opacity ?? 1) * opacity } as VisualClip) : activeChild;
+      await renderVectorClip(page, childWithOpacity, groupLocalTime, fps, options, defaultFont, pdfDoc, { x: tx, y: ty, scaleX: sx, scaleY: sy }, localF);
     }
     return;
   }
@@ -199,6 +229,9 @@ export async function renderVectorClip(
   }
   const segments = clip.path ?? polygonToSegments(clip.points, clip.closed !== false);
   if (segments.length > 0) drawPath(page, segments, style, options.height, { x: tx, y: ty });
+  else if (typeof clip.d === "string" && clip.d.trim().length > 0) {
+    drawSvgPathString(page, clip.d, style, options.height, { x: tx, y: ty });
+  }
 }
 
 function drawParsedSvgPaths(page: PDFPage, svgMarkup: string, x: number, y: number, pageHeight: number, opacity: number): void {
@@ -304,14 +337,14 @@ export function drawCircle(
   });
 }
 
-export function drawPath(
+/** Draws an SVG path data string `d` on a PDF page cleanly with top-left coordinate flip. */
+export function drawSvgPathString(
   page: PDFPage,
-  segments: readonly PathSegment[],
+  d: string,
   style: ShapeStyle,
   pageHeight?: number,
   offset?: { readonly x: number; readonly y: number },
 ): void {
-  const d = segmentsToSvgPath(segments, undefined, false);
   if (!d) return;
   const opacity = style.opacity ?? 1;
   const fillHex = resolvePdfColorHex(style.fill);
@@ -331,6 +364,17 @@ export function drawPath(
         }
       : {}),
   });
+}
+
+export function drawPath(
+  page: PDFPage,
+  segments: readonly PathSegment[],
+  style: ShapeStyle,
+  pageHeight?: number,
+  offset?: { readonly x: number; readonly y: number },
+): void {
+  const d = segmentsToSvgPath(segments, undefined, false);
+  drawSvgPathString(page, d, style, pageHeight, offset);
 }
 
 export function hexToRgba(hex: string): { readonly color: ReturnType<typeof rgb>; readonly alpha: number } {

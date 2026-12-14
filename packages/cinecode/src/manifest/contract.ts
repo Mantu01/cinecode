@@ -2,7 +2,7 @@ import type { MainManifest } from "../core/types/index.js";
 import { createError, ErrorCode, type CinecodeError } from "../errors/index.js";
 import { validateManifestShape } from "../config/zod-schema.js";
 
-export const MANIFEST_COLLECTIONS = ["images", "audio", "scenes", "timelines"] as const;
+export const MANIFEST_COLLECTIONS = ["images", "audio", "scenes", "timelines", "characters", "motions"] as const;
 
 const DEFINITIONS = new WeakSet<object>();
 let shapeValidations = 0;
@@ -46,6 +46,8 @@ export function describeShape(value: unknown): string {
   if (record.kind === "scene") return "a scene definition (defineScene)";
   if (record.kind === "image") return "an image definition (defineImage)";
   if (record.kind === "audio") return "an audio definition (defineAudio)";
+  if (record.kind === "character") return "a character definition (defineCharacter)";
+  if (record.kind === "motion") return "a motion definition (defineMotion)";
   const keys = Object.keys(record);
   return keys.length === 0 ? "an empty object" : `an object with keys: ${keys.join(", ")}`;
 }
@@ -57,7 +59,7 @@ function shapeErrors(raw: unknown): CinecodeError[] {
     return createError(
       ErrorCode.CC1010,
       { path: "main.ts", reason: `${path}: ${issue.message}` },
-      { fixHint: `Fix ${path} in the manifest definition; collections are images, audio, scenes and timelines.` },
+      { fixHint: `Fix ${path} in the manifest definition; collections are images, audio, scenes, timelines, characters and motions.` },
     );
   });
 }
@@ -100,23 +102,15 @@ export function assertMainContract(raw: unknown, entryPath = "main.ts"): MainMan
   ) {
     return raw as MainManifest;
   }
-  const reserved =
-    typeof raw === "object" && raw !== null && !Array.isArray(raw)
-      ? (["characters", "motions"].find((key) => key in (raw as object)))
-      : undefined;
   const error = createError(
     ErrorCode.CC1010,
     {
       path: entryPath,
-      reason: reserved
-        ? `collection "${reserved}" is reserved and not supported; use defineMain({ images, audio, scenes, timelines })`
-        : `the entry file must default-export defineMain({ images, audio, scenes, timelines }), but it exported ${describeShape(raw)}`,
+      reason: `the entry file must default-export defineMain({ images, audio, scenes, timelines }), but it exported ${describeShape(raw)}`,
     },
     {
       location: { file: entryPath },
-      fixHint: reserved
-        ? `Remove "${reserved}" from ${entryPath}. Only images, audio, scenes, and timelines collections are supported.`
-        : "Default-export defineMain({ images, audio, scenes, timelines }). A composition, timeline or asset definition belongs in an entry file referenced from that manifest, not in main.ts.",
+      fixHint: "Default-export defineMain({ images, audio, scenes, timelines }). A composition, timeline or asset definition belongs in an entry file referenced from that manifest, not in main.ts.",
     },
   );
   throw error;

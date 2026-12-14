@@ -4,7 +4,6 @@ import { loadPluginFromFile } from "../../plugin/loader.js";
 import { PluginHotReloader } from "../../plugin/hot-reload.js";
 import { getPluginRegistry } from "../../plugin/registry.js";
 import { clearCanvasModuleCache } from "../../renderer/clip-canvas.js";
-import { ModuleGraph } from "../module-graph.js";
 import { PROTOCOL_VERSION } from "../protocol.js";
 import type { PreviewServerContext } from "../server-types.js";
 import type { DevNode } from "../types.js";
@@ -19,6 +18,7 @@ import {
   refreshAllSessions,
   refreshNodesAndBroadcast,
   resolveFreshProject,
+  syncHmrSnapshotContext,
   type HmrSnapshot,
 } from "./session-sync.js";
 
@@ -139,17 +139,18 @@ export async function runFallbackSourceChanges(
     }
     const project = resolution.manifest ?? fallbackManifestFromCompositions(context, resolution.manifestPath, compositions);
     const overrideComp = resolution.manifest ? undefined : (compositions[0] ?? context.overrideComposition);
-    context.setProjectSnapshot(project);
-    context.setOverrideComposition?.(overrideComp);
-    context.graph = new ModuleGraph(project, resolution.root, buildCompositionMap(project, compositions));
-    state.lastGoodSnapshot = {
-      rootDir: resolution.root,
-      config: resolution.config,
-      configPath: resolution.configPath,
-      project,
-      overrideComposition: overrideComp,
-      airDocument: context.airDocument,
-    };
+    state.lastGoodSnapshot = syncHmrSnapshotContext(
+      context,
+      {
+        rootDir: resolution.root,
+        config: resolution.config,
+        configPath: resolution.configPath,
+        project,
+        overrideComposition: overrideComp,
+        airDocument: context.airDocument,
+      },
+      buildCompositionMap(project, compositions),
+    );
     state.watchConfiguredPlugins(context);
     context.startWatcher();
     state.clearOverlayIfActive(context);

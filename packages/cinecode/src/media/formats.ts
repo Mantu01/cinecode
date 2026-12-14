@@ -247,7 +247,7 @@ export function assertOutputFormat(format: string, kind: FormatKind): void {
     throw createError(
       ErrorCode.CC2002,
       { type: kind, path: format },
-      { fixHint: `${format} is planned but not yet implemented.` },
+      { fixHint: `${format} is not supported yet. Convert the file to a supported format (for example with ffmpeg) or pick another source file.` },
     );
   }
   if (entry.direction === "input") {

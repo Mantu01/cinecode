@@ -12,7 +12,7 @@
     "render": "cinecode render",
     "still": "cinecode still",
     "validate": "cinecode validate",
-    "typecheck": "node --check main.js"
+    "typecheck": "node --check main.js && node --check cinecode.config.js"
   },
   "dependencies": {
     "cinecode": "{{CINECODE_DEP}}"

@@ -3,11 +3,29 @@ import type { Paint } from "./visual.js";
 import type { AudioConfig, QualitySetting, RenderFormat } from "./config.js";
 import type { SidechainConfig } from "../../audio/mixer.js";
 
+import type { KeyframeMap, KeyframeProp } from "./clips-base.js";
 import type { SplitRegion } from "../../renderer/pip.js";
 import type { TempoRegion } from "../time/tempoMap.js";
 
+export interface AudioBusEffect {
+  readonly type: "gain" | "eq" | "compressor" | string;
+  readonly params?: Readonly<Record<string, unknown>>;
+  readonly [key: string]: unknown;
+}
+
+export interface AudioBus {
+  readonly id: string;
+  readonly parentBusId?: string;
+  readonly gain?: number;
+  readonly pan?: number;
+  readonly mute?: boolean;
+  readonly solo?: boolean;
+  readonly effects?: readonly AudioBusEffect[];
+}
+
 export interface CompositionAudio extends AudioConfig {
   readonly sidechains?: readonly SidechainConfig[];
+  readonly buses?: readonly AudioBus[];
 }
 
 /** One manifest audio bed as the mixer placed it. */
@@ -43,6 +61,8 @@ export interface CompositionProps {
   readonly splitScreen?: SplitScreenConfig;
   readonly skybox?: SkyboxConfig;
   readonly chapters?: readonly ChapterMarker[];
+  readonly markers?: readonly TimelineMarker[];
+  readonly workArea?: WorkArea;
   readonly postProcessing?: PostProcessingConfig;
   /** Set to false to render without burning subtitle tracks into frames. */
   readonly burnSubtitles?: boolean;
@@ -67,6 +87,20 @@ export interface ChapterMarker {
   readonly title: string;
 }
 
+export interface TimelineMarker {
+  readonly id?: string;
+  readonly time?: number | string;
+  readonly frame?: number;
+  readonly label: string;
+  readonly color?: string;
+  readonly note?: string;
+}
+
+export interface WorkArea {
+  readonly inFrame: number;
+  readonly outFrame: number;
+}
+
 export interface PostProcessingConfig {
   readonly effects?: readonly PostProcessEffectConfig[];
   readonly previewMode?: boolean;
@@ -76,6 +110,7 @@ export interface PostProcessingConfig {
 export interface PostProcessEffectConfig {
   readonly name: string;
   readonly params?: Record<string, unknown>;
+  readonly keyframes?: readonly KeyframeProp[] | KeyframeMap;
   readonly enabled?: boolean;
   readonly priority?: number;
 }
@@ -110,6 +145,8 @@ export interface Composition {
   readonly splitScreen?: SplitScreenConfig;
   readonly skybox?: SkyboxConfig;
   readonly chapters?: readonly ChapterMarker[];
+  readonly markers?: readonly TimelineMarker[];
+  readonly workArea?: WorkArea;
   readonly postProcessing?: PostProcessingConfig;
   readonly burnSubtitles?: boolean;
   readonly boundaryBehavior?: "clamp" | "extend" | "strict";

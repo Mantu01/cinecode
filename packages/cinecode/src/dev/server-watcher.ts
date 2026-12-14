@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { createProjectResolver } from "../cli/resolve/project-resolver.js";
 import { runCheck, type CheckReport } from "../cli/gate/check.js";
 import { isInsideDir, recordPendingImportWaiter, resolveProjectRelativePath } from "../loader/index.js";
@@ -24,6 +24,7 @@ import type { ModuleGraph } from "./module-graph.js";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { ProjectWatcher } from "./watcher.js";
+import { loadCinecodeIgnore, type CinecodeIgnore } from "../config/ignore.js";
 
 /** Handles incoming WebSocket upgrade requests and initializes client session state. */
 export function handleHostUpgrade(params: {
@@ -102,18 +103,39 @@ export function disposePooledEngines(
 }
 
 /** Scans initial project entry/source files via AST to register missing-import waiters on startup. */
+function collectSourceFiles(
+  rootDir: string,
+  dir: string,
+  ignore: CinecodeIgnore,
+  out: string[],
+  depth = 0,
+): void {
+  if (depth > 12) return;
+  let entries: import("node:fs").Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (entry.name.startsWith(".")) continue;
+    const full = join(dir, entry.name);
+    if (ignore.shouldIgnore(relative(rootDir, full).replaceAll("\\", "/"))) continue;
+    if (entry.isDirectory()) {
+      collectSourceFiles(rootDir, full, ignore, out, depth + 1);
+    } else if (/\.(?:ts|tsx|mts|cts|js|mjs)$/i.test(entry.name)) {
+      out.push(full);
+    }
+  }
+}
+
+/** Pre-registers missing relative imports across the whole source tree so creating the file recovers the graph. */
 export function registerStartupMissingImports(rootDir: string, entryPath?: string, sourceDirRel = "./src"): void {
   const candidates: string[] = [];
   if (entryPath && existsSync(entryPath)) candidates.push(resolve(rootDir, entryPath));
   const sourceDir = resolve(rootDir, sourceDirRel);
   if (existsSync(sourceDir)) {
-    try {
-      for (const name of readdirSync(sourceDir)) {
-        if (/\.(?:ts|tsx|mts|cts|js|mjs)$/i.test(name)) candidates.push(join(sourceDir, name));
-      }
-    } catch {
-      // Note: handled: directory may not be readable during startup error
-    }
+    collectSourceFiles(rootDir, sourceDir, loadCinecodeIgnore(rootDir), candidates);
   }
   for (const file of candidates) {
     try {

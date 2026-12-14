@@ -1,4 +1,5 @@
 import { parseTimeInput } from "../core/time-input.js";
+import { resolveMotionSpec, type MotionRegistry } from "../core/define/motion-presets.js";
 import type { KeyframeMap, TransitionRef } from "../core/types/index.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import type { AirTimeValue } from "./schema.js";
@@ -176,4 +177,55 @@ export function lowerMotionAndKeyframes(input: MotionLoweringInput): MotionLower
     ...(transitionIn ? { transitionIn } : {}),
     ...(transitionOut ? { transitionOut } : {}),
   };
+}
+
+/** Resolves an AIR `motionRef` preset/manifest entry onto keyframes, transform, and effects. */
+export function resolveAirMotionBindings(
+  motionRef: string | undefined,
+  registry: MotionRegistry | undefined,
+  fps: number,
+  duration: number,
+): {
+  readonly keyframes?: Readonly<Record<string, readonly { readonly at: AirTimeValue; readonly value: unknown; readonly easing?: string }[]>>;
+  readonly transform?: Readonly<Record<string, unknown>>;
+  readonly effects?: readonly LowerableEffectLike[];
+} | null {
+  if (!motionRef) return null;
+  const spec = resolveMotionSpec(motionRef, registry);
+  if (!spec) {
+    throw createError(ErrorCode.CC3007, {
+      kind: "motion",
+      id: motionRef,
+      available: registry?.list().join(", ") || "bounce, float, popIn, fadeIn, slideUp, squashStretch",
+    });
+  }
+  const rawKeyframes: Record<string, readonly { readonly at: AirTimeValue; readonly value: unknown; readonly easing?: string }[]> = {};
+  if (spec.keyframes) {
+    for (const [prop, entries] of Object.entries(spec.keyframes)) {
+      rawKeyframes[prop] = entries.map((entry) => {
+        if (Array.isArray(entry)) {
+          const [t, val, easing] = entry as [number | string, unknown, string?];
+          const atNum = typeof t === "number" ? Math.max(0, t) * Math.max(0.001, duration) : resolveAirSeconds(t, fps, 0);
+          return { at: atNum, value: val, ...(easing ? { easing } : spec.easing ? { easing: spec.easing } : {}) };
+        }
+        const rec = entry as { at?: number | string; value: unknown; easing?: string };
+        return {
+          at: resolveAirSeconds(rec.at, fps, 0),
+          value: rec.value,
+          ...(rec.easing ? { easing: rec.easing } : spec.easing ? { easing: spec.easing } : {}),
+        };
+      });
+    }
+  }
+  return {
+    ...(Object.keys(rawKeyframes).length > 0 ? { keyframes: rawKeyframes } : {}),
+    ...(spec.transform ? { transform: spec.transform as Readonly<Record<string, unknown>> } : {}),
+    ...(spec.effects ? { effects: spec.effects as unknown as readonly LowerableEffectLike[] } : {}),
+  };
+}
+
+interface LowerableEffectLike {
+  readonly name: string;
+  readonly enabled?: boolean;
+  readonly params?: Readonly<Record<string, unknown>>;
 }

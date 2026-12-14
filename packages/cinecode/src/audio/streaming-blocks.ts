@@ -1,3 +1,6 @@
+import type { KeyframeTrack } from "../core/types/index.js";
+import { resolveAnimatedProp } from "../core/keyframes/engine.js";
+import { createConversion } from "../core/time/convert.js";
 import { spatialAttenuation, onePoleCoefficient, type SpatialPosition } from "./spatial/attenuation.js";
 import { computeStereoSpan } from "./spatial/panning.js";
 import type { AudioBuffer, AudioTrackBlockSource } from "./types.js";
@@ -17,6 +20,8 @@ export interface StreamingTrackSpec {
   readonly fadeInFrames: number;
   readonly fadeOutFrames: number;
   readonly position3d?: SpatialPosition;
+  readonly timeRemap?: KeyframeTrack<number>;
+  readonly videoFps?: number;
 }
 
 export interface PreparedStreamingTrack extends AudioTrackBlockSource {
@@ -38,9 +43,14 @@ export function createStreamingTrackEvaluator(spec: StreamingTrackSpec): Prepare
     fadeInFrames,
     fadeOutFrames,
     position3d,
+    timeRemap,
+    videoFps,
   } = spec;
 
   const sc = source.channels;
+  const hasTimeRemap = timeRemap !== undefined && timeRemap.length > 0;
+  const remapFps = videoFps && videoFps > 0 ? videoFps : 30;
+  const remapConversion = hasTimeRemap ? createConversion(remapFps) : null;
   const trimmedCount = Math.max(1, toFrame - fromFrame);
   const resampledLen =
     speed === 1
@@ -49,7 +59,7 @@ export function createStreamingTrackEvaluator(spec: StreamingTrackSpec): Prepare
   const seam = loop ? Math.min(Math.round(sampleRate * LOOP_SEAM_SECONDS), Math.floor(resampledLen / 4)) : 0;
   const hasSeam = loop && seam >= 2;
   const loopPeriod = hasSeam ? resampledLen - seam : resampledLen;
-  const trackLength = loop ? requested : Math.min(requested, resampledLen);
+  const trackLength = hasTimeRemap ? requested : (loop ? requested : Math.min(requested, resampledLen));
 
   const isStereoSpatial = position3d !== undefined && outputChannels >= 2;
   const monoAttenGain = position3d !== undefined && outputChannels < 2 ? spatialAttenuation(position3d).gain : 1;
@@ -59,6 +69,17 @@ export function createStreamingTrackEvaluator(spec: StreamingTrackSpec): Prepare
   const outChannels = isStereoSpatial ? 2 : sc;
 
   const evalRaw = (p: number, ch: number): number => {
+    if (hasTimeRemap && remapConversion) {
+      const localFrame = (p / sampleRate) * remapFps;
+      const targetSec = resolveAnimatedProp<number>(timeRemap, localFrame, remapFps, remapConversion) ?? 0;
+      const pos = Math.max(0, Math.min(source.length - 1, targetSec * sampleRate));
+      const i0 = Math.floor(pos);
+      const i1 = Math.min(i0 + 1, source.length - 1);
+      const w = pos - i0;
+      const a = source.data[i0 * sc + ch] ?? 0;
+      const b = source.data[i1 * sc + ch] ?? 0;
+      return a + (b - a) * w;
+    }
     const rIdx = reverse ? resampledLen - 1 - p : p;
     if (speed === 1) {
       return source.data[(fromFrame + rIdx) * sc + ch] ?? 0;
@@ -155,7 +176,7 @@ export function createStreamingTrackEvaluator(spec: StreamingTrackSpec): Prepare
     },
 
     hasSignal() {
-      const checkFrames = Math.min(trackLength, resampledLen);
+      const checkFrames = hasTimeRemap ? trackLength : Math.min(trackLength, resampledLen);
       for (let i = 0; i < checkFrames; i += 1) {
         for (let ch = 0; ch < outChannels; ch += 1) {
           const val = evalPreSpatial(i, Math.min(ch, sc - 1));

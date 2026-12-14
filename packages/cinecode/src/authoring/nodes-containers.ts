@@ -3,14 +3,17 @@ import { assertKnownKeys, unwrapNode, wrapNode } from "./chain.js";
 import type { ChainableNode, TrackBuilderResult, TrackOptions } from "./types.js";
 
 export const COMMON_KEYS = [
-  "id", "at", "for", "after", "during", "start", "duration", "loop", "hold", "marker",
+  "id", "parentId", "attachBone", "zIndex", "staticCache", "cacheStrategy", "at", "for", "after", "during", "start", "duration", "loop", "hold", "marker",
   "opacity", "position", "anchor", "margin", "flex", "scale", "rotation",
-  "blend", "mask", "matte", "effects", "keyframes", "motionBlur",
+  "pivot", "pivotUnit", "skewX", "skewY", "transform",
+  "blend", "blendMode", "mask", "matte", "effects", "keyframes", "timeRemap", "motionBlur",
+  "motionRef", "characterRef",
+  "timeStep", "holdFrames", "timeScale", "muted", "depth", "parallax",
   "transitionIn", "transitionOut",
 ] as const;
 
 export const CONTAINER_KEYS = [
-  ...COMMON_KEYS, "width", "height", "gap", "padding", "alignment", "justify", "wrap", "stagger", "columns",
+  ...COMMON_KEYS, "compositing", "width", "height", "gap", "padding", "alignment", "justify", "wrap", "stagger", "columns", "skeleton", "pose",
 ] as const;
 
 export type ChildInput = AirContainerChild | ChainableNode;
@@ -33,12 +36,33 @@ export function track(
   clips: readonly (AirContainerChild | ChainableNode)[],
   options: Omit<TrackOptions, "id"> = {},
 ): TrackBuilderResult {
-  assertKnownKeys(options as Record<string, unknown>, ["kind", "opacity"], "track");
+  assertKnownKeys(
+    options as Record<string, unknown>,
+    ["kind", "opacity", "parentTrackId", "compositing", "blendMode", "blend", "visible", "solo", "locked", "muted", "volume", "busId", "trackMatte", "timeStep", "holdFrames", "timeScale", "loop", "depth", "parallax"],
+    "track",
+  );
   return Object.freeze({
     kind: "track",
     id,
     ...(options.kind !== undefined ? { trackKind: options.kind } : {}),
     ...(options.opacity !== undefined ? { opacity: options.opacity } : {}),
+    ...(options.parentTrackId !== undefined ? { parentTrackId: options.parentTrackId } : {}),
+    ...(options.compositing !== undefined ? { compositing: options.compositing } : {}),
+    ...(options.blendMode !== undefined ? { blendMode: options.blendMode } : {}),
+    ...(options.blend !== undefined ? { blend: options.blend } : {}),
+    ...(options.visible !== undefined ? { visible: options.visible } : {}),
+    ...(options.solo !== undefined ? { solo: options.solo } : {}),
+    ...(options.locked !== undefined ? { locked: options.locked } : {}),
+    ...(options.muted !== undefined ? { muted: options.muted } : {}),
+    ...(options.volume !== undefined ? { volume: options.volume } : {}),
+    ...(options.busId !== undefined ? { busId: options.busId } : {}),
+    ...(options.trackMatte !== undefined ? { trackMatte: options.trackMatte } : {}),
+    ...(options.timeStep !== undefined ? { timeStep: options.timeStep } : {}),
+    ...(options.holdFrames !== undefined ? { holdFrames: options.holdFrames } : {}),
+    ...(options.timeScale !== undefined ? { timeScale: options.timeScale } : {}),
+    ...(options.loop !== undefined ? { loop: options.loop } : {}),
+    ...(options.depth !== undefined ? { depth: options.depth } : {}),
+    ...(options.parallax !== undefined ? { parallax: options.parallax } : {}),
     clips: Object.freeze(clips.map((c) => unwrapNode(c))),
   });
 }

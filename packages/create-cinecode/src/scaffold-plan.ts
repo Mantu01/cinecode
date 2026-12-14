@@ -5,7 +5,7 @@ import { __dirname } from "./meta.js";
 import type { Language } from "./prompt.js";
 
 export const FRAMEWORK_RANGE = "^1.0.0";
-export const TEMPLATE_PRESETS = ["starter", "video", "3d", "graphic", "audio", "pdf"] as const;
+export const TEMPLATE_PRESETS = ["starter", "video", "3d", "graphic", "audio", "pdf", "anime"] as const;
 export type TemplatePreset = (typeof TEMPLATE_PRESETS)[number];
 
 const TEMPLATES_DIR = existsSync(resolve(__dirname, "templates"))
@@ -121,7 +121,7 @@ export function generateScaffoldPlan(options: ScaffoldOptions): ScaffoldPlan {
     LANGUAGE: language,
     CINECODE_DEP: dep,
     PROJECT_NAME: slugifyPackageName(options.name ?? basename(targetDir)),
-    TYPECHECK_SCRIPT: isTypeScript ? "tsc --noEmit" : "node --check main.js",
+    TYPECHECK_SCRIPT: isTypeScript ? "tsc --noEmit" : "node --check main.js && node --check cinecode.config.js",
   };
 
   const filesByRel = new Map<string, string>();

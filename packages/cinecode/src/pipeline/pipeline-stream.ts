@@ -17,9 +17,6 @@ import { processPipelineAudio, verifyContainerOutput } from "./pipeline-audio.js
 import { stageAndMuxOutput, processChaptersAndThumbnail } from "./pipeline-post.js";
 import type { PluginRegistry } from "../plugin/registry.js";
 import type { MediaCache } from "../media/cache.js";
-import type { RenderCache } from "./cache.js";
-import type { CheckpointManager } from "./checkpoint.js";
-import { collectFrameCacheGarbage, formatCacheGcResult } from "./cache-gc.js";
 
 export function createVideoSinkFactory(params: {
   readonly composition: Composition;
@@ -81,8 +78,6 @@ export async function executeStreamPipeline(params: {
   readonly totalFrames: number;
   readonly renderConversion: ReturnType<typeof compositionConversion>;
   readonly mediaCache: MediaCache;
-  readonly renderCache: RenderCache;
-  readonly checkpointManager: CheckpointManager;
   readonly muxPlan: MuxAudioPlan | null;
   readonly format: string;
   readonly registry: PluginRegistry;
@@ -93,7 +88,6 @@ export async function executeStreamPipeline(params: {
   readonly cacheReuseFrames: number;
   readonly getCacheReuseFrames?: () => number;
   readonly getFinalBudgetStats?: () => RenderResult["budgetStats"];
-  readonly noCache: boolean;
   readonly resolvedEncoding?: VideoEncoding;
   readonly encoderThreads?: number;
 }): Promise<RenderResult> {
@@ -110,8 +104,6 @@ export async function executeStreamPipeline(params: {
     totalFrames,
     renderConversion,
     mediaCache,
-    renderCache,
-    checkpointManager,
     muxPlan,
     format,
     registry,
@@ -121,7 +113,6 @@ export async function executeStreamPipeline(params: {
     startTime,
     cacheReuseFrames,
     getFinalBudgetStats,
-    noCache,
     resolvedEncoding,
     encoderThreads,
   } = params;
@@ -225,6 +216,7 @@ export async function executeStreamPipeline(params: {
     muxPlan,
     registry,
     reporter,
+    deterministic: options.deterministic,
   });
 
   reporter.reportEncoding();
@@ -256,6 +248,7 @@ export async function executeStreamPipeline(params: {
     composition,
     muxPlan,
     silentMix: mixResult.report.silent,
+    cacheDir,
     reporter,
   });
 
@@ -267,6 +260,7 @@ export async function executeStreamPipeline(params: {
     duration,
     seed: options.seed,
     format,
+    skipChapters: stageOutcome.chaptersEmbedded,
     generateThumbnailOption: options.generateThumbnail,
     reporter,
   });
@@ -280,13 +274,6 @@ export async function executeStreamPipeline(params: {
   const cacheReuse = totalFrames > 0 ? (resolvedReuseFrames / totalFrames) * 100 : 0;
   reporter.reportDone(outputPath, duration, fileSize, cacheReuse);
 
-  await renderCache.flushIndexes();
-  if (!noCache) {
-    const quota = await collectFrameCacheGarbage({ cacheDir });
-    if (quota.removedObjects > 0) reporter.reportWarning(`[CC7108] ${formatCacheGcResult(quota)}`);
-  }
-  await checkpointManager.clear();
-
   let containerVerification: import("./pipeline-audio.js").ContainerVerificationOutcome | undefined;
   if (muxPlan !== null) {
     try {
@@ -298,7 +285,7 @@ export async function executeStreamPipeline(params: {
         width: composition.width,
         height: composition.height,
         strict: options.strict === true,
-        existingProbe: postOutcome.chaptersEmbedded ? undefined : stageOutcome.probe,
+        existingProbe: !stageOutcome.chaptersEmbedded && postOutcome.chaptersEmbedded ? undefined : stageOutcome.probe,
       });
     } catch (verErr) {
       if (options.strict === true) throw verErr;

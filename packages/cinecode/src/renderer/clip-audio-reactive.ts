@@ -52,7 +52,9 @@ export async function drawAudioVisualizerClip(
   const layout = buildVisualizerLayout(clip, bands, width, height);
   ctx.save();
   applyTransform(ctx, { ...createDefaultTransform(), ...params.transform }, width, height);
-  ctx.globalAlpha = params.opacity ?? 1;
+  if ((params.opacity ?? 1) < 1) {
+    ctx.globalAlpha *= params.opacity ?? 1;
+  }
   const color = clip.fill ?? "#ffffff";
   if (layout.bars !== undefined) {
     ctx.fillStyle = color;

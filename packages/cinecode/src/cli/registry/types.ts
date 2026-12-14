@@ -59,6 +59,8 @@ export interface CommandSpec {
   readonly expectedArtifactKind?: "video" | "image" | "artifact";
   readonly network: boolean;
   readonly destructive: boolean;
+  readonly needsModuleHook?: boolean;
+  readonly needsCanvas?: boolean;
   readonly loadAction: () => Promise<CommandActionFunction>;
 }
 

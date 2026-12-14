@@ -20,28 +20,30 @@ related:
 <!-- GENERATED:START id="clips" -->
 | Clip Type | Required | Key Properties |
 | --- | --- | --- |
-| `adjustment` | — | id, at, for, after, during, start, duration, loop |
-| `audio` | src | id, at, for, after, during, start, duration, loop |
-| `audioVisualizer` | trackRef, vizType | id, at, for, after, during, start, duration, loop |
-| `canvas` | — | id, at, for, after, during, start, duration, loop |
-| `chromakey` | src | id, at, for, after, during, start, duration, loop |
-| `component` | ref | id, at, for, after, during, start, duration, loop |
-| `dataViz` | data, chartType | id, at, for, after, during, start, duration, loop |
-| `gradient-mesh` | gridCols, gridRows, anchors | id, at, for, after, during, start, duration, loop |
-| `image` | src | id, at, for, after, during, start, duration, loop |
-| `meshwarp` | src, cols, rows | id, at, for, after, during, start, duration, loop |
-| `model3d` | src | id, at, for, after, during, start, duration, loop |
-| `multiCamera` | src, cameras | id, at, for, after, during, start, duration, loop |
-| `noise` | params | id, at, for, after, during, start, duration, loop |
-| `particle` | params | id, at, for, after, during, start, duration, loop |
-| `shape` | shape | id, at, for, after, during, start, duration, loop |
-| `solid` | color | id, at, for, after, during, start, duration, loop |
-| `sound` | ref | id, at, for, after, during, start, duration, loop |
-| `sticker` | emoji, size | id, at, for, after, during, start, duration, loop |
-| `subtitle` | — | id, at, for, after, during, start, duration, loop |
-| `svg` | — | id, at, for, after, during, start, duration, loop |
-| `text` | text | id, at, for, after, during, start, duration, loop |
-| `text3d` | — | id, at, for, after, during, start, duration, loop |
-| `tts` | text | id, at, for, after, during, start, duration, loop |
-| `video` | src | id, at, for, after, during, start, duration, loop |
+| `adjustment` | — | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `audio` | src | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `audioVisualizer` | trackRef, vizType | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `camera2d` | — | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `canvas` | — | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `cel` | — | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `chromakey` | src | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `component` | ref | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `dataViz` | data, chartType | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `gradient-mesh` | gridCols, gridRows, anchors | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `image` | src | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `meshwarp` | src, cols, rows | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `model3d` | src | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `multiCamera` | src, cameras | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `noise` | params | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `particle` | params | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `shape` | shape | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `solid` | color | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `sound` | ref | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `sticker` | emoji, size | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `subtitle` | — | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `svg` | — | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `text` | text | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `text3d` | — | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `tts` | text | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
+| `video` | src | id, parentId, attachBone, zIndex, staticCache, cacheStrategy,... |
 <!-- GENERATED:END -->

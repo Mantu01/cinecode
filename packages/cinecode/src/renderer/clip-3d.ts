@@ -132,7 +132,7 @@ export async function drawModel3dClip(
     height: clip.height ?? bounds.height,
     environment: environment ?? undefined,
     camera: resolvedCamera,
-    backend: previewCam?.backend ?? clip.backend ?? "auto",
+    backend: context.session.deterministic ? "software" : (previewCam?.backend ?? clip.backend ?? "auto"),
     animation:
       !previewCam && camera?.orbit === true
         ? {
@@ -214,7 +214,9 @@ export async function drawText3dClip(
     bounds.width,
     bounds.height,
   );
-  ctx.globalAlpha = params.opacity ?? 1;
+  if ((params.opacity ?? 1) < 1) {
+    ctx.globalAlpha *= params.opacity ?? 1;
+  }
   renderTextMesh(ctx, mesh, material, {
     x: bounds.width / 2,
     y: bounds.height / 2,

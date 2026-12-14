@@ -1,12 +1,17 @@
 import type {
   AudioVisualizerClip,
   CanvasClip,
+  CelClip,
   DataVizClip,
   GradientMeshClip,
   NoiseClip,
   SceneClip,
   StickerClip,
+  VisualClip,
 } from "../../core/types/index.js";
+import { compositionConversion } from "../../core/time/index.js";
+import { computeClipSpan } from "../../core/validation/timeline.js";
+import { celItemToVisualClip, resolveCelSequenceItem } from "../cel-sequence.js";
 import { ZERO_MARGIN } from "./margins.js";
 import type { Bounds, BoundsContext, ContentBox } from "./types.js";
 
@@ -96,6 +101,30 @@ export function measureSceneClip(clip: SceneClip): ContentBox | null {
     drawHeight: clip.height,
     margin: ZERO_MARGIN,
   };
+}
+
+/** Measures the currently active cel frame in local space, returning `null` if unknown. */
+export function measureCelClip(
+  clip: CelClip,
+  context: BoundsContext,
+  measureLocalFn: (c: VisualClip, ctx: BoundsContext) => ContentBox | null,
+): ContentBox | null {
+  if (clip.muted === true) return { bounds: { x: 0, y: 0, width: 0, height: 0 }, anchorWidth: 0, anchorHeight: 0, drawWidth: 0, drawHeight: 0, margin: ZERO_MARGIN };
+  const conversion = context.composition ? compositionConversion(context.composition) : null;
+  const span = conversion ? computeClipSpan(clip, conversion) : null;
+  const localFrame = context.frame !== undefined && span ? context.frame - span.startFrames : 0;
+  const activeItem = resolveCelSequenceItem(clip, localFrame);
+  if (!activeItem) {
+    return clip.width !== undefined && clip.height !== undefined ? sized(clip, context) : null;
+  }
+  const inner = celItemToVisualClip(activeItem, clip);
+  const measured = measureLocalFn(inner, {
+    ...context,
+    frame: localFrame,
+    time: conversion ? localFrame / conversion.fpsFloat : context.time,
+  });
+  if (measured) return measured;
+  return clip.width !== undefined && clip.height !== undefined ? sized(clip, context) : null;
 }
 
 /** Subtitle placement is computed against the full frame at draw time. */

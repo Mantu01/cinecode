@@ -22,6 +22,13 @@ Shard 2 of 3 for `cinecode/renderer`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `FontRun` | interface | `FontRun` |
+| `forwardVector` | function | `(orientation: Quat): Vec3` |
+| `fovToFocalLength` | function | `(fovDegrees: number, sensorHeightMm?: number): number` |
+| `FrameSurfaceState` | interface | `FrameSurfaceState` |
+| `getBoundsMissCounts` | function | `(): Readonly<Record<string, number>>` |
+| `getBundledFontPath` | function | `(family: string): string \| undefined` |
+| `getDefaultFontFallbackResolver` | function | `(): FontFallbackResolver` |
 | `getFallbackSession` | function | `(): RenderSession` |
 | `getFontKey` | function | `(style: TextStyle): string` |
 | `getIncrementalBounds` | function | `(clip: VisualClip, context: BoundsContext): BoundsResult` |
@@ -37,12 +44,14 @@ Shard 2 of 3 for `cinecode/renderer`.
 | `GradientType` | type | `GradientType` |
 | `graphemes` | function | `(text: string, locale?: string): string[]` |
 | `hasCursiveScript` | function | `(text: string): boolean` |
+| `hold` | function | `(time: number, duration: number): number` |
 | `Hsla` | interface | `Hsla` |
 | `humanoidSkeleton` | function | `(scale?: number): Skeleton` |
 | `IccProfileInfo` | interface | `IccProfileInfo` |
 | `inspectIccProfile` | function | `(input: Buffer \| string): IccProfileInfo` |
 | `interpolateGradient` | function | `(from: Gradient, to: Gradient, t: number): Gradient` |
 | `intersectBounds` | function | `(a: Bounds, b: Bounds): Bounds \| null` |
+| `invertMatrix2d` | function | `(m: Matrix2D): Matrix2D` |
 | `isBundledFontFamily` | function | `(family: string): boolean` |
 | `isLinearSpace` | function | `(space: WorkingColorSpace \| ColorSpace): boolean` |
 | `JointPositions` | type | `Readonly<Record<string, Point>>` |
@@ -50,8 +59,10 @@ Shard 2 of 3 for `cinecode/renderer`.
 | `lighten` | function | `(color: string \| Rgba, amount: number): Rgba` |
 | `LinearGradient` | interface | `LinearGradient` |
 | `LineMetrics` | interface | `LineMetrics` |
+| `lissajous` | function | `(ax: number, ay: number, fx: number, fy: number, time: nu...` |
 | `listColorSpaces` | function | `(): readonly ColorSpace[]` |
 | `lookAtQuaternion` | function | `(position: Vec3, target: Vec3, up?: Vec3): Quat` |
+| `loopScope` | function | `<T>(fn: (localTime: number) => T, options: TimeScopeOptio...` |
 | `Margin` | interface | `Margin` |
 | `measureClipBounds` | function | `(clip: VisualClip, context: BoundsContext): BoundsResult` |
 | `measureClipCorners` | function | `(clip: VisualClip, context: BoundsContext): readonly { re...` |
@@ -62,26 +73,12 @@ Shard 2 of 3 for `cinecode/renderer`.
 | `mixColors` | function | `(from: string \| Rgba, to: string \| Rgba, t: number): Rgba` |
 | `MultiCameraPreviewOptions` | interface | `MultiCameraPreviewOptions` |
 | `MultiCameraRenderOptions` | interface | `MultiCameraRenderOptions` |
+| `nestedScope` | function | `(innerTime: number, inner: TimeScopeOptions): number` |
+| `noiseDrift` | function | `(seed: number, from: number, to: number, hz: number, time...` |
+| `noiseWander` | function | `(seed: number, radius: number, hz: number, time: number):...` |
 | `OrbitCamera` | class | `typeof OrbitCamera` |
 | `OrbitCameraOptions` | interface | `OrbitCameraOptions` |
 | `OrbitState` | interface | `OrbitState` |
 | `OrthographicProjection` | interface | `OrthographicProjection` |
-| `OutputColorSpace` | type | `OutputColorSpace` |
-| `Paint` | type | `Paint` |
-| `parseColor` | function | `(input: string): Rgba` |
-| `PerspectiveProjection` | interface | `PerspectiveProjection` |
-| `Pose` | type | `Readonly<Record<string, number>>` |
-| `poseSkeleton` | function | `(skeleton: Skeleton, pose?: Pose, anchor?: SkeletonAnchor...` |
-| `preflightText` | function | `(composition: Composition, options?: TextPreflightOptions...` |
-| `PreparedText` | interface | `PreparedText` |
-| `prepareText` | function | `(options: TextLayoutOptions): PreparedText` |
-| `ProcessCacheRegistry` | class | `typeof ProcessCacheRegistry` |
-| `ProjectionKind` | type | `ProjectionKind` |
-| `Quat` | type | `Quat` |
-| `quaternionFromAxisAngle` | function | `(axis: Vec3, degrees: number): Quat` |
-| `quaternionFromEuler` | function | `(pitchDegrees: number, yawDegrees: number, rollDegrees: n...` |
-| `quaternionToEuler` | function | `(orientation: Quat): { readonly pitch: number; readonly y...` |
-| `RadialGradient` | interface | `RadialGradient` |
-| `registerBundledFonts` | function | `(): readonly BundledFontRecord[]` |
-| `registerFont` | function | `(face: FontFace): void` |
+| `oscillate` | function | `(from: number, to: number, hz: number, time: number, phas...` |
 <!-- GENERATED:END -->

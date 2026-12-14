@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { writeFileAtomic } from "../pipeline/atomic-write.js";
+import { writeFileAtomic } from "../shared/atomic-fs.js";
+import { getGlobalCacheService } from "../pipeline/global-cache.js";
 
 const DEFAULT_VOICE_CACHE_DIR = join(".cinecode", "cache", "tts");
 const DEFAULT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -72,6 +73,43 @@ export class VoiceCache {
     };
     await writeFileAtomic(binPath, buffer);
     await writeFileAtomic(metaPath, JSON.stringify(meta));
+    getGlobalCacheService().registerDiskCache({
+      name: `tts-voices:${this.dir}`,
+      cacheDir: this.dir,
+      measureBytes: async () => (await this.status()).sizeBytes,
+      evictToBytes: (targetBytes) => this.evictToBytes(targetBytes),
+    });
+  }
+
+  async evictToBytes(targetBytes: number): Promise<number> {
+    const files = await readdir(this.dir).catch(() => []);
+    const records: Array<{ path: string; metaPath: string; mtimeMs: number; size: number }> = [];
+    let total = 0;
+    for (const file of files) {
+      if (!file.endsWith(".f32") && !file.endsWith(".wav")) continue;
+      const binPath = join(this.dir, file);
+      const info = await stat(binPath).catch(() => null);
+      if (!info?.isFile()) continue;
+      total += info.size;
+      records.push({
+        path: binPath,
+        metaPath: binPath.replace(/\.(f32|wav)$/, ".meta.json"),
+        mtimeMs: info.mtimeMs,
+        size: info.size,
+      });
+    }
+    records.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    let reclaimed = 0;
+    for (const rec of records) {
+      if (total <= targetBytes) break;
+      await Promise.all([
+        rm(rec.path, { force: true }).catch(() => undefined),
+        rm(rec.metaPath, { force: true }).catch(() => undefined),
+      ]);
+      total -= rec.size;
+      reclaimed += rec.size;
+    }
+    return reclaimed;
   }
 
   async purge(): Promise<void> {

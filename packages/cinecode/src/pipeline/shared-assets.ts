@@ -52,7 +52,7 @@ function collectClipSharedAssetKeys(clip: Clip, session: RenderSession, keys: Se
 export function collectMissingSharedAssetKeys(composition: Composition, session: RenderSession): string[] {
   const keys = new Set<string>();
   for (const track of composition.rootTimeline.tracks) {
-    if (track.kind === "audio" || track.kind === "subtitle") continue;
+    if (track.kind === "audio" || track.kind === "subtitle" || track.kind === "folder") continue;
     for (const clip of track.clips) collectClipSharedAssetKeys(clip as Clip, session, keys);
   }
   collectEffectLutKeys(composition.postProcessing?.effects, keys);

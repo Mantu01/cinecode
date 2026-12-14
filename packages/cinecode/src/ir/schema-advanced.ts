@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AirTimeValueSchema, AirUnitValueSchema, BaseNodeProps } from "./schema-base.js";
+import { AirCameraDofSchema } from "./schema-anime.js";
 
 const MaterialOverrideSchema = z.object({
   slotName: z.string().min(1),
@@ -239,6 +240,7 @@ export const AirSoundClipSchema = z.object({
   volume: z.number().min(0).max(2).optional(),
   pan: z.number().min(-1).max(1).optional(),
   muted: z.boolean().optional(),
+  busId: z.string().min(1).optional(),
   speed: z.number().positive().optional(),
   fadeIn: AirTimeValueSchema.optional(),
   fadeOut: AirTimeValueSchema.optional(),
@@ -265,4 +267,42 @@ export const AirTtsClipSchema = z.object({
   volume: z.number().min(0).max(2).optional(),
   pan: z.number().min(-1).max(1).optional(),
   muted: z.boolean().optional(),
+  busId: z.string().min(1).optional(),
+}).strict();
+
+export const AirCelClipSchema = z.object({
+  ...BaseNodeProps,
+  type: z.literal("cel"),
+  frames: z.array(z.record(z.string(), z.unknown())).optional(),
+  cues: z.array(z.object({
+    atFrame: z.number().int().nonnegative(),
+    item: z.record(z.string(), z.unknown()),
+  }).strict()).optional(),
+  playMode: z.enum(["once", "loop", "pingpong", "manual"]).optional(),
+  index: z.number().finite().optional(),
+  width: AirUnitValueSchema.optional(),
+  height: AirUnitValueSchema.optional(),
+}).strict();
+
+export const AirCamera2DClipSchema = z.object({
+  ...BaseNodeProps,
+  type: z.literal("camera2d"),
+  x: z.number().finite().optional(),
+  y: z.number().finite().optional(),
+  zoom: z.number().positive().finite().optional(),
+  rotation: z.number().finite().optional(),
+  anchor: z.enum(["top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right"]).optional(),
+  pivot: z.object({ x: z.number().finite(), y: z.number().finite() }).strict().optional(),
+  follow: z.string().min(1).optional(),
+  followDamping: z.number().min(0).max(0.99).optional(),
+  followOffset: z.object({ x: z.number().finite(), y: z.number().finite() }).strict().optional(),
+  dof: AirCameraDofSchema.optional(),
+  shake: z.object({
+    trauma: z.number().min(0).max(1),
+    maxOffset: z.number().nonnegative().optional(),
+    maxRotation: z.number().nonnegative().optional(),
+    frequency: z.number().positive().optional(),
+    seed: z.number().int().nonnegative().optional(),
+  }).strict().optional(),
+  priority: z.number().finite().optional(),
 }).strict();

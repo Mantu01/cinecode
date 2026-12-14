@@ -22,6 +22,7 @@ Shard 2 of 3 for `cinecode/pipeline`.
 <!-- GENERATED:START id="exports" -->
 | Symbol | Kind | Signature |
 | --- | --- | --- |
+| `formatCacheGcResult` | function | `(result: CacheGcResult): string` |
 | `formatTime` | function | `(ms: number): string` |
 | `FrameCacheDescriptor` | interface | `FrameCacheDescriptor` |
 | `FrameCacheIndex` | interface | `FrameCacheIndex` |
@@ -89,5 +90,4 @@ Shard 2 of 3 for `cinecode/pipeline`.
 | `TuningResult` | interface | `TuningResult` |
 | `withRecovery` | function | `<T>(fn: () => Promise<T>, strategy: RecoveryStrategy, max...` |
 | `WorkerManager` | class | `typeof WorkerManager` |
-| `WorkerManagerOptions` | interface | `WorkerManagerOptions` |
 <!-- GENERATED:END -->

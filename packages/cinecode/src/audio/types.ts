@@ -115,6 +115,7 @@ export interface AudioTrackBlockSource {
 export interface AudioTrackState {
   readonly id: string;
   readonly name?: string;
+  readonly busId?: string;
   readonly sidechainFrom?: string;
   readonly surroundPosition?: SurroundPosition;
   readonly buffer: AudioBuffer;
@@ -124,6 +125,7 @@ export interface AudioTrackState {
   readonly volume: number;
   readonly pan: number;
   readonly muted: boolean;
+  readonly solo?: boolean;
 }
 
 export interface ExcludedTrack {

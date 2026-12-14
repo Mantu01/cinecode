@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { ensureGitignoreEntries } from "../../config/gitignore.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { isPathInside, isUnsafeWindowsPath } from "../../media/paths.js";
+import { formatBytes } from "../../shared/format-units.js";
 import { runReport } from "../output/run-report.js";
 import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
 
@@ -159,18 +160,6 @@ function formatProgress(downloaded: number, total: number): string {
   const filled = Math.round((pct / 100) * barWidth);
   const bar = "\u2588".repeat(filled) + "\u2591".repeat(barWidth - filled);
   return `[${bar}] ${pct}% (${downloadedStr}/${totalStr})`;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB"];
-  let size = bytes;
-  let unitIndex = 0;
-  while (size >= 1024 && unitIndex < units.length - 1) {
-    size /= 1024;
-    unitIndex++;
-  }
-  return `${size.toFixed(1)} ${units[unitIndex]}`;
 }
 
 function downloadDestination(mediaDir: string, fileName: string): string {

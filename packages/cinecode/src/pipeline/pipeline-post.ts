@@ -1,7 +1,7 @@
 import { copyFile, rename, rm } from "node:fs/promises";
 import { extname } from "node:path";
 import { withAtomicOutput } from "../encoder/output.js";
-import { embedChaptersIntoVideo } from "../encoder/chapters/index.js";
+import { buildChapterMetadata, embedChaptersIntoVideo, normalizeChapters } from "../encoder/chapters/index.js";
 import { muxAudioVideo, type MuxerOptions } from "../audio/muxer.js";
 import { recordWarning } from "../errors/degradations.js";
 import { ErrorCode } from "../errors/codes.js";
@@ -18,8 +18,9 @@ export async function stageAndMuxOutput(params: {
   readonly composition: Composition;
   readonly muxPlan: import("../audio/muxer.js").MuxAudioPlan | null;
   readonly silentMix: boolean;
+  readonly cacheDir?: string;
   readonly reporter: ProgressReporter;
-}): Promise<{ readonly probe: Awaited<ReturnType<typeof verifyMuxedOutput>> }> {
+}): Promise<{ readonly probe: Awaited<ReturnType<typeof verifyMuxedOutput>>; readonly chaptersEmbedded: boolean }> {
   const {
     outputPath,
     tempVideoPath,
@@ -29,20 +30,40 @@ export async function stageAndMuxOutput(params: {
     composition,
     muxPlan,
     silentMix,
+    cacheDir,
     reporter,
   } = params;
 
+  const normalizedChapters = composition.chapters?.length
+    ? normalizeChapters(composition.chapters, duration)
+    : [];
+  const chapterMetadata = normalizedChapters.length > 0
+    ? buildChapterMetadata(normalizedChapters, duration)
+    : undefined;
+
   if (muxAudio) reporter.reportMuxing();
   let probe!: Awaited<ReturnType<typeof verifyMuxedOutput>>;
+  let chaptersEmbedded = false;
   await withAtomicOutput(outputPath, async (stagedOutput) => {
     if (!muxAudio || !muxOptions) {
-      try {
-        await rename(tempVideoPath, stagedOutput);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === "EXDEV") {
-          await copyFile(tempVideoPath, stagedOutput);
-        } else {
-          throw err;
+      if (normalizedChapters.length > 0 && cacheDir) {
+        chaptersEmbedded = await embedChaptersIntoVideo({
+          videoPath: tempVideoPath,
+          chapters: normalizedChapters,
+          outputPath: stagedOutput,
+          tempDir: cacheDir,
+          duration,
+        });
+      }
+      if (!chaptersEmbedded) {
+        try {
+          await rename(tempVideoPath, stagedOutput);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === "EXDEV") {
+            await copyFile(tempVideoPath, stagedOutput);
+          } else {
+            throw err;
+          }
         }
       }
       probe = await verifyMuxedOutput(stagedOutput, {
@@ -59,8 +80,10 @@ export async function stageAndMuxOutput(params: {
       ...muxOptions,
       outputPath: stagedOutput,
       overwrite: true,
+      ...(chapterMetadata ? { chapterMetadata, metadataTempDir: cacheDir } : {}),
     });
     if (!muxResult.success) throw muxError(muxResult.error, outputPath);
+    if (chapterMetadata) chaptersEmbedded = true;
     if (muxResult.adjustment !== "none") {
       recordWarning({
         code: ErrorCode.CC4005,
@@ -78,7 +101,7 @@ export async function stageAndMuxOutput(params: {
       height: composition.height,
     });
   });
-  return { probe };
+  return { probe, chaptersEmbedded };
 }
 
 export async function processChaptersAndThumbnail(params: {
@@ -89,6 +112,7 @@ export async function processChaptersAndThumbnail(params: {
   readonly duration: number;
   readonly seed: number;
   readonly format: string;
+  readonly skipChapters?: boolean;
   readonly generateThumbnailOption?: boolean | { readonly outputPath?: string; readonly formats?: readonly ("png" | "jpg" | "webp")[] };
   readonly reporter: ProgressReporter;
 }): Promise<{ readonly chaptersEmbedded: boolean }> {
@@ -100,12 +124,13 @@ export async function processChaptersAndThumbnail(params: {
     duration,
     seed,
     format,
+    skipChapters,
     generateThumbnailOption,
     reporter,
   } = params;
 
-  let chaptersEmbedded = false;
-  if (composition.chapters && composition.chapters.length > 0) {
+  let chaptersEmbedded = skipChapters === true;
+  if (!skipChapters && composition.chapters && composition.chapters.length > 0) {
     const chapterPath = `${outputPath}.with-chapters${extname(outputPath)}`;
     const embedded = await embedChaptersIntoVideo({
       videoPath: outputPath,

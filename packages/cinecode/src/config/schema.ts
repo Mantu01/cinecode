@@ -271,6 +271,8 @@ export async function loadConfigDocument(
     deepFreeze(config);
     return { config, explicit, trace };
   } catch (e) {
+    // Note: validation errors already carry their config location; never replace it with a caller frame
+    if (isCinecodeError(e) && e.location?.file !== undefined) throw e;
     const mapped = mapUserModuleError(e, resolvedPath);
     if (isCinecodeError(e)) {
       e.location = mapped.location ?? { file: resolvedPath };

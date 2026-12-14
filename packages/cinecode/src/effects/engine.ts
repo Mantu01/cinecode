@@ -11,6 +11,7 @@ import {
 
 import { ByteBoundedCache } from "../renderer/pool.js";
 import type { Margin } from "../renderer/bounds/types.js";
+import type { RenderSession } from "../renderer/session-types.js";
 
 /** Pool of temporary canvases for effect processing, byte-bounded with LRU. */
 const tempCanvasPool = new ByteBoundedCache<string, Canvas>(
@@ -52,20 +53,25 @@ export function resetEffectAllocationCounts(): void {
   allocationCounts.buffer = 0;
 }
 
-export function getTempCanvas(width: number, height: number, slot = "default"): Canvas {
+export function getTempCanvas(width: number, height: number, slot = "default", session?: RenderSession): Canvas {
   const key = `${width}x${height}:${slot}`;
-  let canvas = tempCanvasPool.get(key);
+  const pool = session?.effectTempCanvases ?? tempCanvasPool;
+  let canvas = pool.get(key);
   if (!canvas) {
     canvas = new Canvas(width, height);
     recordEffectAllocation("canvas");
-    tempCanvasPool.set(key, canvas);
+    pool.set(key, canvas);
   }
   return canvas;
 }
 
-/** Drops every pooled effect canvas; called between render jobs. */
-export function clearTempCanvasPool(): void {
+/** Drops every pooled standalone effect canvas; called between render jobs. */
+export function resetTempCanvasPool(): void {
   tempCanvasPool.clear();
+}
+
+export function clearTempCanvasPool(): void {
+  resetTempCanvasPool();
 }
 
 export interface EffectInput {
@@ -75,6 +81,7 @@ export interface EffectInput {
   readonly height: number;
   readonly time: number;
   readonly seed: number;
+  readonly session?: RenderSession;
 }
 
 export interface EffectProcessor {
@@ -128,14 +135,17 @@ export function createEffectInput(
   ctx: SKRSContext2D,
   time: number,
   seed: number,
+  session?: RenderSession,
+  logicalBounds?: { readonly width: number; readonly height: number },
 ): EffectInput {
   return {
     canvas,
     ctx,
-    width: canvas.width,
-    height: canvas.height,
+    width: logicalBounds ? Math.min(canvas.width, Math.max(1, logicalBounds.width)) : canvas.width,
+    height: logicalBounds ? Math.min(canvas.height, Math.max(1, logicalBounds.height)) : canvas.height,
     time,
     seed,
+    ...(session !== undefined ? { session } : {}),
   };
 }
 
@@ -180,12 +190,12 @@ export function gaussianBlur(input: EffectInput, radius: number): void {
     const scale = radius >= 12 ? 4 : radius >= 2.5 ? 2 : 1;
     const targetW = Math.max(1, Math.round(width / scale));
     const targetH = Math.max(1, Math.round(height / scale));
-    const tmp = getTempCanvas(targetW, targetH, "blur-tmp");
+    const tmp = getTempCanvas(targetW, targetH, "blur-tmp", input.session);
     const tmpCtx = tmp.getContext("2d");
     tmpCtx.clearRect(0, 0, targetW, targetH);
     tmpCtx.imageSmoothingEnabled = true;
     tmpCtx.filter = `blur(${radius / scale}px)`;
-    tmpCtx.drawImage(input.canvas, 0, 0, targetW, targetH);
+    tmpCtx.drawImage(input.canvas, 0, 0, width, height, 0, 0, targetW, targetH);
     tmpCtx.filter = "none";
     input.ctx.save();
     input.ctx.imageSmoothingEnabled = true;
@@ -196,7 +206,7 @@ export function gaussianBlur(input: EffectInput, radius: number): void {
   }
 
   if (radius <= 60 && width > 0 && height > 0) {
-    const tmp = getTempCanvas(width, height, "blur-legacy");
+    const tmp = getTempCanvas(width, height, "blur-legacy", input.session);
     const tmpCtx = tmp.getContext("2d");
     tmpCtx.clearRect(0, 0, width, height);
     tmpCtx.filter = `blur(${radius}px)`;

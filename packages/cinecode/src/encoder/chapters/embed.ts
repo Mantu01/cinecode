@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { resolveBinary } from "../../binary/resolver.js";
@@ -28,7 +29,7 @@ export async function embedChaptersIntoVideo(options: EmbedChaptersOptions): Pro
   const chapters = normalizeChapters(options.chapters, options.duration);
   if (chapters.length === 0) return false;
 
-  const metadataPath = join(options.tempDir, `chapters-${Date.now()}.txt`);
+  const metadataPath = join(options.tempDir, `chapters-${randomUUID().slice(0, 8)}.txt`);
   try {
     await writeFile(metadataPath, buildChapterMetadata(chapters, options.duration), "utf-8");
     const { code, stderr } = await runFfmpeg([

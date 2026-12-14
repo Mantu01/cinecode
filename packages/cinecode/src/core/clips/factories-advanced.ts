@@ -1,6 +1,8 @@
 import type {
   AudioVisualizerClip,
+  Camera2DClip,
   CanvasClip,
+  CelClip,
   ChromaKeyClip,
   Model3dClip,
   MultiCameraClip,
@@ -37,6 +39,12 @@ const TTS_KEYS: readonly string[] = [
 ];
 const CANVAS_KEYS: readonly string[] = [
   ...COMMON_VISUAL_KEYS, "id", "width", "height", "seed", "draw", "module", "exportName", "params",
+];
+const CEL_KEYS: readonly string[] = [
+  ...COMMON_VISUAL_KEYS, "frames", "cues", "playMode", "index", "width", "height",
+];
+const CAMERA2D_KEYS: readonly string[] = [
+  ...COMMON_VISUAL_KEYS, "zoom", "anchor", "pivot", "follow", "followDamping", "followOffset", "dof", "shake", "priority",
 ];
 
 export interface Model3dOptions extends VisualProps {
@@ -103,4 +111,16 @@ export function ttsClip(text: string, props: Omit<TtsClip, "type" | "text"> = {}
 export function canvasClip(props: Omit<CanvasClip, "type">): CanvasClip {
   validateClipOptions(props as Record<string, unknown>, CANVAS_KEYS, "canvas");
   return { type: "canvas", ...props };
+}
+
+/** Creates an indexed drawing-swap cel sequence clip. */
+export function celClip(props: Omit<CelClip, "type">): CelClip {
+  validateClipOptions(props as Record<string, unknown>, CEL_KEYS, "cel");
+  return { type: "cel", ...props };
+}
+
+/** Creates a 2D scene camera clip driving parallax-scaled pan, zoom, rotation, and shake. */
+export function camera2d(props: Omit<Camera2DClip, "type"> = {}): Camera2DClip {
+  validateClipOptions(props as Record<string, unknown>, CAMERA2D_KEYS, "camera2d");
+  return { type: "camera2d", ...props };
 }

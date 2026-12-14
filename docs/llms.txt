@@ -5,7 +5,7 @@
 ## Sharded Domain Catalogs
 
 - [Cinecode Error Code Micro-Pages](llms-messages.txt): 107 entries
-- [Cinecode API Reference Shards](llms-api.txt): 83 entries
+- [Cinecode API Reference Shards](llms-api.txt): 92 entries
 
 ## Core, CLI, Config, Schemas & Guides
 

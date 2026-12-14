@@ -32,7 +32,8 @@ Inspect offline via `cinecode schema air --json`. Container node types: `scene`,
 | `defaultDuration` | union | no | — |
 | `readingWpm` | number | no | `180` |
 | `minTextDuration` | union | no | — |
-| `markers` | object | no | — |
+| `markers` | union | no | — |
+| `workArea` | object | no | — |
 | `background` | string | no | — |
 | `safeArea` | boolean | no | — |
 | `lang` | string | no | — |
