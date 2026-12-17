@@ -21,17 +21,58 @@ export interface DocPage {
   readonly body: string;
 }
 
+export interface DocMeta {
+  readonly title: string;
+  readonly description: string;
+  readonly relPath: string;
+  readonly href: string;
+  readonly kind: string;
+}
+
+export interface NavNode extends DocMeta {
+  readonly children: readonly NavNode[];
+}
+
+export interface Heading {
+  readonly id: string;
+  readonly text: string;
+  readonly level: number;
+}
+
+export interface SearchEntry extends DocMeta {
+  readonly section: string;
+}
+
+export interface HomeSection extends DocMeta {
+  readonly count: number;
+}
+
 const LEGACY_SKIP = new Set(["config-reference.md", "config-inventory.md", "command-reference.md"]);
+const TOP_ORDER = ["getting-started", "guides", "reference", "architecture", "messages"] as const;
+const TOP_LABELS: Record<string, string> = { messages: "Error Codes", reference: "Reference" };
+const INDEX_LABELS: Record<string, string> = { "messages/index.md": "Error Codes", "reference/index.md": "Reference" };
+
+let docsRootCache: string | null = null;
+let relPathsCache: string[] | null = null;
+let navCache: NavNode[] | null = null;
+let flatCache: DocMeta[] | null = null;
+const metaCache = new Map<string, DocFrontmatter>();
+const rawCache = new Map<string, string>();
 
 export function resolveDocsRoot(): string {
+  if (docsRootCache) return docsRootCache;
   for (const candidate of [
-    path.resolve(/*turbopackIgnore: true*/ process.cwd(), "../../docs"),
-    path.resolve(/*turbopackIgnore: true*/ process.cwd(), "docs"),
-    path.resolve(/*turbopackIgnore: true*/ process.cwd(), "../docs"),
+    path.resolve(process.cwd(), "../../docs"),
+    path.resolve(process.cwd(), "docs"),
+    path.resolve(process.cwd(), "../docs"),
   ]) {
-    if (existsSync(/*turbopackIgnore: true*/ path.join(candidate, "index.md"))) return candidate;
+    if (existsSync(path.join(candidate, "index.md"))) {
+      docsRootCache = candidate;
+      return candidate;
+    }
   }
-  return path.resolve(/*turbopackIgnore: true*/ process.cwd(), "../../docs");
+  docsRootCache = path.resolve(process.cwd(), "../../docs");
+  return docsRootCache;
 }
 
 function walkDocs(dir: string, rootDir: string, ext: string, out: string[] = []): string[] {
@@ -116,8 +157,51 @@ function parseFrontmatterBlock(rawMarkdown: string): { frontmatter: DocFrontmatt
 }
 
 export function listDocRelPaths(): string[] {
+  if (relPathsCache) return relPathsCache;
   const root = resolveDocsRoot();
-  return walkDocs(root, root, ".md").filter((rel) => !LEGACY_SKIP.has(rel));
+  relPathsCache = walkDocs(root, root, ".md").filter((rel) => !LEGACY_SKIP.has(rel));
+  return relPathsCache;
+}
+
+function readDocRaw(relPath: string): string {
+  const cached = rawCache.get(relPath);
+  if (cached !== undefined) return cached;
+  const raw = readFileSync(path.join(resolveDocsRoot(), relPath), "utf8");
+  rawCache.set(relPath, raw);
+  return raw;
+}
+
+function getFrontmatter(relPath: string): DocFrontmatter {
+  const cached = metaCache.get(relPath);
+  if (cached) return cached;
+  if (!existsSync(path.join(resolveDocsRoot(), relPath))) return parseFrontmatterBlock("").frontmatter;
+  const { frontmatter } = parseFrontmatterBlock(stripGeneratedComments(readDocRaw(relPath)));
+  metaCache.set(relPath, frontmatter);
+  return frontmatter;
+}
+
+function humanize(segment: string): string {
+  return segment
+    .split("-")
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+function hrefFor(relPath: string): string {
+  const clean = relPath.replace(/\/index\.md$/, "").replace(/\.md$/, "");
+  return clean === "index" || clean === "" ? "/docs" : `/docs/${clean}`;
+}
+
+function toMeta(relPath: string): DocMeta {
+  const frontmatter = getFrontmatter(relPath);
+  return {
+    title: frontmatter.title,
+    description: frontmatter.description,
+    relPath,
+    href: hrefFor(relPath),
+    kind: frontmatter.kind,
+  };
 }
 
 export function listStaticDocSlugs(): string[][] {
@@ -125,20 +209,12 @@ export function listStaticDocSlugs(): string[][] {
   const seen = new Set<string>();
   for (const rel of listDocRelPaths()) {
     if (rel === "index.md") continue;
-    const noExt = rel.replace(/\.md$/, "");
-    const parts = noExt.split("/");
-    const key1 = parts.join("/");
-    if (!seen.has(key1)) {
-      seen.add(key1);
-      slugs.push(parts);
-    }
-    if (rel.endsWith("/index.md")) {
-      const dirParts = parts.slice(0, -1);
-      const key2 = dirParts.join("/");
-      if (dirParts.length > 0 && !seen.has(key2)) {
-        seen.add(key2);
-        slugs.push(dirParts);
-      }
+    const parts = rel.replace(/\.md$/, "").split("/");
+    const slug = parts[parts.length - 1] === "index" ? parts.slice(0, -1) : parts;
+    const key = slug.join("/");
+    if (slug.length > 0 && !seen.has(key)) {
+      seen.add(key);
+      slugs.push(slug);
     }
   }
   return slugs;
@@ -147,15 +223,12 @@ export function listStaticDocSlugs(): string[][] {
 export function resolveRelPathFromSlug(slug: readonly string[] = []): string | null {
   const root = resolveDocsRoot();
   const clean = slug.map((s) => s.replace(/\.md$/, "")).filter(Boolean);
-  const candidates =
-    clean.length === 0
-      ? ["index.md"]
-      : [`${clean.join("/")}.md`, `${clean.join("/")}/index.md`];
+  const candidates = clean.length === 0 ? ["index.md"] : [`${clean.join("/")}.md`, `${clean.join("/")}/index.md`];
 
   for (const rel of candidates) {
-    const abs = path.resolve(/*turbopackIgnore: true*/ root, rel);
-    if (!abs.startsWith(path.resolve(/*turbopackIgnore: true*/ root))) continue;
-    if (existsSync(/*turbopackIgnore: true*/ abs)) return rel;
+    const abs = path.resolve(root, rel);
+    if (!abs.startsWith(path.resolve(root))) continue;
+    if (existsSync(abs)) return rel;
   }
   return null;
 }
@@ -163,9 +236,7 @@ export function resolveRelPathFromSlug(slug: readonly string[] = []): string | n
 export function loadDocPage(slug: readonly string[] = []): DocPage | null {
   const relPath = resolveRelPathFromSlug(slug);
   if (!relPath) return null;
-  const root = resolveDocsRoot();
-  const raw = readFileSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ root, relPath), "utf8");
-  const strippedMarkdown = stripGeneratedComments(raw);
+  const strippedMarkdown = stripGeneratedComments(readDocRaw(relPath));
   const { frontmatter, body } = parseFrontmatterBlock(strippedMarkdown);
   return {
     relPath,
@@ -180,32 +251,180 @@ export function loadLlmsText(fileName = "llms.txt"): string | null {
   const root = resolveDocsRoot();
   const safeName = path.basename(fileName);
   if (!/^llms(-[a-z0-9-]+)?\.txt$/.test(safeName)) return null;
-  const target = path.join(/*turbopackIgnore: true*/ root, safeName);
-  return existsSync(/*turbopackIgnore: true*/ target) ? readFileSync(/*turbopackIgnore: true*/ target, "utf8") : null;
+  const target = path.join(root, safeName);
+  return existsSync(target) ? readFileSync(target, "utf8") : null;
 }
 
 export function buildLlmsFullText(): string {
   const root = resolveDocsRoot();
-  const files = listDocRelPaths();
   const chunks: string[] = [];
-  for (const rel of files) {
-    const raw = stripGeneratedComments(readFileSync(/*turbopackIgnore: true*/ path.join(root, rel), "utf8"));
+  for (const rel of listDocRelPaths()) {
+    const raw = stripGeneratedComments(readFileSync(path.join(root, rel), "utf8"));
     const { body } = parseFrontmatterBlock(raw);
     chunks.push(`<!-- FILE: ${rel} -->\n\n${body.trim()}`);
   }
   return `${chunks.join("\n\n---\n\n")}\n`;
 }
 
-export function getNavSections(): Array<{ title: string; href: string }> {
-  return [
-    { title: "Router", href: "/docs" },
-    { title: "Getting Started", href: "/docs/getting-started" },
-    { title: "Guides", href: "/docs/guides" },
-    { title: "API Reference", href: "/docs/reference/api" },
-    { title: "CLI Reference", href: "/docs/reference/cli" },
-    { title: "Config Reference", href: "/docs/reference/config" },
-    { title: "Schemas", href: "/docs/reference/schemas" },
-    { title: "Architecture", href: "/docs/architecture" },
-    { title: "Error Codes", href: "/docs/messages" },
+function buildDirectory(relDir: string): NavNode | null {
+  const indexRel = relDir ? `${relDir}/index.md` : "index.md";
+  const hasIndex = existsSync(path.join(resolveDocsRoot(), indexRel));
+  if (!hasIndex && !relDir) return null;
+  const segment = relDir.split("/").pop() ?? relDir;
+  const meta = hasIndex
+    ? toMeta(indexRel)
+    : {
+        title: humanize(segment),
+        description: "",
+        relPath: indexRel,
+        href: `/docs/${relDir}`,
+        kind: "group",
+      };
+
+  const rels = listDocRelPaths();
+  const prefix = relDir ? `${relDir}/` : "";
+  const files = rels
+    .filter((rel) => rel.startsWith(prefix) && !rel.slice(prefix.length).includes("/"))
+    .filter((rel) => rel !== indexRel);
+  const dirs = [
+    ...new Set(
+      rels
+        .filter((rel) => rel.startsWith(prefix))
+        .map((rel) => rel.slice(prefix.length).split("/")[0])
+        .filter((name, index, all) => name !== undefined && all.indexOf(name) === index),
+    ),
+  ].filter((name) => !name.endsWith(".md"));
+
+  const children: NavNode[] = [
+    ...files.map((rel) => ({ ...toMeta(rel), children: [] })),
+    ...dirs.map((name) => buildDirectory(relDir ? `${relDir}/${name}` : name)).filter((node): node is NavNode => node !== null),
   ];
+
+  return {
+    ...meta,
+    title: TOP_LABELS[relDir] ?? meta.title,
+    children,
+  };
+}
+
+export function getNavTree(): NavNode[] {
+  if (navCache) return navCache;
+  navCache = TOP_ORDER.map((dir) => buildDirectory(dir)).filter((node): node is NavNode => node !== null);
+  return navCache;
+}
+
+function flatten(nodes: readonly NavNode[], out: DocMeta[] = []): DocMeta[] {
+  for (const node of nodes) {
+    if (node.kind !== "group") {
+      out.push({ title: node.title, description: node.description, relPath: node.relPath, href: node.href, kind: node.kind });
+    }
+    flatten(node.children, out);
+  }
+  return out;
+}
+
+export function getFlatDocs(): DocMeta[] {
+  if (flatCache) return flatCache;
+  flatCache = flatten(getNavTree());
+  return flatCache;
+}
+
+export function getPrevNext(relPath: string): { prev: DocMeta | null; next: DocMeta | null } {
+  const flat = getFlatDocs();
+  const index = flat.findIndex((item) => item.relPath === relPath);
+  if (index === -1) return { prev: null, next: null };
+  return { prev: flat[index - 1] ?? null, next: flat[index + 1] ?? null };
+}
+
+export function getBreadcrumbs(relPath: string): DocMeta[] {
+  if (relPath === "index.md") return [];
+  const parts = relPath.replace(/\.md$/, "").split("/");
+  const dirParts = parts.slice(0, -1).filter((part) => part !== "index");
+  const crumbs: DocMeta[] = [{ title: "Documentation", description: "", relPath: "index.md", href: "/docs", kind: "index" }];
+  for (let index = 0; index < dirParts.length; index += 1) {
+    const relDir = dirParts.slice(0, index + 1).join("/");
+    const indexRel = `${relDir}/index.md`;
+    const exists = existsSync(path.join(resolveDocsRoot(), indexRel));
+    const segment = dirParts[index]!;
+    crumbs.push({
+      title: exists ? (INDEX_LABELS[indexRel] ?? getFrontmatter(indexRel).title) : humanize(segment),
+      description: "",
+      relPath: indexRel,
+      href: exists ? `/docs/${relDir}` : "",
+      kind: exists ? "index" : "group",
+    });
+  }
+  return crumbs;
+}
+
+export function getSectionTitle(relPath: string): string {
+  const crumbs = getBreadcrumbs(relPath);
+  return crumbs[crumbs.length - 1]?.title ?? "Documentation";
+}
+
+export function getRelatedDocs(relPaths: readonly string[]): DocMeta[] {
+  return relPaths
+    .filter((rel) => existsSync(path.join(resolveDocsRoot(), rel)))
+    .map((rel) => toMeta(rel));
+}
+
+export function getHomeSections(): HomeSection[] {
+  return getNavTree().map((node) => ({
+    title: node.title,
+    description: node.description,
+    relPath: node.relPath,
+    href: node.href,
+    kind: node.kind,
+    count: countDocs(node),
+  }));
+}
+
+function countDocs(node: NavNode): number {
+  const self = node.kind === "group" ? 0 : 1;
+  return self + node.children.reduce((total, child) => total + countDocs(child), 0);
+}
+
+export function getSearchIndex(): SearchEntry[] {
+  const flat = getFlatDocs();
+  const seen = new Set<string>();
+  const entries: SearchEntry[] = [];
+  for (const item of flat) {
+    if (seen.has(item.relPath)) continue;
+    seen.add(item.relPath);
+    const crumbs = getBreadcrumbs(item.relPath);
+    entries.push({ ...item, section: crumbs[crumbs.length - 1]?.title ?? "Documentation" });
+  }
+  return entries;
+}
+
+export function getFeaturedDocs(): DocMeta[] {
+  return ["getting-started/index.md", "guides/authoring-timelines.md", "reference/api/index.md", "reference/cli/render.md", "messages/index.md"]
+    .map((rel) => toMeta(rel));
+}
+
+export function getErrorCodes(): DocMeta[] {
+  return getNavTree()
+    .find((node) => node.relPath === "messages/index.md")
+    ?.children.map((child) => ({ title: child.title, description: child.description, relPath: child.relPath, href: child.href, kind: child.kind })) ?? [];
+}
+
+const headingPattern = /^(#{2,3})\s+(.+)$/gm;
+
+export function getHeadings(markdown: string): Heading[] {
+  const headings: Heading[] = [];
+  for (const match of markdown.matchAll(headingPattern)) {
+    const level = match[1]!.length;
+    const text = match[2]!.replace(/`([^`]+)`/g, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").trim();
+    headings.push({ id: slugifyHeading(text), text, level });
+  }
+  return headings;
+}
+
+export function slugifyHeading(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/[^a-z0-9\s-]/g, "")
+    .trim()
+    .replace(/\s+/g, "-");
 }
