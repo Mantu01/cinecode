@@ -6,7 +6,7 @@ import test from "node:test";
 import { getDefaultConfig } from "../../../dist/esm/config/schema.js";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
 import type { ManifestProject } from "../../../dist/esm/manifest/index.js";
-import { createScene3d, box3d } from "../../../dist/esm/model-3d/scene-builder.js";
+import { scene3d, box3d } from "../../../dist/esm/3d/scene-builder.js";
 import { PreviewHost } from "../../../dist/esm/dev/server.js";
 import type { WsClient } from "../../../dist/esm/dev/transport.js";
 
@@ -21,11 +21,11 @@ function walkFiles(dir: string): string[] {
 }
 
 test("Studio /scene-state, /pdf-page/:page, upfront LUFS /waveform, rich /meta, profiler & 0-write stream exports", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "cinecode-p7-routes-"));
+  const dir = mkdtempSync(join(tmpdir(), "cinecode-routes-"));
   mkdirSync(join(dir, "src"), { recursive: true });
   mkdirSync(join(dir, "media"), { recursive: true });
 
-  const sceneBuilder = createScene3d("spin-stage");
+  const sceneBuilder = scene3d("spin-stage");
   const mat = sceneBuilder.addMaterial({ name: "blue", baseColor: [0.2, 0.5, 0.9, 1], metallic: 0.2, roughness: 0.4 });
   const mIdx = sceneBuilder.addMesh("cube", box3d(1, 1, 1), mat);
   sceneBuilder.addNode({ name: "spinner", meshIndex: mIdx, spin: [0, Math.PI, 0] });
@@ -53,11 +53,6 @@ test("Studio /scene-state, /pdf-page/:page, upfront LUFS /waveform, rich /meta, 
           name: "visual-shape",
           kind: "visual",
           clips: [{ type: "shape", name: "card", shapeType: "rectangle", x: 10, y: 10, width: 40, height: 30, fill: "#33cc99", start: 0, duration: 2 } as never],
-        },
-        {
-          name: "visual-dataviz",
-          kind: "visual",
-          clips: [{ type: "dataViz", name: "rev-chart", chartType: "bar", data: [{ label: "Q1", value: 10 }, { label: "Q2", value: 25 }], yAxisLabel: "USD", colors: ["#38bdf8"], start: 0, duration: 2 } as never],
         },
         {
           name: "visual-3d",
@@ -116,19 +111,14 @@ test("Studio /scene-state, /pdf-page/:page, upfront LUFS /waveform, rich /meta, 
     await host.start();
     const base = host.url;
 
-    // 1. /meta exposes real dataVizSeries, parsed subtitle cues, outputs, chapters, and pages
+    // 1. /meta exposes parsed subtitle cues, outputs, chapters, and pages
     const meta = await (await fetch(`${base}/api/studio/nodes/studio/meta`)).json() as {
-      dataVizSeries: Array<{ chartType: string; labels: string[]; unit: string }>;
       tracks: Array<{ kind: string; clips: Array<{ cues?: Array<{ text: string }> }> }>;
       outputs: unknown[];
       chapters: unknown[];
       pages: number;
       isSingleStill: boolean;
     };
-    assert.equal(meta.dataVizSeries.length, 1);
-    assert.equal(meta.dataVizSeries[0]!.chartType, "bar");
-    assert.deepEqual(meta.dataVizSeries[0]!.labels, ["Q1", "Q2"]);
-    assert.equal(meta.dataVizSeries[0]!.unit, "USD");
     const subTrack = meta.tracks.find((t) => t.kind === "subtitle");
     assert.equal(subTrack?.clips[0]?.cues?.[0]?.text, "Actual parsed caption");
     assert.equal(meta.outputs.length, 1);
@@ -192,7 +182,7 @@ test("Studio /scene-state, /pdf-page/:page, upfront LUFS /waveform, rich /meta, 
     assert.equal(csvRes.status, 200);
     assert.ok(csvRes.headers.get("content-type")?.includes("text/csv"));
     const csvText = await csvRes.text();
-    assert.ok(csvText.includes("Q1") && csvText.includes("25"));
+    assert.ok(csvText.includes("spin-box") && csvText.includes("model3d"));
 
     const wavRes = await fetch(`${base}/api/studio/export/stream?target=bgm&format=wav`);
     assert.equal(wavRes.status, 200);

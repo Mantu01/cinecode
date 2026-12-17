@@ -15,8 +15,8 @@ import { recordNote, recordWarning } from "../errors/degradations.js";
 import {
   HARDWARE_ENCODER_SPECS,
   HARDWARE_QUALITY_PROFILES,
-  isEncoderProbedAvailable,
-  isHardwareEncoderName,
+  hasEncoder,
+  isHwEncoder,
   pickHardwareBackend,
   type EncoderBackend,
   type HardwareVendor,
@@ -38,7 +38,7 @@ export function registerHardwareProber(prober: HardwareProberFn, resetFn?: () =>
   registeredHwReset = resetFn ?? null;
 }
 
-export function resetHardwareAccelerationCache(): void {
+export function resetHwAccel(): void {
   cachedHardwareAcceleration = null;
   registeredHwReset?.();
 }
@@ -48,7 +48,7 @@ function toProbeCodec(codec: VideoCodec): ProbeVideoCodec | null {
   return null;
 }
 
-export function detectHardwareAcceleration(options: { readonly cacheDir?: string; readonly codec?: VideoCodec } = {}): EncoderBackend {
+export function detectHw(options: { readonly cacheDir?: string; readonly codec?: VideoCodec } = {}): EncoderBackend {
   if (!options.cacheDir && !options.codec && cachedHardwareAcceleration !== null) {
     return cachedHardwareAcceleration;
   }
@@ -170,15 +170,15 @@ function backendFor(
       if (profile !== "draft" && profile !== "preview") return "software";
       return pickHardwareBackend(hwProfile, probeCodec) ?? "software";
     }
-    if (isHardwareEncoderName(accel)) {
+    if (isHwEncoder(accel)) {
       const spec = HARDWARE_ENCODER_SPECS.find((s) => s.encoder === accel);
-      if (spec && spec.codec === probeCodec && isEncoderProbedAvailable(hwProfile, spec.vendor, spec.codec)) {
+      if (spec && spec.codec === probeCodec && hasEncoder(hwProfile, spec.vendor, spec.codec)) {
         return spec.vendor;
       }
       return "software";
     }
     const vendor = accel as HardwareVendor;
-    if (isEncoderProbedAvailable(hwProfile, vendor, probeCodec)) {
+    if (hasEncoder(hwProfile, vendor, probeCodec)) {
       return vendor;
     }
   } catch { // Note: handled: hardware backend probe failure falls back safely to software
@@ -269,9 +269,28 @@ export function resolveImageEncoding(options: ResolveImageEncodingOptions = {}):
   }
   return {
     format: requested,
-    quality: Math.max(1, Math.min(100, Math.round(options.quality ?? options.images?.quality ?? DEFAULT_IMAGES.quality))),
+    quality: stillScore({ quality: options.quality, configImagesQuality: options.images?.quality }),
     scaleFactor: Math.max(0.1, options.scaleFactor ?? options.images?.scaleFactor ?? DEFAULT_IMAGES.scaleFactor),
   };
+}
+
+/** Resolves 1-100 quality score for lossy still and animation encoders from presets or numbers. */
+export function stillScore(options: {
+  readonly stillQuality?: number | QualitySetting | "low" | "medium" | "high";
+  readonly quality?: number | QualitySetting | "low" | "medium" | "high";
+  readonly configImagesQuality?: number;
+} = {}): number {
+  const raw = options.stillQuality ?? options.quality;
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return Math.max(1, Math.min(100, Math.round(raw)));
+  }
+  if (raw === "low" || raw === "draft") return 60;
+  if (raw === "medium" || raw === "preview") return 80;
+  if (raw === "high" || raw === "final") return 92;
+  if (typeof options.configImagesQuality === "number" && Number.isFinite(options.configImagesQuality)) {
+    return Math.max(1, Math.min(100, Math.round(options.configImagesQuality)));
+  }
+  return DEFAULT_IMAGES.quality;
 }
 
 /** A stable string describing an encoding, used for cache hashing. */
@@ -288,3 +307,23 @@ export function containerCompatibilityWarning(format: string | undefined, codec:
 export function encodingCacheKey(encoding: VideoEncoding): string {
   return `${encoding.profile}-${encoding.codec}-${encoding.backend}-${encoding.crf}-${encoding.preset}-${encoding.pixFmt}`;
 }
+
+export const PLATFORM_PRESET_IDS = [
+  "youtube-1080p",
+  "youtube-4k",
+  "youtube-shorts",
+  "tiktok",
+  "instagram-reels",
+  "instagram-feed-square",
+  "instagram-feed-portrait",
+  "instagram-post",
+  "linkedin",
+  "twitter",
+  "vimeo-pro",
+  "broadcast-sdi",
+  "archival-master",
+  "web-gif",
+  "web-webp",
+] as const;
+
+export type PlatformPresetId = (typeof PLATFORM_PRESET_IDS)[number];

@@ -1,8 +1,8 @@
 import type { Canvas, ImageData, SKRSContext2D } from "@napi-rs/canvas";
 import type { ExtractedFrame } from "../media/frames.js";
 import type { MediaCache } from "../media/cache.js";
-import type { CubeTexture } from "../model-3d/environment/cubeMap.js";
-import type { Model3dRenderer } from "../model-3d/renderer.js";
+import type { CubeTexture } from "../3d/env-maps.js";
+import type { Model3dRenderer } from "../3d/renderer.js";
 import type { CompositionIndex } from "./engine-types.js";
 import type { HotBufferPool } from "./hot-buffers.js";
 import type { Rect } from "./layout/engine.js";

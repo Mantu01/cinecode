@@ -1,17 +1,26 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, after } from "node:test";
 import { explicitPathsOf, normalizeConfig } from "../../../dist/esm/config/schema.js";
 import { ErrorCode } from "../../../dist/esm/errors/index.js";
-import { resolveRenderParameters } from "../../../dist/esm/cli/resolve/precedence.js";
-import { formatExplainReport } from "../../../dist/esm/cli/resolve/explain.js";
+import { resolveRenderParameters } from "../../../dist/esm/project/precedence.js";
+import { formatExplainReport } from "../../../dist/esm/project/explain.js";
 import { renderCommand } from "../../../dist/esm/cli/commands/render.js";
 import { runReport } from "../../../dist/esm/cli/output/run-report.js";
 
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
+
 function makeProject(files: Record<string, string> = {}): string {
-  const root = mkdtempSync(join(tmpdir(), "cinecode-precedence-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-precedence-")));
   mkdirSync(join(root, "src"), { recursive: true });
   for (const [name, content] of Object.entries(files)) {
     writeFileSync(join(root, name), content);

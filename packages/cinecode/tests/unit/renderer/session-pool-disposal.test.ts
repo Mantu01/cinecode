@@ -1,12 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Canvas } from "@napi-rs/canvas";
+import { cycle, pingPong, hold, progress, timeScope } from "../../../dist/esm/renderer/loops.js";
 import {
-  cycle,
-  pingPong,
-  hold,
-  progress,
-  timeScope,
   oscillate,
   triangle,
   saw,
@@ -17,10 +13,9 @@ import {
   lissajous,
   pulse,
   remap,
-  createRenderSession,
-  resetLiveSessionCount,
-} from "../../../dist/esm/renderer/index.js";
-import { getTempCanvas, resetTempCanvasPool } from "../../../dist/esm/effects/engine.js";
+} from "../../../dist/esm/renderer/motion.js";
+import { createSession, resetLiveSessionCount } from "../../../dist/esm/renderer/engine.js";
+import { getTempCanvas, clearCanvasPool } from "../../../dist/esm/effects/engine.js";
 import { compositeLayers, createCanvas, createContext, disposeCompositePools } from "../../../dist/esm/renderer/composite/engine.js";
 import { createDefaultTransform } from "../../../dist/esm/renderer/shapes/index.js";
 
@@ -45,8 +40,8 @@ test("renderer entrypoint re-exports loops and motion helpers deterministically"
 
 test("RenderSession isolates effectTempCanvases and clears pools on dispose", () => {
   resetLiveSessionCount();
-  const sessionA = createRenderSession("pool-iso-a");
-  const sessionB = createRenderSession("pool-iso-b");
+  const sessionA = createSession("pool-iso-a");
+  const sessionB = createSession("pool-iso-b");
 
   const cA1 = getTempCanvas(64, 64, "slot-a", sessionA);
   const cA2 = getTempCanvas(64, 64, "slot-a", sessionA);
@@ -63,12 +58,12 @@ test("RenderSession isolates effectTempCanvases and clears pools on dispose", ()
 
   sessionB.dispose();
   assert.equal(sessionB.effectTempCanvases.size, 0, "disposing sessionB must clear effectTempCanvases");
-  resetTempCanvasPool();
+  clearCanvasPool();
 });
 
 test("compositeLayers handles session-scoped and standalone bounded matte pools cleanly", () => {
   resetLiveSessionCount();
-  const session = createRenderSession("matte-pool-session");
+  const session = createSession("matte-pool-session");
   try {
     const target = createCanvas(64, 64);
     const targetCtx = createContext(target);

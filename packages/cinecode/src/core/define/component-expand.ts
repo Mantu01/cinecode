@@ -1,10 +1,11 @@
 import { createError, ErrorCode } from "../../errors/index.js";
 import { parseTimeInput } from "../time-input.js";
-import type { Clip, ComponentClip, GroupClip, Timeline, VisualClip } from "../types/index.js";
+import { isAudioClip, type Clip, type ComponentClip, type GroupClip, type Timeline, type VisualClip } from "../types/index.js";
+import { resolveAngleViewKey } from "./angles.js";
 import { ComponentRegistry } from "./component-registry.js";
 import type { ComponentDef } from "./definitions.js";
 
-export { ComponentRegistry, createComponentRegistry } from "./component-registry.js";
+export { ComponentRegistry, componentSet } from "./component-registry.js";
 
 export interface ExpandComponentOptions {
   readonly registry?: ComponentRegistry;
@@ -25,10 +26,6 @@ export function resolveComponentDef(
 
 export function listComponentDefs(registry?: ComponentRegistry): readonly string[] {
   return registry?.list() ?? [];
-}
-
-function isAudioClipEntry(clip: Clip): boolean {
-  return clip.type === "audio" || clip.type === "sound" || clip.type === "tts";
 }
 
 function resolveTimeValue(
@@ -100,6 +97,28 @@ export interface ExpandedComponent {
  * Expands a `ComponentClip` (from embedded `timeline` or a scoped `ComponentRegistry`) into a
  * `GroupClip` plus hoisted audio clips. Returns `null` when unresolved.
  */
+function unwrapViewEntry(raw: unknown): Clip | Timeline | readonly Clip[] {
+  if (raw && typeof raw === "object" && "node" in raw && "for" in raw) {
+    return (raw as { node: Clip }).node;
+  }
+  return raw as Clip | Timeline | readonly Clip[];
+}
+
+function timelineFromViewEntry(entry: unknown, label: string): Timeline {
+  const val = unwrapViewEntry(entry);
+  if (val && typeof val === "object" && "tracks" in val && Array.isArray((val as Timeline).tracks)) {
+    return val as Timeline;
+  }
+  if (Array.isArray(val)) {
+    const clips = val.map((item) => (item && typeof item === "object" && "node" in item ? (item as { node: unknown }).node : item)) as VisualClip[];
+    return { name: label, tracks: [{ name: label, kind: "visual", clips }] };
+  }
+  if (val && typeof val === "object" && "type" in val) {
+    return { name: label, tracks: [{ name: label, kind: "visual", clips: [val as VisualClip] }] };
+  }
+  return { name: label, tracks: [] };
+}
+
 export function expandComponentClip(
   clip: ComponentClip,
   depth = 0,
@@ -117,6 +136,20 @@ export function expandComponentClip(
   const fallbackTotalDuration = resolveTimeValue(options.totalDuration, fps);
   let timeline: Timeline | undefined = clip.timeline;
   const def = resolveComponentDef(clip.ref, options.registry);
+  let autoMirrorAngle = false;
+
+  const rawViews = clip.views ?? def?.views;
+  if (rawViews && !clip.timeline) {
+    const keys = Object.keys(rawViews);
+    const requestedAngle = clip.angle ?? def?.defaultAngle ?? "front";
+    const resolved = resolveAngleViewKey(keys, requestedAngle);
+    autoMirrorAngle = resolved.autoMirror;
+    if (resolved.key !== undefined) {
+      const viewEntry = rawViews[resolved.key];
+      const built = typeof viewEntry === "function" ? (viewEntry as (p: Record<string, unknown>) => unknown)(clip.props ?? {}) : viewEntry;
+      timeline = timelineFromViewEntry(built, `${clip.ref}:${resolved.key}`);
+    }
+  }
   if (!timeline) {
     if (!def) return null;
     timeline = def.build(clip.props ?? {});
@@ -166,7 +199,7 @@ export function expandComponentClip(
     const trackOpacity = typeof track.opacity === "number" ? track.opacity : 1;
     for (const rawChild of track.clips) {
       const child = rawChild as Clip;
-      if (track.kind === "audio" || isAudioClipEntry(child)) {
+      if (track.kind === "audio" || isAudioClip(child)) {
         audio.push(hoistAudio(child));
         continue;
       }
@@ -193,6 +226,18 @@ export function expandComponentClip(
   delete rest.ref;
   delete rest.props;
   delete rest.timeline;
+  delete rest.views;
+
+  const existingTransform = (rest.transform as Record<string, unknown> | undefined) ?? {};
+  const shouldMirror = Boolean(clip.mirrorX || autoMirrorAngle);
+  const mirrorPatch = shouldMirror
+    ? {
+        transform: {
+          ...existingTransform,
+          scaleX: -(typeof existingTransform.scaleX === "number" ? existingTransform.scaleX : 1),
+        },
+      }
+    : {};
 
   const group: GroupClip = {
     ...(effectiveCompositing !== undefined ? { compositing: effectiveCompositing } : {}),
@@ -202,6 +247,7 @@ export function expandComponentClip(
     ...(effectiveLoop !== undefined ? { loop: effectiveLoop } : {}),
     ...(effectiveTimeRemap !== undefined ? { timeRemap: effectiveTimeRemap } : {}),
     ...(rest as Omit<ComponentClip, "type" | "ref" | "props" | "timeline">),
+    ...mirrorPatch,
     type: "group",
     children: visuals,
   };

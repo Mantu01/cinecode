@@ -152,9 +152,6 @@ test("DOM/Canvas/WebGL zero-leak panels & controls contract", async () => {
     const { createProfilerController } = await import(pathToFileURL(join(panelsDir, "profiler.js")).href) as {
       createProfilerController: (opts: unknown) => { activate: (s: unknown) => void; render: (s: unknown) => void };
     };
-    const { createDataVizController } = await import(pathToFileURL(join(panelsDir, "dataviz-panel.js")).href) as {
-      createDataVizController: (opts: unknown) => { activate: (s: unknown) => void; render: (s: unknown) => void };
-    };
     const { createAudioDawController } = await import(pathToFileURL(join(panelsDir, "audio-daw.js")).href) as {
       createAudioDawController: (opts: unknown) => { activate: (s: unknown, a: boolean) => Promise<void> };
     };
@@ -312,18 +309,7 @@ test("DOM/Canvas/WebGL zero-leak panels & controls contract", async () => {
       assert.ok(modalText.includes("Download Stream"));
       assert.equal(modalText.includes("Write to outputDir"), false);
 
-      // 6. DataViz live interpolated value & Profiler bars render cleanly
-      const dv = createDataVizController({ subpanelEl: subPanel });
-      dv.activate({
-        frame: 15,
-        selected: { id: "dv" },
-        nodeMeta: {
-          composition: { fps: 30 },
-          dataVizSeries: [{ name: "Sales", chartType: "bar", labels: ["A"], series: [{ name: "Sales", values: [100] }], palette: ["#38bdf8"], unit: "$", start: 0, duration: 2, animDuration: 1 }],
-        },
-      });
-      assert.ok(collectText(subPanel).includes("50.00"), "Frame 15 / 30fps must interpolate 50% -> 50.00");
-
+      // 6. Profiler bars render cleanly
       const prof = createProfilerController({ subpanelEl: subPanel });
       prof.activate({
         profilerHistory: [{

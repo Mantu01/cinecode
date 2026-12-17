@@ -1,11 +1,15 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import path from "node:path";
 import { MACHINE_SCHEMA_VERSION } from "../../contracts.js";
+import { createError, ErrorCode } from "../../errors/codes.js";
 import {
   pendingDegradations,
   pendingWarnings,
   type Degradation,
   type WarningRecord,
 } from "../../errors/degradations.js";
-import { getInstrumentationCounters } from "../../media/instrumentation.js";
+import { getInstrumentationCounters } from "../../media/cache-helpers.js";
 import type {
   ArtifactRecord,
   CommandDescriptor,
@@ -15,6 +19,87 @@ import type {
   ResourceUsageRecord,
   TargetSummary,
 } from "./reporter-envelope.js";
+
+const BASE_RESULT_KEYS = ["explain", "dryRun", "command", "targets", "roots"] as const;
+const declaredResultKeys = new Map<string, ReadonlySet<string>>();
+
+export function declareResultKeys(command: string, properties?: Readonly<Record<string, unknown>>): void {
+  if (!properties) return;
+  declaredResultKeys.set(command, new Set([...Object.keys(properties), ...BASE_RESULT_KEYS]));
+}
+
+export function assertDeclaredResultKeys(command: string, result: Record<string, unknown>): void {
+  const allowed = declaredResultKeys.get(command);
+  if (!allowed) return;
+  for (const key of Object.keys(result)) {
+    if (!allowed.has(key)) {
+      throw createError(ErrorCode.CC9002, {
+        reason: `Result key '${key}' is not declared in machineResult schema for command '${command}'`,
+      });
+    }
+  }
+}
+
+export function verifyArtifact(
+  artifact: ArtifactRecord,
+  options?: { readonly checksum?: boolean; readonly expectedExtension?: string },
+): void {
+  const resolvedPath = path.resolve(artifact.path);
+  if (!existsSync(resolvedPath)) {
+    throw createError(ErrorCode.CC4004, {
+      path: artifact.path,
+      reason: `Artifact file does not exist on disk: ${artifact.path}`,
+    });
+  }
+
+  const stat = statSync(resolvedPath);
+  if (stat.isDirectory()) {
+    if (artifact.kind === "sequence") {
+      const files = readdirSync(resolvedPath);
+      if (files.length === 0) {
+        throw createError(ErrorCode.CC4004, {
+          path: artifact.path,
+          reason: `Artifact sequence directory is empty (0 frames): ${artifact.path}`,
+        });
+      }
+      if (artifact.units !== undefined && files.length !== artifact.units) {
+        throw createError(ErrorCode.CC4004, {
+          path: artifact.path,
+          reason: `Artifact sequence directory frame count mismatch: expected ${artifact.units} frames, found ${files.length}`,
+        });
+      }
+    }
+  } else if (stat.size === 0) {
+    throw createError(ErrorCode.CC4004, {
+      path: artifact.path,
+      reason: `Artifact file is empty (0 bytes): ${artifact.path}`,
+    });
+  }
+
+  const expectedExt = artifact.expectedExtension ?? options?.expectedExtension;
+  if (expectedExt && !stat.isDirectory()) {
+    const ext = path.extname(resolvedPath).toLowerCase();
+    const cleanExpected = expectedExt.startsWith(".") ? expectedExt.toLowerCase() : `.${expectedExt.toLowerCase()}`;
+    if (ext !== cleanExpected) {
+      throw createError(ErrorCode.CC4004, {
+        path: artifact.path,
+        reason: `Artifact extension mismatch: expected ${cleanExpected}, got ${ext}`,
+      });
+    }
+  }
+
+  if (options?.checksum !== false && !stat.isDirectory()) {
+    try {
+      const buffer = readFileSync(resolvedPath);
+      artifact.sha256 = createHash("sha256").update(buffer).digest("hex");
+    } catch (err) {
+      throw createError(ErrorCode.CC4004, {
+        path: artifact.path,
+        reason: `Failed to compute artifact checksum: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+  }
+}
 
 export const warningKey = (w: { readonly code: string; readonly message: string }): string =>
   `${w.code}\u0000${w.message}`;

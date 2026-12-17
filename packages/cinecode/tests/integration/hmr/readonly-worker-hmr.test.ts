@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Canvas } from "@napi-rs/canvas";
-import { createProjectResolver } from "../../../dist/esm/cli/resolve/project-resolver.js";
+import { createProjectResolver } from "../../../dist/esm/project/resolver.js";
 import { createError, ErrorCode } from "../../../dist/esm/errors/index.js";
 import { buildVirtualMediaDts, clearTrackedModuleState, disposeUserModuleCache } from "../../../dist/esm/loader/index.js";
 import { setPluginRegistry } from "../../../dist/esm/plugin/registry.js";
 import { extractAstModuleDependencies } from "../../../dist/esm/dev/ast-deps.js";
 import { createInMemoryTsChecker } from "../../../dist/esm/dev/hmr/typecheck-worker.js";
-import { createMemoryCacheBackend } from "../../../dist/esm/dev/memory-cache-backend.js";
+import { createMemoryCacheBackend } from "../../../dist/esm/dev/memory-cache.js";
 import { PreviewHost } from "../../../dist/esm/dev/server.js";
 import type { WsClient } from "../../../dist/esm/dev/transport.js";
 
@@ -28,7 +28,7 @@ function listAllPaths(root: string): string[] {
 }
 
 function createSampleProject(useMediaImport = false): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "cinecode-p6-")));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "cinecode-hmr-")));
   mkdirSync(join(dir, "src"), { recursive: true });
   mkdirSync(join(dir, "media"), { recursive: true });
 

@@ -7,11 +7,11 @@ import { Buffer } from "node:buffer";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
 import { createWorkerManager, createChunks } from "../../../dist/esm/pipeline/workers.js";
 import { getFrameTransportStats, resetFrameTransportStats } from "../../../dist/esm/pipeline/frame-format.js";
-import { renderFrame, createRenderSession } from "../../../dist/esm/renderer/engine.js";
+import { renderFrame, createSession } from "../../../dist/esm/renderer/engine.js";
 
 function makeComposition(totalFrames = 10, width = 128, height = 128): Composition {
   return {
-    name: "phase30-comp",
+    name: "worker-determinism-comp",
     width,
     height,
     fps: 30,
@@ -40,7 +40,7 @@ function makeComposition(totalFrames = 10, width = 128, height = 128): Compositi
 }
 
 test("worker pool statistics are per-job and do not accumulate across jobs", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "cinecode-p30-stats-"));
+  const dir = await mkdtemp(join(tmpdir(), "cinecode-stats-"));
   const comp = makeComposition(6, 64, 64);
   const manager1 = createWorkerManager({
     concurrency: 1,
@@ -82,7 +82,7 @@ test("worker pool statistics are per-job and do not accumulate across jobs", asy
 });
 
 test("two identical renders produce byte-identical output with incremental reuse", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "cinecode-p30-bit-"));
+  const dir = await mkdtemp(join(tmpdir(), "cinecode-bit-"));
   const comp = makeComposition(4, 64, 64);
   const managerA = createWorkerManager({
     concurrency: 1,
@@ -120,7 +120,7 @@ test("two identical renders produce byte-identical output with incremental reuse
 
 test("incremental session redraw matches fresh render frame for frame", async () => {
   const comp = makeComposition(3, 64, 64);
-  const session = createRenderSession();
+  const session = createSession();
 
   try {
     // Render sequentially in same session to exercise incremental redraw

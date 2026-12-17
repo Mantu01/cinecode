@@ -1,3 +1,5 @@
+import { createError, ErrorCode } from "../errors/index.js";
+
 export type ExtensionKind =
   | "codec"
   | "effect"
@@ -30,7 +32,7 @@ function createSlot<T>(kind: ExtensionKind): ExtensionSlot<T> {
   return {
     kind,
     register(name, implementation) {
-      if (!name) throw new Error(`Extension name for ${kind} must be a non-empty string`);
+      if (!name) throw createError(ErrorCode.CC8002, { plugin: kind, reason: `Extension name for ${kind} must be a non-empty string` });
       entries.set(name, implementation);
     },
     get: (name) => entries.get(name),

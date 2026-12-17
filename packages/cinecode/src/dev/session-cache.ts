@@ -1,3 +1,4 @@
+import { enforceMapLruBounds } from "../shared/lru-cache.js";
 import type { EffectsPreviewMode, PreviewCameraState } from "../renderer/preview-engine.js";
 import type { ModuleGraph } from "./module-graph.js";
 import type { FramePass } from "./protocol.js";
@@ -91,21 +92,14 @@ export function putSessionFrameCache(
   maxEntries = 64,
   maxBytes = 32 * 1024 * 1024,
 ): void {
-  const existing = session.frameCache.get(key);
-  if (existing) {
-    session.cacheBytes -= existing.buffer.length;
-    session.frameCache.delete(key);
-  }
+  session.frameCache.delete(key);
   session.frameCache.set(key, entry);
-  session.cacheBytes += entry.buffer.length;
-
-  while (session.frameCache.size > maxEntries || session.cacheBytes > maxBytes) {
-    const oldestKey = session.frameCache.keys().next().value as string | undefined;
-    if (oldestKey === undefined) break;
-    const oldestEntry = session.frameCache.get(oldestKey);
-    if (oldestEntry) session.cacheBytes -= oldestEntry.buffer.length;
-    session.frameCache.delete(oldestKey);
-  }
+  session.cacheBytes = enforceMapLruBounds(
+    session.frameCache,
+    maxEntries,
+    maxBytes,
+    (item) => item.buffer.length,
+  );
 }
 
 export function invalidateSessionNode(session: ClientSession, nodeId: string): void {
@@ -131,13 +125,6 @@ export function evictPreviewLru(
 ): PreviewFrame {
   previewLru.delete(key);
   previewLru.set(key, preview);
-  let bytes = 0;
-  for (const entry of previewLru.values()) bytes += entry.buffer.length;
-  while (previewLru.size > 128 || bytes > 64 * 1024 * 1024) {
-    const oldest = previewLru.keys().next().value as string | undefined;
-    if (oldest === undefined) break;
-    bytes -= previewLru.get(oldest)?.buffer.length ?? 0;
-    previewLru.delete(oldest);
-  }
+  enforceMapLruBounds(previewLru, 128, 64 * 1024 * 1024, (entry) => entry.buffer.length);
   return preview;
 }

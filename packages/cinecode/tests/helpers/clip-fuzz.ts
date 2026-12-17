@@ -5,7 +5,7 @@ import type {
   ShapeType,
   VisualClip,
 } from "../../dist/esm/core/types/index.js";
-import { createSeededRng, type SeededRng } from "./rng.ts";
+import { createSeededRng, type SeededRng } from "./helpers.ts";
 
 export const VISUAL_CLIP_TYPES = [
   "solid",
@@ -24,8 +24,6 @@ export const VISUAL_CLIP_TYPES = [
   "audioVisualizer",
   "chromakey",
   "subtitle",
-  "dataViz",
-  "sticker",
   "gradient-mesh",
   "meshwarp",
   "text3d",
@@ -307,20 +305,6 @@ export function generateClip(
         src: assets.subtitleSrc ?? "missing.vtt",
         start: 0,
         duration: 1,
-      } as VisualClip;
-    case "dataViz":
-      return {
-        ...base(rng),
-        type: "dataViz",
-        data: Array.from({ length: rng.int(2, 8) }, () => rng.float(1, 100)),
-        chartType: rng.pick(["bar", "line", "scatter"] as const),
-      } as VisualClip;
-    case "sticker":
-      return {
-        ...base(rng),
-        type: "sticker",
-        emoji: rng.pick(["★", "●", "A"]),
-        size: rng.float(16, 120),
       } as VisualClip;
     case "gradient-mesh":
       return {

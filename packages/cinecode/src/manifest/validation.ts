@@ -8,7 +8,7 @@ import type { ComponentRegistry } from "../core/define/component-registry.js";
 import { assertDeterministicAuthoredModules } from "./determinism.js";
 import { resolveMediaFilePath } from "../media/paths.js";
 import { referenceWarnings } from "./references.js";
-import { validateCharacterAndMotionRefs } from "./asset-refs.js";
+import { validateCharacterAndMotionRefs } from "./references.js";
 import { deepFreezeManifest } from "./contract.js";
 import { validateTimelineRefsDuration } from "./duration.js";
 import { validateManifestEntryFile } from "./validation-entry-file.js";

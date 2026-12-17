@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { LIMITER_LOOKAHEAD_SECONDS } from "../../../dist/esm/audio/mixer-limiter.js";
-import { mixAudioTracks } from "../../../dist/esm/audio/mixer.js";
-import { prepareAudioTracks } from "../../../dist/esm/audio/prepare.js";
+import { LIMITER_LOOKAHEAD_SECONDS } from "../../../dist/esm/audio/limiter.js";
+import { mixTracks } from "../../../dist/esm/audio/mixer.js";
+import { prepareTracks } from "../../../dist/esm/audio/prepare.js";
 import { compositionConversion } from "../../../dist/esm/core/time/index.js";
 import type { AudioClip } from "../../../dist/esm/core/types/index.js";
 import { createMediaCache } from "../../../dist/esm/media/cache.js";
@@ -127,7 +127,7 @@ test("Audio planning: offset, trim, fade, and measured ducking under speech", as
       const clipsWithBuffers = tr.clips.map((c) =>
         c.type === "audio" && bufBySrc.has(c.src) ? ({ ...c, buffer: bufBySrc.get(c.src) } as AudioClip) : c,
       );
-      const prepared = await prepareAudioTracks(clipsWithBuffers, {
+      const prepared = await prepareTracks(clipsWithBuffers, {
         cache,
         sampleRate,
         channels: 1,
@@ -142,14 +142,14 @@ test("Audio planning: offset, trim, fade, and measured ducking under speech", as
     const speechOnly = audioTracks.filter((t) => t.name === "speech");
     assert.equal(bedOnly[0]!.startSample, 0);
 
-    const duckedMix = mixAudioTracks([...bedOnly, ...speechOnly], {
+    const duckedMix = mixTracks([...bedOnly, ...speechOnly], {
       sampleRate,
       channels: 1,
       masterVolume: 1,
       duration: 3,
       sidechains: comp.audio.sidechains,
     });
-    const speechMix = mixAudioTracks(speechOnly, { sampleRate, channels: 1, masterVolume: 1, duration: 3 });
+    const speechMix = mixTracks(speechOnly, { sampleRate, channels: 1, masterVolume: 1, duration: 3 });
 
     // Subtract speech from duckedMix in [1.2s, 1.8s) to measure ducked bed RMS vs unducked [0.2s, 0.8s)
     const bedResidual = new Float32Array(duckedMix.buffer.data.length);
@@ -200,7 +200,7 @@ test("A/V sync: click track aligns sample-accurately with video flash", async ()
     const conversion = compositionConversion(comp);
     const audioTrack = comp.rootTimeline.tracks.find((t) => t.kind === "audio")!;
     const clickBuf = { sampleRate, channels: 1, length: clickSamples.length, data: clickSamples };
-    const prepared = await prepareAudioTracks(
+    const prepared = await prepareTracks(
       audioTrack.clips.map((c) => ({ ...c, buffer: clickBuf } as AudioClip)),
       {
         cache,
@@ -212,7 +212,7 @@ test("A/V sync: click track aligns sample-accurately with video flash", async ()
       },
     );
     assert.equal(prepared[0]!.startSample, sampleRate);
-    const mixed = mixAudioTracks(prepared, { sampleRate, channels: 1, masterVolume: 1, duration: 2 });
+    const mixed = mixTracks(prepared, { sampleRate, channels: 1, masterVolume: 1, duration: 2 });
     let peakIdx = 0;
     let peakVal = 0;
     for (let i = 0; i < mixed.buffer.data.length; i += 1) {

@@ -11,8 +11,8 @@ import { RESOLUTION_DIMENSIONS } from "../../config/zod-schema.js";
 import { FRAMEWORK_RANGE } from "../../contracts.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { runReport } from "../output/run-report.js";
-import { CancellationSignal } from "../shared/exit-codes.js";
-import { UsageError } from "../shared/usage-error.js";
+import { CancellationSignal } from "../../errors/exit-codes.js";
+import { UsageError } from "../../errors/usage-error.js";
 import { verifyScaffold } from "./create-verify.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -233,7 +233,9 @@ export async function createCommand(directory?: string, opts: CreateCommandOptio
     runReport.diagnostic(scaffoldOutput.trimEnd());
   }
   if (!opts.dryRun) {
-    upsertAgentBootloader(target);
+    if (!existsSync(resolve(target, "AGENTS.md"))) {
+      upsertAgentBootloader(target);
+    }
     runReport.artifact({ kind: "project", path: target, units: 1, unit: "directory" });
   }
 

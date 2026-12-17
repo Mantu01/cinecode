@@ -5,13 +5,14 @@ import { join } from "node:path";
 import test from "node:test";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
 import { PreviewEngine } from "../../../dist/esm/renderer/preview-engine.js";
-import { box3d, sphere3d, torus3d } from "../../../dist/esm/model-3d/scene-geometry.js";
-import { createScene3d } from "../../../dist/esm/model-3d/scene-builder.js";
-import { exportSceneToGlb } from "../../../dist/esm/model-3d/exporters/glb.js";
-import { Model3dRenderer } from "../../../dist/esm/model-3d/renderer.js";
+import { box3d, sphere3d, torus3d } from "../../../dist/esm/3d/scene-geometry.js";
+import { scene3d } from "../../../dist/esm/3d/scene-builder.js";
+import { exportGlb } from "../../../dist/esm/3d/export-glb.js";
+import { Model3dRenderer } from "../../../dist/esm/3d/renderer.js";
+import { applySsao, rasterizeTriangles, type SoftwareTriangle } from "../../../dist/esm/3d/software-raster.js";
 
 function makeTestScene() {
-  const b = createScene3d("cpu-pbr", { background: "#090d14", ambient: [0.22, 0.25, 0.3] });
+  const b = scene3d("cpu-pbr", { background: "#090d14", ambient: [0.22, 0.25, 0.3] });
   const red = b.addMaterial({ name: "matte-red", baseColor: [0.9, 0.22, 0.18, 1], metallic: 0.1, roughness: 0.65 });
   const glass = b.addMaterial({
     name: "clear-glass",
@@ -46,7 +47,7 @@ test("Model3dRenderer renders procedural Scene3d and loaded GLB deterministicall
   const dir = mkdtempSync(join(tmpdir(), "cinecode-9t2-"));
   const scene = makeTestScene();
   const glbPath = join(dir, "scene.glb");
-  writeFileSync(glbPath, exportSceneToGlb(scene));
+  writeFileSync(glbPath, exportGlb(scene));
 
   try {
     // Headless procedural Scene3d render with zero WebGL global
@@ -96,7 +97,7 @@ test("Model3dRenderer renders procedural Scene3d and loaded GLB deterministicall
 test("PreviewEngine + drawModel3dClip honors previewCamera orbit theta=0 vs theta=1.2", async () => {
   const dir = mkdtempSync(join(tmpdir(), "cinecode-9t2-comp-"));
   const glbPath = join(dir, "hero.glb");
-  writeFileSync(glbPath, exportSceneToGlb(makeTestScene()));
+  writeFileSync(glbPath, exportGlb(makeTestScene()));
 
   const comp: Composition = {
     name: "pbr-comp",
@@ -137,4 +138,37 @@ test("PreviewEngine + drawModel3dClip honors previewCamera orbit theta=0 vs thet
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("Software rasterizer clips triangles crossing near plane and SSAO darkens depth discontinuities", () => {
+  const depthBuffer = new Float32Array(16 * 16).fill(1);
+  const colorBuffer = new Uint8ClampedArray(16 * 16 * 4);
+  const tri: SoftwareTriangle = {
+    v0: { worldPos: [-0.4, -0.4, 1], normal: [0, 0, 1], uv: [0, 0], clipX: -0.4, clipY: -0.4, clipZ: 0.2, clipW: 1 },
+    v1: { worldPos: [0.4, -0.4, 1], normal: [0, 0, 1], uv: [1, 0], clipX: 0.4, clipY: -0.4, clipZ: 0.2, clipW: 1 },
+    v2: { worldPos: [0, 0.4, -2], normal: [0, 0, 1], uv: [0.5, 1], clipX: 0, clipY: 0.4, clipZ: -1.5, clipW: -0.5 },
+    material: { name: "mat", baseColor: [0.8, 0.4, 0.2, 1], metallic: 0, roughness: 0.7, doubleSided: true },
+    avgDepth: 0.5,
+  };
+  rasterizeTriangles(
+    [tri],
+    {
+      width: 16,
+      height: 16,
+      eyePos: [0, 0, 3],
+      light: { direction: [0, 0, -1], color: [1, 1, 1], intensity: 1.5 },
+    },
+    depthBuffer,
+    colorBuffer,
+    true,
+  );
+  let litCount = 0;
+  for (let i = 3; i < colorBuffer.length; i += 4) if (colorBuffer[i]! > 0) litCount += 1;
+  assert.ok(litCount > 0, "clipped near-plane triangle must still rasterize surviving in-frustum fragment");
+
+  const ssaoDepth = new Float32Array(16 * 16).fill(0.5);
+  const ssaoColor = new Uint8ClampedArray(16 * 16 * 4).fill(200);
+  ssaoDepth[8 * 16 + 8] = 0.56;
+  applySsao(ssaoColor, ssaoDepth, 16, 16, 0.1, 100);
+  assert.ok(ssaoColor[(8 * 16 + 8) * 4]! < 200, "SSAO must darken occluded pixel relative to uniform surroundings");
 });

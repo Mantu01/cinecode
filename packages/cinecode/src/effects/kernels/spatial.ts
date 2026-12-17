@@ -1,4 +1,4 @@
-import { getPooledByteBuffer, getPooledFloat32Buffer } from "./pool.js";
+import { pooledBytes, pooledFloat32 } from "./pool.js";
 
 export function kernelSharpen(
   data: Uint8ClampedArray,
@@ -8,7 +8,7 @@ export function kernelSharpen(
   radiusScale: number,
 ): void {
   if (amount === 0 || width < 3 || height < 3) return;
-  const src = getPooledByteBuffer(data.length, "sharpen-src");
+  const src = pooledBytes(data.length, "sharpen-src");
   src.set(data);
   const factor = amount / (4 * radiusScale);
   const stride = width * 4;
@@ -84,7 +84,7 @@ export function kernelChromaKey(
   }
 }
 
-export function kernelMedianDenoise(
+export function medianDenoise(
   data: Uint8ClampedArray,
   width: number,
   height: number,
@@ -92,10 +92,10 @@ export function kernelMedianDenoise(
   strength: number,
 ): void {
   if (strength <= 0 || width <= 0 || height <= 0) return;
-  const src = getPooledByteBuffer(data.length, "denoise-src");
+  const src = pooledBytes(data.length, "denoise-src");
   src.set(data);
   const windowSize = (radius * 2 + 1) * (radius * 2 + 1);
-  const samples = getPooledByteBuffer(windowSize, "denoise-win");
+  const samples = pooledBytes(windowSize, "denoise-win");
   const keep = 1 - strength;
 
   for (let y = 0; y < height; y += 1) {
@@ -130,7 +130,7 @@ export function kernelMedianDenoise(
   }
 }
 
-export function kernelBilateralDenoise(
+export function bilateralDenoise(
   data: Uint8ClampedArray,
   width: number,
   height: number,
@@ -139,10 +139,10 @@ export function kernelBilateralDenoise(
   strength: number,
 ): void {
   if (strength <= 0 || width <= 0 || height <= 0) return;
-  const src = getPooledByteBuffer(data.length, "denoise-src");
+  const src = pooledBytes(data.length, "denoise-src");
   src.set(data);
-  const tmp = getPooledByteBuffer(data.length, "denoise-tmp");
-  const rangeLut = getPooledFloat32Buffer(256, "denoise-range");
+  const tmp = pooledBytes(data.length, "denoise-tmp");
+  const rangeLut = pooledFloat32(256, "denoise-range");
   const invColorDenom = -1 / (2 * colorSigma * colorSigma);
   for (let d = 0; d < 256; d += 1) {
     rangeLut[d] = Math.exp(d * d * invColorDenom);
@@ -150,7 +150,7 @@ export function kernelBilateralDenoise(
   const spatialSigma = Math.max(0.5, radius);
   const invSpatialDenom = -1 / (2 * spatialSigma * spatialSigma);
   const kernelLen = radius * 2 + 1;
-  const spatialLut = getPooledFloat32Buffer(kernelLen, "denoise-spatial");
+  const spatialLut = pooledFloat32(kernelLen, "denoise-spatial");
   for (let k = -radius; k <= radius; k += 1) {
     spatialLut[k + radius] = Math.exp(k * k * invSpatialDenom);
   }
@@ -200,7 +200,7 @@ export function kernelBilateralDenoise(
   }
 }
 
-export function kernelChromaticAberration(
+export function aberrationKernel(
   data: Uint8ClampedArray,
   width: number,
   height: number,
@@ -209,7 +209,7 @@ export function kernelChromaticAberration(
   radial: boolean,
 ): void {
   if ((shiftX === 0 && shiftY === 0) || width <= 0 || height <= 0) return;
-  const src = getPooledByteBuffer(data.length, "ca-src");
+  const src = pooledBytes(data.length, "ca-src");
   src.set(data);
   const cx = width * 0.5;
   const cy = height * 0.5;

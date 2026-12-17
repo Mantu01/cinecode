@@ -5,12 +5,12 @@ import type { Composition } from "../../core/types/index.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { registerProjectFonts } from "../../renderer/text/fonts.js";
 import { assertWriteBoundary, type PreflightContext } from "../gate/preflight-types.js";
-import { colorEnabled } from "../../observability/invocation-context.js";
-import { UsageError } from "../shared/usage-error.js";
+import { colorEnabled } from "../../observability/index.js";
+import { UsageError } from "../../errors/usage-error.js";
 import { runReport } from "../output/run-report.js";
 import { renderTable, sectionHeader, statusPill } from "../output/table.js";
-import { selectComposition } from "../resolve/composition-loader.js";
-import { createProjectResolver } from "../resolve/project-resolver.js";
+import { selectComposition } from "../../project/composition-loader.js";
+import { createProjectResolver } from "../../project/resolver.js";
 import { createChunks, createWorkerManager, type WorkerResult } from "../../pipeline/workers.js";
 import { comparePixels } from "../../shared/pixel-compare.js";
 

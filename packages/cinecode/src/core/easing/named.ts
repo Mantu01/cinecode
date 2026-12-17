@@ -39,11 +39,3 @@ export const easeInOutElastic: Progress = easeProgress("elastic", "in-out");
 export const easeInBounce: Progress = easeProgress("bounce", "in");
 export const easeOutBounce: Progress = easeProgress("bounce", "out");
 export const easeInOutBounce: Progress = easeProgress("bounce", "in-out");
-
-/**
- * Wrap an arbitrary progress function as a typed easing curve. The function
- * must be deterministic: given the same input it must return the same output.
- */
-export function customEasing(fn: (t: number) => number): Progress {
-  return (t) => fn(t);
-}

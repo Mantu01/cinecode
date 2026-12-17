@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { test } from "node:test";
+import { test, after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ErrorCode } from "../../../dist/esm/errors/index.js";
 import { normalizeConfig, loadConfig } from "../../../dist/esm/config/schema.js";
@@ -14,6 +14,15 @@ import {
   validateRootFilenames,
 } from "../../../dist/esm/config/roots.js";
 import { validateConfig } from "../../../dist/esm/config/validator.js";
+
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
 
 const cli = fileURLToPath(new URL("../../../dist/esm/cli/main.js", import.meta.url));
 
@@ -104,7 +113,7 @@ test("filename rules still reject hostile segments", () => {
 });
 
 function projectWith(roots: Record<string, string>): { root: string; configPath: string } {
-  const root = mkdtempSync(join(tmpdir(), "cinecode-roots-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-roots-")));
   const configPath = join(root, "cinecode.json");
   writeFileSync(configPath, JSON.stringify({ schemaVersion: 2, project: roots }));
   mkdirSync(join(root, "src"), { recursive: true });

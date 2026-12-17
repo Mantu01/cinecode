@@ -2,8 +2,7 @@ import { createBuiltinRegistry } from "./bootstrap.js";
 import { ExtensionRegistry, type AudioProcessorExtension, type ExtensionKind } from "./registry.js";
 import type { EffectProcessor } from "../effects/engine.js";
 import type { TransitionProcessor } from "../transitions/engine.js";
-import type { MediaResolver } from "../media/resolver-types.js";
-import { addMediaResolverToChain } from "../media/resolverChain.js";
+import { addMediaResolverToChain, type MediaResolver } from "../media/resolver.js";
 
 export * from "./registry.js";
 export * from "./bootstrap.js";
@@ -17,13 +16,6 @@ export interface MediaSourceExtension {
   readonly name: string;
   readonly canResolve: (ref: string) => boolean;
   readonly resolve: (ref: string) => Promise<MediaSourceResolution>;
-}
-
-export interface CodecExtension {
-  readonly name: string;
-  readonly kind: "video" | "audio";
-  readonly container: string;
-  readonly description?: string;
 }
 
 let defaultRegistry: ExtensionRegistry | null = null;
@@ -95,14 +87,6 @@ export function resolveMediaSource(ref: string): MediaSourceExtension | undefine
     if (implementation.canResolve(ref)) return implementation;
   }
   return undefined;
-}
-
-export function registerCodec(codec: CodecExtension): void {
-  getExtensions().slot<CodecExtension>("codec").register(codec.name, codec);
-}
-
-export function resolveCodec(name: string): CodecExtension | undefined {
-  return getExtensions().slot<CodecExtension>("codec").get(name);
 }
 
 export function resolveExtension<T>(kind: ExtensionKind, name: string): T | undefined {

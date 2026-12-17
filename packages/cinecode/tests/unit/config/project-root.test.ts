@@ -1,20 +1,29 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { test } from "node:test";
+import { test, after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { resolveProjectLocation } from "../../../dist/esm/config/project.js";
 import { loadConfig } from "../../../dist/esm/config/schema.js";
 import { ensureGitignoreEntries } from "../../../dist/esm/config/gitignore.js";
 import { ErrorCode } from "../../../dist/esm/errors/index.js";
 
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
+
 const cli = fileURLToPath(new URL("../../../dist/esm/cli/main.js", import.meta.url));
 const BASE = join("src", "media");
 
 function project(extra: Record<string, unknown> = {}): { root: string; config: string } {
-  const root = mkdtempSync(join(tmpdir(), "cinecode-root-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-root-")));
   const config = join(root, "cinecode.json");
   writeFileSync(
     config,
@@ -59,7 +68,7 @@ test("root discovery follows explicit root, explicit config, then upward search"
     configPath: config,
     source: "discovered",
   });
-  assert.throws(() => resolveProjectLocation({ cwd: mkdtempSync(join(tmpdir(), "empty-")) }), (error: any) => {
+  assert.throws(() => resolveProjectLocation({ cwd: trackTempDir(mkdtempSync(join(tmpdir(), "empty-"))) }), (error: any) => {
     assert.equal(error.code, ErrorCode.CC1005);
     assert.match(error.message, /No cinecode config found/);
     return true;
@@ -82,7 +91,7 @@ test("a nested run finds the root and writes caches there", () => {
 });
 
 test("a missing project config is fatal and located", () => {
-  const empty = mkdtempSync(join(tmpdir(), "cinecode-none-"));
+  const empty = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-none-")));
   const result = run(empty, ["validate"]);
   assert.notEqual(result.status, 0);
   assert.match(result.err, /\[CC1005\]/);
@@ -90,7 +99,7 @@ test("a missing project config is fatal and located", () => {
 });
 
 test("a config that cannot load is fatal instead of defaulting", () => {
-  const root = mkdtempSync(join(tmpdir(), "cinecode-broken-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-broken-")));
   const configPath = join(root, "cinecode.config.json");
   writeFileSync(configPath, JSON.stringify({ schemaVersion: 2, render: { codec: "nope" } }));
   return assert.rejects(loadConfig(configPath), (error: any) => {
@@ -102,7 +111,7 @@ test("a config that cannot load is fatal instead of defaulting", () => {
 
 test("an unresolved environment variable names the variable and field", async () => {
   delete process.env.CINECODE_TEST_MISSING;
-  const root = mkdtempSync(join(tmpdir(), "cinecode-env-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-env-")));
   const configPath = join(root, "cinecode.config.json");
   writeFileSync(
     configPath,
@@ -117,7 +126,7 @@ test("an unresolved environment variable names the variable and field", async ()
 });
 
 test("extends cycles fail with the chain and base values merge first", async () => {
-  const root = mkdtempSync(join(tmpdir(), "cinecode-extends-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-extends-")));
   const a = join(root, "a.config.json");
   const b = join(root, "b.config.json");
   writeFileSync(a, JSON.stringify({ schemaVersion: 2, extends: "./b.config.json" }));
@@ -139,7 +148,7 @@ test("extends cycles fail with the chain and base values merge first", async () 
 });
 
 test("ignore-file helpers never add an authored source root", async () => {
-  const root = mkdtempSync(join(tmpdir(), "cinecode-ignore-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-ignore-")));
   const added = await ensureGitignoreEntries({
     sourceDir: "src",
     outputDir: "out",

@@ -1,5 +1,5 @@
 import type { MaskProps } from "../core/types/clips.js";
-import type { BlendMode } from "../core/types/visual.js";
+import type { BlendMode, ViewAngle } from "../core/types/visual.js";
 import type { AirAudioConfigSchema, AirDocument, AirNode, AirTimeValue, AirTrack } from "../ir/schema.js";
 import type { z } from "zod";
 
@@ -108,6 +108,12 @@ export interface ChainableNode<T extends AirNode = AirNode> {
   anchor(value: "top-left" | "top" | "top-right" | "left" | "center" | "right" | "bottom-left" | "bottom" | "bottom-right"): ChainableNode<T>;
   scale(value: number): ChainableNode<T>;
   rotation(degrees: number): ChainableNode<T>;
+  z(value: number): ChainableNode<T>;
+  rotateX(degrees: number): ChainableNode<T>;
+  rotateY(degrees: number): ChainableNode<T>;
+  rotateZ(degrees: number): ChainableNode<T>;
+  perspective(px: number): ChainableNode<T>;
+  angle(view: ViewAngle): ChainableNode<T>;
   pivot(x: number, y: number, unit?: "px" | "percent"): ChainableNode<T>;
   skew(skewX: number, skewY?: number): ChainableNode<T>;
   parent(parentId: string): ChainableNode<T>;

@@ -5,14 +5,14 @@ import { join } from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 import { ByteBudget, resolveTransportBudget, estimateFrameBytes, estimateChunkBytes } from "../../../dist/esm/pipeline/memory.js";
 import { createWorkerManager, createChunkIdentity, resolveConcurrency } from "../../../dist/esm/pipeline/workers.js";
-import { analyzeWorkload, tuneConcurrency } from "../../../dist/esm/pipeline/concurrency-tuner.js";
+import { analyzeWorkload, tuneConcurrency } from "../../../dist/esm/pipeline/tuner.js";
 import { renderVideo } from "../../../dist/esm/pipeline/index.js";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
 import { requireFfmpeg } from "../../helpers/helpers.ts";
 
 function makeComposition(totalFrames = 10, width = 64, height = 64): Composition {
   return {
-    name: "p31-comp",
+    name: "budget-comp",
     width,
     height,
     fps: 30,
@@ -143,7 +143,7 @@ test("tracks peak used value, wait count and wait time when capacity is temporar
 });
 
 test("a chunk larger than budget limit is either split or refused with clear named error", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "cinecode-p31-split-"));
+  const dir = await mkdtemp(join(tmpdir(), "cinecode-split-"));
   const comp = makeComposition(10, 64, 64);
   const frameBytes = estimateFrameBytes(64, 64); // 16,384 bytes
   const budget = new ByteBudget(frameBytes * 10); // Plenty of total budget
@@ -213,7 +213,7 @@ test("concurrency resolved once before budget and chunk sizing equals pool concu
 
 test("observation: render reported peak budget usage is at or below limit", async (t) => {
   if (!requireFfmpeg(t)) return;
-  const dir = await mkdtemp(join(tmpdir(), "cinecode-p31-peak-"));
+  const dir = await mkdtemp(join(tmpdir(), "cinecode-peak-"));
   const comp = makeComposition(6, 64, 64);
   const outPath = join(dir, "out.mp4");
 

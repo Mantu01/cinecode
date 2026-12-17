@@ -131,7 +131,7 @@ function readFlag(src: string, pos: { i: number }): number | null {
 }
 
 /** Parses an SVG `d` string (`M/L/H/V/C/S/Q/T/A/Z`) into absolute cubic Bezier contours. */
-export function parseSvgPathToContours(d: string): BezierContour[] {
+export function parseSvgContours(d: string): BezierContour[] {
   const contours: BezierContour[] = [];
   let segs: CubicBezierSegment[] = [];
   let cur: Point = { x: 0, y: 0 };
@@ -217,8 +217,8 @@ export function parseSvgPathToContours(d: string): BezierContour[] {
 }
 
 /** Converts SVG `d`, `PathSegment[]`, or polygon `Point[]` into normalized cubic Bezier contours. */
-export function normalizePathInputToContours(input: MorphShapeInput): BezierContour[] {
-  if (typeof input === "string") return parseSvgPathToContours(input);
+export function pathContours(input: MorphShapeInput): BezierContour[] {
+  if (typeof input === "string") return parseSvgContours(input);
   if (input.length === 0) return [{ segments: [ZERO_CUBIC_SEG], closed: true }];
   const first = input[0]!;
   if ("x" in first && "y" in first) {

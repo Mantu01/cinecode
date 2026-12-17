@@ -1,14 +1,15 @@
 import { resolve } from "node:path";
 import type { AudioClip, KeyframeTrack, SoundClip, TtsClip } from "../core/types/index.js";
-import { synthesizeTts } from "../tts/produce.js";
+import { synthesizeTts } from "../tts/engine.js";
 import type { MediaCache } from "../media/cache.js";
 import type { AudioBuffer, AudioTrackState } from "./types.js";
-import { decodeAudioFile } from "./decode.js";
+import { decodeAudio } from "./decode.js";
 import { separateStems, type StemName } from "./stem-separation.js";
-import type { SpatialPosition } from "./spatial/attenuation.js";
+import type { SpatialPosition } from "./spatial.js";
 import { createStreamingTrackEvaluator } from "./streaming-blocks.js";
 import { recordDegradation } from "../errors/degradations.js";
 import { createError, ErrorCode } from "../errors/codes.js";
+import { durationToSeconds } from "../core/time-input.js";
 import { frameToSeconds, timeInputToFrames, type FrameConversion } from "../core/time/index.js";
 
 interface AuthoredAudioClip {
@@ -57,11 +58,10 @@ function toSeconds(
   fallback: number,
   conversion: FrameConversion,
 ): number {
-  if (value === undefined) return fallback;
-  if (typeof value === "number") return Number.isFinite(value) ? value : fallback;
-  if (value.includes(":")) return frameToSeconds(timeInputToFrames(value, conversion), conversion);
-  const parsed = Number.parseFloat(value);
-  return Number.isFinite(parsed) ? parsed : fallback;
+  if (typeof value === "string" && value.includes(":")) {
+    return frameToSeconds(timeInputToFrames(value, conversion), conversion);
+  }
+  return durationToSeconds(value, conversion.fpsFloat, fallback);
 }
 
 async function sourceBuffer(
@@ -90,7 +90,7 @@ async function sourceBuffer(
       });
     }
   }
-  const decoded = await decodeAudioFile(resolve(src), {
+  const decoded = await decodeAudio(resolve(src), {
     cache: options.cache,
     targetSampleRate: options.sampleRate,
     targetChannels: options.channels,
@@ -152,7 +152,7 @@ function conformSampleRate(source: AudioBuffer, targetRate: number): AudioBuffer
  * Turns authored audio clips into streaming-capable mixer tracks without allocating
  * full-duration intermediate PCM arrays. `.buffer` materializes lazily if read directly.
  */
-export async function prepareAudioTracks(
+export async function prepareTracks(
   clips: readonly (AudioClip | SoundClip | TtsClip)[],
   options: AudioPrepareOptions,
 ): Promise<AudioTrackState[]> {

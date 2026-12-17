@@ -3,7 +3,7 @@ import { dirname, extname, resolve } from "node:path";
 import type { CinecodeConfig } from "../core/types/index.js";
 import { createError, ErrorCode, isCinecodeError, mapUserModuleError } from "../errors/index.js";
 import { isUserModuleFile, loadUserModule } from "../loader/index.js";
-import { setUseSystemFonts } from "../renderer/text/font-fallback.js";
+import { setSystemFonts } from "../renderer/text/font-fallback.js";
 import {
   DEFERRED_ENV_CONFIG_SYMBOL,
   findMissingEnvVarsWithPaths,
@@ -33,7 +33,7 @@ import {
   resolveConfigPath,
   SCHEMA_VERSION,
 } from "./normalize.js";
-import { applySetOverrides } from "../cli/parse/set-overrides.js";
+import { applySetOverrides } from "./set-overrides.js";
 import { rootOfConfig, validateProjectRoots } from "./roots.js";
 import {
   assertNoConflictingAliases,
@@ -250,8 +250,8 @@ export async function loadConfigDocument(
       }
     }
 
-    const { setBinaryConfig } = await import("../binary/resolver.js");
-    setBinaryConfig({
+    const { setBinaries } = await import("../binary/resolver.js");
+    setBinaries({
       ffmpegPath: config.binaries?.ffmpegPath,
       ffprobePath: config.binaries?.ffprobePath,
       allowSystemBinaries: config.binaries?.allowSystemBinaries,
@@ -259,7 +259,7 @@ export async function loadConfigDocument(
       unsafeAllowExternalPaths: config.project.unsafeAllowExternalPaths,
       root: options.root ?? rootOfConfig(resolvedPath),
     });
-    setUseSystemFonts(config.render.useSystemFonts === true);
+    setSystemFonts(config.render.useSystemFonts === true);
 
     const explicit = explicitPathsOf(effectiveAuthoring);
     const traceMap = new Map(buildResolutionTrace(config, explicit, chain, resolvedPath));

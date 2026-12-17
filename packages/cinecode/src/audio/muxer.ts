@@ -1,8 +1,8 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { resolveBinary } from "../binary/resolver.js";
+import { spawnFfmpegProcess } from "../binary/ffmpeg.js";
 import type { AudioBuffer, AudioStreamSource } from "./types.js";
 import type { PcmBitDepth } from "./encode.js";
 import {
@@ -148,7 +148,7 @@ async function streamWavFromSource(
   }, signal);
 }
 
-export function encodeWavBuffer(
+export function encodeWav(
   audioBuffer: AudioBuffer,
   bitDepth: PcmBitDepth = 32,
   options: { readonly dither?: boolean; readonly ditherSeed?: number } = {},
@@ -233,10 +233,12 @@ export async function muxAudioVideo(options: MuxerOptions): Promise<MuxResult> {
     chapterMetadataPath = join(dir, `chapters-${randomUUID().slice(0, 8)}.txt`);
     await writeFile(chapterMetadataPath, options.chapterMetadata, "utf8");
   }
+  await mkdir(dirname(options.outputPath), { recursive: true });
+  const preExistingOutput = existsSync(options.outputPath);
   const args = muxArgs(options, plan, videoSeconds, adjustment, chapterMetadataPath);
 
   return new Promise((resolve) => {
-    const child = spawn(resolveBinary("ffmpeg").path, args, { windowsHide: true, stdio: ["pipe", "ignore", "pipe"] });
+    const child = spawnFfmpegProcess(args);
     let stderr = "";
     let settled = false;
 
@@ -261,7 +263,7 @@ export async function muxAudioVideo(options: MuxerOptions): Promise<MuxResult> {
     });
 
     child.on("error", (error) => {
-      void rm(options.outputPath, { force: true }).catch(() => undefined);
+      if (!preExistingOutput) void rm(options.outputPath, { force: true }).catch(() => undefined);
       finish({
         success: false,
         outputPath: options.outputPath,
@@ -287,7 +289,7 @@ export async function muxAudioVideo(options: MuxerOptions): Promise<MuxResult> {
         });
         return;
       }
-      void rm(options.outputPath, { force: true }).catch(() => undefined);
+      if (!preExistingOutput) void rm(options.outputPath, { force: true }).catch(() => undefined);
       finish({
         success: false,
         outputPath: options.outputPath,
@@ -311,13 +313,4 @@ export async function muxAudioVideo(options: MuxerOptions): Promise<MuxResult> {
       .then(() => child.stdin.end())
       .catch(() => child.stdin.destroy());
   });
-}
-
-export async function muxAudioVideoWithFfmpeg(
-  videoPath: string,
-  audioBuffer: AudioBuffer,
-  outputPath: string,
-  overwrite = false,
-): Promise<MuxResult> {
-  return muxAudioVideo({ videoPath, audioBuffer, outputPath, overwrite });
 }

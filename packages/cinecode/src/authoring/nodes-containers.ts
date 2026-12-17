@@ -5,6 +5,7 @@ import type { ChainableNode, TrackBuilderResult, TrackOptions } from "./types.js
 export const COMMON_KEYS = [
   "id", "parentId", "attachBone", "zIndex", "staticCache", "cacheStrategy", "at", "for", "after", "during", "start", "duration", "loop", "hold", "marker",
   "opacity", "position", "anchor", "margin", "flex", "scale", "rotation",
+  "z", "rotateX", "rotateY", "rotateZ", "scaleZ", "perspective", "angle",
   "pivot", "pivotUnit", "skewX", "skewY", "transform",
   "blend", "blendMode", "mask", "matte", "effects", "keyframes", "timeRemap", "motionBlur",
   "motionRef", "characterRef",

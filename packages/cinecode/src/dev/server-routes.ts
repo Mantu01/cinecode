@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, resolve } from "node:path";
 import { compositionTotalFrames } from "../core/time/index.js";
 import { createError, ErrorCode } from "../errors/index.js";
-import { clampResolutionScale } from "../renderer/scale.js";
+import { clampResolutionScale } from "../renderer/engine-types.js";
 import { isPathInside, isUnsafeWindowsPath, resolveRealPathOrAncestor } from "../media/paths.js";
 import { getViewerDocument, getViewerAsset } from "./viewer-assets.js";
 import { handleStudioRequest } from "./studio-routes.js";

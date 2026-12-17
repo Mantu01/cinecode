@@ -8,7 +8,7 @@ import {
   fingerprintMediaFile,
   type FontIdentitySource,
   type MediaFingerprint,
-} from "./dependency-fingerprint.js";
+} from "./fingerprint.js";
 
 import {
   canonicalize,
@@ -17,7 +17,7 @@ import {
   findFunctionValuedProperty,
   summarizeForHash,
   type CanonicalState,
-} from "./cache-canonical.js";
+} from "./cache-index.js";
 
 export {
   canonicalJsonString,
@@ -27,8 +27,6 @@ export {
   type FontIdentitySource,
   type MediaFingerprint,
 };
-
-export const CACHE_FORMAT = CACHE_FORMAT_VERSION;
 
 export function deriveCacheKey(value: unknown): string {
   const payload = typeof value === "string" ? value : canonicalJsonString(value);
@@ -137,7 +135,7 @@ export function computeCanonicalCacheIdentity(inputs: CacheIdentityInputs): Cach
     : "";
 
   const identityPayload = {
-    cacheFormat: CACHE_FORMAT,
+    cacheFormat: CACHE_FORMAT_VERSION,
     composition,
     seed: inputs.seed ?? 0,
     encoding: inputs.encoding ?? null,
@@ -171,11 +169,10 @@ export function computeCanonicalCacheIdentity(inputs: CacheIdentityInputs): Cach
     entryDigest,
   };
 
-  const framePayload = {
-    cacheFormat: CACHE_FORMAT,
+    const framePayload = {
+    cacheFormat: CACHE_FORMAT_VERSION,
     composition,
     seed: inputs.seed ?? 0,
-    frameWindow: inputs.frameWindow ?? null,
     tempo: inputs.tempo ?? null,
     colorSpace: inputs.colorSpace ?? "srgb",
     colorManagement: inputs.colorManagement ?? null,
@@ -215,10 +212,10 @@ export function computeCanonicalCacheIdentity(inputs: CacheIdentityInputs): Cach
     bypassCache,
     diskChunkCacheAllowed,
     ...(bypassReason ? { bypassReason } : {}),
-    cacheFormat: CACHE_FORMAT,
+    cacheFormat: CACHE_FORMAT_VERSION,
     frameworkVersion,
     identityInputs: {
-      cacheFormat: CACHE_FORMAT,
+      cacheFormat: CACHE_FORMAT_VERSION,
       frameworkVersion,
       entryDigest: entryDigest === "" ? "none" : digestOf(entryDigest),
       dependencyHash: inputs.dependencyHash ? digestOf(inputs.dependencyHash) : "none",

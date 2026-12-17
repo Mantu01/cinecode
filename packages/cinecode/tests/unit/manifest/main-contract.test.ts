@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, after } from "node:test";
 import { ErrorCode } from "../../../dist/esm/errors/index.js";
 import { normalizeConfig } from "../../../dist/esm/config/schema.js";
 import {
@@ -12,6 +12,15 @@ import {
 } from "../../../dist/esm/manifest/index.js";
 import { manifestShapeValidationCount } from "../../../dist/esm/manifest/contract.js";
 
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
+
 const CONFIG = {
   schemaVersion: 2,
   project: { entry: "./main.ts" },
@@ -19,7 +28,7 @@ const CONFIG = {
 };
 
 function project(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), "cinecode-main-contract-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-main-contract-")));
   writeFileSync(join(root, "cinecode.json"), JSON.stringify(CONFIG));
   mkdirSync(join(root, "src"), { recursive: true });
   for (const [name, content] of Object.entries(files)) {

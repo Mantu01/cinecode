@@ -99,7 +99,7 @@ export function extractManagedBlock(content: string): string {
 export function mergeManagedBlock(existingContent: string | null, managedBlock: string): string {
   if (existingContent === null) return `${managedBlock}\n`;
 
-  const newline = existingContent.includes("\r\n") && !existingContent.includes("\n") ? "\r\n" : "\n";
+  const newline = existingContent.includes("\r\n") ? "\r\n" : "\n";
   const normalized = existingContent.replace(/\r\n/g, "\n");
   const withoutLegacy = stripLegacyAgentTemplate(normalized);
   const matches = [...withoutLegacy.matchAll(MARKER_BLOCK_PATTERN)];

@@ -2,8 +2,7 @@ import { spawn } from "node:child_process";
 import { extname } from "node:path";
 import { resolveBinary } from "../binary/resolver.js";
 import { createError, ErrorCode } from "../errors/index.js";
-import { recordProcessSpawn } from "./instrumentation.js";
-import { assertNonEmptyMediaFile, assertSafeMediaDimensions } from "./limits.js";
+import { assertNonEmptyMediaFile, assertSafeMediaDimensions, recordProcessSpawn } from "./cache-helpers.js";
 import type { MediaMetadata, MediaCache } from "./cache.js";
 
 export interface InspectorOptions {

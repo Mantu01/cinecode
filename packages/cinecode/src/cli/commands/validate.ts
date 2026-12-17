@@ -1,7 +1,7 @@
 import { createError, ErrorCode } from "../../errors/index.js";
-import { colorEnabled } from "../../observability/invocation-context.js";
-import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
-import { runReport } from "../output/run-report.js";
+import { colorEnabled } from "../../observability/index.js";
+import { createProjectResolver } from "../../project/resolver.js";
+import {runReport, reportResolution } from "../output/run-report.js";
 import { renderTable, sectionHeader, statusPill } from "../output/table.js";
 import {
   runValidation,
@@ -11,7 +11,7 @@ import {
   type ValidationIssue,
   type ValidationGate,
   type ProjectContractSummary,
-} from "../gate/validation-engine.js";
+} from "../../project/validate.js";
 
 export interface ValidateOptions {
   config?: string;

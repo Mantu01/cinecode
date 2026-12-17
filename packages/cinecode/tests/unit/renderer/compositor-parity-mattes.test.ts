@@ -11,13 +11,13 @@ import {
   validateComposition,
 } from "../../../dist/esm/core/index.js";
 import { createConversion, resolveFrameWindow } from "../../../dist/esm/core/time/index.js";
-import { resolveRenderParameters } from "../../../dist/esm/cli/resolve/precedence.js";
+import { resolveRenderParameters } from "../../../dist/esm/project/precedence.js";
 import { compileAir } from "../../../dist/esm/ir/compile.js";
 import { calculateSourceFrame } from "../../../dist/esm/media/conform.js";
 import { renderFrame } from "../../../dist/esm/renderer/engine.js";
 import { drawClip } from "../../../dist/esm/renderer/clip-dispatch.js";
 import { createCanvas, createContext } from "../../../dist/esm/renderer/composite/engine.js";
-import { createRenderSession } from "../../../dist/esm/renderer/session.js";
+import { createSession } from "../../../dist/esm/renderer/session.js";
 
 function rgbaAt(canvas: ReturnType<typeof createCanvas>, x: number, y: number): [number, number, number, number] {
   const d = canvas.getContext("2d").getImageData(x, y, 1, 1).data;
@@ -59,7 +59,7 @@ test("double blendMode elimination: multiply/screen over background matches sing
       background: "#000000",
       flatten: true,
       conversion: createConversion(30),
-      session: createRenderSession(),
+      session: createSession(),
     },
     0,
     "layer",
@@ -156,7 +156,7 @@ test("EffectRef.keyframes animates effect params over time and invalidates frame
     ]),
   });
 
-  const session = createRenderSession();
+  const session = createSession();
   const [r0] = rgbaAt((await renderFrame(comp, 0, 0, { session })).canvas, 16, 16);
   const [r5] = rgbaAt((await renderFrame(comp, 5, 0, { session })).canvas, 16, 16);
   const [r10] = rgbaAt((await renderFrame(comp, 10, 0, { session })).canvas, 16, 16);
@@ -235,7 +235,7 @@ test("cyclic trackMatte or folder parentTrackId is rejected with CC3007", () => 
   assert.equal(res.errors[0]?.code, "CC3007");
 });
 
-test("workArea defaults frame windows, timeRemap remaps SceneClip & VideoConform frames, and AIR lowers phase-5 features", async () => {
+test("workArea defaults frame windows, timeRemap remaps SceneClip & VideoConform frames, and AIR lowers extended features", async () => {
   // workArea
   const compWa = composition({
     name: "wa-comp",
@@ -296,7 +296,7 @@ test("workArea defaults frame windows, timeRemap remaps SceneClip & VideoConform
   // AIR compose + compileAir lowering check
   const airDoc = compose(
     {
-      name: "air-phase5",
+      name: "air-ir-comp",
       size: { width: 32, height: 32 },
       fps: 10,
       duration: 2,

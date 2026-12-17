@@ -4,6 +4,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCanvas } from "@napi-rs/canvas";
+import { drawPath, type PathSegment } from "../../../dist/esm/renderer/shapes/draw.js";
+import { createDefaultTransform, type DrawContext } from "../../../dist/esm/renderer/shapes/primitives.js";
 import {
   clearSubtitleCache,
   isSubtitleCached,
@@ -15,23 +17,19 @@ import { validateComposition } from "../../../dist/esm/core/validation/index.js"
 import { compileAir } from "../../../dist/esm/ir/compile.js";
 import { compose, solid, subtitles } from "../../../dist/esm/authoring/index.js";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
-import {
-  createRenderSession,
-  drawSkeleton,
-  poseSkeleton,
-} from "../../../dist/esm/renderer/index.js";
-import { renderFrame } from "../../../dist/esm/renderer/engine.js";
-import { computeClipSourceFrame } from "../../../dist/esm/renderer/video-frame-math.js";
+import { createSession, renderFrame } from "../../../dist/esm/renderer/engine.js";
+import { drawSkeleton, poseSkeleton } from "../../../dist/esm/renderer/skeleton.js";
+import { computeClipSourceFrame } from "../../../dist/esm/renderer/frame-math.js";
 import { prepareText } from "../../../dist/esm/renderer/text/engine.js";
 import { wipe, iris, dissolveByImage } from "../../../dist/esm/transitions/index.js";
-import { applyWarp, createWarpGrid, applyWarpDisplacements } from "../../../dist/esm/warp/index.js";
-import { Model3dRenderer } from "../../../dist/esm/model-3d/renderer.js";
-import { exportSceneToGlb } from "../../../dist/esm/model-3d/exporters/glb.js";
-import { createScene3d, box3d } from "../../../dist/esm/model-3d/scene-builder.js";
+import { applyWarp, createWarpGrid, applyWarpDisplacements } from "../../../dist/esm/renderer/warp.js";
+import { Model3dRenderer } from "../../../dist/esm/3d/renderer.js";
+import { exportGlb } from "../../../dist/esm/3d/export-glb.js";
+import { scene3d, box3d } from "../../../dist/esm/3d/scene-builder.js";
 
 function baseComp(tracks: Composition["rootTimeline"]["tracks"], width = 128, height = 96, fps = 30, duration = 2): Composition {
   return {
-    name: "phase3-render",
+    name: "render-comp",
     width,
     height,
     fps,
@@ -330,7 +328,7 @@ test("Text3d uses vector glyph extrusion and Model3d decodes GLB PBR textures, l
       }],
     },
   ], 160, 100, 10, 1);
-  const session = createRenderSession("p3-3d");
+  const session = createSession("model-3d");
   try {
     const rendered = await renderFrame(comp3d, 0, 0, { session });
     const d = rendered.canvas.getContext("2d").getImageData(0, 0, 160, 100).data;
@@ -339,10 +337,10 @@ test("Text3d uses vector glyph extrusion and Model3d decodes GLB PBR textures, l
     session.dispose();
   }
 
-  const dir = await mkdtemp(join(tmpdir(), "cc-p3-model-"));
+  const dir = await mkdtemp(join(tmpdir(), "cc-model-"));
   try {
     const texData = new Uint8Array([0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255]);
-    const scene = createScene3d("textured");
+    const scene = scene3d("textured");
     const matIdx = scene.addMaterial({
       name: "greenTex",
       baseColor: [1, 1, 1, 1],
@@ -351,7 +349,7 @@ test("Text3d uses vector glyph extrusion and Model3d decodes GLB PBR textures, l
     const meshIdx = scene.addMesh("cube", box3d(1.5, 1.5, 1.5), matIdx);
     scene.addNode({ name: "node", meshIndex: meshIdx });
     const glbPath = join(dir, "textured.glb");
-    await writeFile(glbPath, exportSceneToGlb(scene.build()));
+    await writeFile(glbPath, exportGlb(scene.build()));
 
     const renderer = new Model3dRenderer();
     await renderer.loadModel(glbPath);
@@ -380,4 +378,24 @@ test("Text3d uses vector glyph extrusion and Model3d decodes GLB PBR textures, l
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("shape drawPath handles 100,000 points without call stack overflow", () => {
+  const canvas = createCanvas(100, 100);
+  const ctx = canvas.getContext("2d");
+  const drawContext: DrawContext = {
+    canvas: canvas as unknown as DrawContext["canvas"],
+    ctx: ctx as unknown as DrawContext["ctx"],
+    transform: createDefaultTransform(),
+    opacity: 1,
+    blendMode: "source-over",
+    clipPath: null,
+  };
+  const segments: PathSegment[] = [];
+  for (let i = 0; i < 100_000; i++) {
+    segments.push({ command: "line", points: [{ x: i % 100, y: (i * 3) % 100 }] });
+  }
+  assert.doesNotThrow(() => {
+    drawPath(drawContext, segments, { fill: { r: 255, g: 0, b: 0, a: 1 } });
+  });
 });

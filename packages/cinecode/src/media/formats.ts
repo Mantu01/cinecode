@@ -42,23 +42,23 @@ const INPUT_SUPPORT: readonly FormatSupport[] = [
   { format: "svg", kind: "image", status: "implemented", direction: "input", note: "SVG vector clip input" },
   { format: "bmp", kind: "image", status: "planned", direction: "input" },
   { format: "tiff", kind: "image", status: "planned", direction: "input" },
-  { format: "wav", kind: "audio", status: "implemented", direction: "both", producer: "src/pipeline/pipeline-audio-only.ts", command: "export", note: "standalone uncompressed WAV audio mix" },
+  { format: "wav", kind: "audio", status: "implemented", direction: "both", producer: "src/pipeline/nonstream.ts", command: "export", note: "standalone uncompressed WAV audio mix" },
   { format: "mp3", kind: "audio", status: "implemented", direction: "input" },
   { format: "flac", kind: "audio", status: "implemented", direction: "input" },
   { format: "aac", kind: "audio", status: "implemented", direction: "input" },
   { format: "ogg", kind: "audio", status: "implemented", direction: "input" },
   { format: "opus", kind: "audio", status: "implemented", direction: "input" },
   { format: "m4a", kind: "audio", status: "implemented", direction: "input" },
-  { format: "frames", kind: "video", status: "implemented", direction: "output", producer: "src/pipeline/image-output.ts", note: "PNG/JPG/WebP frame sequence for interchange" },
-  { format: "sprite-sheet", kind: "other", status: "implemented", direction: "output", producer: "src/encoder/outputs.ts", note: "texture atlas from rendered frames with metadata" },
+  { format: "frames", kind: "video", status: "implemented", direction: "output", producer: "src/pipeline/sinks.ts", note: "PNG frame sequence for interchange" },
+  { format: "sprite-sheet", kind: "other", status: "implemented", direction: "output", producer: "src/formats/animated.ts", note: "texture atlas from rendered frames with metadata" },
   { format: "archive", kind: "other", status: "planned", direction: "output", note: "frame-sequence zip archive" },
-  { format: "data-export", kind: "other", status: "implemented", direction: "output", producer: "src/encoder/data-export.ts", note: "manifest JSON, clip report, timecode log" },
+  { format: "data-export", kind: "other", status: "implemented", direction: "output", producer: "src/cli/commands/export.ts", note: "composition and clip JSON export" },
 ];
 
 function kindForOutput(format: (typeof OUTPUT_FORMATS)[number]): FormatKind {
-  if (STILL_FORMATS.includes(format)) return "image";
   const plan = OUTPUT_PLANS[format];
   if (plan.strategy === "document" || plan.strategy === "story") return "document";
+  if (STILL_FORMATS.includes(format)) return "image";
   if (plan.strategy === "audio") return "audio";
   if (plan.strategy === "stream") return "video";
   return "image";
@@ -67,11 +67,11 @@ function kindForOutput(format: (typeof OUTPUT_FORMATS)[number]): FormatKind {
 /** Module that writes a render output: the encoder for streams, dedicated writers otherwise. */
 function producerFor(format: (typeof OUTPUT_FORMATS)[number]): string {
   const strategy = OUTPUT_PLANS[format].strategy;
-  if (strategy === "stream") return "src/encoder/index.ts";
-  if (strategy === "audio") return "src/pipeline/pipeline-audio-only.ts";
-  if (strategy === "story") return "src/encoder/story-bundler.ts";
-  if (strategy === "svg-vector") return "src/svg/exporter.ts";
-  return "src/pipeline/image-output.ts";
+  if (strategy === "stream") return "src/formats/index.ts";
+  if (strategy === "audio") return "src/pipeline/nonstream.ts";
+  if (strategy === "story") return "src/formats/story.ts";
+  if (strategy === "svg-vector") return "src/formats/svg.ts";
+  return "src/pipeline/sinks.ts";
 }
 
 /** Output formats come from the output plan table, never from a second list. */

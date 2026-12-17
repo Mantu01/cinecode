@@ -8,8 +8,8 @@ import {
   resetFrameTransportStats,
 } from "../../../dist/esm/pipeline/frame-format.js";
 import { SharedSlotPool } from "../../../dist/esm/pipeline/slot-pool.js";
-import { createInProcessFrameManager } from "../../../dist/esm/pipeline/in-process-manager.js";
-import { createChunkIdentity } from "../../../dist/esm/pipeline/chunk-identity.js";
+import { createInProcessFrameManager } from "../../../dist/esm/pipeline/in-process.js";
+import { createChunkIdentity } from "../../../dist/esm/pipeline/chunk-plan.js";
 import { createWorkerManager } from "../../../dist/esm/pipeline/workers.js";
 
 test("readCanvasIntoSlot: zero allocations, 1 copy, opaque & alpha byte parity", () => {

@@ -1,14 +1,13 @@
-import { spawn } from "node:child_process";
-import { resolveBinary } from "../binary/resolver.js";
+import { execFfmpeg, execManagedBinary } from "../binary/ffmpeg.js";
 import type { MediaCache } from "./cache.js";
 import { createError, ErrorCode } from "../errors/codes.js";
 import { recordDegradation } from "../errors/degradations.js";
-import { assertNonEmptyMediaFile, assertSafeMediaDimensions } from "./limits.js";
+import { assertNonEmptyMediaFile, assertSafeMediaDimensions } from "./cache-helpers.js";
 
 export {
   extractFrame,
   extractFrames,
-  extractFrameRange,
+  frameRange,
   type FrameOutputFormat,
   type FrameExtractOptions,
 } from "./frame-range.js";
@@ -52,124 +51,109 @@ export async function extractFrameByIndex(
 
 export async function getVideoResolution(filePath: string): Promise<{ width: number; height: number }> {
   assertNonEmptyMediaFile(filePath);
-  return new Promise((resolve, reject) => {
-    const args = [
-      "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0",
-      "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", filePath,
-    ];
-    const child = spawn(resolveBinary("ffprobe").path, args, { windowsHide: true });
-    let stdout = "";
-    child.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
-    child.on("close", (code) => {
-      if (code !== 0) { reject(new Error("Failed to get video resolution")); return; }
-      const trimmed = stdout.trim();
-      if (!trimmed) { reject(new Error("No video stream found")); return; }
-      const dims = parseResolution(trimmed);
-      try { assertSafeMediaDimensions(dims.width, dims.height, filePath); resolve(dims); } catch (err) { reject(err); }
-    });
-    child.on("error", reject);
-  });
+  const res = await execManagedBinary("ffprobe", [
+    "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0",
+    "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", filePath,
+  ], { collectStdout: true });
+  if (res.error) {
+    throw createError(ErrorCode.CC2003, { path: filePath, reason: res.error.message }, { location: { file: filePath }, cause: res.error });
+  }
+  if (res.code !== 0) {
+    throw createError(ErrorCode.CC2003, { path: filePath, reason: res.stderr.trim() || "Failed to probe video resolution" }, { location: { file: filePath } });
+  }
+  const trimmed = res.stdout.toString("utf8").trim();
+  if (!trimmed) {
+    throw createError(ErrorCode.CC2003, { path: filePath, reason: "No video stream found" }, { location: { file: filePath } });
+  }
+  const dims = parseResolution(trimmed);
+  assertSafeMediaDimensions(dims.width, dims.height, filePath);
+  return dims;
 }
 
 // Note: Lanczos downscaling preserves crisp video detail across H.264 encode
 const SCALE_FILTER = "scale=w=iw:h=ih:flags=lanczos";
 
-async function extractFrameWithFfmpeg(
+async function extractRawFrameBatch(
   filePath: string,
   frameIndex: number,
-  width: number,
-  height: number,
-  fps: number = 30,
-): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const seekTime = frameIndex / fps;
-    const args = [
-      "-v", "error", "-protocol_whitelist", "file,pipe", "-ss", String(seekTime), "-i", filePath,
-      "-frames:v", "1",
-      "-f", "rawvideo",
-      "-pix_fmt", "rgba",
-      "-vf", SCALE_FILTER,
-      "-",
-    ];
-
-    const child = spawn(resolveBinary("ffmpeg").path, args, { windowsHide: true });
-    const chunks: Buffer[] = [];
-    let stderr = "";
-
-    child.stdout.on("data", (chunk) => { chunks.push(chunk); });
-    child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
-
-    child.on("close", (code) => {
-      if (code !== 0) {
-        reject(new Error(`ffmpeg frame extraction failed: ${stderr}`));
-        return;
-      }
-      const buffer = Buffer.concat(chunks);
-      if (buffer.length !== width * height * 4) {
-        reject(new Error(`Frame buffer size mismatch: expected ${width * height * 4}, got ${buffer.length}`));
-        return;
-      }
-      resolve(buffer);
-    });
-
-    child.on("error", (err) => {
-      reject(new Error(`Failed to spawn ffmpeg: ${err.message}`));
-    });
-  });
-}
-
-/** Extract consecutive frames in a single ffmpeg process with Lanczos scaling. */
-async function extractFrameBatchWithFfmpeg(
-  filePath: string,
-  startFrame: number,
   count: number,
   width: number,
   height: number,
-  fps: number = 30,
+  fps = 30,
+  structuredError = false,
 ): Promise<Buffer[]> {
-  return new Promise((resolve, reject) => {
-    const seekTime = startFrame / fps;
-    const args = [
+  const seekTime = frameIndex / fps;
+  const res = await execFfmpeg(
+    [
       "-v", "error", "-protocol_whitelist", "file,pipe", "-ss", String(seekTime), "-i", filePath,
       "-frames:v", String(count),
       "-f", "rawvideo",
       "-pix_fmt", "rgba",
       "-vf", SCALE_FILTER,
       "-",
-    ];
+    ],
+    { collectStdout: true },
+  );
+  if (res.error) {
+    throw createError(
+      ErrorCode.CC4001,
+      { frame: frameIndex, source: filePath, reason: `Failed to spawn ffmpeg: ${res.error.message}` },
+      { location: { file: filePath }, cause: res.error },
+    );
+  }
+  if (res.code !== 0) {
+    if (structuredError) {
+      throw createError(
+        ErrorCode.CC4001,
+        { frame: frameIndex, source: filePath, reason: res.stderr.trim() || `ffmpeg exited with code ${res.code}` },
+        { location: { file: filePath } },
+      );
+    }
+    throw createError(
+      ErrorCode.CC2601,
+      { reason: res.stderr.trim() || `ffmpeg exited with code ${res.code}` },
+      { location: { file: filePath } },
+    );
+  }
+  const frameSize = width * height * 4;
+  if (count === 1) {
+    if (res.stdout.length !== frameSize) {
+      throw createError(ErrorCode.CC2205, { expected: frameSize, actual: res.stdout.length }, { location: { file: filePath } });
+    }
+    return [res.stdout];
+  }
+  if (res.stdout.length === 0) {
+    throw createError(ErrorCode.CC2602, { time: `frame ${frameIndex}` }, { location: { file: filePath } });
+  }
+  // Runs near EOF yield fewer frames than requested; return all complete frames.
+  const available = Math.floor(res.stdout.length / frameSize);
+  const frameBuffers: Buffer[] = [];
+  for (let i = 0; i < available; i++) {
+    frameBuffers.push(res.stdout.subarray(i * frameSize, (i + 1) * frameSize));
+  }
+  return frameBuffers;
+}
 
-    const child = spawn(resolveBinary("ffmpeg").path, args, { windowsHide: true });
-    const chunks: Buffer[] = [];
-    let stderr = "";
+async function extractFrameWithFfmpeg(
+  filePath: string,
+  frameIndex: number,
+  width: number,
+  height: number,
+  fps = 30,
+): Promise<Buffer> {
+  const frames = await extractRawFrameBatch(filePath, frameIndex, 1, width, height, fps, false);
+  return frames[0]!;
+}
 
-    child.stdout.on("data", (chunk) => { chunks.push(chunk); });
-    child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
-
-    child.on("close", (code) => {
-      if (code !== 0) {
-        reject(createError(ErrorCode.CC4001, { frame: startFrame, source: filePath, reason: stderr.trim() || `ffmpeg exited with code ${code}` }, { location: { file: filePath } }));
-        return;
-      }
-      const buffer = Buffer.concat(chunks);
-      const frameSize = width * height * 4;
-      if (buffer.length === 0) {
-        reject(new Error("ffmpeg batch frame extraction returned no data"));
-        return;
-      }
-
-      // Note: runs near EOF yield fewer frames than requested; return all complete frames
-      const available = Math.floor(buffer.length / frameSize);
-      const frameBuffers: Buffer[] = [];
-      for (let i = 0; i < available; i++) {
-        frameBuffers.push(buffer.subarray(i * frameSize, (i + 1) * frameSize));
-      }
-      resolve(frameBuffers);
-    });
-
-    child.on("error", (err) => {
-      reject(new Error(`Failed to spawn ffmpeg: ${err.message}`));
-    });
-  });
+async function extractFrameBatchWithFfmpeg(
+  filePath: string,
+  startFrame: number,
+  count: number,
+  width: number,
+  height: number,
+  fps = 30,
+): Promise<Buffer[]> {
+  return extractRawFrameBatch(filePath, startFrame, count, width, height, fps, true);
 }
 
 export async function extractFramesByIndex(

@@ -1,14 +1,18 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { createError, ErrorCode } from "../errors/index.js";
 import { recordDegradation } from "../errors/degradations.js";
-import { CACHE_FORMAT_VERSION } from "../contracts.js";
 import { writeFileAtomic } from "../shared/atomic-fs.js";
 import { compressChunkPayloadAsync, decompressChunkPayloadAsync } from "./chunk-compression.js";
 import { deriveCacheKey } from "./cache-identity.js";
 import { getGlobalCacheService } from "./global-cache.js";
-import type { FrameCacheIndex, FrameCacheIndexEntry, RenderCacheStats } from "./cache-types.js";
-import { runCacheGarbageCollection, type CacheGcOptions, type CacheGcResult } from "./cache-prune.js";
+import {
+  DEFAULT_CACHE_DIR_LIMIT_BYTES,
+  runCacheGarbageCollection,
+  type RenderCacheGcOptions as CacheGcOptions,
+  type RenderCacheGcResult as CacheGcResult,
+} from "./cache-gc.js";
 import {
   compressFrameBlobAsync,
   computeShardedRenderCacheStats,
@@ -27,11 +31,20 @@ import {
   indexFileFor,
   invalidateCacheComposition,
   type CacheIndexState,
+  type FrameCacheIndex,
+  type FrameCacheIndexEntry,
+  type RenderCacheEntry,
+  type RenderCacheStats,
 } from "./cache-index.js";
 
-export * from "./cache-types.js";
+export type { FrameCacheIndex, FrameCacheIndexEntry, RenderCacheEntry, RenderCacheStats };
 export * from "./cache-identity.js";
-export * from "./cache-prune.js";
+export {
+  DEFAULT_CACHE_DIR_LIMIT_BYTES,
+  runCacheGarbageCollection,
+  type CacheGcOptions,
+  type CacheGcResult,
+};
 export {
   SHARD_BUCKET_SIZE,
   compressFrameBlob,
@@ -39,8 +52,6 @@ export {
   decompressFrameBlob,
   decompressFrameBlobAsync,
 } from "./cache-shards.js";
-
-export const CACHE_FORMAT = CACHE_FORMAT_VERSION;
 
 export function objectPath(cacheDir: string, hash: string): string {
   return join(cacheDir, "objects", hash.slice(0, 2), hash.slice(2, 4), `${hash}.raw`);
@@ -142,6 +153,7 @@ export class RenderCache {
 
   async close(): Promise<void> {
     await this.flushLruUpdates();
+    getGlobalCacheService().unregisterDiskCache(`render-cache:${this.cacheDir}`);
   }
 
   private async lookupFrameEntry(compositionHash: string, frameIndex: number): Promise<{
@@ -175,9 +187,13 @@ export class RenderCache {
     }
     const frameKey = String(frameIndex);
     try {
-      const payload = await readFile(objectPath(this.cacheDir, entry.hash));
+      const framePath = objectPath(this.cacheDir, entry.hash);
+      const payload = await readFile(framePath);
+      if (entry.offset !== undefined && entry.offset + entry.size > payload.length) {
+        throw createError(ErrorCode.CC4007, { path: framePath, reason: `cached frame ${frameIndex} truncated` });
+      }
       const frameData = entry.offset !== undefined
-        ? (entry.offset + entry.size > payload.length ? (() => { throw new Error(`cached frame ${frameIndex} truncated`); })() : payload.subarray(entry.offset, entry.offset + entry.size))
+        ? payload.subarray(entry.offset, entry.offset + entry.size)
         : await decompressFrameBlobAsync(payload, entry.size);
       bucket[frameKey] = { ...entry, access: Date.now() };
       this.markLruBatch(compositionHash, frameIndex);
@@ -242,12 +258,13 @@ export class RenderCache {
     if (!chunk) return null;
     if (chunk.payloadHash) {
       try {
-        const payload = await readFile(objectPath(this.cacheDir, chunk.payloadHash));
+        const chunkPath = objectPath(this.cacheDir, chunk.payloadHash);
+        const payload = await readFile(chunkPath);
         if (chunk.payloadSize !== undefined && payload.length !== chunk.payloadSize) {
-          throw new Error(`cached chunk size mismatch (${payload.length} !== ${chunk.payloadSize})`);
+          throw createError(ErrorCode.CC4007, { path: chunkPath, reason: `cached chunk size mismatch (${payload.length} !== ${chunk.payloadSize})` });
         }
         if (createHash("sha256").update(payload).digest("hex") !== chunk.payloadHash) {
-          throw new Error(`cached chunk checksum mismatch for ${chunk.payloadHash}`);
+          throw createError(ErrorCode.CC4007, { path: chunkPath, reason: `cached chunk checksum mismatch for ${chunk.payloadHash}` });
         }
         const frames = await decompressChunkPayloadAsync(payload);
         const now = Date.now();
@@ -367,11 +384,6 @@ export class RenderCache {
   async garbageCollect(options: CacheGcOptions = {}): Promise<CacheGcResult> {
     return runCacheGarbageCollection({
       objectsDir: this.objectsDir,
-      indexDir: this.indexDir,
-      indexPath: (h) => this.indexPath(h),
-      listIndexFiles: () => this.listIndexFiles(),
-      loadIndex: (h) => this.loadIndex(h),
-      invalidate: (h) => this.invalidate(h),
       options,
     });
   }

@@ -5,9 +5,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { ensureGitignoreEntries } from "../../config/gitignore.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { isPathInside, isUnsafeWindowsPath } from "../../media/paths.js";
-import { formatBytes } from "../../shared/format-units.js";
-import { runReport } from "../output/run-report.js";
-import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
+import { formatBytes } from "../../shared/text.js";
+import {runReport, reportResolution } from "../output/run-report.js";
+import { createProjectResolver } from "../../project/resolver.js";
 
 export interface DownloadOptions {
   force?: boolean;
@@ -115,7 +115,6 @@ export async function downloadFileAtomic(
       });
       fileStream = undefined;
 
-      // Verify hash if specified
       if (expectedHash) {
         const actualHash = hash!.digest("hex");
         if (actualHash.toLowerCase() !== expectedHash.toLowerCase()) {
@@ -123,7 +122,6 @@ export async function downloadFileAtomic(
         }
       }
 
-      // Atomic rename into place
       await rename(tempPath, resolvedDest);
       clearTimeout(timer);
       return;
@@ -135,7 +133,7 @@ export async function downloadFileAtomic(
       await unlink(tempPath).catch(() => {});
       lastError = err;
 
-      // Do not retry on explicit hash mismatch or size limit
+      // Note: never retry on explicit hash mismatch or size limit
       if (typeof (err as { code?: unknown })?.code === "string" && (err as { code?: unknown }).code === ErrorCode.CC6003) {
         throw err;
       }

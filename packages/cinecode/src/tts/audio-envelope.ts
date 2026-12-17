@@ -1,13 +1,13 @@
 import type { AudioBuffer } from "../audio/types.js";
 import {
-  enforceMinimumVisemeDwell,
+  dwellVisemes,
   normalizeVisemeCode,
   visemeIndex,
   visemeOpenAmount,
   type PhonemeVisemeCue,
   type VisemeCode,
 } from "./phoneme-g2p.js";
-import type { WordBoundary } from "./ssml-parser.js";
+import type { WordBoundary } from "./ssml-speech.js";
 
 export interface AudioEnvelopeWindow {
   readonly startSeconds: number;
@@ -35,7 +35,7 @@ export interface LipSyncSample {
 }
 
 /** Computes RMS energy, peak amplitude, and zero-crossing rate per time window for an `AudioBuffer`. */
-export function analyzeAudioEnvelope(
+export function audioEnvelope(
   buffer: AudioBuffer,
   options: AudioEnvelopeOptions = {},
 ): readonly AudioEnvelopeWindow[] {
@@ -128,7 +128,7 @@ function measureSliceEnergy(
  * Aligns G2P lip-sync boundaries against rendered `AudioBuffer` RMS energy and ZCR so silent spans
  * lock cleanly to `"rest"`, voiced peaks drive open `"AI"`/`"O"` shapes, and dwell stays `>= 2f`.
  */
-export function alignBoundariesWithAudioEnvelope(
+export function alignSpeech(
   boundaries: readonly WordBoundary[],
   buffer: AudioBuffer,
   options: AudioEnvelopeOptions = {},
@@ -137,7 +137,7 @@ export function alignBoundariesWithAudioEnvelope(
   const fps = options.fps && options.fps > 0 ? options.fps : 24;
   const silenceThreshold = options.silenceThreshold ?? 0.015;
   const minDwellFrames = options.minDwellFrames ?? 2;
-  const windows = analyzeAudioEnvelope(buffer, options);
+  const windows = audioEnvelope(buffer, options);
 
   const aligned: PhonemeVisemeCue[] = boundaries.map((b) => {
     const baseViseme = normalizeVisemeCode(b.viseme);
@@ -166,14 +166,14 @@ export function alignBoundariesWithAudioEnvelope(
     };
   });
 
-  return enforceMinimumVisemeDwell(aligned, fps, minDwellFrames, true);
+  return dwellVisemes(aligned, fps, minDwellFrames, true);
 }
 
 /**
  * Samples a lip-sync curve (`WordBoundary[]` or synthesized track result) at `timeSeconds` for driving
  * `CelClip.index` / procedural character mouth switches.
  */
-export function sampleLipSyncCurve(
+export function sampleViseme(
   source:
     | readonly WordBoundary[]
     | { readonly boundaries?: readonly WordBoundary[]; readonly wordBoundaries?: readonly WordBoundary[] },

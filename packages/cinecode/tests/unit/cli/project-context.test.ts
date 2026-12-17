@@ -1,20 +1,29 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { test } from "node:test";
+import { test, after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { resolveProjectLocation } from "../../../dist/esm/config/project.js";
 import { ErrorCode } from "../../../dist/esm/errors/index.js";
-import { loadProjectContext } from "../../../dist/esm/cli/resolve/project-context.js";
-import { renderSync } from "../../../dist/esm/api/render.js";
+import { loadProjectContext } from "../../../dist/esm/project/context.js";
+import { render } from "../../../dist/esm/api/render.js";
 import { requireFfmpeg } from "../../helpers/helpers.ts";
+
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
 
 const cli = fileURLToPath(new URL("../../../dist/esm/cli/main.js", import.meta.url));
 
 function project(): string {
-  const root = mkdtempSync(join(tmpdir(), "cinecode-context-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-context-")));
   writeFileSync(
     join(root, "cinecode.json"),
     JSON.stringify({
@@ -37,7 +46,7 @@ function snapshot(dir: string): string[] {
 }
 
 test("context resolves config paths against the root, not the config folder", async () => {
-  const root = mkdtempSync(join(tmpdir(), "cinecode-config-path-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-config-path-")));
   mkdirSync(join(root, "configs"), { recursive: true });
   writeFileSync(
     join(root, "configs", "cinecode.config.json"),
@@ -53,7 +62,7 @@ test("context resolves config paths against the root, not the config folder", as
 });
 
 test("discovery never crosses a project marker into a parent project", () => {
-  const parent = mkdtempSync(join(tmpdir(), "cinecode-parent-"));
+  const parent = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-parent-")));
   writeFileSync(join(parent, "cinecode.json"), JSON.stringify({ schemaVersion: 2 }));
   const projectRoot = join(parent, "child");
   const nested = join(projectRoot, "deep", "dir");
@@ -71,8 +80,8 @@ test("discovery never crosses a project marker into a parent project", () => {
 
 test("a still render from two cwds writes under the root and leaves both cwds untouched", () => {
   const root = project();
-  const outsideA = mkdtempSync(join(tmpdir(), "cinecode-cwd-a-"));
-  const outsideB = mkdtempSync(join(tmpdir(), "cinecode-cwd-b-"));
+  const outsideA = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-cwd-a-")));
+  const outsideB = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-cwd-b-")));
   const beforeA = snapshot(outsideA);
   const beforeB = snapshot(outsideB);
 
@@ -97,13 +106,13 @@ test("the programmatic API resolves the same output path as the CLI", async (t) 
   const dryRun = spawnSync(
     process.execPath,
     [cli, "render", "--root", root, "--file", "src/comp.ts", "--dry-run", "--json"],
-    { cwd: mkdtempSync(join(tmpdir(), "cinecode-api-cwd-")), encoding: "utf8" },
+    { cwd: trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-api-cwd-"))), encoding: "utf8" },
   );
   assert.equal(dryRun.status, 0, dryRun.stderr);
   const report = JSON.parse(dryRun.stdout);
   const cliPath = report.result.explain.parameters.outputPath.value;
 
-  const result = await renderSync({
+  const job = await render({
     root,
     entry: "src/comp.ts",
     overwrite: true,
@@ -112,6 +121,7 @@ test("the programmatic API resolves the same output path as the CLI", async (t) 
     quality: "final",
     chunkSize: 1,
   });
+  const result = await job.promise;
   assert.equal(resolve(result.outputPath), resolve(cliPath));
   assert.ok(result.outputPath.startsWith(join(root, "out")));
 });

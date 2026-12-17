@@ -1,4 +1,28 @@
-/** Aligned two-column-or-more tables and semantic status pills for human CLI output. */
+import { createColors } from "picocolors";
+
+type Colors = ReturnType<typeof createColors>;
+
+const on = createColors(true);
+const off = createColors(false);
+let noColorOverride = false;
+
+export function setTableNoColor(noColor: boolean): void {
+  noColorOverride = noColor;
+}
+
+function isTableColorEnabled(): boolean {
+  if (noColorOverride || process.env.NO_COLOR) return false;
+  if (process.env.FORCE_COLOR && process.env.FORCE_COLOR !== "0") return true;
+  return process.stderr?.isTTY === true;
+}
+
+export const pc: Colors = new Proxy({} as Colors, {
+  get(_target, prop) {
+    const source = (isTableColorEnabled() ? on : off) as unknown as Record<string | symbol, unknown>;
+    const value = source[prop];
+    return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(source) : value;
+  },
+});
 
 export type StatusPill = "PASS" | "WARN" | "FAIL" | "SKIP" | "INFO" | "DONE";
 

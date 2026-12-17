@@ -53,17 +53,17 @@ export const DEFAULT_ORTHOGRAPHIC: OrthographicProjection = {
   far: 1000,
 };
 
-export function focalLengthToFov(focalLengthMm: number, sensorHeightMm = 24): number {
+export function focalToFov(focalLengthMm: number, sensorHeightMm = 24): number {
   if (focalLengthMm <= 0 || sensorHeightMm <= 0) return DEFAULT_PERSPECTIVE.fovDegrees;
   return (2 * Math.atan(sensorHeightMm / (2 * focalLengthMm)) * 180) / Math.PI;
 }
 
-export function fovToFocalLength(fovDegrees: number, sensorHeightMm = 24): number {
+export function fovToFocal(fovDegrees: number, sensorHeightMm = 24): number {
   const radians = (Math.max(1, Math.min(179, fovDegrees)) * Math.PI) / 180;
   return sensorHeightMm / (2 * Math.tan(radians / 2));
 }
 
-export function quaternionFromEuler(pitchDegrees: number, yawDegrees: number, rollDegrees: number): Quat {
+export function quatFromEuler(pitchDegrees: number, yawDegrees: number, rollDegrees: number): Quat {
   const pitch = (pitchDegrees * Math.PI) / 180;
   const yaw = (yawDegrees * Math.PI) / 180;
   const roll = (rollDegrees * Math.PI) / 180;
@@ -71,13 +71,13 @@ export function quaternionFromEuler(pitchDegrees: number, yawDegrees: number, ro
   return [result[0] ?? 0, result[1] ?? 0, result[2] ?? 0, result[3] ?? 1];
 }
 
-export function quaternionFromAxisAngle(axis: Vec3, degrees: number): Quat {
+export function quatFromAxis(axis: Vec3, degrees: number): Quat {
   const normalized = vec3.normalize(axis);
   const result = quat.fromAxisAngle(normalized, (degrees * Math.PI) / 180);
   return [result[0] ?? 0, result[1] ?? 0, result[2] ?? 0, result[3] ?? 1];
 }
 
-export function quaternionToEuler(orientation: Quat): { readonly pitch: number; readonly yaw: number; readonly roll: number } {
+export function quatToEuler(orientation: Quat): { readonly pitch: number; readonly yaw: number; readonly roll: number } {
   const [x = 0, y = 0, z = 0, w = 1] = orientation;
   const sinPitch = 2 * (w * y - z * x);
   const pitch = Math.abs(sinPitch) >= 1 ? Math.sign(sinPitch) * (Math.PI / 2) : Math.asin(sinPitch);
@@ -96,7 +96,7 @@ export function slerpQuaternion(from: Quat, to: Quat, t: number): Quat {
 }
 
 export function rotateQuaternion(orientation: Quat, axis: Vec3, degrees: number): Quat {
-  const delta = quaternionFromAxisAngle(axis, degrees);
+  const delta = quatFromAxis(axis, degrees);
   const result = quat.multiply(
     quat.fromValues(orientation[0], orientation[1], orientation[2], orientation[3]),
     quat.fromValues(delta[0], delta[1], delta[2], delta[3]),
@@ -193,7 +193,7 @@ export class Camera {
   orbit(deltaYawDegrees: number, deltaPitchDegrees: number): void {
     const offset = vec3.subtract(this.positionValue, this.targetValue);
     const radius = vec3.length(offset);
-    const current = quaternionToEuler(this.orientationValue);
+    const current = quatToEuler(this.orientationValue);
     const yaw = ((current.yaw + deltaYawDegrees) * Math.PI) / 180;
     const pitch = Math.max((-89.9 * Math.PI) / 180, Math.min((89.9 * Math.PI) / 180, ((current.pitch + deltaPitchDegrees) * Math.PI) / 180));
     const x = radius * Math.cos(pitch) * Math.sin(yaw);
@@ -227,7 +227,7 @@ export class Camera {
       ) as Float32Array;
     }
     const fov = this.projection.focalLengthMm !== undefined
-      ? focalLengthToFov(this.projection.focalLengthMm, this.projection.sensorHeightMm)
+      ? focalToFov(this.projection.focalLengthMm, this.projection.sensorHeightMm)
       : this.projection.fovDegrees;
     return mat4.perspective(
       (Math.max(1, Math.min(179, fov)) * Math.PI) / 180,

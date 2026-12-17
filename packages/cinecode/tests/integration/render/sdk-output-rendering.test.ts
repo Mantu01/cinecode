@@ -4,18 +4,18 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PDFDocument } from "pdf-lib";
-import { compositionToVectorPdf } from "../../../dist/esm/pdf/vector.js";
-import { DocumentSink } from "../../../dist/esm/pipeline/strategy-sinks.js";
+import { vectorPdf } from "../../../dist/esm/formats/pdf-vector.js";
+import { DocumentSink } from "../../../dist/esm/pipeline/sinks.js";
 import { renderVideo } from "../../../dist/esm/pipeline/index.js";
-import { buildInteractiveStoryBundle } from "../../../dist/esm/encoder/story-bundler.js";
-import { buildStoryPlayerScript } from "../../../dist/esm/encoder/story-script.js";
-import { renderSync } from "../../../dist/esm/api/render.js";
+import { buildStory } from "../../../dist/esm/formats/story.js";
+import { storyScript } from "../../../dist/esm/formats/story.js";
+import { render } from "../../../dist/esm/api/render.js";
 import { compose, solid, text } from "../../../dist/esm/authoring/index.js";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
 
 function simpleComp(): Composition {
   return {
-    name: "phase3-sdk",
+    name: "sdk-render-comp",
     width: 128,
     height: 96,
     fps: 10,
@@ -35,7 +35,7 @@ function simpleComp(): Composition {
 }
 
 test("DocumentSink and renderVideo respect maxPages cap", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "cc-p3-pdfcap-"));
+  const dir = await mkdtemp(join(tmpdir(), "cc-pdfcap-"));
   try {
     const out1 = join(dir, "sink.pdf");
     const sink = new DocumentSink({
@@ -126,7 +126,7 @@ test("pdf/vector renders Unicode text and filled cubic Bezier paths with opacity
       ],
     },
   };
-  const pdfBuf = await compositionToVectorPdf(comp, 0, { width: 400, height: 300 });
+  const pdfBuf = await vectorPdf(comp, 0, { width: 400, height: 300 });
   assert.ok(pdfBuf !== null);
   assert.equal(pdfBuf.subarray(0, 4).toString("ascii"), "%PDF");
   const parsed = await PDFDocument.load(pdfBuf);
@@ -134,7 +134,7 @@ test("pdf/vector renders Unicode text and filled cubic Bezier paths with opacity
 });
 
 test("story-bundler parses frame duration strings and story-script supports multi-mesh GLB", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "cc-p3-story-"));
+  const dir = await mkdtemp(join(tmpdir(), "cc-story-"));
   try {
     const comp: Composition = {
       ...simpleComp(),
@@ -148,14 +148,14 @@ test("story-bundler parses frame duration strings and story-script supports mult
         }],
       },
     };
-    const bundle = await buildInteractiveStoryBundle(comp, {
+    const bundle = await buildStory(comp, {
       cacheDir: join(dir, "cache"),
       rootDir: dir,
       maxPreviewFrames: 2,
     });
     assert.equal(bundle.frameCount, 2);
     assert.match(bundle.html, /"startSec":0\.5,"endSec":1\b/);
-    const script = buildStoryPlayerScript();
+    const script = storyScript();
     assert.match(script, /OES_element_index_uint/);
     assert.match(script, /drawables\.forEach/);
   } finally {
@@ -163,22 +163,23 @@ test("story-bundler parses frame duration strings and story-script supports mult
   }
 });
 
-test("renderSync accepts in-memory Composition and AirDocument and honors cacheDir and seed", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "cc-p3-sdk-"));
+test("renderOutput accepts in-memory Composition and AirDocument and honors cacheDir and seed", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cc-sdk-"));
   try {
     const customCache = join(dir, "custom-cache");
     const out1 = join(dir, "comp-out.png");
-    const r1 = await renderSync({
+    const r1 = await render({
       input: simpleComp(),
       out: out1,
       format: "png",
       from: 0,
-      to: 1,
+      to: 0,
       seed: 42,
       cacheDir: customCache,
       overwrite: true,
     });
-    assert.equal(r1.outputPath, out1);
+    const r1Res = await r1.promise;
+    assert.equal(r1Res.outputPath, out1);
     assert.ok((await stat(out1)).size > 0);
     assert.ok((await stat(customCache)).isDirectory());
 
@@ -187,16 +188,17 @@ test("renderSync accepts in-memory Composition and AirDocument and honors cacheD
       text("AIR SDK", { fontSize: 20, color: "#ffffff" }).for(0.2),
     ]);
     const out2 = join(dir, "air-out.png");
-    const r2 = await renderSync({
+    const r2 = await render({
       air: airDoc,
       output: out2,
       format: "png",
       from: 0,
-      to: 1,
+      to: 0,
       cacheDir: customCache,
       overwrite: true,
     });
-    assert.equal(r2.outputPath, out2);
+    const r2Res = await r2.promise;
+    assert.equal(r2Res.outputPath, out2);
     assert.ok((await stat(out2)).size > 0);
   } finally {
     await rm(dir, { recursive: true, force: true });

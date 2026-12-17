@@ -1,7 +1,7 @@
 import { GlobalFonts } from "@napi-rs/canvas";
 import type { Composition, TextClip, Timeline, VisualClip } from "../../core/types/index.js";
 import { BUNDLED_FONT_FAMILIES } from "./bundled-fonts.js";
-import { checkMissingGlyphs, getDefaultFontFallbackResolver, type TextStyle } from "./engine.js";
+import { checkMissingGlyphs, fontResolver, type TextStyle } from "./engine.js";
 import { recordDegradation } from "../../errors/degradations.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 
@@ -59,7 +59,7 @@ function collectTextClips(
 const preflightCache = new WeakMap<object, TextPreflightReport>();
 
 function strictFontError(finding: TextPreflightFinding) {
-  const resolver = getDefaultFontFallbackResolver();
+  const resolver = fontResolver();
   if (!resolver.isAvailable(finding.family)) {
     const available = [...new Set(GlobalFonts.families.map((f) => f.family))].sort();
     const preview = available.slice(0, 12).join(", ");
@@ -110,7 +110,7 @@ export function preflightText(
     list.push(item);
   }
 
-  const resolver = getDefaultFontFallbackResolver();
+  const resolver = fontResolver();
   const findings: TextPreflightFinding[] = [];
 
   for (const [family, items] of familyToClips) {

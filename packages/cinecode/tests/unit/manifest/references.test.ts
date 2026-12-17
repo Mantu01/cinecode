@@ -1,12 +1,21 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, after } from "node:test";
 import type { MainManifest } from "../../../dist/esm/core/types/index.js";
 import { ErrorCode } from "../../../dist/esm/errors/index.js";
 import { runCli } from "../../../dist/esm/cli/program.js";
 import { buildReferenceGraph, referenceWarnings } from "../../../dist/esm/manifest/references.js";
+
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
 
 const TRACKS = "export default { tracks: [{ name: 'a', clips: [{ type: 'solid', color: '#000000', duration: 1 }] }] };\n";
 const IMAGE = "export default { type: 'solid', color: '#000000' };\n";
@@ -24,7 +33,7 @@ const MANIFEST = `export default {
 `;
 
 function project(manifest = MANIFEST): string {
-  const root = mkdtempSync(join(tmpdir(), "cinecode-refs-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-refs-")));
   writeFileSync(
     join(root, "cinecode.json"),
     JSON.stringify({ schemaVersion: 2, project: { entry: "./main.ts" }, video: { width: 32, height: 32, fps: 30 } }),

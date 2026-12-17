@@ -1,5 +1,5 @@
 import { createCanvas, createContext, disposeCompositePools } from "./composite/engine.js";
-import { resetTempCanvasPool } from "../effects/engine.js";
+import { clearCanvasPool } from "../effects/engine.js";
 import {
   ByteBoundedCache,
   createCanvasPool,
@@ -7,8 +7,8 @@ import {
 } from "./pool.js";
 import type { Canvas } from "@napi-rs/canvas";
 import type { ExtractedFrame } from "../media/frames.js";
-import type { CubeTexture } from "../model-3d/environment/cubeMap.js";
-import type { Model3dRenderer } from "../model-3d/renderer.js";
+import type { CubeTexture } from "../3d/env-maps.js";
+import type { Model3dRenderer } from "../3d/renderer.js";
 import type { CompositionIndex } from "./engine-types.js";
 import { getProcessCacheRegistry, releaseSessionCaches } from "./cache-registry.js";
 import { createHotBufferPool } from "./hot-buffers.js";
@@ -35,7 +35,7 @@ export function resetLiveSessionCount(): void {
 
 let sessionCounter = 0;
 
-export function createRenderSession(idOrOptions?: string | CreateRenderSessionOptions): RenderSession {
+export function createSession(idOrOptions?: string | CreateRenderSessionOptions): RenderSession {
   const opts = typeof idOrOptions === "string" ? { id: idOrOptions } : (idOrOptions ?? {});
   const isJob = opts.id !== "fallback";
   if (isJob) liveSessionCount++;
@@ -290,7 +290,7 @@ export function createRenderSession(idOrOptions?: string | CreateRenderSessionOp
       releaseSessionCaches(sessionId);
       if (liveSessionCount === 0 || !isJob) {
         disposeCompositePools();
-        resetTempCanvasPool();
+        clearCanvasPool();
       }
       this.mediaCache = null;
     },
@@ -303,7 +303,7 @@ let fallbackSession: RenderSession | null = null;
 
 export function getFallbackSession(): RenderSession {
   if (!fallbackSession || fallbackSession.isDisposed) {
-    fallbackSession = createRenderSession("fallback");
+    fallbackSession = createSession("fallback");
   }
   return fallbackSession;
 }

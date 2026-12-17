@@ -1,6 +1,6 @@
 import { runReport } from "../cli/output/run-report.js";
 import type { EffectsPreviewMode } from "../renderer/preview-engine.js";
-import type { ResolutionScale } from "../renderer/scale.js";
+import type { ResolutionScale } from "../renderer/engine-types.js";
 import {
   encodeFrameBinary,
   FRAME_FORMAT_JPEG,
@@ -150,6 +150,7 @@ export async function renderFrameForSession(
         session.idleRefineTimer = null;
         if (session.transport?.playing) return;
         if (context.sessions.get(session.client.id) !== session) return;
+        if (session.generation !== generation) return;
         if (clientSeq !== undefined && (session.requestSeq ?? 0) !== clientSeq) return;
         if ((session.serverSeq ?? 0) !== serverSeq) return;
         context.requestFrame(session, frame, 1, { pass: "final", requestSeq: clientSeq });

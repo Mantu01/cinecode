@@ -28,10 +28,6 @@ export function rational(num: number, den: number): Rational {
   return { num: n / g, den: d / g };
 }
 
-export function rationalAdd(a: Rational, b: Rational): Rational {
-  return rational(a.num * b.den + b.num * a.den, a.den * b.den);
-}
-
 export function rationalSub(a: Rational, b: Rational): Rational {
   return rational(a.num * b.den - b.num * a.den, a.den * b.den);
 }
@@ -42,10 +38,6 @@ export function rationalMul(a: Rational, b: Rational): Rational {
 
 export function rationalDiv(a: Rational, b: Rational): Rational {
   return rational(a.num * b.den, a.den * b.num);
-}
-
-export function rationalEquals(a: Rational, b: Rational): boolean {
-  return a.num === b.num && a.den === b.den;
 }
 
 const BROADCAST_FPS: ReadonlyMap<string, Rational> = new Map([

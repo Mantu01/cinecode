@@ -1,30 +1,88 @@
+import { nextPowerOfTwo, reverseBits } from "../shared/math.js";
+
+export { nextPowerOfTwo, reverseBits };
+
 export interface ComplexArray {
   readonly real: Float32Array;
   readonly imag: Float32Array;
 }
 
-function nextPowerOfTwo(n: number): number {
-  let size = 1;
-  while (size < n) size <<= 1;
-  return size;
+export interface Biquad {
+  readonly b0: number;
+  readonly b1: number;
+  readonly b2: number;
+  readonly a1: number;
+  readonly a2: number;
 }
 
-function reverseBits(index: number, bits: number): number {
-  let value = index;
-  let reversed = 0;
-  for (let i = 0; i < bits; i++) {
-    reversed = (reversed << 1) | (value & 1);
-    value >>= 1;
+export function lowPassCoefficients(cutoffHz: number, sampleRate: number, q = Math.SQRT1_2): Biquad {
+  const omega = (2 * Math.PI * Math.max(1, Math.min(sampleRate * 0.49, cutoffHz))) / sampleRate;
+  const cosine = Math.cos(omega);
+  const alpha = Math.sin(omega) / (2 * q);
+  const a0 = 1 + alpha;
+  return {
+    b0: ((1 - cosine) / 2) / a0,
+    b1: (1 - cosine) / a0,
+    b2: ((1 - cosine) / 2) / a0,
+    a1: (-2 * cosine) / a0,
+    a2: (1 - alpha) / a0,
+  };
+}
+
+export function highPassCoefficients(cutoffHz: number, sampleRate: number, q = 0.707): Biquad {
+  const omega = (2 * Math.PI * Math.max(1, Math.min(sampleRate * 0.49, cutoffHz))) / sampleRate;
+  const cosine = Math.cos(omega);
+  const alpha = Math.sin(omega) / (2 * q);
+  const a0 = 1 + alpha;
+  return {
+    b0: ((1 + cosine) / 2) / a0,
+    b1: (-(1 + cosine)) / a0,
+    b2: ((1 + cosine) / 2) / a0,
+    a1: (-2 * cosine) / a0,
+    a2: (1 - alpha) / a0,
+  };
+}
+
+export function applyBiquad(input: Float32Array, coefficients: Biquad): Float32Array {
+  const { b0, b1, b2, a1, a2 } = coefficients;
+  const output = new Float32Array(input.length);
+  let state1 = 0;
+  let state2 = 0;
+  for (let index = 0; index < input.length; index += 1) {
+    const sample = input[index] ?? 0;
+    const value = b0 * sample + state1;
+    state1 = b1 * sample - a1 * value + state2;
+    state2 = b2 * sample - a2 * value;
+    output[index] = value;
   }
-  return reversed;
+  return output;
 }
 
-export function fft(buffer: Float32Array): ComplexArray {
-  const size = nextPowerOfTwo(buffer.length);
-  const real = new Float32Array(size);
-  const imag = new Float32Array(size);
-  real.set(buffer);
+export function hannWindow(size: number): Float32Array {
+  const window = new Float32Array(size);
+  for (let i = 0; i < size; i += 1) {
+    window[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (size - 1));
+  }
+  return window;
+}
 
+export function toMonoSignal(buffer: { readonly channels: number; readonly length: number; readonly data: Float32Array }): Float32Array {
+  if (buffer.channels === 1) return buffer.data;
+  const output = new Float32Array(buffer.length);
+  for (let i = 0; i < buffer.length; i += 1) {
+    let sum = 0;
+    for (let channel = 0; channel < buffer.channels; channel += 1) {
+      sum += buffer.data[i * buffer.channels + channel] ?? 0;
+    }
+    output[i] = sum / buffer.channels;
+  }
+  return output;
+}
+
+export function fftComplex(input: ComplexArray): ComplexArray {
+  const size = input.real.length;
+  const real = new Float32Array(input.real);
+  const imag = new Float32Array(input.imag);
   const bits = Math.log2(size) | 0;
   for (let i = 0; i < size; i++) {
     const target = reverseBits(i, bits);
@@ -63,9 +121,15 @@ export function fft(buffer: Float32Array): ComplexArray {
   return { real, imag };
 }
 
+export function fft(buffer: Float32Array): ComplexArray {
+  const size = nextPowerOfTwo(buffer.length);
+  const real = new Float32Array(size);
+  real.set(buffer);
+  return fftComplex({ real, imag: new Float32Array(size) });
+}
+
 export function magnitude(result: ComplexArray): Float32Array {
-  const size = result.real.length;
-  const output = new Float32Array(size / 2);
+  const output = new Float32Array(result.real.length / 2);
   for (let i = 0; i < output.length; i++) {
     output[i] = Math.hypot(result.real[i]!, result.imag[i]!);
   }
@@ -77,10 +141,8 @@ export function extractBands(magnitudes: Float32Array, bandCount: number, sample
   const nyquist = sampleRate / 2;
   const spectrumSize = magnitudes.length;
   for (let band = 0; band < bandCount; band++) {
-    const lowFreq = (band / bandCount) * nyquist;
-    const highFreq = ((band + 1) / bandCount) * nyquist;
-    const lowBin = Math.max(0, Math.floor((lowFreq / nyquist) * spectrumSize));
-    const highBin = Math.min(spectrumSize, Math.ceil((highFreq / nyquist) * spectrumSize));
+    const lowBin = Math.max(0, Math.floor((((band / bandCount) * nyquist) / nyquist) * spectrumSize));
+    const highBin = Math.min(spectrumSize, Math.ceil(((((band + 1) / bandCount) * nyquist) / nyquist) * spectrumSize));
     let sum = 0;
     let count = 0;
     for (let bin = lowBin; bin < highBin; bin++) {

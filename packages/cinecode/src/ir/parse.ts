@@ -1,5 +1,5 @@
 import { ErrorCode, FIX_HINTS } from "../errors/index.js";
-import { parseDurationInput } from "../core/time-input.js";
+import { parseDurationInput, parseTimeInput } from "../core/time-input.js";
 import { AirDocumentSchema, type AirDocument, type AirNode } from "./schema.js";
 
 export interface AirParseError {
@@ -20,9 +20,9 @@ function toJsonPointer(path: readonly PropertyKey[]): string {
 
 function validateTimeFields(air: AirDocument): AirParseError[] {
   const errors: AirParseError[] = [];
-  const check = (val: unknown, pointer: string): void => {
+  const check = (val: unknown, pointer: string, positiveOnly: boolean): void => {
     if (typeof val !== "string") return;
-    const parsed = parseDurationInput(val, air.fps);
+    const parsed = positiveOnly ? parseDurationInput(val, air.fps) : parseTimeInput(val, air.fps);
     if (!parsed.ok) {
       errors.push({
         code: ErrorCode.CC1301,
@@ -32,18 +32,33 @@ function validateTimeFields(air: AirDocument): AirParseError[] {
       });
     }
   };
-  check(air.duration, "/duration");
+  check(air.duration, "/duration", true);
+  check(air.defaultDuration, "/defaultDuration", true);
+  check(air.minTextDuration, "/minTextDuration", false);
   air.tracks.forEach((track, ti) => {
     const checkNode = (node: AirNode, basePtr: string): void => {
       if (node.type === "transition") {
-        check(node.for, `${basePtr}/for`);
-        check(node.duration, `${basePtr}/duration`);
+        check(node.for, `${basePtr}/for`, true);
+        check(node.duration, `${basePtr}/duration`, true);
         return;
       }
-      check(node.at, `${basePtr}/at`);
-      check(node.for, `${basePtr}/for`);
-      check(node.start, `${basePtr}/start`);
-      check(node.duration, `${basePtr}/duration`);
+      check(node.at, `${basePtr}/at`, false);
+      check(node.for, `${basePtr}/for`, true);
+      check(node.start, `${basePtr}/start`, false);
+      check(node.duration, `${basePtr}/duration`, true);
+      if (node.transitionIn) check(node.transitionIn.duration, `${basePtr}/transitionIn/duration`, true);
+      if (node.transitionOut) check(node.transitionOut.duration, `${basePtr}/transitionOut/duration`, true);
+      if ("stagger" in node) check(node.stagger, `${basePtr}/stagger`, false);
+      if (node.type === "audio") {
+        check(node.offset, `${basePtr}/offset`, false);
+        check(node.fadeIn, `${basePtr}/fadeIn`, false);
+        check(node.fadeOut, `${basePtr}/fadeOut`, false);
+      }
+      if (node.keyframes) {
+        for (const [prop, trackKfs] of Object.entries(node.keyframes)) {
+          trackKfs.forEach((kf, ki) => check(kf.at, `${basePtr}/keyframes/${prop}/${ki}/at`, false));
+        }
+      }
       if ("children" in node && Array.isArray(node.children)) {
         node.children.forEach((child, ci) => checkNode(child, `${basePtr}/children/${ci}`));
       }

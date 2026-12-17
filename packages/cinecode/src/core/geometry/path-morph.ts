@@ -6,8 +6,8 @@ import { keyframeProgress } from "../keyframes/interpolate.js";
 import { type FrameConversion, createConversion, timeInputToFrames } from "../time/convert.js";
 import {
   lerpPoint,
-  normalizePathInputToContours,
-  parseSvgPathToContours,
+  pathContours,
+  parseSvgContours,
   pointDistSq,
   ZERO_CUBIC_SEG,
   type BezierContour,
@@ -15,7 +15,7 @@ import {
   type MorphShapeInput,
 } from "./svg-path-parse.js";
 
-export { parseSvgPathToContours, normalizePathInputToContours, type BezierContour, type CubicBezierSegment, type MorphShapeInput };
+export { parseSvgContours, pathContours, type BezierContour, type CubicBezierSegment, type MorphShapeInput };
 
 export interface MorphKeyframe {
   readonly at: number | string;
@@ -94,8 +94,8 @@ export function subdividePathPair(
   fromInput: MorphShapeInput,
   toInput: MorphShapeInput,
 ): { readonly from: readonly BezierContour[]; readonly to: readonly BezierContour[] } {
-  const aRaw = normalizePathInputToContours(fromInput);
-  const bRaw = normalizePathInputToContours(toInput);
+  const aRaw = pathContours(fromInput);
+  const bRaw = pathContours(toInput);
   const maxC = Math.max(aRaw.length, bRaw.length);
   const padContour = (list: readonly BezierContour[]): BezierContour[] => {
     const out = [...list];
@@ -137,11 +137,11 @@ export function contoursToPathSegments(contours: readonly BezierContour[]): Path
 }
 
 /** Converts an SVG `d` path string into cached cubic `PathSegment[]`. */
-export function resolveSvgPathToSegments(d: string): readonly PathSegment[] {
+export function svgSegments(d: string): readonly PathSegment[] {
   let cached = STATIC_D_CACHE.get(d);
   if (!cached) {
     if (STATIC_D_CACHE.size > 512) STATIC_D_CACHE.clear();
-    cached = contoursToPathSegments(parseSvgPathToContours(d));
+    cached = contoursToPathSegments(parseSvgContours(d));
     STATIC_D_CACHE.set(d, cached);
   }
   return cached;
@@ -162,9 +162,9 @@ export function resolveMorphKeyframes(
     }))
     .sort((a, b) => a.atFrames - b.atFrames);
   if (parsed.length === 0) return [];
-  if (localFrame <= parsed[0]!.atFrames) return contoursToPathSegments(normalizePathInputToContours(parsed[0]!.input));
+  if (localFrame <= parsed[0]!.atFrames) return contoursToPathSegments(pathContours(parsed[0]!.input));
   const last = parsed[parsed.length - 1]!;
-  if (localFrame >= last.atFrames) return contoursToPathSegments(normalizePathInputToContours(last.input));
+  if (localFrame >= last.atFrames) return contoursToPathSegments(pathContours(last.input));
   let idx = 0;
   for (let i = 1; i < parsed.length; i++) {
     if (parsed[i]!.atFrames > localFrame) { idx = i - 1; break; }

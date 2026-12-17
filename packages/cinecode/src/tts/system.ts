@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { AudioBuffer } from "../audio/types.js";
-import { decodeAudioFile } from "../audio/decode.js";
+import { decodeAudio } from "../audio/decode.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { recordDegradation } from "../errors/degradations.js";
 import type { TtsEngine, TtsOptions, TtsVoice } from "./engine.js";
@@ -100,7 +100,7 @@ export function resolveSystemTtsCommand(
   return null;
 }
 
-export function createSystemTtsEngine(
+export function systemTts(
   platform: NodeJS.Platform = process.platform,
   engineOptions: { readonly cacheDir?: string; readonly linuxCommand?: "espeak-ng" | "espeak" } = {},
 ): TtsEngine {
@@ -151,7 +151,7 @@ export function createSystemTtsEngine(
 }
 
 export async function decodeVoiceOutput(path: string, options: TtsOptions): Promise<AudioBuffer> {
-  const decoded = await decodeAudioFile(path, {
+  const decoded = await decodeAudio(path, {
     targetSampleRate: 48000,
     targetChannels: 1,
   });

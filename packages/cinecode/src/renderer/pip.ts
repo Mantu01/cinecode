@@ -1,4 +1,7 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
+import { clamp } from "../shared/math.js";
+import { roundedRectPath } from "./shapes/primitives.js";
+export { roundedRectPath };
 
 export type RegionFit = "cover" | "contain" | "fill";
 
@@ -29,12 +32,7 @@ export interface ResolvedRegion {
   readonly shadow: boolean;
 }
 
-export interface FitRect {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
+import { fitRect, type RectBounds } from "../shared/math2d.js";
 
 export function resolveRegions(
   totalWidth: number,
@@ -67,6 +65,8 @@ export function resolveRegions(
   });
 }
 
+export type FitRect = RectBounds;
+
 export function computeFitRect(
   sourceWidth: number,
   sourceHeight: number,
@@ -74,49 +74,7 @@ export function computeFitRect(
   targetHeight: number,
   fit: RegionFit,
 ): FitRect {
-  if (sourceWidth <= 0 || sourceHeight <= 0) {
-    return { x: 0, y: 0, width: targetWidth, height: targetHeight };
-  }
-  if (fit === "fill") {
-    return { x: 0, y: 0, width: targetWidth, height: targetHeight };
-  }
-  const scale = fit === "cover"
-    ? Math.max(targetWidth / sourceWidth, targetHeight / sourceHeight)
-    : Math.min(targetWidth / sourceWidth, targetHeight / sourceHeight);
-  const width = sourceWidth * scale;
-  const height = sourceHeight * scale;
-  return {
-    x: (targetWidth - width) / 2,
-    y: (targetHeight - height) / 2,
-    width,
-    height,
-  };
-}
-
-export function roundedRectPath(
-  ctx: SKRSContext2D,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  radius: number,
-): void {
-  ctx.beginPath();
-  if (radius <= 0) {
-    ctx.rect(x, y, width, height);
-    return;
-  }
-  const r = Math.min(radius, width / 2, height / 2);
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + width - r, y);
-  ctx.arcTo(x + width, y, x + width, y + r, r);
-  ctx.lineTo(x + width, y + height - r);
-  ctx.arcTo(x + width, y + height, x + width - r, y + height, r);
-  ctx.lineTo(x + r, y + height);
-  ctx.arcTo(x, y + height, x, y + height - r, r);
-  ctx.lineTo(x, y + r);
-  ctx.arcTo(x, y, x + r, y, r);
-  ctx.closePath();
+  return fitRect(sourceWidth, sourceHeight, targetWidth, targetHeight, fit);
 }
 
 export function drawRegionShadow(ctx: SKRSContext2D, region: ResolvedRegion): void {
@@ -231,8 +189,4 @@ export function resolveLayout(layout: SplitLayoutPreset, padding = 0): SplitRegi
     case "custom":
       return [];
   }
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
 }

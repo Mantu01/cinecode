@@ -1,12 +1,12 @@
 import { defineAudio } from "cinecode";
 import {
   applyEq,
-  applyTruePeakLimiter,
-  compressAudio,
-  normalizeLoudness,
+  peakLimiter,
+  compress,
+  normalizeAudio,
   type AudioBuffer as CineAudioBuffer,
 } from "cinecode/audio";
-import { random } from "cinecode/random";
+import { random } from "cinecode/core";
 import {
   CHANNELS,
   DURATION,
@@ -139,7 +139,7 @@ function buildMusicBed(): CineAudioBuffer {
     { type: "peaking", frequency: 260, gainDb: -1.8, q: 1.0 },
     { type: "high-shelf", frequency: 9500, gainDb: 1.4, slope: 1 },
   ]);
-  const compressed = compressAudio(eqed, {
+  const compressed = compress(eqed, {
     thresholdDb: -16,
     ratio: 2.0,
     attackTime: 0.015,
@@ -147,7 +147,7 @@ function buildMusicBed(): CineAudioBuffer {
     makeupDb: 1.2,
     kneeDb: 8,
   });
-  return normalizeLoudness(compressed.buffer, {
+  return normalizeAudio(compressed.buffer, {
     targetLufs: -15.4,
     maxTruePeakDb: -2.0,
     limit: true,
@@ -187,7 +187,7 @@ function buildSfxLayer(): CineAudioBuffer {
     length: TOTAL_FRAMES,
     data: reverbed,
   };
-  return applyTruePeakLimiter(buf, { ceilingDb: -4.2 }).buffer;
+  return peakLimiter(buf, { ceilingDb: -4.2 }).buffer;
 }
 
 export function buildCombinedSoundtrack(): CineAudioBuffer {
@@ -197,7 +197,7 @@ export function buildCombinedSoundtrack(): CineAudioBuffer {
   for (let i = 0; i < TOTAL_FRAMES * 2; i += 1) {
     combined.data[i] = music.data[i]! + sfx.data[i]!;
   }
-  return applyTruePeakLimiter(combined, { ceilingDb: -1.4 }).buffer;
+  return peakLimiter(combined, { ceilingDb: -1.4 }).buffer;
 }
 
 export { buildMusicBed, buildSfxLayer };

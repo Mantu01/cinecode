@@ -1,16 +1,25 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, after } from "node:test";
 import { ErrorCode } from "../../../dist/esm/errors/index.js";
 import { normalizeConfig } from "../../../dist/esm/config/schema.js";
 import { validateManifestDocument } from "../../../dist/esm/manifest/validation.js";
 
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
+
 const config = normalizeConfig({ schemaVersion: 2, video: { width: 32, height: 32, fps: 1 } });
 
 function project(files: Record<string, string> = {}): string {
-  const root = mkdtempSync(join(tmpdir(), "cinecode-entry-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-entry-")));
   mkdirSync(join(root, "src"), { recursive: true });
   for (const [name, content] of Object.entries(files)) {
     const filePath = join(root, name);

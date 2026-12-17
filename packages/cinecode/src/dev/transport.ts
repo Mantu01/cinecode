@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
+import { createError, ErrorCode } from "../errors/index.js";
 import { isAllowedRequestOrigin, isValidServerHostHeader, type HostValidationOptions } from "./origin-security.js";
 
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -62,25 +63,25 @@ export class WebSocketHub {
     if (origin && !isAllowedRequestOrigin(origin, hostHeader, this.securityPolicy)) {
       socket.write("HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nForbidden origin");
       socket.destroy();
-      throw new Error(`Connection rejected: forbidden origin ${origin}`);
+      throw createError(ErrorCode.CC1014, { kind: "WebSocket origin", name: `Connection rejected: forbidden origin ${origin}`, available: "localhost / configured origins" });
     }
     if (!isValidServerHostHeader(hostHeader, this.securityPolicy)) {
       socket.write("HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nForbidden host");
       socket.destroy();
-      throw new Error(`Connection rejected: forbidden host ${hostHeader ?? "<missing>"}`);
+      throw createError(ErrorCode.CC1014, { kind: "WebSocket host", name: `Connection rejected: forbidden host ${hostHeader ?? "<missing>"}`, available: "localhost / configured hosts" });
     }
     const currentIpCount = this.ipCounts.get(ip) ?? 0;
 
     if (this.clients.size >= this.maxTotalConnections || currentIpCount >= this.maxConnectionsPerIp) {
       socket.write("HTTP/1.1 429 Too Many Requests\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nRate limit exceeded");
       socket.destroy();
-      throw new Error(`Connection rejected: rate limit exceeded for IP ${ip}`);
+      throw createError(ErrorCode.CC1014, { kind: "WebSocket rate limit", name: `Connection rejected: rate limit exceeded for IP ${ip}`, available: `< ${this.maxConnectionsPerIp} connections per IP` });
     }
 
     const key = request.headers["sec-websocket-key"];
     if (typeof key !== "string") {
       socket.destroy();
-      throw new Error("Missing Sec-WebSocket-Key header");
+      throw createError(ErrorCode.CC1014, { kind: "WebSocket upgrade header", name: "Missing Sec-WebSocket-Key header", available: "Sec-WebSocket-Key" });
     }
     const accept = createHash("sha1").update(key + GUID).digest("base64");
     socket.write(

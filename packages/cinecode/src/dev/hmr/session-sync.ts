@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
-import { createProjectResolver, type ProjectResolution } from "../../cli/resolve/project-resolver.js";
+import { createProjectResolver, type ProjectResolution } from "../../project/resolver.js";
 import type { CinecodeConfig, Composition } from "../../core/types/index.js";
 import type { AirDocument } from "../../ir/schema.js";
 import { buildVirtualMediaDts, disposeUserModuleCache, VIRTUAL_MEDIA_URL } from "../../loader/index.js";

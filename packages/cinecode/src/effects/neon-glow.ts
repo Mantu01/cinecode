@@ -1,8 +1,9 @@
 import type { EffectInput, EffectProcessor } from "./engine.js";
 import { defineEffect } from "./engine.js";
-import { getPooledByteBuffer, withFramePixels } from "./kernels/index.js";
+import { pooledBytes, withFramePixels } from "./kernels/index.js";
 import { parseColor } from "../renderer/color/parse.js";
-import { uniformMargin } from "../renderer/bounds/margins.js";
+import { uniformMargin } from "../renderer/bounds/types.js";
+import { clamp, clampByte } from "../shared/math.js";
 
 export type NeonGlowMode = "radial" | "directional";
 
@@ -172,7 +173,7 @@ export function neonGlow(input: EffectInput, params: NeonGlowParams): void {
 
   withFramePixels(input, (data, width, height) => {
     const field = computeEdgeField(data, width, height);
-    const mask = getPooledByteBuffer(width * height, "neon-mask");
+    const mask = pooledBytes(width * height, "neon-mask");
     for (let i = 0; i < mask.length; i++) {
       mask[i] = field.magnitude[i]! > threshold ? clampByte(field.magnitude[i]!) : 0;
     }
@@ -202,14 +203,6 @@ function parseGlowColor(color: string): [number, number, number] {
   } catch {
     return [0, 255, 255];
   }
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
-function clampByte(value: number): number {
-  return Math.max(0, Math.min(255, Math.round(value)));
 }
 
 export const neonGlowEffect: EffectProcessor = defineEffect({

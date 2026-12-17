@@ -150,20 +150,19 @@ For all 19 canonical commands and detailed flag options, see the [CLI Command Re
 
 ## Documentation
 
-- [Documentation Router](docs/index.md) — Progressive 3-hop documentation index and agent lookup entry.
-- [LLM Catalog](docs/llms.txt) — Flat semantic catalog for AI coding agents (`llms.txt`).
-- [Getting Started](docs/getting-started/index.md) — Conceptual model, prerequisites, project layout, and verification loop.
-- [Guides](docs/guides/index.md) — Authoring timelines, media/audio mixing, plugins, and `v1` -> `v2` migration.
-- [API Reference](docs/reference/api/index.md) — Every package export subpath and `.d.ts` signature.
-- [CLI Command Reference](docs/reference/cli/index.md) — All 19 commands, global flags, exit codes, and `--json` result shapes.
-- [Configuration Reference](docs/reference/config/index.md) — Sharded `cinecode.config.ts` schema and AST consumer map.
-- [Schemas Reference](docs/reference/schemas/index.md) — Draft-07 config schema, AIR v1 schema, and manifest contract.
-- [Architecture & Isolation](docs/architecture/index.md) — Four Roots, per-project isolation, determinism, and precedence.
-- [Output Formats](docs/architecture/output-formats.md) — Authoritative container, codec, alpha, and colour tag matrix.
-- [Platform Presets](docs/architecture/platform-presets.md) — Platform delivery presets shared across config and CLI.
-- [Support Matrix & Limits](docs/architecture/support-matrix.md) — Supported runtimes, hardware backends, and media safety limits.
-- [Error Code Catalog](docs/messages/index.md) — Actionable `CCxxxx` error micro-pages (`cinecode explain <CCxxxx>`).
-- [Migration Guide](docs/guides/upgrading/v1-to-v2.md) — Upgrading from Schema v1 to Schema v2.
+- [Documentation Index](docs/index.md) — Progressive 3-hop documentation router and overview.
+- [LLM Catalog](docs/llms.txt) — Concise semantic catalog for AI agents (`cinecode explain <topic|CCxxxx>`).
+- [Getting Started](docs/getting-started.md) — Runtime prerequisites, Four Roots isolation, project vs file mode, and verify loop.
+- [Authoring Guide](docs/authoring.md) — Declarative `compose()`, tracks, containers, clip builders, keyframes, and `cinecode:media`.
+- [Animation & 3D Guide](docs/animation-and-3d.md) — Native 3-angle `views` & `cameraAngles`, 3D transforms, `model3d`/`multiCamera`, bones/IK, cel, and lip-sync.
+- [Audio, Effects & Plugins](docs/audio-and-effects.md) — Audio buses, EQ/ducking/LUFS, TTS, 35 effects, 14 transitions, and plugins.
+- [Architecture & Formats](docs/architecture.md) — Isolation, 5-layer precedence, 20 `OUTPUT_PLANS`, 15 platform presets, and `v1` -> `v2` upgrade.
+- [API Reference](docs/reference/api.md) — Every package export subpath and core TypeScript symbols.
+- [CLI Command Reference](docs/reference/cli/index.md) — All 19 commands, global flags, exit codes, and `--json` envelopes.
+- [Configuration Reference](docs/config-reference.md) — Authoritative `cinecode.config.ts` schema and defaults.
+- [Configuration Inventory](docs/config-inventory.md) — Maps authoring config keys to source consumers and removed keys.
+- [Manifest & AIR Reference](docs/manifest-reference.md) — Multi-file `defineMain` manifest rules and AIR v1 timing contract.
+- [Error Code Catalog](docs/messages/index.md) — All registered `CCxxxx` error codes and fix hints (`cinecode explain <CCxxxx>`).
 
 ## License
 

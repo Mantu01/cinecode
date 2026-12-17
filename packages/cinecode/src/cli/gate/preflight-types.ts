@@ -6,7 +6,7 @@ import { containsPath, type ProjectRoots, type RootKey } from "../../config/root
 import type { ManifestProject } from "../../manifest/index.js";
 import type { CommandSpec } from "../registry/types.js";
 import type { Reporter } from "../output/reporter.js";
-import type { ProjectResolution, ProjectResolver } from "../resolve/project-resolver.js";
+import type { ProjectResolution, ProjectResolver } from "../../project/resolver.js";
 
 export type PreflightStage =
   | "runtimeGuard"

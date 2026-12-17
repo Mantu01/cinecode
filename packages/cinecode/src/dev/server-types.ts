@@ -1,11 +1,11 @@
 import type { WsClient } from "./transport.js";
 import type { FrameRenderProfile } from "../renderer/profiler.js";
 import type { EffectsPreviewMode, PreviewCameraState } from "../renderer/preview-engine.js";
-import type { ResolutionScale } from "../renderer/scale.js";
+import type { ResolutionScale } from "../renderer/engine-types.js";
 import type { DevNode, DevServerOptions, PreviewFrame } from "./types.js";
 import type { ModuleGraph } from "./module-graph.js";
 import type { ManifestProject } from "../manifest/index.js";
-import type { CheckReport } from "../cli/gate/check.js";
+import type { CheckReport } from "../project/check.js";
 import type { HmrEngine } from "./hmr/engine.js";
 import type { FramePass, ServerStatusMessage } from "./protocol.js";
 import type { ServerPreviewOptions } from "./server-render.js";
@@ -121,6 +121,6 @@ export interface PreviewServerContext {
   readonly readOnly: boolean;
   readonly boundPort?: number;
   readonly graphRevision?: number;
-  readonly memoryCache?: import("./memory-cache-backend.js").MemoryCacheBackend;
+  readonly memoryCache?: import("./memory-cache.js").MemoryCacheBackend;
   readonly pooledEngines?: Map<string, { readonly revision: number; readonly engine: import("../renderer/preview-engine.js").PreviewEngine }>;
 }

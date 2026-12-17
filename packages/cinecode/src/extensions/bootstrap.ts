@@ -2,35 +2,34 @@ import { BUILTIN_EFFECTS, type EffectProcessor } from "../effects/engine.js";
 import { ANIME_EFFECTS } from "../effects/anime.js";
 import { BUILTIN_TRANSITIONS, type TransitionProcessor } from "../transitions/engine.js";
 import { anamorphicFlareEffect, filmBorderEffect } from "../effects/film-border.js";
-import { bloomEffect } from "../effects/bloom.js";
-import { boxBlurEffect, gaussianBlurEffect } from "../effects/blur.js";
-import { chromaKeyEffect } from "../effects/chroma-key.js";
-import { chromaticAberrationEffect } from "../effects/chromatic-aberration.js";
-import { colorGradingEffect } from "../effects/color-grading.js";
-import { denoiseEffect } from "../effects/denoise.js";
-import { depthOfFieldEffect } from "../effects/depth-of-field.js";
-import { filmGrainEffect } from "../effects/film-grain.js";
-import { filmScratchEffect } from "../effects/film-scratch.js";
-import { glitchEffect } from "../effects/glitch.js";
+import { bloomEffect, depthOfFieldEffect } from "../effects/optics.js";
+import { boxBlurEffect, denoiseEffect, gaussianBlurEffect, sharpenEffect } from "../effects/filters.js";
+import { chromaKeyEffect, colorGradingEffect, rgbCurvesEffect } from "../effects/color-adjust.js";
+import { chromaticAberrationEffect, glitchEffect } from "../effects/glitch.js";
+import { filmGrainEffect, filmScratchEffect } from "../effects/film-aging.js";
 import { kenBurnsEffect } from "../effects/ken-burns.js";
 import { lightLeakEffect } from "../effects/light-leak.js";
 import { lutEffect } from "../effects/lut.js";
 import { neonGlowEffect } from "../effects/neon-glow.js";
 import { overlayEffect } from "../effects/overlay.js";
-import { rgbCurvesEffect } from "../effects/rgb-curves.js";
-import { sharpenEffect } from "../effects/sharpen.js";
 import { vignetteEffect } from "../effects/vignette.js";
-import { bulgeEffect } from "../renderer/postprocess/effects.js";
-import { proceduralTextureEffect, typographyEffect, uiOverlayEffect } from "./builtin-subsystems.js";
-import { curveWipeTransition, diagonalWipeTransition } from "../transitions/wipe-variants.js";
-import { dissolveTransition } from "../transitions/dissolve.js";
-import { fadeToWhiteTransition, fadeTransition } from "../transitions/fade.js";
-import { irisCloseTransition, irisOpenTransition } from "../transitions/iris-variants.js";
-import { spinTransitionProcessor } from "../transitions/spin.js";
-import { zoomTransitionProcessor } from "../transitions/zoom.js";
-import { reverbProcessor } from "../audio/reverb/register.js";
+import { bulgeEffect } from "../renderer/postprocess.js";
+import {
+  dissolveTransition,
+  fadeToWhiteTransition,
+  fadeTransition,
+  spinTransitionProcessor,
+  zoomTransitionProcessor,
+} from "../transitions/presets.js";
+import {
+  curveWipeTransition,
+  diagonalWipeTransition,
+  irisCloseTransition,
+  irisOpenTransition,
+} from "../transitions/shapes.js";
+import { reverbProcessor } from "../audio/reverb.js";
 import { ExtensionRegistry, type AudioProcessorExtension } from "./registry.js";
-import { isVerbose } from "../observability/invocation-context.js";
+import { isVerbose } from "../observability/index.js";
 
 export const EXTENSION_REGISTRY_VERSION = "1";
 
@@ -59,9 +58,6 @@ export const BUILTIN_EFFECT_PROCESSORS: readonly EffectProcessor[] = [
   sharpenEffect,
   vignetteEffect,
   bulgeEffect,
-  typographyEffect,
-  proceduralTextureEffect,
-  uiOverlayEffect,
 ];
 
 export const BUILTIN_TRANSITION_PROCESSORS: readonly TransitionProcessor[] = [

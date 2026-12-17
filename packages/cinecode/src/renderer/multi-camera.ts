@@ -1,5 +1,5 @@
 import { createCanvas, type Canvas, type SKRSContext2D } from "@napi-rs/canvas";
-import type { CubeTexture } from "../model-3d/environment/cubeMap.js";
+import type { CubeTexture } from "../3d/env-maps.js";
 import type { MultiCameraClip } from "../core/types/clips.js";
 import {
   evaluateMultiCamera,
@@ -8,7 +8,8 @@ import {
 } from "../core/clips/multi-camera.js";
 
 import { evictOldestWithDispose } from "./pool.js";
-import type { RenderSession } from "./session.js";
+import { getFallbackSession, type RenderSession } from "./session.js";
+import type { Scene3dDescriptor } from "../3d/scene-builder.js";
 
 export interface MultiCameraRenderOptions {
   readonly frame: number;
@@ -30,11 +31,11 @@ export interface MultiCameraPreviewOptions extends MultiCameraRenderOptions {
 }
 
 const MULTI_CAMERA_MODEL_CACHE_MAX = 8;
-const legacyModelCache = new Map<string, import("../model-3d/renderer.js").Model3dRenderer>();
 
-export function clearMultiCameraCache(session?: RenderSession): void {
-  const target = session ? session.model3dRendererCache : legacyModelCache;
-  for (const renderer of target.values()) {
+export function clearMultiCameraCache(session: RenderSession = getFallbackSession()): void {
+  for (const [key, renderer] of session.model3dRendererCache.entries()) {
+    if (!key.startsWith("multicamera:")) continue;
+    session.model3dRendererCache.delete(key);
     try {
       renderer.dispose();
     // Note: handled: best-effort operation; failure is non-fatal
@@ -42,12 +43,15 @@ export function clearMultiCameraCache(session?: RenderSession): void {
       // Note: best-effort disposal
     }
   }
-  target.clear();
 }
 
-async function getRenderer(src: string, session?: RenderSession): Promise<import("../model-3d/renderer.js").Model3dRenderer> {
-  const cache = session ? session.model3dRendererCache : legacyModelCache;
-  const key = session ? `multicamera:${src}` : src;
+async function getRenderer(
+  clip: MultiCameraClip,
+  session: RenderSession = getFallbackSession(),
+): Promise<import("../3d/renderer.js").Model3dRenderer> {
+  const inlineScene = (clip as { scene3d?: Scene3dDescriptor }).scene3d;
+  const cache = session.model3dRendererCache;
+  const key = inlineScene ? `multicamera:scene3d:${inlineScene.name}` : `multicamera:${clip.src}`;
   const cached = cache.get(key);
   if (cached) {
     cache.delete(key);
@@ -55,9 +59,10 @@ async function getRenderer(src: string, session?: RenderSession): Promise<import
     return cached;
   }
   evictOldestWithDispose(cache, MULTI_CAMERA_MODEL_CACHE_MAX);
-  const { Model3dRenderer } = await import("../model-3d/renderer.js");
+  const { Model3dRenderer } = await import("../3d/renderer.js");
   const renderer = new Model3dRenderer();
-  await renderer.loadModel(src);
+  if (inlineScene) renderer.loadScene(inlineScene);
+  else await renderer.loadModel(clip.src);
   cache.set(key, renderer);
   return renderer;
 }
@@ -67,7 +72,7 @@ export async function renderMultiCameraView(
   view: CameraViewState,
   options: MultiCameraRenderOptions,
 ): Promise<Canvas> {
-  const renderer = await getRenderer(clip.src, options.session);
+  const renderer = await getRenderer(clip, options.session);
   return renderer.renderFrame(options.frame, options.fps, {
     src: clip.src,
     width: options.width,
@@ -76,7 +81,11 @@ export async function renderMultiCameraView(
     viewMatrix: view.viewMatrix,
     projectionMatrix: view.projectionMatrix,
     lighting: clip.lighting,
+    background: clip.background,
+    skeletal: clip.animation,
+    materialOverrides: clip.materialOverrides,
     environment: options.environment,
+    backend: options.session?.deterministic ? "software" : "auto",
   });
 }
 
@@ -143,6 +152,20 @@ export async function renderMultiCameraFrame(
   const state = evaluateMultiCamera(clip, timeSeconds, {
     aspect: options.width / Math.max(1, options.height),
   });
+  if (state.from && state.transitionType === "smooth") {
+    return renderMultiCameraView(
+      clip,
+      {
+        cameraId: state.activeCameraId,
+        position: state.position,
+        target: state.target,
+        orientation: state.orientation,
+        viewMatrix: state.viewMatrix,
+        projectionMatrix: state.projectionMatrix,
+      },
+      options,
+    );
+  }
   const toCanvas = await renderMultiCameraView(clip, state.to, options);
   if (!state.from || state.transitionType === "cut") {
     return toCanvas;

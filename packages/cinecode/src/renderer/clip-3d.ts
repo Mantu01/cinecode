@@ -1,13 +1,13 @@
+import { createError, ErrorCode } from "../errors/index.js";
 import type { SKRSContext2D } from "@napi-rs/canvas";
+import { cameraPositionForAngle } from "../core/define/angles.js";
 import type { Composition, Model3dClip, MultiCameraClip, Text3dClip } from "../core/types/index.js";
 import type { Rect, ShapeDrawParams } from "./shapes/index.js";
 import { createDefaultTransform, applyTransform } from "./shapes/index.js";
-import { loadCubeMap, loadEquirectangular, type CubeTexture } from "../model-3d/environment/cubeMap.js";
-import { createProceduralSkybox, renderSkybox } from "../model-3d/environment/skybox.js";
+import { loadCubeMap, loadEquirectangular, proceduralSkybox, renderSkybox, type CubeTexture } from "../3d/env-maps.js";
 import { renderMultiCameraFrame } from "./multi-camera.js";
-import { extrudeText3dClipMesh } from "../text-3d/vector-mesh.js";
-import { createTextStyle3d } from "../text-3d/material.js";
-import { renderTextMesh } from "../text-3d/render.js";
+import { textStyle3d } from "../3d/text-extrude.js";
+import { extrudeTextMesh, renderTextMesh } from "../3d/text-render.js";
 import { parseDurationInput } from "../core/time-input.js";
 import { evictOldest, evictOldestWithDispose } from "./pool.js";
 import type { RenderSession } from "./session.js";
@@ -20,13 +20,13 @@ export function resolveSkyboxTexture(composition: Composition, session?: RenderS
   const config = composition.skybox;
   if (!config) return null;
   if (!session) {
-    throw new Error("RenderSession is required to resolve skybox texture");
+    throw createError(ErrorCode.CC4010, { frame: 0, reason: "RenderSession is required to resolve skybox texture" });
   }
   const key = JSON.stringify(config);
   const cached = session.skyboxCache.get(key);
   if (cached) return cached;
   const loading = (async () => {
-    if (config.type === "procedural") return createProceduralSkybox();
+    if (config.type === "procedural") return proceduralSkybox();
     if (config.type === "equirectangular" && config.src) return loadEquirectangular(config.src);
     const faces = config.faces;
     if (faces && faces.length >= 6) {
@@ -39,7 +39,7 @@ export function resolveSkyboxTexture(composition: Composition, session?: RenderS
         negZ: faces[5]!,
       });
     }
-    return createProceduralSkybox();
+    return proceduralSkybox();
   })();
   session.skyboxCache.set(key, loading);
   evictOldest(session.skyboxCache, SKYBOX_CACHE_MAX);
@@ -75,9 +75,9 @@ export async function drawModel3dClip(
   context: RenderContext,
 ): Promise<void> {
   const { composition } = context;
-  const { Model3dRenderer } = await import("../model-3d/renderer.js");
+  const { Model3dRenderer } = await import("../3d/renderer.js");
   const cache = context.session.model3dRendererCache;
-  const inlineScene = (clip as { scene3d?: import("../model-3d/scene-builder.js").Scene3dDescriptor }).scene3d;
+  const inlineScene = (clip as { scene3d?: import("../3d/scene-builder.js").Scene3dDescriptor }).scene3d;
   const key = model3dCacheKey(inlineScene ? `scene3d:${inlineScene.name}` : clip.src, clip.materialOverrides);
   let renderer = cache.get(key);
   if (renderer) {
@@ -114,15 +114,20 @@ export async function drawModel3dClip(
       }
     : camera?.orbit === true
       ? { position: [0, 0, baseRadius], target: [0, 0, 0] }
-      : camera?.position || camera?.target || camera?.fov !== undefined
-        ? {
-            position: camera.position ? [...camera.position] : undefined,
-            target: camera.target ? [...camera.target] : undefined,
-            up: camera.up ? [...camera.up] : undefined,
-            fov: camera.fov,
-            near: camera.near,
-            far: camera.far,
-          }
+      : camera?.position || camera?.target || camera?.fov !== undefined || camera?.angle !== undefined
+        ? (() => {
+            const angled = camera.angle && !camera.position
+              ? cameraPositionForAngle(camera.angle, { target: camera.target, distance: camera.radius })
+              : undefined;
+            return {
+              position: camera.position ? [...camera.position] : angled ? [...angled.position] : undefined,
+              target: camera.target ? [...camera.target] : angled ? [...angled.target] : undefined,
+              up: camera.up ? [...camera.up] : undefined,
+              fov: camera.fov,
+              near: camera.near,
+              far: camera.far,
+            };
+          })()
         : undefined;
 
   const environment = await resolveSkyboxTexture(composition, context.session);
@@ -203,8 +208,8 @@ export async function drawText3dClip(
   context?: RenderContext,
 ): Promise<void> {
   const strictFonts = Boolean((context?.composition as { strictFonts?: boolean } | undefined)?.strictFonts);
-  const mesh = await extrudeText3dClipMesh(clip, strictFonts);
-  const material = createTextStyle3d(clip.frontColor ?? "#ffffff", clip.sideColor, clip.backColor);
+  const mesh = await extrudeTextMesh(clip, strictFonts, context?.session);
+  const material = textStyle3d(clip.frontColor ?? "#ffffff", clip.sideColor, clip.backColor);
   const scale = Math.min(1, bounds.width / Math.max(1, mesh.width));
 
   ctx.save();
@@ -223,6 +228,8 @@ export async function drawText3dClip(
     scale,
     rotationY: clip.rotationY,
     rotationX: clip.rotationX,
+    rotationZ: clip.rotationZ,
+    perspective: clip.transform?.perspective,
   });
   ctx.restore();
 }

@@ -193,7 +193,7 @@ const DETERMINISM_BLOCKLIST: readonly (readonly [api: string, pattern: RegExp, h
   ["renderVideo", /\brenderVideo\s*\(/, "Render must not be invoked inside composition source."],
 ];
 
-export function scanSourceForNonDeterminism(source: string, file: string): ValidationIssue[] {
+export function scanDeterminism(source: string, file: string): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const normalized = normalizeSource(source);
   const lines = normalized.split(/\r?\n/);

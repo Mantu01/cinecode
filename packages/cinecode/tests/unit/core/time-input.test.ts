@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseDurationInput, parseTimeInput, TIME_GRAMMAR } from "../../../dist/esm/core/time-input.js";
-import { parseTimeArgument } from "../../../dist/esm/cli/shared/shared.js";
-import { UsageError } from "../../../dist/esm/cli/shared/usage-error.js";
+import { parseTimeArgument } from "../../../dist/esm/project/render.js";
+import { UsageError } from "../../../dist/esm/errors/usage-error.js";
 
 const ACCEPTED: ReadonlyArray<readonly [string, number, number, number]> = [
   ["00:00:01:15", 30, 45, 1.5],

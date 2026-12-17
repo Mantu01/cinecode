@@ -2,11 +2,10 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import type { Composition } from "../core/types/index.js";
 import { createError, ErrorCode } from "../errors/codes.js";
-import { createScopedTempDirSync, type ScopedTempDir } from "../pipeline/temp-dir.js";
+import { createScopedTempDirSync, type ScopedTempDir } from "../pipeline/lifecycle-utils.js";
 import type { MediaCache, MediaMetadata } from "./cache.js";
 import { closeDecoderPipe, openDecoderPipe, pullNextPipeFrame, type PipeHost } from "./decode-pipe.js";
-import { DecodeFrameStore } from "./decode-spill.js";
-import { probeIdrKeyframes, resolveAndCacheMediaMetadata } from "./decode-metadata.js";
+import { DecodeFrameStore, probeIdrKeyframes, resolveAndCacheMediaMetadata } from "./decode-metadata.js";
 import {
   DEFAULT_DISK_BUDGET,
   DEFAULT_MEMORY_BUDGET,

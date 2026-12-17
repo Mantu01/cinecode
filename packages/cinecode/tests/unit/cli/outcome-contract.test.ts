@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { COMMANDS } from "../../../dist/esm/cli/registry/assemble.js";
-import { EXIT_CODES, EXIT_CODE_RULES, exitCodeForError, type ExitCodeName } from "../../../dist/esm/cli/shared/exit-codes.js";
+import { EXIT_CODES, EXIT_CODE_RULES, exitCodeForError, type ExitCodeName } from "../../../dist/esm/errors/exit-codes.js";
 import { ErrorCode } from "../../../dist/esm/errors/codes.js";
 import { runReport } from "../../../dist/esm/cli/output/run-report.js";
 

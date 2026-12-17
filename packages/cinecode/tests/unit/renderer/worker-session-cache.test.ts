@@ -9,7 +9,7 @@ import { Canvas } from "@napi-rs/canvas";
 import type { Composition, VisualClip } from "../../../dist/esm/core/types/index.js";
 import { createMediaCache } from "../../../dist/esm/media/cache.js";
 import {
-  createRenderSession,
+  createSession,
   hasVideoFrameCached,
 } from "../../../dist/esm/renderer/engine.js";
 import { ByteBoundedCache } from "../../../dist/esm/renderer/pool.js";
@@ -26,7 +26,7 @@ import { drawSolidOrShapeClip } from "../../../dist/esm/renderer/clip-shapes.js"
 import { resolveSkyboxTexture } from "../../../dist/esm/renderer/clip-3d.js";
 import { clearMultiCameraCache } from "../../../dist/esm/renderer/multi-camera.js";
 import { createDefaultTransform } from "../../../dist/esm/renderer/shapes/index.js";
-import { getAnalysisBuffer } from "../../../dist/esm/audio/visualizerSample.js";
+import { getAnalysisBuffer } from "../../../dist/esm/audio/visualizer.js";
 
 class FakeWorkerPort extends EventEmitter {
   private readonly responder: (msg: unknown) => unknown;
@@ -43,7 +43,7 @@ class FakeWorkerPort extends EventEmitter {
 }
 
 test("worker-remote-frames populates workerSession.mediaCache and caches decoded frames on workerSession", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "cinecode-p1-remote-"));
+  const dir = await mkdtemp(join(tmpdir(), "cinecode-remote-"));
   try {
     const videoFile = join(dir, "sample.mp4");
     await writeFile(videoFile, "stub-video");
@@ -57,7 +57,7 @@ test("worker-remote-frames populates workerSession.mediaCache and caches decoded
       hasAudio: false,
     });
 
-    const workerSession = createRenderSession({ id: "worker-test", mediaCache });
+    const workerSession = createSession({ id: "worker-test", mediaCache });
     await disableWorkerLocalDecode(workerSession);
     assert.equal(workerSession.disableLocalVideoDecode, true);
     assert.equal(hasVideoFrameCached(videoFile, 0, workerSession), false);
@@ -109,7 +109,7 @@ test("worker-remote-frames populates workerSession.mediaCache and caches decoded
     resetWorkerLocalDecode(workerSession);
     workerSession.dispose();
 
-    const previewSession = createRenderSession({ id: "preview-explicit", mediaCache });
+    const previewSession = createSession({ id: "preview-explicit", mediaCache });
     const preview = new PreviewEngine(comp, { session: previewSession, scale: 0.5 });
     preview.dispose();
     assert.equal(previewSession.isDisposed, false, "caller-owned session must not be disposed by PreviewEngine");
@@ -190,19 +190,23 @@ test("ByteBoundedCache overwrite preserves new value and ProcessCacheRegistry en
 });
 
 test("RenderSession disposal isolates model3dRendererCache across concurrent sessions", () => {
-  const sessionA = createRenderSession("job-a");
-  const sessionB = createRenderSession("job-b");
+  const sessionA = createSession("job-a");
+  const sessionB = createSession("job-b");
   let disposedA = 0;
   let disposedB = 0;
-  sessionA.model3dRendererCache.set("m1", { dispose: () => { disposedA += 1; } } as never);
-  sessionB.model3dRendererCache.set("m1", { dispose: () => { disposedB += 1; } } as never);
+  let disposedBModel = 0;
+  sessionA.model3dRendererCache.set("multicamera:m1", { dispose: () => { disposedA += 1; } } as never);
+  sessionB.model3dRendererCache.set("multicamera:m1", { dispose: () => { disposedB += 1; } } as never);
+  sessionB.model3dRendererCache.set("model3d:m1", { dispose: () => { disposedBModel += 1; } } as never);
 
   sessionA.dispose();
   assert.equal(disposedA, 1);
   assert.equal(disposedB, 0);
-  assert.equal(sessionB.model3dRendererCache.size, 1);
+  assert.equal(sessionB.model3dRendererCache.size, 2);
 
   clearMultiCameraCache(sessionB);
   assert.equal(disposedB, 1);
+  assert.equal(disposedBModel, 0);
   sessionB.dispose();
+  assert.equal(disposedBModel, 1);
 });

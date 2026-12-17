@@ -134,7 +134,7 @@ export interface SynthVoice {
   lfo?: ReturnType<typeof createLFO>;
 }
 
-export function createSynthVoice(
+export function synthVoice(
   context: SoundRenderContext,
   oscillators: OscillatorOptions[],
   envelope: EnvelopeOptions,
@@ -150,7 +150,7 @@ export function createSynthVoice(
   };
 }
 
-export function renderSynthVoice(
+export function renderVoice(
   voice: SynthVoice,
   context: SoundRenderContext,
   note: NoteEvent,
@@ -217,7 +217,7 @@ export function renderSound(
   const pattern = (definition as unknown as { pattern: SoundNotePattern }).pattern;
   if (!pattern) return outputBuffer;
 
-  const voice = createSynthVoice(
+  const voice = synthVoice(
     context,
     [...pattern.oscillators],
     pattern.envelope,
@@ -226,7 +226,7 @@ export function renderSound(
   );
 
   for (const note of pattern.notes) {
-    renderSynthVoice(voice, context, note, outputBuffer, 0);
+    renderVoice(voice, context, note, outputBuffer, 0);
   }
 
   return outputBuffer;

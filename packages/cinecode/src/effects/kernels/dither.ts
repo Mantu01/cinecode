@@ -82,7 +82,7 @@ export interface DitherOptions {
   readonly frame?: number;
 }
 
-export function kernelDitherToUint8(
+export function ditherUint8(
   src: Float32Array,
   width: number,
   height: number,
@@ -108,7 +108,7 @@ export function kernelDitherToUint8(
   return out;
 }
 
-export function kernelDitherToRgba64LeInto(
+export function ditherRgba64Into(
   src: Float32Array,
   width: number,
   height: number,
@@ -138,13 +138,13 @@ export function kernelDitherToRgba64LeInto(
   }
 }
 
-export function kernelDitherToRgba64Le(
+export function ditherRgba64(
   src: Float32Array,
   width: number,
   height: number,
   options: DitherOptions & { readonly targetBits?: 10 | 16 },
 ): Buffer {
   const out = Buffer.allocUnsafe(width * height * 8);
-  kernelDitherToRgba64LeInto(src, width, height, out, options);
+  ditherRgba64Into(src, width, height, out, options);
   return out;
 }

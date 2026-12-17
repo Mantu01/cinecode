@@ -1,9 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { runReport } from "../output/run-report.js";
-import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
+import {runReport, reportResolution } from "../output/run-report.js";
+import { createProjectResolver } from "../../project/resolver.js";
 import { inspectMedia, type MediaFileType } from "../../media/index.js";
-import { formatBytes, formatDuration } from "../../shared/format-units.js";
+import { formatBytes, formatDuration } from "../../shared/text.js";
 import { renderTable } from "../output/table.js";
 
 export interface MediaListOptions {

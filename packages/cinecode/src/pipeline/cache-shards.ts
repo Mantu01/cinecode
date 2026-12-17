@@ -3,9 +3,10 @@ import { mkdir, readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import zlib from "node:zlib";
+import { createError, ErrorCode } from "../errors/index.js";
 import { recordDegradation } from "../errors/degradations.js";
 import { writeFileAtomic } from "../shared/atomic-fs.js";
-import type { FrameCacheIndex, FrameCacheIndexEntry } from "./cache-types.js";
+import type { FrameCacheIndex, FrameCacheIndexEntry } from "./cache-index.js";
 
 const deflateRawAsync = promisify(zlib.deflateRaw);
 const inflateRawAsync = promisify(zlib.inflateRaw);
@@ -127,61 +128,51 @@ export async function compressFrameBlobAsync(buffer: Buffer): Promise<Buffer> {
 }
 
 /** Asynchronously decompresses a `CCF2` frame blob after checksum verification. */
-export async function decompressFrameBlobAsync(stored: Buffer, expectedSize?: number): Promise<Buffer> {
+function parseBlobMeta(stored: Buffer, expectedSize?: number): { codec: number; rawLen: number; expectedCsum: number; body: Buffer } | null {
   if (stored.length >= BLOB_HEADER_BYTES && stored.subarray(0, 4).equals(BLOB_MAGIC)) {
-    const codec = stored.readUInt8(4);
-    const rawLen = stored.readUInt32BE(5);
-    const expectedCsum = stored.readUInt32BE(9);
-    const body = stored.subarray(BLOB_HEADER_BYTES);
-    let raw: Buffer;
-    if (codec === BLOB_RAW) {
-      raw = body;
-    } else if (codec === BLOB_DEFLATE) {
-      raw = await inflateRawAsync(body);
-    } else {
-      throw new Error(`Unsupported cached frame blob codec ${codec}`);
-    }
-    if (raw.length !== rawLen || (expectedSize !== undefined && raw.length !== expectedSize)) {
-      throw new Error(`Cached frame blob size mismatch (${raw.length} !== ${expectedSize ?? rawLen})`);
-    }
-    if (checksum32(raw) !== expectedCsum) {
-      throw new Error("Cached frame blob checksum mismatch");
-    }
-    return raw;
+    return {
+      codec: stored.readUInt8(4),
+      rawLen: stored.readUInt32BE(5),
+      expectedCsum: stored.readUInt32BE(9),
+      body: stored.subarray(BLOB_HEADER_BYTES),
+    };
   }
   if (expectedSize !== undefined && stored.length < expectedSize) {
-    throw new Error(`Cached raw frame truncated (${stored.length} < ${expectedSize})`);
+    throw createError(ErrorCode.CC4007, { path: "cache-shard", reason: `Cached raw frame truncated (${stored.length} < ${expectedSize})` });
   }
-  return stored;
+  return null;
+}
+
+function verifyBlobPayload(raw: Buffer, rawLen: number, expectedCsum: number, expectedSize?: number): Buffer {
+  if (raw.length !== rawLen || (expectedSize !== undefined && raw.length !== expectedSize)) {
+    throw createError(ErrorCode.CC4007, { path: "cache-shard", reason: `Cached frame blob size mismatch (${raw.length} !== ${expectedSize ?? rawLen})` });
+  }
+  if (checksum32(raw) !== expectedCsum) {
+    throw createError(ErrorCode.CC4007, { path: "cache-shard", reason: "Cached frame blob checksum mismatch" });
+  }
+  return raw;
+}
+
+/** Async version of `decompressFrameBlob` so chunk pre-warms stay off the event loop. */
+export async function decompressFrameBlobAsync(stored: Buffer, expectedSize?: number): Promise<Buffer> {
+  const meta = parseBlobMeta(stored, expectedSize);
+  if (!meta) return stored;
+  let raw: Buffer;
+  if (meta.codec === BLOB_RAW) raw = meta.body;
+  else if (meta.codec === BLOB_DEFLATE) raw = await inflateRawAsync(meta.body);
+  else throw createError(ErrorCode.CC4007, { path: "cache-shard", reason: `Unsupported cached frame blob codec ${meta.codec}` });
+  return verifyBlobPayload(raw, meta.rawLen, meta.expectedCsum, expectedSize);
 }
 
 /** Decompresses a `CCF2` frame blob (or returns legacy raw buffers unchanged) after checksum verification. */
 export function decompressFrameBlob(stored: Buffer, expectedSize?: number): Buffer {
-  if (stored.length >= BLOB_HEADER_BYTES && stored.subarray(0, 4).equals(BLOB_MAGIC)) {
-    const codec = stored.readUInt8(4);
-    const rawLen = stored.readUInt32BE(5);
-    const expectedCsum = stored.readUInt32BE(9);
-    const body = stored.subarray(BLOB_HEADER_BYTES);
-    let raw: Buffer;
-    if (codec === BLOB_RAW) {
-      raw = body;
-    } else if (codec === BLOB_DEFLATE) {
-      raw = zlib.inflateRawSync(body);
-    } else {
-      throw new Error(`Unsupported cached frame blob codec ${codec}`);
-    }
-    if (raw.length !== rawLen || (expectedSize !== undefined && raw.length !== expectedSize)) {
-      throw new Error(`Cached frame blob size mismatch (${raw.length} !== ${expectedSize ?? rawLen})`);
-    }
-    if (checksum32(raw) !== expectedCsum) {
-      throw new Error("Cached frame blob checksum mismatch");
-    }
-    return raw;
-  }
-  if (expectedSize !== undefined && stored.length < expectedSize) {
-    throw new Error(`Cached raw frame truncated (${stored.length} < ${expectedSize})`);
-  }
-  return stored;
+  const meta = parseBlobMeta(stored, expectedSize);
+  if (!meta) return stored;
+  let raw: Buffer;
+  if (meta.codec === BLOB_RAW) raw = meta.body;
+  else if (meta.codec === BLOB_DEFLATE) raw = zlib.inflateRawSync(meta.body);
+  else throw createError(ErrorCode.CC4007, { path: "cache-shard", reason: `Unsupported cached frame blob codec ${meta.codec}` });
+  return verifyBlobPayload(raw, meta.rawLen, meta.expectedCsum, expectedSize);
 }
 
 export async function flushDirtyShardMap(

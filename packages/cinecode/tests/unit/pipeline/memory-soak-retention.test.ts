@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
-import { createChunks } from "../../../dist/esm/pipeline/chunk-identity.js";
-import { createInProcessFrameManager } from "../../../dist/esm/pipeline/in-process-manager.js";
+import { createChunks } from "../../../dist/esm/pipeline/chunk-plan.js";
+import { createInProcessFrameManager } from "../../../dist/esm/pipeline/in-process.js";
 
 const MIB = 1024 * 1024;
 

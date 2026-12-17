@@ -2,7 +2,7 @@ import type { Canvas, SKRSContext2D } from "@napi-rs/canvas";
 import type { ChromaKeyClip, MeshWarpClip } from "../core/types/index.js";
 import type { Rect, ShapeDrawParams } from "./shapes/index.js";
 import { createDefaultTransform, applyTransform } from "./shapes/index.js";
-import { chromaKeyEffect } from "../effects/chroma-key.js";
+import { chromaKeyEffect } from "../effects/color-adjust.js";
 import { createEffectInput } from "../effects/engine.js";
 import {
   createWarpGrid,
@@ -10,17 +10,15 @@ import {
   computeAnimatedWarp,
   applyWarp,
   isIdentityWarp,
-} from "../warp/index.js";
+} from "./warp.js";
 import { getFallbackSession, type RenderSession } from "./session.js";
 import type { RenderContext } from "./engine-types.js";
 import { getVideoMetadata, extractVideoFrameCanvas, loadCachedImage } from "./video-cache.js";
 
 export {
-  drawDataVizClip,
   drawGradientMeshClip,
   drawNoiseClip,
   drawParticleClip,
-  drawStickerClip,
   elapsedSinceClipStart,
 } from "./clip-procedural.js";
 

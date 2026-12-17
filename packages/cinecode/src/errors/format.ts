@@ -1,18 +1,15 @@
+import { createColors } from "picocolors";
 import type { CinecodeError } from "./codes.js";
 import { extractCodeFrame, stripAnsi } from "./code-frame.js";
 import { cleanStackTrace } from "./user-module.js";
 
 export function formatError(error: CinecodeError, verbose = false, color = true): string {
   const parts: string[] = [];
-  const red = color ? "\x1b[31m" : "";
-  const yellow = color ? "\x1b[33m" : "";
-  const gray = color ? "\x1b[90m" : "";
-  const reset = color ? "\x1b[0m" : "";
-  const bold = color ? "\x1b[1m" : "";
+  const pc = createColors(color);
 
-  const kind = error.severity === "error" ? `${red}error${reset}` : `${yellow}warning${reset}`;
+  const kind = error.severity === "error" ? pc.red("error") : pc.yellow("warning");
   const cleanMessage = error.message.replace(new RegExp(`^\\[?${error.code}\\]?\\s*`), "");
-  parts.push(`${kind}${bold}[${error.code}]${reset}: ${cleanMessage}`);
+  parts.push(`${kind}${pc.bold(`[${error.code}]`)}: ${cleanMessage}`);
 
   if (error.location) {
     const locParts: string[] = [];
@@ -23,10 +20,10 @@ export function formatError(error: CinecodeError, verbose = false, color = true)
     if (error.location.track) locParts.push(`track ${error.location.track}`);
     if (error.location.time) locParts.push(error.location.time);
     if (locParts.length > 0) {
-      parts.push(`  ${gray}at:${reset} ${locParts.join(":")}`);
+      parts.push(`  ${pc.gray("at:")} ${locParts.join(":")}`);
     }
   } else if (verbose) {
-    parts.push(`  ${gray}at:${reset} runtime`);
+    parts.push(`  ${pc.gray("at:")} runtime`);
   }
 
   const liveFrame =
@@ -41,9 +38,9 @@ export function formatError(error: CinecodeError, verbose = false, color = true)
   }
 
   if (error.fixHint) {
-    parts.push(`  ${yellow}hint:${reset} ${error.fixHint}`);
+    parts.push(`  ${pc.yellow("hint:")} ${error.fixHint}`);
   }
-  parts.push(`  ${gray}docs:${reset} messages/${error.code.toLowerCase()}.md`);
+  parts.push(`  ${pc.gray("docs:")} messages/${error.code.toLowerCase()}.md`);
 
   if (verbose && error.cause) {
     let current: unknown = error.cause;
@@ -51,7 +48,7 @@ export function formatError(error: CinecodeError, verbose = false, color = true)
     while (current && depth <= 5) {
       const msg = current instanceof Error ? current.message : String(current);
       if (msg !== error.message) {
-        parts.push(`  ${gray}Cause${depth > 1 ? ` (${depth})` : ""}${reset}: ${msg}`);
+        parts.push(`  ${pc.gray(`Cause${depth > 1 ? ` (${depth})` : ""}`)}: ${msg}`);
       }
       current = current instanceof Error ? current.cause : undefined;
       depth += 1;
@@ -71,6 +68,7 @@ export function formatError(error: CinecodeError, verbose = false, color = true)
 
 /** Categorizes an error by its code prefix into a phase name. */
 export function categorizeError(code: string): string {
+  if (/^CC600[4-8]$/.test(code) || /^CC6[1-3]/.test(code)) return "effects";
   const prefix = code.slice(0, 3);
   const map: Record<string, string> = {
     CC1: "config",
@@ -84,33 +82,4 @@ export function categorizeError(code: string): string {
     CC9: "internal",
   };
   return map[prefix] ?? "general";
-}
-
-/** Formats all errors from a check/validation run, grouped by category. */
-export function formatErrorReport(errors: CinecodeError[]): string {
-  if (errors.length === 0) return "";
-
-  const byCategory = new Map<string, CinecodeError[]>();
-  for (const error of errors) {
-    const cat = categorizeError(error.code);
-    const existing = byCategory.get(cat) ?? [];
-    existing.push(error);
-    byCategory.set(cat, existing);
-  }
-
-  const formatted: string[] = [];
-  for (const [category, categoryErrors] of byCategory) {
-    formatted.push(`\n${"=".repeat(60)}`);
-    formatted.push(`${category.toUpperCase()} ERRORS (${categoryErrors.length})`);
-    formatted.push("=".repeat(60));
-    for (const error of categoryErrors) {
-      formatted.push(formatError(error));
-    }
-  }
-
-  formatted.push(`\n${"=".repeat(60)}`);
-  formatted.push(`Total: ${errors.length} issue(s)`);
-  formatted.push("=".repeat(60));
-
-  return formatted.join("\n");
 }

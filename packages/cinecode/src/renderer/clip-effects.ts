@@ -2,32 +2,31 @@ import type { Canvas, SKRSContext2D } from "@napi-rs/canvas";
 import type { Composition, VisualClip, EffectRef } from "../core/types/index.js";
 import { createContext, clearCanvas } from "./composite/engine.js";
 import { createEffectInput } from "../effects/engine.js";
-import { createEffectGraphOptimizer, type EffectBatchEntry } from "./postprocess/batch.js";
+import { createEffectGraphOptimizer, type EffectBatchEntry } from "./postprocess.js";
 import { createError, ErrorCode, type ErrorLocation } from "../errors/index.js";
 import { recordDegradation } from "../errors/degradations.js";
-import { getDefaultRenderRuntime } from "./runtime.js";
+import { activeRuntime } from "./runtime.js";
 import { computeClipSpan } from "../core/validation/timeline.js";
 import { resolveEffectParams } from "../core/keyframes/engine.js";
-import { quantizeFrame, timeQuantizeOptionsOf } from "../core/time-quantize.js";
+import { parseDurationInput, parseTimeInput } from "../core/time-input.js";
+import { quantizeFrame, quantizeOpts } from "../core/time-quantize.js";
 import { getFallbackSession } from "./session.js";
 import type { RenderContext, ClipVisualInput } from "./engine-types.js";
+
+function effectBoundaryFrame(value: number | string, fps: number): number {
+  if (typeof value === "number") return value;
+  const parsed = parseTimeInput(value, fps);
+  return parsed.ok ? parsed.time.seconds * fps : parseFloat(value) * fps;
+}
 
 export function isEffectActive(effectRef: EffectRef, context: RenderContext): boolean {
   if (effectRef.enabled === false) return false;
   const conversion = context.conversion;
   if (effectRef.from !== undefined) {
-    const startFrame =
-      typeof effectRef.from === "number"
-        ? effectRef.from
-        : parseFloat(effectRef.from as string) * conversion.fpsFloat;
-    if (context.frame < startFrame) return false;
+    if (context.frame < effectBoundaryFrame(effectRef.from, conversion.fpsFloat)) return false;
   }
   if (effectRef.to !== undefined) {
-    const endFrame =
-      typeof effectRef.to === "number"
-        ? effectRef.to
-        : parseFloat(effectRef.to as string) * conversion.fpsFloat;
-    if (context.frame >= endFrame) return false;
+    if (context.frame >= effectBoundaryFrame(effectRef.to, conversion.fpsFloat)) return false;
   }
   return true;
 }
@@ -81,13 +80,13 @@ export function applyEffects(
   logicalBounds?: { readonly width: number; readonly height: number },
 ): Canvas {
   if (!clip.effects || clip.effects.length === 0 || clip.muted === true) return canvas;
-  const runtime = context.runtime ?? getDefaultRenderRuntime();
+  const runtime = context.runtime ?? activeRuntime();
   const scale = context.resolutionScale ?? 1;
   const span = computeClipSpan(clip, context.conversion);
   const clipStartSeconds = span.startFrames / context.conversion.fpsFloat;
   const clipDurationFrames = Math.max(1, span.endFrames - span.startFrames);
   const clipDurationSeconds = Math.max(1e-6, clipDurationFrames / context.conversion.fpsFloat);
-  const qOpts = timeQuantizeOptionsOf(clip);
+  const qOpts = quantizeOpts(clip);
   const quantizedLocal =
     localFrame !== undefined
       ? localFrame
@@ -101,7 +100,9 @@ export function applyEffects(
     clip.timeStep !== undefined || clip.holdFrames !== undefined || clip.timeScale !== undefined || clip.loop !== undefined
       ? clipStartSeconds + resolvedLocalFrame / context.conversion.fpsFloat
       : context.time;
-  let current = canvas;
+  const optimizer = createEffectGraphOptimizer();
+  const entries: EffectBatchEntry[] = [];
+  let hasKenBurns = false;
   for (const effectRef of clip.effects) {
     if (!isEffectActive(effectRef, context)) continue;
     const effect = runtime.resolveEffect(effectRef.name);
@@ -119,22 +120,29 @@ export function applyEffects(
       effectRef.name === "ken-burns" && scaledParams.durationSeconds === undefined && scaledParams.duration === undefined
         ? { ...scaledParams, durationSeconds: clipDurationSeconds }
         : scaledParams;
-    const effectTime =
-      effectRef.name === "ken-burns" ? Math.max(0, resolvedTime - clipStartSeconds) : resolvedTime;
-    const input = createEffectInput(current, createContext(current), effectTime, context.seed, context.session, logicalBounds);
-    const fxStart = context.profiler ? performance.now() : 0;
-    effect.apply(input, effectiveParams);
-    if (context.profiler) {
-      const fxClip = clip as { id?: string; name?: string };
-      context.profiler.recordEffect({
-        name: effectRef.name,
-        clipId: fxClip.id ?? fxClip.name ?? clip.type,
-        ms: performance.now() - fxStart,
-      });
-    }
-    current = input.canvas;
+    if (effectRef.name === "ken-burns") hasKenBurns = true;
+    entries.push({
+      name: effectRef.name,
+      params: effectiveParams,
+      apply: (fxInput) => {
+        const fxStart = context.profiler ? performance.now() : 0;
+        effect.apply(fxInput, effectiveParams);
+        if (context.profiler) {
+          const fxClip = clip as { id?: string; name?: string };
+          context.profiler.recordEffect({
+            name: effectRef.name,
+            clipId: fxClip.id ?? fxClip.name ?? clip.type,
+            ms: performance.now() - fxStart,
+          });
+        }
+      },
+    });
   }
-  return current;
+  if (entries.length === 0) return canvas;
+  const effectTime = hasKenBurns ? Math.max(0, resolvedTime - clipStartSeconds) : resolvedTime;
+  const input = createEffectInput(canvas, createContext(canvas), effectTime, context.seed, context.session, logicalBounds);
+  optimizer.execute(input, entries);
+  return input.canvas;
 }
 
 export function transitionFrames(
@@ -144,7 +152,13 @@ export function transitionFrames(
 ): number {
   const configured = transitionRef.duration ?? transition.defaultDuration;
   if (configured === undefined) return 30;
-  const seconds = typeof configured === "number" ? configured : parseFloat(configured);
+  let seconds: number;
+  if (typeof configured === "number") {
+    seconds = configured;
+  } else {
+    const parsed = parseDurationInput(configured, conversion.fpsFloat);
+    seconds = parsed.ok ? parsed.seconds : parseFloat(configured);
+  }
   return Math.max(0, seconds * conversion.fpsFloat);
 }
 
@@ -158,7 +172,7 @@ export function evaluateClipVisual({
   const outRef = clip.transitionOut;
   if (!inRef && !outRef) return clipCanvas;
 
-  const runtime = context.runtime ?? getDefaultRenderRuntime();
+  const runtime = context.runtime ?? activeRuntime();
   const span = computeClipSpan(clip, context.conversion);
   const durationFrames = Math.max(1, span.endFrames - span.startFrames);
   const resolve = (ref: NonNullable<VisualClip["transitionIn"]>) => {
@@ -225,7 +239,7 @@ export function applyPostProcessing(
   const entries: EffectBatchEntry[] = [];
   for (const definition of effects) {
     if (definition.enabled === false) continue;
-    const runtime = context.runtime ?? getDefaultRenderRuntime();
+    const runtime = context.runtime ?? activeRuntime();
     const processor = runtime.resolveEffect(definition.name);
     if (!processor) {
       throw unknownExtensionError("effect", definition.name, runtime.listEffects(), {

@@ -1,8 +1,8 @@
-import { enforceMinimumVisemeDwell } from "./viseme-dwell.js";
-export { enforceMinimumVisemeDwell };
+import { dwellVisemes } from "./engine.js";
+export { dwellVisemes };
 export type VisemeCode = "rest" | "AI" | "E" | "U" | "O" | "MBP" | "FV" | "L" | "WQ" | "TH";
 
-export const VISEME_CODES: readonly VisemeCode[] = Object.freeze([
+export const visemeCodes: readonly VisemeCode[] = Object.freeze([
   "rest",
   "AI",
   "E",
@@ -145,7 +145,7 @@ const VOWEL_LETTER_RE = /[aeiouy]/;
 
 /** Maps a viseme code (or legacy single-letter code) onto the Preston Blair set `0..9`. */
 export function normalizeVisemeCode(viseme: string): VisemeCode {
-  if ((VISEME_CODES as readonly string[]).includes(viseme)) {
+  if ((visemeCodes as readonly string[]).includes(viseme)) {
     return viseme as VisemeCode;
   }
   const upper = viseme.toUpperCase();
@@ -225,7 +225,7 @@ export function tokenizeGraphemes(word: string): readonly PhonemeToken[] {
   return tokens;
 }
 
-export function dominantVisemeForWord(word: string): VisemeCode {
+export function wordViseme(word: string): VisemeCode {
   const tokens = tokenizeGraphemes(word);
   if (tokens.length === 0) return "rest";
   let best = tokens[0]!;
@@ -251,8 +251,8 @@ function splitWordAndPause(chunk: string): { readonly word: string; readonly pau
   return { word: match[1]!, pauseWeight, punct };
 }
 
-/** Expands phrase text into stress-weighted G2P phoneme/viseme boundaries with punctuation holds. */
-export function buildPhonemeBoundaries(
+/** Expands phrase text into stress-weighted G2P phoneme/viseme cues with punctuation holds. */
+export function phonemeCues(
   text: string,
   startSeconds: number,
   durationSeconds: number,
@@ -300,7 +300,7 @@ export function buildPhonemeBoundaries(
     cursor += span;
   }
 
-  return enforceMinimumVisemeDwell(
+  return dwellVisemes(
     rawCues,
     options.fps ?? 24,
     options.minDwellFrames ?? 2,

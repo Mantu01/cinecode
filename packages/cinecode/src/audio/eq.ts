@@ -125,13 +125,12 @@ function cascadeCount(type: EqFilterType): number {
 export class ParametricEq {
   private bands: EqBand[];
   private readonly sampleRate: number;
-  private readonly states: EqState[];
+  private states = new Map<string, EqState>();
 
   constructor(bands: readonly EqBand[], sampleRate: number) {
     if (bands.length > MAX_EQ_BANDS) throw createError(ErrorCode.CC5301, { count: bands.length, max: MAX_EQ_BANDS });
     this.bands = [...bands];
     this.sampleRate = sampleRate;
-    this.states = this.bands.map(() => ({ s1: 0, s2: 0 }));
   }
 
   getBands(): readonly EqBand[] {
@@ -146,14 +145,20 @@ export class ParametricEq {
   setBands(bands: readonly EqBand[]): void {
     if (bands.length > MAX_EQ_BANDS) throw createError(ErrorCode.CC5301, { count: bands.length, max: MAX_EQ_BANDS });
     this.bands = [...bands];
-    while (this.states.length < this.bands.length) this.states.push({ s1: 0, s2: 0 });
   }
 
   reset(): void {
-    for (const state of this.states) {
-      state.s1 = 0;
-      state.s2 = 0;
+    this.states.clear();
+  }
+
+  private getState(bandIndex: number, channel: number, pass: number): EqState {
+    const key = `${bandIndex}:${channel}:${pass}`;
+    let state = this.states.get(key);
+    if (!state) {
+      state = { s1: 0, s2: 0 };
+      this.states.set(key, state);
     }
+    return state;
   }
 
   process(buffer: AudioBuffer): AudioBuffer {
@@ -162,14 +167,14 @@ export class ParametricEq {
     for (let bandIndex = 0; bandIndex < this.bands.length; bandIndex += 1) {
       const band = this.bands[bandIndex]!;
       if (band.enabled === false) continue;
-      const state = this.states[bandIndex]!;
       const coefficients = eqBandCoefficients(band, this.sampleRate);
+      const passes = cascadeCount(band.type);
       for (let channel = 0; channel < channels; channel += 1) {
         const extracted = new Float32Array(length);
         for (let frame = 0; frame < length; frame += 1) extracted[frame] = output[frame * channels + channel] ?? 0;
         let processed: Float32Array = extracted;
-        for (let pass = 0; pass < cascadeCount(band.type); pass += 1) {
-          processed = processBinary(processed, coefficients, state);
+        for (let pass = 0; pass < passes; pass += 1) {
+          processed = processBinary(processed, coefficients, this.getState(bandIndex, channel, pass));
         }
         for (let frame = 0; frame < length; frame += 1) output[frame * channels + channel] = processed[frame] ?? 0;
       }

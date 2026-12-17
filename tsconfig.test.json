@@ -19,5 +19,9 @@
     ],
     "types": ["node"]
   },
-  "include": ["packages/cinecode/tests/**/*.ts", "packages/create-cinecode/tests/**/*.ts"]
+  "include": [
+    "packages/cinecode/src/formats/svg-ambient.d.ts",
+    "packages/cinecode/tests/**/*.ts",
+    "packages/create-cinecode/tests/**/*.ts"
+  ]
 }

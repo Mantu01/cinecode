@@ -17,7 +17,7 @@ export interface RenderRuntime {
   listTransitions(): readonly string[];
 }
 
-export function createRenderRuntime(
+export function renderRuntime(
   registry: ExtensionRegistry = getExtensions(),
   label = "main",
 ): RenderRuntime {
@@ -47,10 +47,10 @@ export function createRenderRuntime(
 let defaultRuntime: RenderRuntime | null = null;
 let defaultRuntimeRegistry: ExtensionRegistry | null = null;
 
-export function getDefaultRenderRuntime(): RenderRuntime {
+export function activeRuntime(): RenderRuntime {
   const registry = getExtensions();
   if (!defaultRuntime || defaultRuntimeRegistry !== registry) {
-    defaultRuntime = createRenderRuntime(registry);
+    defaultRuntime = renderRuntime(registry);
     defaultRuntimeRegistry = registry;
   }
   return defaultRuntime;

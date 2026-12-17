@@ -3,13 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createProjectResolver } from "../../../dist/esm/cli/resolve/project-resolver.js";
+import { createProjectResolver } from "../../../dist/esm/project/resolver.js";
 import { compileAir } from "../../../dist/esm/ir/compile.js";
 import { loadUserModuleNamespace } from "../../../dist/esm/loader/index.js";
 import { renderFrame } from "../../../dist/esm/renderer/engine.js";
 import {
   audio,
-  clip,
   column,
   compose,
   crossfade,
@@ -40,6 +39,7 @@ import {
   toMediaIdentifier,
   track,
   validateAirMediaRefs,
+  video,
   wipe,
   wipeCurve,
   wipeDiagonal,
@@ -94,7 +94,7 @@ test("compose() and all builders produce frozen AIR nodes and compile cleanly", 
   const ref = { kind: "audio" as const, path: "theme.mp3", name: "theme" };
   const a = audio(ref).for(4).offset(0.5).trim(3).fade(0.05).volume(0.8).duck("speech", { by: 10 });
   assert.equal(a.node.type, "audio");
-  assert.equal(clip("v.mp4").node.type, "video");
+  assert.equal(video("v.mp4").node.type, "video");
   assert.equal(image("p.png").node.type, "image");
   assert.equal(subtitles("hello").node.type, "subtitle");
 });

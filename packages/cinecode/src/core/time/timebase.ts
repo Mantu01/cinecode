@@ -1,7 +1,7 @@
 import type { Composition } from "../types/composition.js";
 import type { Clip } from "../types/clips.js";
 import { createConversion, type FrameConversion } from "./convert.js";
-import { createVfrConversion, timeToFrames, framesToTime } from "./tempoMap.js";
+import { createVfrConversion, timeToFrames, framesToTime } from "./tempo-map.js";
 import { computeClipSpan } from "../validation/timeline.js";
 import { parseDurationInput } from "../time-input.js";
 import { recordDegradation } from "../../errors/degradations.js";
@@ -47,12 +47,12 @@ export function frameToSeconds(frame: number, conversion: FrameConversion): numb
 
 export const framesToSeconds = frameToSeconds;
 
-export function durationToFrames(durationSeconds: number, conversion: FrameConversion): number {
+export function durationFrames(durationSeconds: number, conversion: FrameConversion): number {
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return 0;
   return secondsToFrame(durationSeconds, conversion, "ceil");
 }
 
-export function parseCompositionDurationSeconds(
+export function compositionSeconds(
   duration: number | string | undefined,
   fps: number,
 ): number | undefined {
@@ -65,26 +65,32 @@ export function parseCompositionDurationSeconds(
 export function compositionTotalFrames(composition: Composition): number {
   const conversion = compositionConversion(composition);
   let clipMax = 0;
+  let audioMax = 0;
   for (const track of composition.rootTimeline.tracks) {
     if (track.kind === "subtitle") continue;
-    if (track.kind === "audio" && (composition.width > 0 || composition.height > 0)) continue;
+    const isAudioWithDimensions = track.kind === "audio" && (composition.width > 0 || composition.height > 0);
     for (const clip of track.clips) {
       const span = computeClipSpan(clip as Clip, conversion);
-      if (span.endFrames > clipMax) clipMax = span.endFrames;
+      if (isAudioWithDimensions) {
+        if (span.endFrames > audioMax) audioMax = span.endFrames;
+      } else if (span.endFrames > clipMax) {
+        clipMax = span.endFrames;
+      }
     }
   }
+  const effectiveClipMax = clipMax > 0 ? clipMax : audioMax;
 
   if (composition.duration !== undefined) {
-    const durSeconds = parseCompositionDurationSeconds(composition.duration, conversion.fpsFloat);
+    const durSeconds = compositionSeconds(composition.duration, conversion.fpsFloat);
     if (durSeconds !== undefined) {
-      const durFrames = durationToFrames(durSeconds, conversion);
+      const durFrames = durationFrames(durSeconds, conversion);
       return composition.boundaryBehavior === "extend"
-        ? Math.max(clipMax, durFrames)
+        ? Math.max(effectiveClipMax, durFrames)
         : durFrames;
     }
   }
 
-  return clipMax;
+  return effectiveClipMax;
 }
 
 export function resolveFrameWindow(

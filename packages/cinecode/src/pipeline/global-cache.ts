@@ -62,7 +62,7 @@ function categoryForPartition(partition: string): string {
 
 /** Single byte-bounded LRU coordinator tracking RAM partitions and disk caches under one global budget. */
 export class GlobalCacheService implements GlobalCacheServiceLike {
-  private readonly totalMaxBytes: number;
+  private totalMaxBytes: number;
   private totalMaxDiskBytes: number;
   private currentBytes = 0;
   private totalEvictions = 0;
@@ -99,6 +99,16 @@ export class GlobalCacheService implements GlobalCacheServiceLike {
 
   setMaxDiskBytes(bytes: number): void {
     this.totalMaxDiskBytes = Math.max(1024, Math.floor(bytes));
+  }
+
+  reconfigureBudget(totalMaxBytes: number, partitionLimits?: Record<string, number>): void {
+    this.totalMaxBytes = Math.max(1024, Math.floor(totalMaxBytes));
+    if (partitionLimits) {
+      for (const [name, limit] of Object.entries(partitionLimits)) {
+        this.partitionLimits.set(name, Math.max(0, Math.floor(limit)));
+      }
+    }
+    this.evictGlobal();
   }
 
   registerDiskCache(entry: DiskCacheRegistration): void {
@@ -304,8 +314,10 @@ export class GlobalCacheService implements GlobalCacheServiceLike {
 let defaultGlobalCacheService: GlobalCacheService | null = null;
 
 export function getGlobalCacheService(totalBudget?: number): GlobalCacheService {
-  if (!defaultGlobalCacheService || (totalBudget !== undefined && defaultGlobalCacheService.maxBytes !== totalBudget)) {
+  if (!defaultGlobalCacheService) {
     defaultGlobalCacheService = new GlobalCacheService(totalBudget ?? 256 * 1024 * 1024);
+  } else if (totalBudget !== undefined && defaultGlobalCacheService.maxBytes !== totalBudget) {
+    defaultGlobalCacheService.reconfigureBudget(totalBudget);
   }
   return defaultGlobalCacheService;
 }

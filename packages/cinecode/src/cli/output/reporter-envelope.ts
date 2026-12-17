@@ -1,7 +1,7 @@
 import { MACHINE_SCHEMA_VERSION } from "../../contracts.js";
 import type { CommandOutcome } from "../registry/types.js";
 import type { WarningRecord, Degradation } from "../../errors/degradations.js";
-import { assertDeclaredResultKeys } from "./result-contract.js";
+import { assertDeclaredResultKeys } from "./reporter-helpers.js";
 
 export interface CommandDescriptor {
   readonly name: string;

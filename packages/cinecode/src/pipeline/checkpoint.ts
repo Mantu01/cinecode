@@ -1,8 +1,8 @@
 import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { CACHE_FORMAT_VERSION } from "../contracts.js";
 import { writeFileAtomic } from "../shared/atomic-fs.js";
 import { recordDegradation } from "../errors/degradations.js";
-import { CACHE_FORMAT } from "./cache.js";
 
 export interface EncoderCheckpointState {
   readonly framesEncoded: number;
@@ -160,8 +160,8 @@ export class CheckpointManager {
 
   private incompatibility(checkpoint: RenderCheckpoint): string | null {
     if (checkpoint.compositionHash !== this.compositionHash) return "checkpoint belongs to a different composition identity";
-    if (checkpoint.cacheFormat !== CACHE_FORMAT) {
-      return `checkpoint cache format ${String(checkpoint.cacheFormat ?? "unknown")} does not match ${CACHE_FORMAT}`;
+    if (checkpoint.cacheFormat !== CACHE_FORMAT_VERSION) {
+      return `checkpoint cache format ${String(checkpoint.cacheFormat ?? "unknown")} does not match ${CACHE_FORMAT_VERSION}`;
     }
     if (checkpoint.totalFrames !== this.totalFrames) return "checkpoint frame count does not match the current render";
     if (checkpoint.from !== this.from || checkpoint.to !== this.to) return "checkpoint frame window does not match the current render";
@@ -268,7 +268,7 @@ export class CheckpointManager {
     const renderedFrames = this.getCompletedFrames();
     return {
       version: 2,
-      cacheFormat: CACHE_FORMAT,
+      cacheFormat: CACHE_FORMAT_VERSION,
       renderSessionId: this.sessionId,
       compositionId: this.compositionId,
       compositionHash: this.compositionHash,

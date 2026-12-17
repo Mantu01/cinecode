@@ -65,7 +65,10 @@ test("frame transport pairs payloads by sequence and drops stale entries", async
   assert.equal(transport.take(first & 0xffff)?.requestSeq, first);
   assert.equal(transport.take(999), null, "empty transport returns null");
   for (let i = 0; i < 5; i += 1) transport.remember({ serverSeq: 100 + i });
-  assert.equal(transport.take(404)?.serverSeq, 103, "cap keeps only the newest entries");
+  assert.equal(transport.take(404), null, "unknown sequence must return null without dequeuing newer metadata");
+  assert.equal(transport.take(102), null, "evicted entries must be dropped");
+  assert.equal(transport.take(103)?.serverSeq, 103, "cap keeps only the newest entries");
+  assert.equal(transport.take(104)?.serverSeq, 104);
   transport.clear();
   assert.equal(transport.take(0), null);
 });

@@ -1,11 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { encodeWavBuffer } from "../audio/muxer.js";
-import { serializeFrameToSvg } from "../svg/serializer.js";
+import { encodeWav } from "../audio/muxer.js";
+import { frameSvg } from "../formats/svg.js";
 import { computeAudioWaveform } from "./server-render.js";
 import type { PreviewServerContext } from "./server-types.js";
 import { buildNodeMeta, renderNodePdfBuffer, renderNodePdfPageBuffer, resolveNodeAudioBuffer, resolveNodeGlb, sliceAudioBuffer } from "./studio-assets.js";
 import { buildNodeSceneState } from "./studio-meta.js";
-import { streamStudioExport } from "./studio-stream-export.js";
+import { streamStudioExport } from "./stream-export.js";
 
 function sendJson(res: ServerResponse, method: string, status: number, payload: unknown): void {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -61,7 +61,7 @@ export async function handleStudioRequest(
       else res.end(result.buffer);
     } catch (err: unknown) {
       const code = (err as { code?: string } | null)?.code ?? "CC4002";
-      const status = code === "CC3007" ? 404 : code === "CC1008" ? 400 : 500;
+      const status = code === "CC3007" ? 404 : code === "CC1008" || code === "CC1012" ? 400 : 500;
       if (!res.headersSent) {
         sendJson(res, method, status, { code, error: err instanceof Error ? err.message : String(err) });
       }
@@ -107,7 +107,7 @@ export async function handleStudioRequest(
       }
       const full = await resolveNodeAudioBuffer(context, node);
       const sliced = sliceAudioBuffer(full, startSec, durSec);
-      sendBinary(res, method, 200, "audio/wav", encodeWavBuffer(sliced, 16));
+      sendBinary(res, method, 200, "audio/wav", encodeWav(sliced, 16));
       return true;
     }
     if (action === "waveform") {
@@ -210,7 +210,7 @@ export async function handleStudioRequest(
         sendJson(res, method, 400, { code: "CC1008", error: "Node is not a composition." });
         return true;
       }
-      sendBinary(res, method, 200, "image/svg+xml; charset=utf-8", serializeFrameToSvg(comp, frame, { rootDir: context.options.rootDir, mediaDir: context.options.config.mediaDir, sourceDir: context.options.config.sourceDir }));
+      sendBinary(res, method, 200, "image/svg+xml; charset=utf-8", frameSvg(comp, frame, { rootDir: context.options.rootDir, mediaDir: context.options.config.mediaDir, sourceDir: context.options.config.sourceDir }));
       return true;
     }
     if (action === "pdf") {

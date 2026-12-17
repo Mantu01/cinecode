@@ -1,29 +1,30 @@
-import { initCanvasBackend } from "./canvas-init.js";
+import { createError, ErrorCode } from "../errors/index.js";
+import { initCanvasBackend } from "./text/bundled-fonts.js";
 import type { ComponentRegistry } from "../core/define/component-registry.js";
 import { ImageData, type Canvas } from "@napi-rs/canvas";
 import type { Composition, VisualClip } from "../core/types/index.js";
-import type { Rgba, Gradient } from "./color/types.js";
+import type { Rgba, Gradient } from "./color/index.js";
 import { compositionConversion, frameToSeconds } from "../core/time/index.js";
 import { validateComposition, compositionValidationError } from "../core/validation/index.js";
 import { buildCompositionIndex, getActiveClipsAtFrame, getCompositionIndex } from "./composition-index.js";
-import { emitExplainPlan, planFrameClips, renderLayerClip, shouldExplainPlan } from "./render-plan.js";
+import { emitExplainPlan, planFrameClips, renderLayerClip, shouldExplainPlan } from "./plan.js";
 import { computeFrameSignature, renderStaticDirectClip, tryReuseFrameSurface } from "./static-cache.js";
 import { preflightText } from "./text/preflight.js";
 import { createContext, paintBackground } from "./composite/engine.js";
-import { kernelDitherToUint8, readNormalizedPixels, resolveDitherMode } from "../effects/kernels/dither.js";
-import { getDefaultRenderRuntime, type RenderRuntime } from "./runtime.js";
+import { ditherUint8, readNormalizedPixels, resolveDitherMode } from "../effects/kernels/dither.js";
+import { activeRuntime, type RenderRuntime } from "./runtime.js";
 import { computeDirtyRect, isFullFrameRect, rectArea, rectsOverlap, type Rect } from "./layout/engine.js";
-import { clampResolutionScale } from "./scale.js";
-import { type RenderSession, createRenderSession, getFallbackSession, getLiveSessionCount, resetLiveSessionCount } from "./session.js";
-import { getRendererCacheStats } from "./pool.js";
+import { clampResolutionScale } from "./engine-types.js";
+import { type RenderSession, createSession, getFallbackSession, getLiveSessionCount, resetLiveSessionCount } from "./session.js";
+import { rendererStats } from "./pool.js";
 import { type RenderContext, type RenderResult, type RenderFrameOptions, type VideoFrameRef, REJECTED_CLIP_TYPES, SUPPORTED_VISUAL_CLIP_TYPES } from "./engine-types.js";
 import { corePaintToRenderer, isIncrementallySafe, clipScreenRect, hasSubtitleTracks } from "./shapes-render.js";
 import { applySkybox } from "./clip-3d.js";
 import { drawClip, clipCoverageIssues } from "./clip-dispatch.js";
 import { applyPostProcessing } from "./clip-effects.js";
 import { renderSubtitleTracks } from "./clip-text.js";
-import { renderSplitScreen as renderSplitScreenImpl } from "./split-screen.js";
-import { needsHierarchicalTrackPass, renderTrackHierarchy } from "./track-composite.js";
+import { splitScreen as renderSplitScreenImpl } from "./split-screen.js";
+import { needsHierarchicalTrackPass, renderTrackHierarchy } from "./track-hierarchy.js";
 import { resolveFrameCamera2D } from "./camera-2d.js";
 import { applyMatrixToContext } from "./transform-matrix.js";
 import { setDisableLocalVideoDecode, setMediaCacheForRenderer, hasVideoFrameCached, storeRemoteVideoFrame, getMediaCacheForRenderer, videoFrameRefsFor, primeVideoFramesForRange } from "./video-cache.js";
@@ -46,7 +47,7 @@ function ensurePreviewValidated(composition: Composition, session: RenderSession
 }
 
 export {
-  getRendererCacheStats, createRenderSession, getLiveSessionCount, resetLiveSessionCount,
+  rendererStats, createSession, getLiveSessionCount, resetLiveSessionCount,
   compositionConversion, setDisableLocalVideoDecode, setMediaCacheForRenderer,
   hasVideoFrameCached, storeRemoteVideoFrame, getMediaCacheForRenderer,
   videoFrameRefsFor, primeVideoFramesForRange, clipCoverageIssues,
@@ -57,7 +58,7 @@ export {
 export type { RenderSession, RenderContext, RenderResult, RenderFrameOptions, VideoFrameRef };
 export type RenderSessionState = RenderSession;
 
-export function clearRendererCaches(session?: RenderSession): void {
+export function clearRenderCache(session?: RenderSession): void {
   if (session) {
     session.dispose();
   } else {
@@ -85,7 +86,7 @@ export async function renderFrame(
   const scale =
     options.resolutionScale === undefined ? 1 : clampResolutionScale(options.resolutionScale);
   return renderCompositionFrame(
-    composition, frame, seed, options.runtime ?? getDefaultRenderRuntime(),
+    composition, frame, seed, options.runtime ?? activeRuntime(),
     session, options.alpha === true, options.planner, options.explainPlan, options.cache, scale,
     options.motionBlur, options.previewMode, options.precision, options.dither, options.bitDepth, options.profiler,
     options.componentRegistry, options.rootDir, options.mediaDir,
@@ -140,12 +141,12 @@ export async function renderCompositionFrame(
     mediaDir: mediaDir ?? s.mediaDir,
   };
   if (composition.splitScreen) {
-    return renderSplitScreen(composition, context, seed);
+    return splitScreen(composition, context, seed);
   }
   return renderStandardFrame(composition, context, seed, s);
 }
 
-export async function renderSplitScreen(
+export async function splitScreen(
   composition: Composition,
   context: RenderContext,
   seed: number,
@@ -331,7 +332,7 @@ export async function renderStandardFrame(
   if (context.bitDepth !== 10 && (highPrecision || ditherMode !== "off")) {
     const scratchLen = physW * physH * 4;
     const pixels = readNormalizedPixels(targetCanvas, s.hotBuffers.getNormalizedScratch(scratchLen));
-    const u8 = kernelDitherToUint8(pixels, physW, physH, {
+    const u8 = ditherUint8(pixels, physW, physH, {
       mode: ditherMode,
       seed,
       frame,
@@ -367,7 +368,7 @@ export function assertFrameOpaque(canvas: Canvas, step = 1): void {
     for (let x = 0; x < canvas.width; x += stride) {
       const alpha = data[(y * canvas.width + x) * 4 + 3];
       if (alpha !== 255) {
-        throw new Error(`Flattened frame has alpha ${alpha} at (${x}, ${y})`);
+        throw createError(ErrorCode.CC4010, { frame: 0, reason: `Flattened frame has alpha ${alpha} at (${x}, ${y})` });
       }
     }
   }

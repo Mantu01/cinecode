@@ -7,7 +7,6 @@ const WORKSPACE_LABELS = {
   graphic: "Graphic / Vector",
   document: "PDF Studio",
   audio: "Audio Mixer",
-  dataviz: "Data Table",
   profiler: "Profiler",
 };
 
@@ -23,7 +22,6 @@ export function createWorkspaceRouter({
   graphicLoupe,
   pdfStudio,
   audioDaw,
-  dataViz,
   profilerPanel,
   animeStage,
 }) {
@@ -53,7 +51,6 @@ export function createWorkspaceRouter({
     graphicLoupe.deactivate();
     pdfStudio.deactivate();
     audioDaw.deactivate();
-    dataViz.deactivate();
     profilerPanel.deactivate();
     animeStage.deactivate();
     inspector.setRaycastHit(null);
@@ -66,7 +63,7 @@ export function createWorkspaceRouter({
       emptyEl.style.display = "none";
     }
     if (mode === "anime-2d") {
-      await graphicLoupe.activate(state, false);
+      await graphicLoupe.activate(state, false, false);
       animeStage.activate(state);
       animeStage.renderToolbar(toolbarEl, state);
     } else if (mode === "3d") {
@@ -77,10 +74,6 @@ export function createWorkspaceRouter({
       pdfStudio.renderToolbar(toolbarEl, state);
     } else if (mode === "audio") {
       await audioDaw.activate(state, state.selected.kind === "audio");
-    } else if (mode === "dataviz") {
-      await graphicLoupe.activate(state, false);
-      graphicLoupe.renderToolbar(toolbarEl, state);
-      dataViz.activate(state);
     } else if (mode === "profiler") {
       await graphicLoupe.activate(state, false);
       graphicLoupe.renderToolbar(toolbarEl, state);

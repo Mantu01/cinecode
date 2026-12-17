@@ -1,13 +1,10 @@
+import { recordWarning } from "../../errors/degradations.js";
+import { describeResolution, selectionLabel, type ProjectResolution } from "../../project/resolver-types.js";
 import { recordNote } from "../../errors/degradations.js";
 import { MACHINE_SCHEMA_VERSION } from "../../contracts.js";
 import { Reporter } from "./reporter.js";
 import type {
-  ArtifactRecord,
-  ProgressEvent,
-  CommandDescriptor,
   MachineEnvelope,
-  MachineErrorRecord,
-  ProjectRecord,
   ResourceUsageRecord,
 } from "./reporter-envelope.js";
 
@@ -20,194 +17,94 @@ export type {
   ResourceUsageRecord,
 } from "./reporter-envelope.js";
 
-export type MachineReport = MachineEnvelope;
-
-export class RunReport {
-  private activeReporter: Reporter | undefined = undefined;
-
-  private sinkRegistered = false;
-
-  constructor(private readonly registerGlobalSink = false) {}
-
-  private ensureNoteSink(): void {
-    if (!this.registerGlobalSink || this.sinkRegistered) return;
-    this.sinkRegistered = true;
-    void import("../../observability/notes.js").then(({ setDiagnosticNoteSink }) => {
-      setDiagnosticNoteSink((message) => this.getReporter().note(message));
-    });
-  }
-
-  setReporter(reporter: Reporter): void {
-    this.activeReporter = reporter;
-  }
-
-  getReporter(): Reporter {
-    if (!this.activeReporter) {
-      this.activeReporter = new Reporter();
-    }
-    return this.activeReporter;
-  }
-
-  reset(): void {
-    this.getReporter().reset();
-  }
-
-  start(command: string, machine = false): void {
-    this.ensureNoteSink();
-    this.getReporter().start(command, machine);
-  }
-
-  relabel(command: string): void {
-    this.getReporter().relabel(command);
-  }
-
-  describe(spec: CommandDescriptor): void {
-    this.getReporter().describe(spec);
-  }
-
-  descriptor(): CommandDescriptor | null {
-    return this.getReporter().descriptor();
-  }
-
-  note(message: string): void {
-    recordNote(message);
-    this.getReporter().note(message);
-  }
-
-  writeRawStdout(text: string): void {
-    this.getReporter().writeRawStdout(text);
-  }
-
-  diagnostic(message: string): void {
-    this.getReporter().diagnostic(message);
-  }
-
-  debug(message: string): void {
-    this.getReporter().debug(message);
-  }
-
-  error(message: string): void {
-    this.getReporter().error(message);
-  }
-
-  writeDocument(report: MachineReport): void {
-    this.getReporter().writeDocument(report);
-  }
-
-  setMachine(machine: boolean): void {
-    this.getReporter().setMachine(machine);
-  }
-
-  setQuiet(quiet: boolean): void {
-    this.getReporter().setQuiet(quiet);
-  }
-
-  isQuiet(): boolean {
-    return this.getReporter().isQuiet();
-  }
-
-  setNoColor(noColor: boolean): void {
-    this.getReporter().setNoColor(noColor);
-  }
-
-  setLogLevel(level: "silent" | "error" | "warn" | "info" | "debug"): void {
-    this.getReporter().setLogLevel(level);
-  }
-
-  setEvents(target: string | boolean | undefined, cwd?: string): void {
-    this.getReporter().setEvents(target, cwd);
-  }
-
-  startSpinner(label: string): void {
-    this.getReporter().startSpinner(label);
-  }
-
-  stopSpinner(finalLine?: string): void {
-    this.getReporter().stopSpinner(finalLine);
-  }
-
-  isMachine(): boolean {
-    return this.getReporter().isMachine();
-  }
-
-  setCacheDir(dir: string): void {
-    this.getReporter().setCacheDir(dir);
-  }
-
-  cacheDir(): string | undefined {
-    return this.getReporter().cacheDir();
-  }
-
-  setProject(project: ProjectRecord): void {
-    this.getReporter().setProject(project);
-  }
-
-  project(): ProjectRecord | null {
-    return this.getReporter().project();
-  }
-
-  resolution(record: Record<string, unknown> | undefined): void {
-    this.getReporter().resolution(record);
-  }
-
-  explain(explainTree: unknown): void {
-    this.getReporter().setExplain(explainTree);
-  }
-
-  result(payload: Record<string, unknown>): void {
-    this.getReporter().result(payload);
-  }
-
-  currentResult(): Record<string, unknown> {
-    return this.getReporter().currentResult();
-  }
-
-  progress(event: ProgressEvent): void {
-    this.getReporter().progress(event);
-  }
-
-  resourceUsage(usage: Partial<ResourceUsageRecord>): void {
-    this.getReporter().setResourceUsage(usage);
-  }
-
-  warn(code: string, message: string, input?: string): void {
-    this.getReporter().warn(code, message, input);
-  }
-
-  expectArtifact(kind: string): void {
-    this.getReporter().expectArtifact(kind);
-  }
-
-  artifact(artifact: ArtifactRecord, options?: { readonly checksum?: boolean }): void {
-    this.getReporter().artifact(artifact, options);
-  }
-
-  artifactCount(): number {
-    return this.getReporter().artifactCount();
-  }
-
-  artifactList(): readonly ArtifactRecord[] {
-    return this.getReporter().artifactList();
-  }
-
-  finish(exitCode = 0): MachineReport {
-    return this.getReporter().finish(exitCode);
-  }
-
-  errorReport(error: MachineErrorRecord, exitCode?: number): MachineReport {
-    return this.getReporter().errorReport(error, exitCode);
-  }
-
-  degradationSummary(): string {
-    return this.getReporter().degradationSummary();
-  }
-
-  summary(report: MachineReport): string {
-    return this.getReporter().summary(report);
-  }
+export function reportResolution(resolution: ProjectResolution, print = false): void {
+  runReport.setCacheDir(resolution.context.roots.cache);
+  runReport.setProject({
+    root: resolution.root,
+    config: resolution.configPath || undefined,
+    manifest: resolution.manifestPath,
+    source: resolution.source,
+    mode: resolution.mode,
+    selection: selectionLabel(resolution.selection),
+  });
+  runReport.resolution(describeResolution(resolution));
+  if (!print) return;
+  runReport.diagnostic(`Project:   ${resolution.root}`);
+  runReport.diagnostic(`Config:    ${resolution.configPath || "none (standalone)"} (${resolution.source})`);
+  runReport.diagnostic(`Manifest:  ${resolution.manifestPath}`);
+  runReport.diagnostic(`Mode:      ${resolution.mode}`);
+  runReport.diagnostic(`Selection: ${selectionLabel(resolution.selection)}`);
 }
 
-export const runReport = new RunReport(true);
+export function printProjectContext(
+  location: { readonly root: string; readonly configPath: string; readonly source: string },
+  always = false,
+): void {
+  if (!always) return;
+  runReport.diagnostic(`Project: ${location.root}`);
+  runReport.diagnostic(`Config: ${location.configPath} (${location.source})`);
+}
+
+export function cliWarnCallback(code: string, message: string): void {
+  recordWarning({ code, message });
+  runReport.warn(code, message);
+}
+
+export type MachineReport = MachineEnvelope;
+
+export interface RunReportFacade extends Omit<Reporter, "resourceUsage"> {
+  setReporter(reporter: Reporter): void;
+  getReporter(): Reporter;
+  resolution(record: Record<string, unknown> | undefined): void;
+  explain(explainTree: unknown): void;
+  resourceUsage(usage: Partial<ResourceUsageRecord>): void;
+}
+
+function createRunReport(registerGlobalSink = true): RunReportFacade {
+  let activeReporter: Reporter | undefined;
+  let sinkRegistered = false;
+
+  const getReporter = (): Reporter => (activeReporter ??= new Reporter());
+  const ensureNoteSink = (): void => {
+    if (!registerGlobalSink || sinkRegistered) return;
+    sinkRegistered = true;
+    void import("../../observability/index.js").then(({ setDiagnosticNoteSink }) => {
+      setDiagnosticNoteSink((message) => getReporter().note(message));
+    });
+  };
+
+  const overrides: Record<string | symbol, unknown> = {
+    setReporter: (reporter: Reporter): void => {
+      activeReporter = reporter;
+    },
+    getReporter,
+    start: (command: string, machine = false): void => {
+      ensureNoteSink();
+      getReporter().start(command, machine);
+    },
+    note: (message: string): void => {
+      recordNote(message);
+      getReporter().note(message);
+    },
+    explain: (explainTree: unknown): void => {
+      getReporter().setExplain(explainTree);
+    },
+    resourceUsage: (usage: Partial<ResourceUsageRecord>): void => {
+      getReporter().setResourceUsage(usage);
+    },
+  };
+
+  return new Proxy(overrides as unknown as RunReportFacade, {
+    get(target, prop) {
+      if (Object.hasOwn(target, prop)) return (target as unknown as Record<string | symbol, unknown>)[prop];
+      const reporter = getReporter();
+      const value = (reporter as unknown as Record<string | symbol, unknown>)[prop];
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(reporter) : value;
+    },
+  });
+}
+
+export const runReport: RunReportFacade = createRunReport(true);
 
 export function validateMachineReport(value: unknown): string[] {
   const problems: string[] = [];

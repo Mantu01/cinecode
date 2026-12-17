@@ -1,8 +1,9 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { resolveBinary } from "../binary/resolver.js";
+import { type ChildProcess } from "node:child_process";
+import { createError, ErrorCode } from "../errors/index.js";
+import { spawnFfmpegProcess } from "../binary/ffmpeg.js";
 import type { MediaMetadata } from "./cache.js";
 import type { ActiveDecoderPipe } from "./decode-types.js";
-import { recordFramesDecoded, recordProcessSpawn } from "./instrumentation.js";
+import { recordFramesDecoded } from "./cache-helpers.js";
 
 export interface PipeHost {
   readonly activePipes: Map<string, ActiveDecoderPipe>;
@@ -38,8 +39,10 @@ export async function openDecoderPipe(
     options.targetWidth !== undefined &&
     options.targetHeight !== undefined &&
     (options.targetWidth !== metadata.width || options.targetHeight !== metadata.height);
+  const outWidth = needsScale ? Math.max(1, Math.round(options.targetWidth!)) : metadata.width;
+  const outHeight = needsScale ? Math.max(1, Math.round(options.targetHeight!)) : metadata.height;
   const scaleArgs = needsScale
-    ? ["-vf", `scale=w=${Math.max(1, Math.round(options.targetWidth!))}:h=${Math.max(1, Math.round(options.targetHeight!))}:flags=lanczos`]
+    ? ["-vf", `scale=w=${outWidth}:h=${outHeight}:flags=lanczos`]
     : [];
   const args = [
     "-v", "error", "-protocol_whitelist", "file,pipe",
@@ -52,11 +55,10 @@ export async function openDecoderPipe(
     "-",
   ];
 
-  recordProcessSpawn();
-  const child = spawn(resolveBinary("ffmpeg").path, args, { windowsHide: true });
+  const child = spawnFfmpegProcess(args);
   host.activeProcesses.add(child);
 
-  const frameBytes = metadata.width * metadata.height * 4;
+  const frameBytes = outWidth * outHeight * 4;
   const pipe: ActiveDecoderPipe = {
     process: child,
     currentFrame: startFrame,
@@ -98,7 +100,7 @@ export async function openDecoderPipe(
     host.activeProcesses.delete(child);
     pipe.ended = true;
     if (code !== 0 && code !== null && !host.isAborted() && pipe.totalBytes < pipe.frameBytes) {
-      pipe.error = new Error(`ffmpeg pipe exited with code ${code}: ${stderr.trim()}`);
+      pipe.error = createError(ErrorCode.CC4001, { frame: pipe.currentFrame, source: src, reason: `ffmpeg pipe exited with code ${code}: ${stderr.trim()}` }, { location: { file: src } });
     }
     if (pipe.waiting) {
       const cb = pipe.waiting;
@@ -116,7 +118,7 @@ export async function pullNextPipeFrame(host: PipeHost, pipe: ActiveDecoderPipe)
   while (pipe.totalBytes < pipe.frameBytes) {
     if (pipe.ended) {
       if (pipe.error) throw pipe.error;
-      throw new Error("Unexpected end of video decoder stream");
+      throw createError(ErrorCode.CC4001, { frame: pipe.currentFrame, source: "decoder pipe", reason: "Unexpected end of video decoder stream" });
     }
     if (pipe.error) throw pipe.error;
     await new Promise<void>((resolveWait, rejectWait) => {

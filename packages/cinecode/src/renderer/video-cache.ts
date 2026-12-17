@@ -15,7 +15,7 @@ import {
   computeClipSourceFrame,
   resolveClipStartFrames,
   resolveClipWindowFrames,
-} from "./video-frame-math.js";
+} from "./frame-math.js";
 
 export {
   getRgbaBuffer,
@@ -23,8 +23,8 @@ export {
   loadCachedImage,
   rememberImage,
   rememberImageRgba,
-} from "./image-cache.js";
-import { getRgbaBuffer } from "./image-cache.js";
+} from "./image.js";
+import { getRgbaBuffer } from "./image.js";
 
 export function canvasBytes(canvas: Canvas): number {
   return canvas.width * canvas.height * 4;

@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { text } from "../../../dist/esm/core/clips/factories.js";
 import type { Composition, VisualClip } from "../../../dist/esm/core/types/index.js";
-import { getActiveTextRenderer } from "../../../dist/esm/renderer/canvas-init.js";
+import { textRenderer } from "../../../dist/esm/renderer/text/bundled-fonts.js";
 import { renderFrame } from "../../../dist/esm/renderer/engine.js";
-import { deriveScriptLang, resolveTextLang } from "../../../dist/esm/renderer/text/lang.js";
+import { deriveScriptLang, resolveTextLang } from "../../../dist/esm/renderer/text/utils.js";
 
 test("canvas backend initializes portable text renderer", () => {
-  assert.equal(getActiveTextRenderer(), "portable");
+  assert.equal(textRenderer(), "portable");
 });
 
 test("deriveScriptLang resolves unambiguous scripts and leaves CJK/Latin undefined", () => {
@@ -30,7 +30,7 @@ test("text() clip factory accepts lang and renders deterministically", async () 
   assert.equal(clip.lang, "fr");
 
   const comp: Composition = {
-    name: "p06-lang-test",
+    name: "text-lang-comp",
     width: 160,
     height: 90,
     fps: 30,

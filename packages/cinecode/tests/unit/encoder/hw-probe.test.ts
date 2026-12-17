@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
-  buildTrialEncodeArgs,
+  trialArgs,
   pickHardwareBackend,
   probeHardwareEncoders,
-  resetHwProfileCache,
+  resetHwProfiles,
   type HwEncoderSpec,
-} from "../../../dist/esm/encoder/hw-probe.js";
+} from "../../../dist/esm/formats/video-probe.js";
 import type { FfmpegCapabilities } from "../../../dist/esm/binary/capabilities.js";
 
 function makeCaps(hardwareEncoders: readonly string[], sha256 = "a".repeat(64)): FfmpegCapabilities {
@@ -36,7 +36,7 @@ function makeCaps(hardwareEncoders: readonly string[], sha256 = "a".repeat(64)):
 }
 
 test("probeHardwareEncoders only trial-encodes binary encoders and caches to hw-profile.json", () => {
-  resetHwProfileCache();
+  resetHwProfiles();
   const cacheDir = mkdtempSync(join(tmpdir(), "cinecode-hw-probe-"));
   try {
     let calls = 0;
@@ -93,14 +93,14 @@ test("probeHardwareEncoders only trial-encodes binary encoders and caches to hw-
   }
 });
 
-test("buildTrialEncodeArgs emits 256x256 1-frame lavfi args and vaapi device", () => {
+test("trialArgs emits 256x256 1-frame lavfi args and vaapi device", () => {
   const nvSpec: HwEncoderSpec = { encoder: "h264_nvenc", vendor: "nvenc", codec: "h264" };
-  const nvArgs = buildTrialEncodeArgs(nvSpec);
+  const nvArgs = trialArgs(nvSpec);
   assert.ok(nvArgs.includes("color=c=black:s=256x256:d=0.04:r=25"));
   assert.ok(nvArgs.includes("h264_nvenc"));
 
   const vaSpec: HwEncoderSpec = { encoder: "h264_vaapi", vendor: "vaapi", codec: "h264" };
-  const vaArgs = buildTrialEncodeArgs(vaSpec);
+  const vaArgs = trialArgs(vaSpec);
   assert.ok(vaArgs.includes("-vaapi_device"));
   assert.ok(vaArgs.includes("/dev/dri/renderD128"));
 });

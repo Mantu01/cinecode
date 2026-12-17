@@ -6,14 +6,16 @@ import {
   type Degradation,
   type WarningRecord,
 } from "../../errors/degradations.js";
-import { processStderr, processStdout, stderrIsTTY } from "./streams.js";
-import { TerminalRenderer, type TerminalLogLevel } from "./terminal-ui.js";
+export const processStdout = (text: string): void => void process.stdout.write(text);
+export const processStderr = (text: string): void => void process.stderr.write(text);
+export const stderrIsTTY = (): boolean => process.stderr.isTTY === true;
+import { TerminalRenderer, type TerminalLogLevel } from "./console.js";
 import { EventStreamWriter } from "./events.js";
-import { verifyArtifact } from "./reporter-artifact.js";
 import {
   buildReporterEnvelope,
   degradationKey,
   formatDegradationSummary,
+  verifyArtifact,
   warningKey,
 } from "./reporter-helpers.js";
 import {

@@ -18,7 +18,6 @@ import {
   timeline as makeTimeline,
   track as makeTrack,
 } from "../core/clips/builders.js";
-import { loadModuleFile } from "./loader.js";
 import { checkDeclaredDuration, computeTimelineContentDuration } from "./duration.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { resolveCompositionGeometry } from "./target.js";
@@ -27,6 +26,7 @@ export { composeAudioComposition, assembleAudioTracks } from "./assembly-audio.j
 export { composeImageComposition, resolveImageClip, type ResolvedImage } from "./assembly-image.js";
 import { assembleAudioTracks } from "./assembly-audio.js";
 import {
+  loadModuleFile,
   toSeconds,
   shiftTimeline,
   findEntry,
@@ -47,15 +47,22 @@ export function isSceneDef(value: unknown): value is SceneDef<unknown> {
   return !!value && typeof value === "object" && (value as SceneDef<unknown>).kind === "scene";
 }
 
+function unwrapChainableClip(item: unknown): unknown {
+  return item && typeof item === "object" && "node" in item && "for" in item ? (item as { node: unknown }).node : item;
+}
+
 function coerceTimelineResult(value: unknown, label: string): Timeline | null {
   if (isComposition(value)) return value.rootTimeline;
   if (isTimeline(value)) return value;
-  if (Array.isArray(value)) {
-    const clips = value.filter((item): item is VisualClip => !!item && typeof item === "object");
+  const unwrapped = unwrapChainableClip(value);
+  if (Array.isArray(unwrapped)) {
+    const clips = unwrapped
+      .map(unwrapChainableClip)
+      .filter((item): item is VisualClip => !!item && typeof item === "object");
     return makeTimeline([makeTrack("default", clips)], { name: label });
   }
-  if (value && typeof value === "object" && "type" in value) {
-    return makeTimeline([makeTrack("default", [value as VisualClip])], { name: label });
+  if (unwrapped && typeof unwrapped === "object" && "type" in unwrapped) {
+    return makeTimeline([makeTrack("default", [unwrapped as VisualClip])], { name: label });
   }
   return null;
 }

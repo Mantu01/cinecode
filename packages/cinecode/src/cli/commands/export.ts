@@ -3,16 +3,14 @@ import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path
 import type { Composition } from "../../core/types/index.js";
 import { allClips } from "../../core/types/tracks.js";
 import { createError, ErrorCode } from "../../errors/index.js";
-import { extractCompositionScene3d } from "../../model-3d/export-scene-extract.js";
-import { buildGltfDocument, exportSceneToGlb } from "../../model-3d/exporters/glb.js";
-import { exportSceneToGltf } from "../../model-3d/exporters/gltf.js";
-import { exportSceneToObj } from "../../model-3d/exporters/obj.js";
+import { extractScene, exportObj } from "../../3d/export-obj.js";
+import { buildGltf, exportGlb, exportGltf } from "../../3d/export-glb.js";
 import type { PreflightContext } from "../gate/preflight.js";
-import { runReport } from "../output/run-report.js";
-import { createProjectResolver, reportResolution, type ProjectResolution } from "../resolve/project-resolver.js";
-import { resolveOutputPath } from "../shared/shared.js";
+import {runReport, reportResolution } from "../output/run-report.js";
+import { createProjectResolver, type ProjectResolution } from "../../project/resolver.js";
+import { resolveOutputPath } from "../../project/render.js";
 import { writeFileAtomic } from "../../shared/atomic-fs.js";
-import { registerMediaExportTargets } from "./export-targets.js";
+import { registerMediaExportTargets } from "./export-media.js";
 
 export const EXPORT_TARGET_FORMATS = [
   "glb",
@@ -99,30 +97,40 @@ function serializeCompositionJson(ctx: ExportTargetContext): string {
 registerExportTargetHandler("json", async (ctx) => serializeCompositionJson(ctx));
 registerMediaExportTargets(registerExportTargetHandler);
 registerExportTargetHandler("glb", async (ctx) => {
-  const scene = await extractCompositionScene3d(ctx.composition, ctx.resolution.root, ctx.resolution.context.roots.media);
-  const { stats } = buildGltfDocument(scene);
+  const scene = await extractScene(ctx.composition, ctx.resolution.root, ctx.resolution.context.roots.media);
+  const { stats } = buildGltf(scene);
   ctx.reportStats?.({ nodes: stats.nodes, materials: stats.materials, vertices: stats.vertices, triangles: stats.triangles });
-  return exportSceneToGlb(scene);
+  return exportGlb(scene);
 });
 registerExportTargetHandler("gltf", async (ctx) => {
-  const scene = await extractCompositionScene3d(ctx.composition, ctx.resolution.root, ctx.resolution.context.roots.media);
+  const scene = await extractScene(ctx.composition, ctx.resolution.root, ctx.resolution.context.roots.media);
   const binName = `${basename(ctx.outputPath, extname(ctx.outputPath))}.bin`;
-  const result = exportSceneToGltf(scene, {
-    embedAssets: ctx.options.embedAssets !== false,
+  const result = exportGltf(scene, {
+    embedAssets: ctx.options.embedAssets === true,
     optimize: ctx.options.optimize === true,
     binUri: binName,
   });
   if (result.binBuffer) {
-    await writeAtomicExport(join(dirname(ctx.outputPath), binName), result.binBuffer);
+    const binPath = join(dirname(ctx.outputPath), binName);
+    if (ctx.writeExtraArtifact) {
+      await ctx.writeExtraArtifact(binPath, result.binBuffer, "buffer");
+    } else {
+      await writeAtomicExport(binPath, result.binBuffer);
+    }
   }
   ctx.reportStats?.({ nodes: result.stats.nodes, materials: result.stats.materials, vertices: result.stats.vertices, triangles: result.stats.triangles });
   return result.gltfJson;
 });
 registerExportTargetHandler("obj", async (ctx) => {
-  const scene = await extractCompositionScene3d(ctx.composition, ctx.resolution.root, ctx.resolution.context.roots.media);
+  const scene = await extractScene(ctx.composition, ctx.resolution.root, ctx.resolution.context.roots.media);
   const mtlName = `${basename(ctx.outputPath, extname(ctx.outputPath))}.mtl`;
-  const result = exportSceneToObj(scene, { mtlFilename: mtlName });
-  await writeAtomicExport(join(dirname(ctx.outputPath), mtlName), result.mtl);
+  const result = exportObj(scene, { mtlFilename: mtlName });
+  const mtlPath = join(dirname(ctx.outputPath), mtlName);
+  if (ctx.writeExtraArtifact) {
+    await ctx.writeExtraArtifact(mtlPath, result.mtl, "material");
+  } else {
+    await writeAtomicExport(mtlPath, result.mtl);
+  }
   ctx.reportStats?.({ nodes: result.stats.objects, materials: result.stats.materials, vertices: result.stats.vertices, triangles: result.stats.triangles });
   return result.obj;
 });

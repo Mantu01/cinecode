@@ -10,7 +10,7 @@ import type {
   VideoEditOptions,
   VisualProps,
 } from "./clips-base.js";
-import type { Clip } from "./clips.js";
+import type { Clip, VisualClip } from "./clips.js";
 
 export interface AdjustmentClip extends VisualProps {
   readonly type: "adjustment";
@@ -129,6 +129,8 @@ export interface ComponentClip extends VisualProps {
   readonly ref: string;
   readonly props?: Record<string, unknown>;
   readonly timeline?: Timeline;
+  readonly views?: Readonly<Record<string, Timeline | VisualClip | readonly VisualClip[]>>;
+  readonly mirrorX?: boolean;
   readonly compositing?: "passthrough" | "isolated";
 }
 

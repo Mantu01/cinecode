@@ -1,6 +1,6 @@
 import type { Clip, Composition, VisualClip } from "../core/types/index.js";
 import { resolveClipKeyframes } from "../core/keyframes/engine.js";
-import { quantizeFrame, timeQuantizeOptionsOf } from "../core/time-quantize.js";
+import { quantizeFrame, quantizeOpts } from "../core/time-quantize.js";
 import { computeClipSpan } from "../core/validation/timeline.js";
 import type { FrameConversion } from "../core/time/convert.js";
 import { createError, ErrorCode } from "../errors/index.js";
@@ -48,7 +48,7 @@ export function resolveTrackEffectiveFrame(
     }
     if (maxEnd > 0) durationFrames = maxEnd;
   }
-  const opts = timeQuantizeOptionsOf(track);
+  const opts = quantizeOpts(track);
   return quantizeFrame(rawFrame, durationFrames !== undefined ? { ...opts, durationFrames } : opts);
 }
 
@@ -148,7 +148,7 @@ export function buildClipRigResolution(
     const span = computeClipSpan(clip as Clip, conversion);
     const start = span.declared || clip.start !== undefined ? span.startFrames : fallbackStart;
     const local = baseFrame - start;
-    const opts = timeQuantizeOptionsOf(clip);
+    const opts = quantizeOpts(clip);
     const q = quantizeFrame(local, {
       ...opts,
       ...(clip.loop && span.declared ? { durationFrames: Math.max(1, span.endFrames - span.startFrames) } : {}),

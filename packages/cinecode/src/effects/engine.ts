@@ -1,5 +1,5 @@
 import { Canvas } from "@napi-rs/canvas";
-import type { SKRSContext2D, ImageData } from "@napi-rs/canvas";
+import type { SKRSContext2D } from "@napi-rs/canvas";
 import {
   kernelBrightness,
   kernelContrast,
@@ -44,13 +44,40 @@ export function recordEffectAllocation(kind: "canvas" | "buffer", count = 1): vo
   allocationCounts[kind] += count;
 }
 
-export function getEffectAllocationCounts(): EffectAllocationCounts {
+export function allocCounts(): EffectAllocationCounts {
   return { canvas: allocationCounts.canvas, buffer: allocationCounts.buffer };
 }
 
-export function resetEffectAllocationCounts(): void {
+export function resetAllocCounts(): void {
   allocationCounts.canvas = 0;
   allocationCounts.buffer = 0;
+}
+
+const sessionEffectCaches = new WeakMap<RenderSession, Map<string, unknown>>();
+const fallbackEffectCaches = new Map<string, unknown>();
+
+/** Returns a slot-scoped cache bound to `session` when provided, or fallback standalone storage. */
+export function getSessionEffectCache<C>(
+  session: RenderSession | undefined,
+  slot: string,
+  create: () => C,
+): C {
+  const store = session
+    ? (() => {
+        let map = sessionEffectCaches.get(session);
+        if (!map) {
+          map = new Map();
+          sessionEffectCaches.set(session, map);
+        }
+        return map;
+      })()
+    : fallbackEffectCaches;
+  let value = store.get(slot) as C | undefined;
+  if (value === undefined) {
+    value = create();
+    store.set(slot, value);
+  }
+  return value;
 }
 
 export function getTempCanvas(width: number, height: number, slot = "default", session?: RenderSession): Canvas {
@@ -66,12 +93,9 @@ export function getTempCanvas(width: number, height: number, slot = "default", s
 }
 
 /** Drops every pooled standalone effect canvas; called between render jobs. */
-export function resetTempCanvasPool(): void {
+export function clearCanvasPool(): void {
   tempCanvasPool.clear();
-}
-
-export function clearTempCanvasPool(): void {
-  resetTempCanvasPool();
+  fallbackEffectCaches.clear();
 }
 
 export interface EffectInput {
@@ -147,14 +171,6 @@ export function createEffectInput(
     seed,
     ...(session !== undefined ? { session } : {}),
   };
-}
-
-export function getImageData(input: EffectInput): ImageData {
-  return input.ctx.getImageData(0, 0, input.width, input.height);
-}
-
-export function putImageData(input: EffectInput, data: ImageData): void {
-  input.ctx.putImageData(data, 0, 0);
 }
 
 export function getData(input: EffectInput): Uint8ClampedArray {

@@ -13,11 +13,12 @@ import type {
   PluginConflict,
   RegisteredPlugin,
 } from "./types.js";
-import { buildPluginContext, runWithHookTimeout } from "./registry-context.js";
 import {
   assertFrameCapability,
+  buildPluginContext,
   normalizeHandlers,
   registerPluginExtensions,
+  runWithHookTimeout,
   validatePluginManifest,
 } from "./registry-helpers.js";
 

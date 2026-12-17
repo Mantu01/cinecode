@@ -66,6 +66,12 @@ test("capability parsers extract version, encoders, filters, and hardware encode
   assert.equal(caps.hasZimg, true);
   assert.deepEqual(caps.hardwareEncoders, ["h264_nvenc", "hevc_amf"]);
 
+  const xbdEncoders = parseFfmpegEncoders([
+    " V.XBD. h264_vaapi           VAAPI H.264 encoder",
+    " VF.BD. libx264_extra        Experimental H.264 encoder",
+  ].join("\n"));
+  assert.deepEqual(xbdEncoders, ["h264_vaapi", "libx264_extra"]);
+
   assert.equal(meetsMinimumFfmpegRequirements(caps).ok, true);
   assert.equal(meetsMinimumFfmpegRequirements(caps, 9).ok, false);
 });

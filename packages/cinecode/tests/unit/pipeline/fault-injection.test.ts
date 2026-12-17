@@ -4,7 +4,7 @@ import { access, chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/p
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { withAtomicOutput } from "../../../dist/esm/encoder/output.js";
+import { withAtomicOutput } from "../../../dist/esm/shared/atomic-fs.js";
 import { createError, ErrorCode } from "../../../dist/esm/errors/index.js";
 import { MediaCache } from "../../../dist/esm/media/cache.js";
 import { resolveMediaFilePath } from "../../../dist/esm/media/paths.js";
@@ -132,6 +132,23 @@ test("fault: Unicode paths (Hindi, Chinese, spaces) and long paths resolve safel
     const longRel = join("a".repeat(80), "b".repeat(80), "c".repeat(80), "long.png");
     const resolvedLong = resolveMediaFilePath(longRel, dir, { mediaDir: "media" });
     assert.ok(resolvedLong.endsWith("long.png"));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("an atomic writer failure removes the staged file and keeps the target absent", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cinecode-atomic-"));
+  const target = join(dir, "out.mp4");
+  try {
+    await assert.rejects(
+      withAtomicOutput(target, async (tempPath) => {
+        await writeFile(tempPath, "partial");
+        throw new Error("encoder died");
+      }),
+    );
+    assert.equal(await exists(target), false);
+    assert.deepEqual(await readdir(dir), []);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

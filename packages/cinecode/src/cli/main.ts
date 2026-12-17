@@ -2,11 +2,11 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { runCli } from "./program.js";
-import { RUNTIME_EXIT_CODE } from "./shared/exit-codes.js";
+import { RUNTIME_EXIT_CODE } from "../errors/exit-codes.js";
 
 export { createProgram, runCli, type RunCliOptions } from "./program.js";
 export { MACHINE_SCHEMA_VERSION, runReport, validateMachineReport, type MachineReport } from "./output/run-report.js";
-export { EXIT_CODES, EXIT_CODE_MEANINGS, exitCodeForError, ExitSignal } from "./shared/exit-codes.js";
+export { EXIT_CODES, EXIT_CODE_MEANINGS, exitCodeForError, ExitSignal } from "../errors/exit-codes.js";
 
 function isEntryPoint(): boolean {
   const entry = process.argv[1];
@@ -24,9 +24,9 @@ function isEntryPoint(): boolean {
 }
 
 if (isEntryPoint()) {
-  const { guardRuntime } = await import("./shared/runtime-guard.js");
+  const { assertSupportedRuntime, runtimeVersion } = await import("../loader/runtime.js");
   try {
-    guardRuntime();
+    assertSupportedRuntime(runtimeVersion());
   } catch (error) {
     if (error && error instanceof Error && error.name === "UnsupportedRuntimeError") {
       process.stderr.write(`${error.message}\n`);

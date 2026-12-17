@@ -1,11 +1,15 @@
 import type { CanvasDrawContext } from "../core/types/index.js";
+import type { AngleName, ViewAngle } from "../core/types/visual.js";
 import type { ComponentDef } from "../core/define/definitions.js";
 import type { ComponentRegistry } from "../core/define/component-registry.js";
 import { resolveComponentDef } from "../core/define/component-expand.js";
+import { cameraAngles, type CameraAnglesOptions } from "../core/define/angles.js";
 import { createError, ErrorCode } from "../errors/index.js";
-import { assertKnownKeys, resolveMediaSrc, wrapNode } from "./chain.js";
-import { COMMON_KEYS } from "./nodes-containers.js";
+import { assertKnownKeys, resolveMediaSrc, unwrapNode, wrapNode } from "./chain.js";
+import { COMMON_KEYS, type ChildInput } from "./nodes-containers.js";
 import type { ChainableNode, MediaInput } from "./types.js";
+
+export { cameraAngles, type AngleName, type CameraAnglesOptions, type ViewAngle };
 
 const CANVAS_KEYS = [...COMMON_KEYS, "width", "height", "seed", "draw", "module", "exportName", "params"] as const;
 const MODEL3D_KEYS = [...COMMON_KEYS, "width", "height", "camera", "lighting", "materialOverrides", "animation", "scene3d", "backend"] as const;
@@ -15,7 +19,7 @@ const MULTI_CAM_KEYS = [
 ] as const;
 const TEXT3D_KEYS = [
   ...COMMON_KEYS, "fontFamily", "fontWeight", "fontStyle", "fontSize", "extrusionDepth", "bevel",
-  "bevelDepth", "frontColor", "sideColor", "backColor", "rotationY", "rotationX", "width", "height",
+  "bevelDepth", "frontColor", "sideColor", "backColor", "rotationY", "rotationX", "rotationZ", "width", "height",
 ] as const;
 const SVG_KEYS = [...COMMON_KEYS, "src", "content", "width", "height"] as const;
 const PARTICLE_KEYS = [...COMMON_KEYS, "seed", "width", "height"] as const;
@@ -23,15 +27,14 @@ const NOISE_KEYS = [...COMMON_KEYS, "width", "height"] as const;
 const AUDIO_VIZ_KEYS = [
   ...COMMON_KEYS, "vizType", "barCount", "barWidth", "barGap", "frequencyScale", "smoothing", "fill", "mirror", "width", "height",
 ] as const;
-const DATA_VIZ_KEYS = [...COMMON_KEYS, "chartType", "xAxisLabel", "yAxisLabel", "colors", "showValues", "animDuration"] as const;
 const GRADIENT_MESH_KEYS = [...COMMON_KEYS, "gridCols", "gridRows", "anchors", "width", "height"] as const;
 const MESH_WARP_KEYS = [...COMMON_KEYS, "cols", "rows", "warpPoints", "animated", "width", "height"] as const;
-const STICKER_KEYS = [...COMMON_KEYS, "size", "font"] as const;
 const CHROMAKEY_KEYS = [...COMMON_KEYS, "keyColor", "similarity", "spillSuppress", "softness", "fit", "width", "height"] as const;
 const SOUND_KEYS = [...COMMON_KEYS, "volume", "pan", "muted", "busId", "speed", "fadeIn", "fadeOut", "params"] as const;
 const TTS_KEYS = [...COMMON_KEYS, "voice", "speed", "pitch", "language", "engine", "volume", "pan", "muted", "busId"] as const;
 const CEL_KEYS = [...COMMON_KEYS, "frames", "cues", "playMode", "index", "width", "height"] as const;
 const CAMERA2D_KEYS = [...COMMON_KEYS, "x", "y", "zoom", "rotation", "anchor", "pivot", "follow", "followDamping", "followOffset", "dof", "shake", "priority"] as const;
+const COMPONENT_KEYS = [...COMMON_KEYS, "mirrorX"] as const;
 
 export interface CanvasBuilderOptions extends Record<string, unknown> {
   readonly id?: string;
@@ -116,46 +119,27 @@ export function noise(params: Record<string, unknown>, options: Record<string, u
   return wrapNode({ type: "noise", params, ...options } as never);
 }
 
-/** Reactive audio spectrum / waveform visualizer clip. */
-export function audioVisualizer(trackRef: string, options: Record<string, unknown> = {}): ChainableNode {
-  assertKnownKeys(options, AUDIO_VIZ_KEYS, "audioVisualizer");
+export function visualizer(trackRef: string, options: Record<string, unknown> = {}): ChainableNode {
+  assertKnownKeys(options, AUDIO_VIZ_KEYS, "visualizer");
   return wrapNode({ type: "audioVisualizer", trackRef, vizType: "bars", ...options } as never);
 }
 
-/** Animated chart / data visualization clip. */
-export function dataViz(
-  data: readonly number[] | ReadonlyArray<{ readonly label: string; readonly value: number }>,
-  options: Record<string, unknown> = {},
-): ChainableNode {
-  assertKnownKeys(options, DATA_VIZ_KEYS, "dataViz");
-  return wrapNode({ type: "dataViz", data, chartType: "bar", ...options } as never);
-}
-
-/** Multi-point color mesh gradient clip. */
-export function gradientMesh(options: {
+export function colorMesh(options: {
   readonly gridCols: number;
   readonly gridRows: number;
   readonly anchors: ReadonlyArray<{ readonly x: number; readonly y: number; readonly color: string }>;
 } & Record<string, unknown>): ChainableNode {
-  assertKnownKeys(options, GRADIENT_MESH_KEYS, "gradientMesh");
+  assertKnownKeys(options, GRADIENT_MESH_KEYS, "colorMesh");
   return wrapNode({ type: "gradient-mesh", ...options } as never);
 }
 
-/** Deformable bilinear grid warp clip over media source. */
-export function meshWarp(src: MediaInput, options: Record<string, unknown>): ChainableNode {
-  assertKnownKeys(options, MESH_WARP_KEYS, "meshWarp");
+export function warp(src: MediaInput, options: Record<string, unknown>): ChainableNode {
+  assertKnownKeys(options, MESH_WARP_KEYS, "warp");
   return wrapNode({ type: "meshwarp", src: resolveMediaSrc(src), ...options } as never);
 }
 
-/** Emoji / glyph sticker clip. */
-export function sticker(emoji: string, options: Record<string, unknown> = {}): ChainableNode {
-  assertKnownKeys(options, STICKER_KEYS, "sticker");
-  return wrapNode({ type: "sticker", emoji, size: 64, ...options } as never);
-}
-
-/** Green/blue-screen chroma-keyed media clip. */
-export function chromakey(src: MediaInput, options: Record<string, unknown> = {}): ChainableNode {
-  assertKnownKeys(options, CHROMAKEY_KEYS, "chromakey");
+export function chromaKey(src: MediaInput, options: Record<string, unknown> = {}): ChainableNode {
+  assertKnownKeys(options, CHROMAKEY_KEYS, "chromaKey");
   return wrapNode({ type: "chromakey", src: resolveMediaSrc(src), ...options } as never);
 }
 
@@ -171,17 +155,28 @@ export function tts(content: string, options: Record<string, unknown> = {}): Cha
   return wrapNode({ type: "tts", text: content, ...options } as never);
 }
 
-/** Declarative reusable component clip backed by `defineComponent`. */
+/** Declarative reusable component clip backed by `defineComponent` (supports 3-angle views). */
 export function component<P = Record<string, unknown>>(
   refOrDef: string | ComponentDef<P>,
   props?: P,
   options: Record<string, unknown> & { readonly registry?: ComponentRegistry } = {},
 ): ChainableNode {
   const { registry, ...cleanOptions } = options;
-  assertKnownKeys(cleanOptions, COMMON_KEYS, "component");
+  assertKnownKeys(cleanOptions, COMPONENT_KEYS, "component");
   const resolvedProps = (props ?? {}) as Record<string, unknown>;
   if (typeof refOrDef === "object" && refOrDef !== null && refOrDef.kind === "component") {
-    const timeline = refOrDef.build(resolvedProps as P);
+    const requestedAngle = (cleanOptions.angle as string | undefined) ?? refOrDef.defaultAngle ?? "front";
+    const resolvedViews = refOrDef.views
+      ? Object.fromEntries(
+          Object.entries(refOrDef.views).map(([k, v]) => {
+            const raw = typeof v === "function" ? (v as (p: P) => unknown)(resolvedProps as P) : v;
+            if (Array.isArray(raw)) return [k, raw.map((item) => unwrapNode(item as ChildInput))];
+            if (raw && typeof raw === "object" && "node" in raw) return [k, unwrapNode(raw as ChainableNode)];
+            return [k, raw];
+          }),
+        )
+      : undefined;
+    const timeline = !resolvedViews ? refOrDef.build(resolvedProps as P) : undefined;
     return wrapNode({
       ...(refOrDef.compositing !== undefined ? { compositing: refOrDef.compositing } : {}),
       ...(refOrDef.timeStep !== undefined ? { timeStep: refOrDef.timeStep } : {}),
@@ -190,7 +185,8 @@ export function component<P = Record<string, unknown>>(
       type: "component",
       ref: refOrDef.name,
       props: resolvedProps,
-      timeline,
+      angle: requestedAngle,
+      ...(resolvedViews ? { views: resolvedViews } : { timeline }),
       ...cleanOptions,
     } as never);
   }
@@ -205,42 +201,32 @@ export function component<P = Record<string, unknown>>(
     type: "component",
     ref,
     props: resolvedProps,
-    ...(timeline ? { timeline } : {}),
+    ...(def?.views ? { views: def.views } : timeline ? { timeline } : {}),
     ...cleanOptions,
   } as never);
 }
 
-/** Declarative kinetic / animated typography node powered by built-in typography effects. */
-export function typography(
-  content: string,
-  options: { readonly preset?: string; readonly width?: number | string; readonly height?: number | string } & Record<string, unknown> = {},
+/** Multi-angle view switcher node mapping `"front"`, `"side"`, `"back"`, etc. to visual scenes/clips. */
+export function views(
+  viewMap: Readonly<Record<string, ChildInput | readonly ChildInput[]>>,
+  options: Record<string, unknown> = {},
 ): ChainableNode {
-  const { preset = "typewriter", width, height, ...params } = options;
+  assertKnownKeys(options, COMPONENT_KEYS, "views");
+  const normalizedViews: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(viewMap)) {
+    normalizedViews[key] = Array.isArray(entry)
+      ? entry.map((item) => unwrapNode(item as ChildInput))
+      : unwrapNode(entry as ChildInput);
+  }
   return wrapNode({
-    type: "solid",
-    color: "rgba(0,0,0,0)",
-    ...(width !== undefined ? { width } : {}),
-    ...(height !== undefined ? { height } : {}),
-    effects: Object.freeze([Object.freeze({ name: "typography", params: { preset, text: content, ...params } })]),
+    type: "component",
+    ref: typeof options.id === "string" ? options.id : "views",
+    angle: (options.angle as string | undefined) ?? "front",
+    views: normalizedViews,
+    ...options,
   } as never);
 }
 
-/** Declarative procedural surface texture layer (`marble`, `wood`, `metal`, `fabric`, `concrete`, `water`). */
-export function proceduralTexture(
-  kind: "marble" | "wood" | "metal" | "fabric" | "concrete" | "water" | string,
-  options: { readonly width?: number | string; readonly height?: number | string } & Record<string, unknown> = {},
-): ChainableNode {
-  const { width, height, ...params } = options;
-  return wrapNode({
-    type: "solid",
-    color: "rgba(0,0,0,0)",
-    ...(width !== undefined ? { width } : {}),
-    ...(height !== undefined ? { height } : {}),
-    effects: Object.freeze([Object.freeze({ name: "procedural-texture", params: { texture: kind, ...params } })]),
-  } as never);
-}
-
-/** Indexed drawing-swap cel clip supporting stepped frames, cues, or keyframed index lookup. */
 export function cel(options: Record<string, unknown> = {}): ChainableNode {
   assertKnownKeys(options, CEL_KEYS, "cel");
   const unwrapMaybe = (entry: unknown): unknown => {
@@ -263,23 +249,7 @@ export function cel(options: Record<string, unknown> = {}): ChainableNode {
   return wrapNode({ type: "cel", ...next } as never);
 }
 
-/** 2D scene camera clip driving parallax-scaled pan, zoom, rotation, and shake. */
-export function camera2d(options: Record<string, unknown> = {}): ChainableNode {
-  assertKnownKeys(options, CAMERA2D_KEYS, "camera2d");
+export function camera(options: Record<string, unknown> = {}): ChainableNode {
+  assertKnownKeys(options, CAMERA2D_KEYS, "camera");
   return wrapNode({ type: "camera2d", ...options } as never);
-}
-
-/** Declarative UI frame/terminal/editor overlay layer (`browser-chrome`, `terminal`, `code-editor`, `mobile-frame`). */
-export function uiOverlay(
-  preset: "browser-chrome" | "terminal" | "code-editor" | "mobile-frame" | string,
-  options: { readonly width?: number | string; readonly height?: number | string } & Record<string, unknown> = {},
-): ChainableNode {
-  const { width, height, ...params } = options;
-  return wrapNode({
-    type: "solid",
-    color: "rgba(0,0,0,0)",
-    ...(width !== undefined ? { width } : {}),
-    ...(height !== undefined ? { height } : {}),
-    effects: Object.freeze([Object.freeze({ name: "ui-overlay", params: { preset, ...params } })]),
-  } as never);
 }

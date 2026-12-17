@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   assertSidechainSources,
-  prepareAudioTracks,
+  prepareTracks,
   type AudioPrepareOptions,
 } from "../../../dist/esm/audio/prepare.js";
 import type { AudioBuffer, AudioTrackState } from "../../../dist/esm/audio/types.js";
@@ -33,7 +33,7 @@ function options(overrides: Partial<AudioPrepareOptions> = {}): AudioPrepareOpti
 
 test("looping crossfades the seam and fills the exact clip duration", async () => {
   const source = ramp(1000, 1000, -0.9, 0.9);
-  const tracks = await prepareAudioTracks(
+  const tracks = await prepareTracks(
     [{ type: "sound", buffer: source, duration: 2, loop: true } as never],
     options({ sampleRate: 1000, duration: 2 }),
   );
@@ -47,7 +47,7 @@ test("looping crossfades the seam and fills the exact clip duration", async () =
 });
 
 test("a looping clip cannot allocate past the composition duration", async () => {
-  const tracks = await prepareAudioTracks(
+  const tracks = await prepareTracks(
     [{ type: "sound", buffer: ramp(1000, 1000), duration: 1e6, loop: true } as never],
     options({ sampleRate: 1000, duration: 2 }),
   );
@@ -56,7 +56,7 @@ test("a looping clip cannot allocate past the composition duration", async () =>
 
 test("reverse plays the known waveform backwards", async () => {
   const source = ramp();
-  const tracks = await prepareAudioTracks(
+  const tracks = await prepareTracks(
     [{ type: "sound", buffer: source, duration: 1, reverse: true } as never],
     options(),
   );
@@ -65,7 +65,7 @@ test("reverse plays the known waveform backwards", async () => {
 });
 
 test("fades apply in playback order, after reverse", async () => {
-  const tracks = await prepareAudioTracks(
+  const tracks = await prepareTracks(
     [{ type: "sound", buffer: ramp(), duration: 1, reverse: true, fadeIn: 0.1, fadeOut: 0.1 } as never],
     options(),
   );
@@ -76,11 +76,11 @@ test("fades apply in playback order, after reverse", async () => {
 });
 
 test("speed resamples and changes the produced duration", async () => {
-  const fast = await prepareAudioTracks(
+  const fast = await prepareTracks(
     [{ type: "sound", buffer: ramp(), duration: 5, speed: 2 } as never],
     options(),
   );
-  const slow = await prepareAudioTracks(
+  const slow = await prepareTracks(
     [{ type: "sound", buffer: ramp(), duration: 5, speed: 0.5 } as never],
     options(),
   );
@@ -89,7 +89,7 @@ test("speed resamples and changes the produced duration", async () => {
 });
 
 test("trim runs before speed and reverse", async () => {
-  const trimmed = await prepareAudioTracks(
+  const trimmed = await prepareTracks(
     [{ type: "sound", buffer: ramp(1000, 1000), duration: 10, trimStart: 0.25, speed: 2 } as never],
     options({ sampleRate: 1000, duration: 10 }),
   );
@@ -99,7 +99,7 @@ test("trim runs before speed and reverse", async () => {
 
 test("trimEnd past the source fails with the clip id", async () => {
   await assert.rejects(
-    prepareAudioTracks(
+    prepareTracks(
       [{ type: "sound", name: "too-long", buffer: ramp(), trimEnd: 2 } as never],
       options(),
     ),
@@ -109,7 +109,7 @@ test("trimEnd past the source fails with the clip id", async () => {
 
 test("trimStart past the source fails with the clip id", async () => {
   await assert.rejects(
-    prepareAudioTracks(
+    prepareTracks(
       [{ type: "sound", name: "late-trim", buffer: ramp(), trimStart: 2 } as never],
       options(),
     ),
@@ -119,15 +119,15 @@ test("trimStart past the source fails with the clip id", async () => {
 
 test("timecode parsing follows the composition frame rate", async () => {
   const clip = { type: "sound", buffer: ramp(1000, 1000), duration: "00:00:00:12" } as never;
-  const at24 = await prepareAudioTracks(
+  const at24 = await prepareTracks(
     [clip],
     options({ conversion: createConversion(24), sampleRate: 1000 }),
   );
-  const at30 = await prepareAudioTracks(
+  const at30 = await prepareTracks(
     [clip],
     options({ conversion: createConversion(30), sampleRate: 1000 }),
   );
-  const at60 = await prepareAudioTracks(
+  const at60 = await prepareTracks(
     [clip],
     options({ conversion: createConversion(60), sampleRate: 1000 }),
   );
@@ -138,7 +138,7 @@ test("timecode parsing follows the composition frame rate", async () => {
 
 test("a missing sidechain track fails with the clip id", async () => {
   await assert.rejects(
-    prepareAudioTracks(
+    prepareTracks(
       [{ type: "sound", name: "ducked", buffer: ramp(), sidechainFrom: "missing" } as never],
       options(),
     ),
@@ -147,7 +147,7 @@ test("a missing sidechain track fails with the clip id", async () => {
 });
 
 test("a silent sidechain track fails with the referencing clip id", async () => {
-  const tracks = await prepareAudioTracks(
+  const tracks = await prepareTracks(
     [
       { type: "sound", name: "music", buffer: silent() } as never,
       { type: "sound", name: "ducked", buffer: ramp(), sidechainFrom: "music" } as never,
@@ -159,7 +159,7 @@ test("a silent sidechain track fails with the referencing clip id", async () => 
 
 test("mono output reports pan as a degradation", async () => {
   resetDiagnostics();
-  await prepareAudioTracks(
+  await prepareTracks(
     [{ type: "sound", buffer: ramp(), pan: 0.5 } as never],
     options({ channels: 1 }),
   );
@@ -168,7 +168,7 @@ test("mono output reports pan as a degradation", async () => {
 
 test("mono output reports a 3D position as a degradation", async () => {
   resetDiagnostics();
-  const tracks = await prepareAudioTracks(
+  const tracks = await prepareTracks(
     [{ type: "sound", buffer: ramp(), position3d: { x: 1, z: 1 } } as never],
     options({ channels: 1 }),
   );
@@ -178,7 +178,7 @@ test("mono output reports a 3D position as a degradation", async () => {
 
 test("stereo output applies a 3D position without a degradation", async () => {
   resetDiagnostics();
-  const tracks = await prepareAudioTracks(
+  const tracks = await prepareTracks(
     [{ type: "sound", buffer: ramp(), position3d: { x: 1, z: 1 } } as never],
     options({ channels: 2 }),
   );
@@ -187,7 +187,7 @@ test("stereo output applies a 3D position without a degradation", async () => {
 });
 
 test("tracks carry the declared sidechain and muted state", async () => {
-  const tracks: AudioTrackState[] = await prepareAudioTracks(
+  const tracks: AudioTrackState[] = await prepareTracks(
     [{ type: "sound", name: "ducked", buffer: ramp(), sidechainFrom: "music", muted: true } as never],
     options(),
   );

@@ -119,9 +119,23 @@ export function createBusMixEngine(
     });
   }
 
+  const createsCycle = (child: BusNode, parent: BusNode): boolean => {
+    const stack: BusNode[] = [child];
+    const seen = new Set<BusNode>();
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      if (cur === parent) return true;
+      if (seen.has(cur)) continue;
+      seen.add(cur);
+      for (const c of cur.children) stack.push(c);
+    }
+    return false;
+  };
+
   for (const node of nodes.values()) {
     if (node.id === "master") continue;
-    const parent = node.parentId && nodes.has(node.parentId) ? nodes.get(node.parentId)! : nodes.get("master")!;
+    const candidate = node.parentId && nodes.has(node.parentId) ? nodes.get(node.parentId)! : nodes.get("master")!;
+    const parent = createsCycle(node, candidate) ? nodes.get("master")! : candidate;
     if (parent !== node) parent.children.push(node);
   }
 
@@ -137,16 +151,16 @@ export function createBusMixEngine(
     if (!node.mute && node.solo) anySolo = true;
   }
 
+  const walkVisited = new Set<BusNode>();
   const walkTopDown = (node: BusNode, depth: number, parentMuted: boolean, parentSolo: boolean): boolean => {
+    if (walkVisited.has(node)) return false;
+    walkVisited.add(node);
     node.depth = depth;
     const branchMuted = parentMuted || node.mute;
     node.effectivelyMuted = branchMuted;
     const selfSolo = parentSolo || (!branchMuted && (node.solo || soloedTrackBuses.has(node.id)));
     let childSolo = false;
-    const seen = new Set<BusNode>([node]);
     for (const child of node.children) {
-      if (seen.has(child)) continue;
-      seen.add(child);
       if (walkTopDown(child, depth + 1, branchMuted, parentSolo || (!branchMuted && node.solo))) {
         childSolo = true;
       }
@@ -159,7 +173,10 @@ export function createBusMixEngine(
   walkTopDown(master, 0, false, false);
 
   const busAllowsSolo = new Set<string>();
+  const soloVisited = new Set<BusNode>();
   const markBusSoloAncestors = (node: BusNode, inheritedSolo: boolean): void => {
+    if (soloVisited.has(node)) return;
+    soloVisited.add(node);
     const activeSolo = inheritedSolo || (!node.effectivelyMuted && node.solo);
     if (activeSolo && !node.effectivelyMuted) busAllowsSolo.add(node.id);
     for (const child of node.children) markBusSoloAncestors(child, activeSolo);

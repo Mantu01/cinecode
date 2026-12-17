@@ -1,30 +1,47 @@
 export * from "./engine.js";
-export { fadeToColor, fadeToBlack, fadeToWhite, fadeTransition, fadeToWhiteTransition } from "./fade.js";
-export { dissolveByImage, dissolveTransition, type DissolveOptions } from "./dissolve.js";
-export { zoomTransition, zoomTransitionProcessor, type ZoomDirection } from "./zoom.js";
-export { spinTransition, spinTransitionProcessor, type SpinDirection } from "./spin.js";
 export {
-  irisOpen, irisClose, irisOpenTransition, irisCloseTransition,
-  type IrisOptions, type IrisShape,
-} from "./iris-variants.js";
+  dissolveByImage,
+  dissolveTransition,
+  fadeToBlack,
+  fadeToColor,
+  fadeToWhite,
+  fadeToWhiteTransition,
+  fadeTransition,
+  spinTransition,
+  spinTransitionProcessor,
+  zoomTransition,
+  zoomTransitionProcessor,
+  type DissolveOptions,
+  type SpinDirection,
+  type ZoomDirection,
+} from "./presets.js";
 export {
-  diagonalWipe, curveWipe, diagonalWipeTransition, curveWipeTransition,
+  curveWipe,
+  curveWipeTransition,
+  diagonalWipe,
+  diagonalWipeTransition,
+  irisClose,
+  irisCloseTransition,
+  irisOpen,
+  irisOpenTransition,
   type DiagonalDirection,
-} from "./wipe-variants.js";
+  type IrisOptions,
+  type IrisShape,
+} from "./shapes.js";
 
 export const BUILTIN_TRANSITION_NAMES: readonly string[] = Object.freeze([
   "crossfade",
-  "curveWipe",
-  "diagonalWipe",
   "dissolve",
   "fade",
-  "fadeToWhite",
+  "fade-white",
   "iris",
-  "irisClose",
-  "irisOpen",
+  "iris-close",
+  "iris-open",
   "push",
   "slide",
   "spin",
   "wipe",
+  "wipe-curve",
+  "wipe-diagonal",
   "zoom",
 ]);

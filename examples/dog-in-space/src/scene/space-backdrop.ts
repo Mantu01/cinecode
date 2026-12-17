@@ -1,4 +1,4 @@
-import { random } from "cinecode/random";
+import { random } from "cinecode/core";
 import { type CanvasCtx, SPACE_COLORS, TAU, clamp } from "./math.ts";
 
 interface StarItem {

@@ -1,15 +1,24 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, after } from "node:test";
 import { ErrorCode } from "../../../dist/esm/errors/index.js";
 import { configValidationCounts } from "../../../dist/esm/config/validator.js";
 import { explicitPathsOf, loadConfig, loadConfigDocument, normalizeConfig } from "../../../dist/esm/config/schema.js";
-import { resolveRenderParameters } from "../../../dist/esm/cli/resolve/precedence.js";
+import { resolveRenderParameters } from "../../../dist/esm/project/precedence.js";
+
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
 
 function dir(): string {
-  return mkdtempSync(join(tmpdir(), "cinecode-boundary-"));
+  return trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-boundary-")));
 }
 
 let validationModule: string | undefined;

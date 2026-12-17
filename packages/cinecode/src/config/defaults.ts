@@ -1,3 +1,5 @@
+import { createError, ErrorCode } from "../errors/index.js";
+
 /**
  * Single source of truth for all Cinecode configuration and runtime defaults.
  * Covers: project roots & entry, video geometry & fps, image defaults,
@@ -53,17 +55,17 @@ export const DEFAULT_MEMORY_BUDGET = "1GB";
 export function parseMemoryBudgetMb(value: unknown): number {
   if (typeof value === "number") {
     if (Number.isNaN(value) || !Number.isFinite(value) || value <= 0) {
-      throw new Error(`Invalid memory budget: ${value}`);
+      throw createError(ErrorCode.CC1003, { key: "render.memoryBudget", path: String(value), reason: `Invalid memory budget: ${value}` });
     }
     return value > 100000 ? Math.round(value / (1024 * 1024)) : Math.round(value);
   }
   if (typeof value !== "string" || value.trim().length === 0) {
-    throw new Error(`Invalid memory budget: ${String(value)}`);
+    throw createError(ErrorCode.CC1003, { key: "render.memoryBudget", path: String(value), reason: `Invalid memory budget: ${String(value)}` });
   }
   const str = value.trim().toUpperCase();
   const match = /^(\d+(?:\.\d+)?)\s*(B|KB|K|MB|M|GB|G|TB|T|GIB|MIB|KIB)?$/.exec(str);
   if (!match) {
-    throw new Error(`Invalid memory budget: ${value}`);
+    throw createError(ErrorCode.CC1003, { key: "render.memoryBudget", path: value, reason: `Invalid memory budget: ${value}` });
   }
   const amount = Number(match[1]);
   const unit = match[2] ?? "MB";
@@ -96,7 +98,7 @@ export function parseMemoryBudgetMb(value: unknown): number {
   }
   const mb = Math.round(bytes / (1024 * 1024));
   if (mb < 16) {
-    throw new Error(`Memory budget ${value} is below minimum 16MB`);
+    throw createError(ErrorCode.CC1003, { key: "render.memoryBudget", path: String(value), reason: `Memory budget ${value} is below minimum 16MB` });
   }
   return mb;
 }

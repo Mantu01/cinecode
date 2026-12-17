@@ -7,7 +7,7 @@ import { PassThrough } from "node:stream";
 import test from "node:test";
 import { compose, solid } from "../../../dist/esm/authoring/index.js";
 import { runPreviewHost } from "../../../dist/esm/cli/pipeline/preview-host.js";
-import { createProjectResolver } from "../../../dist/esm/cli/resolve/project-resolver.js";
+import { createProjectResolver } from "../../../dist/esm/project/resolver.js";
 import { compileAir } from "../../../dist/esm/ir/compile.js";
 import { clearTrackedModuleState, disposeUserModuleCache } from "../../../dist/esm/loader/index.js";
 import { setPluginRegistry } from "../../../dist/esm/plugin/registry.js";
@@ -15,12 +15,12 @@ import { toErrorOverlay } from "../../../dist/esm/dev/hmr/overlay.js";
 import { computeAffectedFrameRanges } from "../../../dist/esm/dev/ir-session.js";
 import { isAllowedRequestOrigin, isValidServerHostHeader } from "../../../dist/esm/dev/origin-security.js";
 import { PreviewHost } from "../../../dist/esm/dev/server.js";
-import { createTerminalUi } from "../../../dist/esm/dev/terminal-ui.js";
+import { createTerminalUi } from "../../../dist/esm/dev/console.js";
 import { WebSocketHub, type WsClient } from "../../../dist/esm/dev/transport.js";
 import { ProjectWatcher } from "../../../dist/esm/dev/watcher.js";
 
 function createMinimalProject(): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "cinecode-p6-sec-")));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "cinecode-sec-")));
   mkdirSync(join(dir, "src"), { recursive: true });
   mkdirSync(join(dir, "media"), { recursive: true });
   writeFileSync(

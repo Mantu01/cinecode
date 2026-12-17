@@ -36,8 +36,6 @@ const REQUIRED_PROPERTIES: Readonly<Record<string, readonly string[]>> = {
   particle: ["params"],
   noise: ["params"],
   audioVisualizer: ["trackRef"],
-  dataViz: ["data", "chartType"],
-  sticker: ["emoji", "size"],
   "gradient-mesh": ["gridCols", "gridRows", "anchors"],
   text3d: ["content", "fontSize"],
   multiCamera: ["src", "cameras"],

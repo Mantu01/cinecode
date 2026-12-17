@@ -8,7 +8,7 @@ import { degradationCode, recordDegradation } from "../errors/degradations.js";
 import type { CinecodeConfig } from "../core/types/index.js";
 import type { CinecodePlugin, PluginManifest } from "./types.js";
 import { PluginRegistry } from "./registry.js";
-import { checkPluginDeprecation, formatDeprecationNotice } from "./deprecation.js";
+import { checkPluginDeprecation, formatDeprecationNotice } from "./sdk.js";
 import { PLUGIN_API_VERSION } from "./sdk.js";
 import {
   assertDependencies,

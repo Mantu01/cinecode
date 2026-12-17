@@ -23,13 +23,11 @@ export default {
           { type: "canvas", id: "proc-bg", start: 0, duration: 2, width: 1280, height: 720, seed: 7 },
           { type: "svg", content: "<svg viewBox='0 0 10 10'></svg>", start: 0, duration: 1, width: 100, height: 100 },
           { type: "particle", params: { emitRate: 12, lifetime: 1.5, sizeStart: 4, colorStart: "#fff" }, seed: 9, start: 1, duration: 2 },
-          { type: "dataViz", chartType: "bar", data: [10, 20, 30], xAxisLabel: "X", yAxisLabel: "Y", start: 0, duration: 2 },
           { type: "audioVisualizer", trackRef: "sfx", vizType: "bars", barCount: 16, start: 0, duration: 2 },
           { type: "gradient-mesh", gridCols: 2, gridRows: 2, anchors: [{ x: 0, y: 0, color: "#000" }, { x: 1, y: 1, color: "#fff" }], start: 0, duration: 2 },
           { type: "text3d", content: "3D Title", fontSize: 64, extrusionDepth: 12, bevel: true, start: 2, duration: 2 },
           { type: "multiCamera", src: "stage.glb", cameras: { camA: { position: [0, 1, 5] }, camB: { position: [2, 2, 4] } }, switches: [{ timestampSeconds: 1, targetCameraId: "camB", transitionType: "cut" }], defaultCameraId: "camA", start: 2, duration: 3 },
-          { type: "noise", params: { kind: "simplex", dimensions: 2, scale: 0.05 }, start: 0, duration: 1 },
-          { type: "sticker", emoji: "✨", size: 48, start: 0, duration: 1 }
+          { type: "noise", params: { kind: "simplex", dimensions: 2, scale: 0.05 }, start: 0, duration: 1 }
         ]
       },
       {
@@ -69,13 +67,11 @@ test("inspect reports metadata, 3D materials, audio buses, and deep graph across
       "canvas",
       "svg",
       "particle",
-      "dataViz",
       "audioVisualizer",
       "gradient-mesh",
       "text3d",
       "multiCamera",
       "noise",
-      "sticker",
       "sound",
       "tts",
     ];

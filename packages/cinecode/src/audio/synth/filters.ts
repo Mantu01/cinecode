@@ -125,15 +125,15 @@ export function createFilter(options: FilterOptions, sampleRate: number): {
   };
 }
 
-export function createLowPassFilter(cutoff: number, resonance: number, sampleRate: number) {
+export function lowPass(cutoff: number, resonance: number, sampleRate: number) {
   return createFilter({ type: "low-pass", cutoff, resonance }, sampleRate);
 }
 
-export function createHighPassFilter(cutoff: number, resonance: number, sampleRate: number) {
+export function highPass(cutoff: number, resonance: number, sampleRate: number) {
   return createFilter({ type: "high-pass", cutoff, resonance }, sampleRate);
 }
 
-export function createBandPassFilter(cutoff: number, resonance: number, sampleRate: number) {
+export function bandPass(cutoff: number, resonance: number, sampleRate: number) {
   return createFilter({ type: "band-pass", cutoff, resonance }, sampleRate);
 }
 

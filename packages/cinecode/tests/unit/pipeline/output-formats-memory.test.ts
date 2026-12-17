@@ -4,8 +4,9 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Canvas } from "@napi-rs/canvas";
-import { encodeAnimatedGif, encodeAnimatedPng, writeSpriteSheet } from "../../../dist/esm/encoder/outputs.js";
-import { PdfDocumentBuilder } from "../../../dist/esm/pdf/index.js";
+import { encodeGif, encodeApng } from "../../../dist/esm/formats/animated.js";
+import { writeSpriteSheet } from "../../../dist/esm/formats/common.js";
+import { PdfDocumentBuilder } from "../../../dist/esm/formats/pdf.js";
 import { requireFfmpeg } from "../../helpers/helpers.ts";
 
 async function withTemp(fn: (dir: string) => Promise<void>): Promise<void> {
@@ -87,14 +88,14 @@ test("long gif and apng encodes keep memory bounded", async (t) => {
   await withTemp(async (dir) => {
     const before = rssMb();
     const gif = join(dir, "long.gif");
-    const gifResult = await encodeAnimatedGif(frames, gif, { fps: 10, overwrite: true });
+    const gifResult = await encodeGif(frames, gif, { fps: 10, overwrite: true });
     assert.equal(gifResult.success, true, gifResult.error);
     assert.equal(gifResult.frames, count);
     const afterGif = rssMb();
     assert.ok(afterGif - before < 30, `gif grew rss by ${(afterGif - before).toFixed(1)}MB for ${inputMb.toFixed(1)}MB of frames`);
 
     const apng = join(dir, "long.apng");
-    const apngResult = await encodeAnimatedPng(frames, apng, { fps: 10, overwrite: true });
+    const apngResult = await encodeApng(frames, apng, { fps: 10, overwrite: true });
     assert.equal(apngResult.success, true, apngResult.error);
     assert.equal(apngResult.frames, count);
     const afterApng = rssMb();

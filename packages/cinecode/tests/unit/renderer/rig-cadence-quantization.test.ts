@@ -19,7 +19,7 @@ import { compileAir } from "../../../dist/esm/ir/compile.js";
 import { measureClipBounds } from "../../../dist/esm/renderer/bounds/index.js";
 import { renderFrame } from "../../../dist/esm/renderer/engine.js";
 import { createCanvas } from "../../../dist/esm/renderer/composite/engine.js";
-import { createRenderSession } from "../../../dist/esm/renderer/session.js";
+import { createSession } from "../../../dist/esm/renderer/session.js";
 
 function rgbaAt(canvas: ReturnType<typeof createCanvas>, x: number, y: number): [number, number, number, number] {
   const d = canvas.getContext("2d").getImageData(x, y, 1, 1).data;
@@ -136,7 +136,7 @@ test("20-bone passthrough rig uses zero bounded offscreen layers while isolated 
     ]),
   });
 
-  const session = createRenderSession();
+  const session = createSession();
   let allocations = 0;
   const origAcquire = session.acquireBoundedLayer.bind(session);
   session.acquireBoundedLayer = ((w, h, opts) => {
@@ -260,7 +260,7 @@ test("parentId hierarchy across direct and layer paths, muted propagation, and C
 
 test("cascaded timeStep and holdFrames across group, scene, track, defineComponent, and AIR compile", async () => {
   const badgeDef = defineComponent(
-    "StepBadgePhase6",
+    "StepBadge",
     (): Timeline => timeline([
       coreTrack("badge-t", [
         solidRect({
@@ -328,7 +328,7 @@ test("cascaded timeStep and holdFrames across group, scene, track, defineCompone
   });
 
   // Note: sample each frame before rendering next (RenderSession reuses target canvas)
-  const s = createRenderSession();
+  const s = createSession();
   const f0 = await renderFrame(comp, 0, 0, { session: s });
   const g0 = rgbaAt(f0.canvas, 2, 20)[1];
   const sc0 = rgbaAt(f0.canvas, 2, 55)[0];

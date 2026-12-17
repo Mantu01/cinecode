@@ -84,15 +84,15 @@ export interface ResolveBinaryOptions {
 
 let activeBinaryConfig: BinaryResolverConfig = {};
 
-export function setBinaryConfig(config: BinaryResolverConfig): void {
+export function setBinaries(config: BinaryResolverConfig): void {
   activeBinaryConfig = { ...config };
 }
 
-export function getBinaryConfig(): BinaryResolverConfig {
+export function getBinaries(): BinaryResolverConfig {
   return activeBinaryConfig;
 }
 
-export function resetBinaryConfig(): void {
+export function resetBinaries(): void {
   activeBinaryConfig = {};
 }
 

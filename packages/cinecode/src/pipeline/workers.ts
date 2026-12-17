@@ -3,7 +3,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ByteBudget } from "./memory.js";
 import { createError, ErrorCode } from "../errors/codes.js";
-import type { ChunkIdentity, FrameChunk } from "./chunk-identity.js";
+import type { ChunkIdentity, FrameChunk } from "./worker-types.js";
+import { SharedSlotPool } from "./slot-pool.js";
 import type {
   ActiveWorker,
   QueuedChunk,
@@ -13,19 +14,54 @@ import type {
   WorkerStartupMeasurement,
   WorkerThroughputMeasurement,
 } from "./worker-types.js";
-import { stripAudioForWorkers } from "./worker-lifecycle.js";
-import type { SharedSlotPool } from "./slot-pool.js";
-import { planChunks } from "./worker-chunks.js";
+import {
+  bootstrapWorker,
+  buildWorkerSpawnOptions,
+  chunkBytes,
+  chunkLimit,
+  executeWorkQueue,
+  normalizeWorkerResult,
+  planChunks,
+  resolveWorkerPreloadPath,
+  shutdownWorkerPool,
+  stripAudioForWorkers,
+} from "./worker-runner.js";
 import { ChunkReservations } from "./worker-reservations.js";
-import { bindWorkerEvents } from "./worker-events.js";
-import { shutdownWorkerPool } from "./worker-shutdown.js";
-import { executeWorkQueue } from "./worker-runner.js";
-import { resolveConcurrency, resolveWorkerSlotCount, spawnWorkerPool } from "./worker-slot-config.js";
+import {
+  bindWorkerEvents,
+  resolveConcurrency,
+  resolveWorkerSlotCount,
+  spawnWorkerPool,
+} from "./worker-events.js";
 import { buildWorkerPayloadBase, createActiveWorkerRecord, formatWorkerPoolStats, summarizeWorkerStartup, summarizeWorkerThroughput } from "./worker-ipc.js";
 
-export * from "./chunk-identity.js";
+export {
+  createChunkIdentity,
+  createChunks,
+  estimateComplexity,
+  formatChunkId,
+  handleChunkFailure,
+  partitionChunksForRender,
+  resolveChunkSize,
+  splitChunk,
+  type ChunkPartitionResult,
+  type FrameChunkShape,
+} from "./chunk-plan.js";
 export * from "./worker-types.js";
-export { resolveConcurrency };
+export {
+  bootstrapWorker,
+  buildWorkerSpawnOptions,
+  chunkBytes,
+  chunkLimit,
+  normalizeWorkerResult,
+  planChunks,
+  resolveConcurrency,
+  resolveWorkerPreloadPath,
+  resolveWorkerSlotCount,
+  shutdownWorkerPool,
+  spawnWorkerPool,
+  stripAudioForWorkers,
+};
 
 const WORKER_FILENAME = "frame-worker.js";
 const __filename = fileURLToPath(import.meta.url);
@@ -165,7 +201,6 @@ export class WorkerManager {
   private async initWorkers(minSlotsRequired = 0): Promise<void> {
     if (this.terminated) throw createError(ErrorCode.CC4003, { details: "worker pool already terminated" });
     if (this.initialized) return;
-    this.initialized = true;
     const slotCount = resolveWorkerSlotCount({
       width: this.frameWidth,
       height: this.frameHeight,
@@ -176,29 +211,37 @@ export class WorkerManager {
       maxChunkBytes: this.options.maxChunkBytes,
       budgetLimitBytes: this.budget?.limitBytes,
     });
-    await spawnWorkerPool({
-      workerPath: getWorkerPath(),
-      concurrency: this.options.concurrency,
-      slotCount,
-      projectRoot: this.projectRoot,
-      mediaDir: this.mediaDir,
-      frameWidth: this.frameWidth,
-      frameHeight: this.frameHeight,
-      bitDepth: this.options.bitDepth,
-      cacheProvider: this.options.cacheProvider ?? (async () => undefined),
-      batchCacheProvider: this.options.batchCacheProvider,
-      startup: this.startup,
-      payloadBase: buildWorkerPayloadBase(this.options, this.compositionJson),
-      onWorker: (worker, slotPool, detach) => {
-        this.slotPools.set(worker, slotPool);
-        this.cacheChannelCleanups.push(detach);
-        this.bindEvents(worker);
-        this.workers.push(worker);
-      },
-      onBootstrapMs: (ms) => {
-        this.startupMs += ms;
-      },
-    });
+    try {
+      await spawnWorkerPool({
+        workerPath: getWorkerPath(),
+        concurrency: this.options.concurrency,
+        slotCount,
+        projectRoot: this.projectRoot,
+        mediaDir: this.mediaDir,
+        frameWidth: this.frameWidth,
+        frameHeight: this.frameHeight,
+        bitDepth: this.options.bitDepth,
+        cacheProvider: this.options.cacheProvider ?? (async () => undefined),
+        batchCacheProvider: this.options.batchCacheProvider,
+        startup: this.startup,
+        payloadBase: buildWorkerPayloadBase(this.options, this.compositionJson),
+        onWorker: (worker, slotPool, detach) => {
+          this.slotPools.set(worker, slotPool);
+          this.cacheChannelCleanups.push(detach);
+          this.bindEvents(worker);
+          this.workers.push(worker);
+        },
+        onBootstrapMs: (ms) => {
+          this.startupMs += ms;
+        },
+      });
+      this.initialized = true;
+    } catch (error) {
+      this.workers.length = 0;
+      this.slotPools.clear();
+      this.cacheChannelCleanups.length = 0;
+      throw error;
+    }
   }
 
   getStartupMeasurement(): WorkerStartupMeasurement {

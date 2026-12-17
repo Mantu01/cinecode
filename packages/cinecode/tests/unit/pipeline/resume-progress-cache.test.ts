@@ -78,10 +78,23 @@ describe("Resume, progress and cache identity", () => {
         `Percent regressed: ${percentages[i - 1]} -> ${percentages[i]}`,
       );
     }
+    const maxNonDonePct = Math.max(...emittedEvents.filter((e) => e.type !== "done").map((e) => e.percent));
+    assert.ok(maxNonDonePct <= 100);
     const finalEvent = emittedEvents[emittedEvents.length - 1]!;
     assert.equal(finalEvent.type, "done");
     assert.equal(finalEvent.percent, 100);
     assert.equal(finalEvent.percentage, 100);
+
+    // Interleaved reportFrame + reportChunk monotonic without double-counting past 100%
+    const mixEvents: ProgressEvent[] = [];
+    const mixReporter = createProgressReporter({ totalFrames: 4, onProgress: (e) => mixEvents.push(e) });
+    mixReporter.reportFrame(0);
+    mixReporter.reportFrame(1);
+    mixReporter.reportChunk(0, 2);
+    mixReporter.reportFrame(2);
+    mixReporter.reportChunk(1, 1);
+    const lastProgress = mixEvents[mixEvents.length - 1]!;
+    assert.ok((lastProgress.completed ?? 0) <= 3, `expected <= 3 completed without double count, got ${lastProgress.completed}`);
   });
 
   it("invalidates cache identity when entry file content changes", () => {

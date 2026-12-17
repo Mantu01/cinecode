@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Composition, VisualClip } from "../../../dist/esm/core/types/index.js";
 import {
   renderFrame,
-  createRenderSession,
+  createSession,
   getLiveSessionCount,
   resetLiveSessionCount,
 } from "../../../dist/esm/renderer/engine.js";
@@ -68,7 +68,7 @@ test("cancelled or failed render releases session, live session counter returns 
   resetLiveSessionCount();
   assert.equal(getLiveSessionCount(), 0, "must start at 0 live sessions");
 
-  const session = createRenderSession("cancelled-job");
+  const session = createSession("cancelled-job");
   assert.equal(getLiveSessionCount(), 1, "must register 1 live session");
   assert.equal(session.isDisposed, false);
 
@@ -89,12 +89,12 @@ test("concurrent renders produce byte-for-byte identical frames to sequential re
 
   // 1. Sequential renders
   const seqMemBefore = process.memoryUsage().heapUsed;
-  const seqSessionA = createRenderSession("seq-a");
+  const seqSessionA = createSession("seq-a");
   const seqA0 = (await renderFrame(compA, 0, 0, { resolutionScale: 0.5, session: seqSessionA })).canvas.toBuffer("image/png");
   const seqA1 = (await renderFrame(compA, 1, 0, { resolutionScale: 0.5, session: seqSessionA })).canvas.toBuffer("image/png");
   seqSessionA.dispose();
 
-  const seqSessionB = createRenderSession("seq-b");
+  const seqSessionB = createSession("seq-b");
   const seqB0 = (await renderFrame(compB, 0, 0, { session: seqSessionB })).canvas.toBuffer("image/png");
   const seqB1 = (await renderFrame(compB, 1, 0, { session: seqSessionB })).canvas.toBuffer("image/png");
   seqSessionB.dispose();
@@ -104,8 +104,8 @@ test("concurrent renders produce byte-for-byte identical frames to sequential re
 
   // 2. Concurrent renders with independent sessions
   const conMemBefore = process.memoryUsage().heapUsed;
-  const conSessionA = createRenderSession("con-a");
-  const conSessionB = createRenderSession("con-b");
+  const conSessionA = createSession("con-a");
+  const conSessionB = createSession("con-b");
   assert.equal(getLiveSessionCount(), 2, "two sessions active concurrently");
 
   const runJobA = async () => {

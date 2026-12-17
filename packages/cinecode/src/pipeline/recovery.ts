@@ -1,6 +1,5 @@
 import type { CinecodeError } from "../errors/index.js";
 import { recordDegradation } from "../errors/degradations.js";
-import { Canvas } from "@napi-rs/canvas";
 
 export * from "./checkpoint.js";
 
@@ -70,12 +69,6 @@ export interface RecoveryOutcome<T> {
   readonly error?: Error;
 }
 
-export interface FrameRenderOutcome {
-  readonly buffer: Buffer | null;
-  readonly error?: Error;
-  readonly usedFallback?: boolean;
-}
-
 /** Wraps a function with recovery logic. Retries up to maxRetries times. */
 export async function withRecovery<T>(
   fn: () => Promise<T>,
@@ -122,43 +115,24 @@ export const DEFAULT_RECOVERY = {
   fallbackFrame: null as ((error: CinecodeError, frame: number) => Buffer | null) | null,
 };
 
-/** Creates a black fallback frame buffer for a composition. */
-export function createFallbackFrameBuffer(_composition: { width: number; height: number }): Buffer {
-  return Buffer.alloc(0);
-}
-
-export async function renderFrameWithRecovery(
-  fn: () => Promise<{ canvas: Canvas }>,
-  composition: { width: number; height: number },
-  policy: RecoveryPolicy | undefined,
-  _frame: number,
-): Promise<FrameRenderOutcome> {
-  try {
-    const result = await fn();
-    return { buffer: result.canvas.toBuffer("image/png") };
-  } catch (error) {
-    const strategy = resolveStrategy(policy, "frame");
-    const maxRetries = policy?.maxRetries ?? DEFAULT_RECOVERY.maxRetries;
-    let lastError = error instanceof Error ? error : new Error(String(error));
-
-    for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      try {
-        const result = await fn();
-        return { buffer: result.canvas.toBuffer("image/png") };
-      } catch (retryError) {
-        lastError = retryError instanceof Error ? retryError : new Error(String(retryError));
-        if (attempt >= maxRetries) break;
-        if (policy?.retryDelayMs && policy.retryDelayMs > 0) {
-          await new Promise(r => setTimeout(r, policy.retryDelayMs));
-        }
-      }
+/** Creates an opaque black fallback frame buffer matching composition pixel dimensions. */
+export function createFallbackFrameBuffer(composition: {
+  readonly width: number;
+  readonly height: number;
+  readonly bitDepth?: 8 | 10;
+}): Buffer {
+  const width = Math.max(1, Math.floor(composition.width));
+  const height = Math.max(1, Math.floor(composition.height));
+  if (composition.bitDepth === 10) {
+    const buffer = Buffer.alloc(width * height * 8);
+    for (let offset = 6; offset < buffer.byteLength; offset += 8) {
+      buffer.writeUInt16LE(65535, offset);
     }
-
-    if (strategy === "abort") {
-      return { buffer: null, error: lastError };
-    }
-
-    // Return fallback black frame
-    return { buffer: Buffer.alloc(0), error: lastError, usedFallback: true };
+    return buffer;
   }
+  const buffer = Buffer.alloc(width * height * 4);
+  for (let offset = 3; offset < buffer.byteLength; offset += 4) {
+    buffer[offset] = 255;
+  }
+  return buffer;
 }

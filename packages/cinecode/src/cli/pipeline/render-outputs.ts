@@ -2,7 +2,7 @@ import { extname, isAbsolute, resolve } from "node:path";
 import type { QualitySetting, RenderFormat } from "../../core/types/index.js";
 import { OUTPUT_FORMATS, outputPlanFor } from "../../core/output-plan.js";
 import type { RenderCliOptions } from "./render-run.js";
-import type { RenderTargetItem } from "./render-run-aux.js";
+import type { RenderTargetItem } from "./render-profile.js";
 
 export interface ExpandedRenderTarget extends RenderTargetItem {
   readonly explicitOutputPath?: string;
@@ -13,6 +13,8 @@ export interface ExpandedRenderTarget extends RenderTargetItem {
 function inferFormatFromPath(pathValue: string): RenderFormat | undefined {
   const ext = extname(pathValue).toLowerCase().replace(/^\./, "");
   if (!ext) return undefined;
+  if (ext === "jpeg") return "jpg";
+  if (ext === "mov") return "prores";
   return (OUTPUT_FORMATS as readonly string[]).includes(ext) ? (ext as RenderFormat) : undefined;
 }
 

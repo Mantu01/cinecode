@@ -43,7 +43,7 @@ export {
   type EnvSubstitutionOptions,
   type EnvSubstitutionResult,
 } from "./envsubst.js";
-export { generateSchema, generateSchemaJson } from "./json-schema.js";
+export { generateSchema, schemaJson } from "./json-schema.js";
 export type { JsonSchemaDocument, JsonSchemaNode } from "./json-schema.js";
 export {
   resolveConfigChain,
@@ -62,7 +62,7 @@ export {
 } from "./ignore.js";
 export { defineConfig } from "../core/define/definitions.js";
 export {
-  ConfigMigrationEngine,
+  ConfigMigrator,
   type MigrationResult,
   type MigrationStepResult,
 } from "./migration/engine.js";

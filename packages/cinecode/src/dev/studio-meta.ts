@@ -1,15 +1,15 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { compositionTotalFrames } from "../core/time/index.js";
-import type { Clip, Composition, DataVizClip, SubtitleClip } from "../core/types/index.js";
+import type { Clip, Composition, SubtitleClip } from "../core/types/index.js";
 import { pendingDegradations } from "../errors/degradations.js";
 import { isPathInside, resolveRealPathOrAncestor } from "../media/paths.js";
-import { detectSubtitleFormat, parseSubtitleText } from "../subtitles/load.js";
+import { detectSubtitleFormat, parseSubtitleText } from "../subtitles/cache.js";
 import type { SubtitleEntry } from "../subtitles/parser.js";
 import type { PreviewServerContext } from "./server-types.js";
 import type { DevNode } from "./types.js";
-import { poseSkeletonTransforms, type Pose, type Skeleton } from "../renderer/skeleton.js";
-export { buildNodeSceneState } from "./studio-scene-meta.js";
+import { poseTransforms, type Pose, type Skeleton } from "../renderer/skeleton.js";
+export { buildNodeSceneState } from "./scene-meta.js";
 
 function collectClipsRecursive(clips: readonly Clip[], out: Clip[]): void {
   for (const clip of clips) {
@@ -94,7 +94,7 @@ function readAnimeMeta(clips: readonly Clip[], comp?: Composition, frame = 0): A
       hasBones = true;
       if (active) {
         if (Array.isArray(rec.skeleton) && rec.skeleton.length > 0) {
-          const solved = poseSkeletonTransforms(rec.skeleton as Skeleton, (rec.pose as Pose | undefined) ?? {}, {
+          const solved = poseTransforms(rec.skeleton as Skeleton, (rec.pose as Pose | undefined) ?? {}, {
             x: typeof rec.x === "number" ? rec.x : 0,
             y: typeof rec.y === "number" ? rec.y : 0,
           });
@@ -159,51 +159,6 @@ function readAudioRevision(comp: Composition, rootDir: string, mediaDir: string)
   return parts.join("|");
 }
 
-export interface SerializedDataVizSeries {
-  readonly clipId: string;
-  readonly name: string;
-  readonly chartType: "bar" | "line" | "scatter";
-  readonly labels: readonly string[];
-  readonly series: readonly { readonly name: string; readonly values: readonly number[] }[];
-  readonly palette: readonly string[];
-  readonly unit: string;
-  readonly xAxisLabel?: string;
-  readonly yAxisLabel?: string;
-  readonly start: number;
-  readonly duration: number;
-  readonly animDuration: number;
-}
-
-function serializeDataVizClip(clip: DataVizClip, clipId: string, name: string): SerializedDataVizSeries {
-  const labels: string[] = [];
-  const values: number[] = [];
-  for (let i = 0; i < clip.data.length; i += 1) {
-    const item = clip.data[i];
-    if (typeof item === "number") {
-      labels.push(String(i + 1));
-      values.push(item);
-    } else if (item && typeof item === "object") {
-      labels.push(String(item.label ?? i + 1));
-      values.push(Number(item.value ?? 0));
-    }
-  }
-  const dur = typeof clip.duration === "number" ? clip.duration : 1;
-  return {
-    clipId,
-    name,
-    chartType: clip.chartType,
-    labels,
-    series: [{ name: clip.yAxisLabel || name || "Value", values }],
-    palette: clip.colors ? [...clip.colors] : ["#38bdf8", "#f5b544", "#2ecc71"],
-    unit: clip.yAxisLabel ?? "",
-    ...(clip.xAxisLabel ? { xAxisLabel: clip.xAxisLabel } : {}),
-    ...(clip.yAxisLabel ? { yAxisLabel: clip.yAxisLabel } : {}),
-    start: Number(clip.start ?? 0),
-    duration: dur,
-    animDuration: typeof clip.animDuration === "number" ? clip.animDuration : dur,
-  };
-}
-
 function parseClipSubtitles(
   clip: SubtitleClip,
   rootDir: string,
@@ -239,7 +194,7 @@ function parseClipSubtitles(
   return [];
 }
 
-/** Builds rich per-node metadata including tracks, subtitle cues, dataViz series, and bounds/outputs. */
+/** Builds rich per-node metadata including tracks, subtitle cues, cameras, lighting, and bounds/outputs. */
 export async function buildRichNodeMeta(context: PreviewServerContext, node: DevNode, frame = 0): Promise<Record<string, unknown>> {
   if (context.hmrEngine?.hasWorker() && !context.overrideComposition) {
     const workerMeta = await context.hmrEngine.getNodeMeta(node.id, frame);
@@ -254,7 +209,6 @@ export async function buildRichNodeMeta(context: PreviewServerContext, node: Dev
       cameras: [],
       materials: [],
       lights: [],
-      dataVizSeries: [],
       outputs: [],
       chapters: [],
       pages: 1,
@@ -268,7 +222,6 @@ export async function buildRichNodeMeta(context: PreviewServerContext, node: Dev
   const cameras: unknown[] = [];
   const materials: unknown[] = [];
   const lights: unknown[] = [];
-  const dataVizSeries: SerializedDataVizSeries[] = [];
   const rootDir = context.options.rootDir;
   const mediaDir = context.options.config.mediaDir ?? "./media";
   let hasAudioTrack = false;
@@ -300,8 +253,6 @@ export async function buildRichNodeMeta(context: PreviewServerContext, node: Dev
         const rec = c as unknown as Record<string, unknown>;
         const clipName = typeof rec.name === "string" ? rec.name : c.type;
         const clipId = (typeof rec.id === "string" ? rec.id : undefined) ?? clipName ?? `${c.type}-${clipIdx}`;
-        const dataViz = c.type === "dataViz" ? serializeDataVizClip(c as DataVizClip, clipId, clipName) : undefined;
-        if (dataViz) dataVizSeries.push(dataViz);
         const cues = c.type === "subtitle" || track.kind === "subtitle"
           ? parseClipSubtitles(c as SubtitleClip, rootDir, mediaDir)
           : undefined;
@@ -320,7 +271,6 @@ export async function buildRichNodeMeta(context: PreviewServerContext, node: Dev
           ...(rec.opacity !== undefined ? { opacity: rec.opacity } : {}),
           ...(rec.blend !== undefined ? { blend: rec.blend } : {}),
           ...(keyframes ? { keyframesCount: keyframes.length, keyframes: keyframes.slice(0, 12) } : {}),
-          ...(dataViz ? { dataViz } : {}),
           ...(cues && cues.length > 0 ? { cues } : {}),
           effects: "effects" in c ? c.effects : undefined,
         };
@@ -352,7 +302,6 @@ export async function buildRichNodeMeta(context: PreviewServerContext, node: Dev
     cameras,
     materials,
     lights,
-    dataVizSeries,
     outputs: outList,
     chapters: comp.chapters ?? [],
     pages: frames,

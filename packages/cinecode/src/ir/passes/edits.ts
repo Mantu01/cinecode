@@ -1,6 +1,6 @@
-import { parseDurationInput } from "../../core/time-input.js";
 import { createError, ErrorCode } from "../../errors/index.js";
-import type { AirDocument, AirEditOp, AirLeafNode, AirNode, AirTimeValue, AirTrack } from "../schema.js";
+import type { AirDocument, AirEditOp, AirLeafNode, AirNode, AirTrack } from "../schema.js";
+import { parseAirSec } from "../lower-shared.js";
 
 interface Segment {
   readonly sourceStart: number;
@@ -9,15 +9,7 @@ interface Segment {
   readonly speed: number;
 }
 
-function parseSec(val: AirTimeValue | undefined, fps: number, pointer: string): number | undefined {
-  if (val === undefined) return undefined;
-  if (typeof val === "number") return val;
-  const parsed = parseDurationInput(val, fps);
-  if (!parsed.ok) {
-    throw createError(ErrorCode.CC1305, { pointer, reason: `invalid duration "${val}"` });
-  }
-  return parsed.seconds;
-}
+const parseSec = parseAirSec;
 
 function splitAt(segments: readonly Segment[], t: number): readonly Segment[] {
   const out: Segment[] = [];

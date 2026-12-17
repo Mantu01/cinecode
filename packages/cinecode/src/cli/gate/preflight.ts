@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { CinecodeConfig, QualitySetting, RenderFormat, VideoCodec } from "../../core/types/index.js";
 import { createError, ErrorCode } from "../../errors/index.js";
-import { runReport } from "../output/run-report.js";
+import {runReport, reportResolution } from "../output/run-report.js";
 import { getDefaultConfig, type ConfigFieldTrace } from "../../config/schema.js";
 import {
   resolveProjectRoots,
@@ -15,10 +15,9 @@ import { validateCommandOptions } from "../parse/option-parser.js";
 import { sweepSpools } from "../shared/spool.js";
 import {
   createProjectResolver,
-  reportResolution,
   type ProjectResolver,
   type ProjectResolution,
-} from "../resolve/project-resolver.js";
+} from "../../project/resolver.js";
 import {
   assertWriteBoundary,
   runRuntimeGuardStage,
@@ -45,15 +44,12 @@ export async function runPreflight(
   rawOptions: Record<string, unknown>,
   knownCommandNames: readonly string[] = [],
 ): Promise<void> {
-  // Stage 1: Runtime Guard
   runRuntimeGuardStage();
 
-  // Stage 2: Parse & Validate Command Options
   const optionBaseDir = typeof rawOptions.root === "string" && rawOptions.root.length > 0 ? path.resolve(rawOptions.root) : process.cwd();
   const validatedOptions = validateCommandOptions(spec, rawOptions, optionBaseDir);
   const dryRun = validatedOptions.dryRun === true;
 
-  // Stages 3-7: Single Project Resolution
   let mode: "project" | "file" | "none" = "none";
   let root = path.resolve(".");
   let configPath = "";
@@ -123,7 +119,6 @@ export async function runPreflight(
       rootsWritability = checkRootsWritability(roots);
       manifest = resolution.manifest;
 
-      // Report resolution to runReport and reporter
       reportResolution(resolution, validatedOptions.verbose === true);
 
       // Note: validate collects target and composition errors itself across every entry
@@ -183,15 +178,13 @@ export async function runPreflight(
     }
   }
 
-  // Sweep spools only for project-scoped write/normal commands, never in dry-run or read-only preview.
+  // Note: sweep spools only for project-scoped write/normal commands, never in dry-run or read-only preview
   if (needsProject && mode !== "none" && !dryRun && !isReadOnlyCommand) {
     sweepSpools(roots.cache);
   }
 
-  // Stage 8: Resource Plan
   runReport.setProject({ root, config: configPath, manifest: manifestPath });
 
-  // Stage 9: Consent Gate
   if ((spec.destructive || spec.kind === "destructive") && !dryRun && spec.name !== "clean") {
     const hasConsent = validatedOptions.yes === true || validatedOptions.force === true;
     const isInteractive = Boolean(process.stdin.isTTY && !process.env.CI && validatedOptions.json !== true);
@@ -211,7 +204,6 @@ export async function runPreflight(
     }
   }
 
-  // If dry-run: report resolved plan
   if (dryRun) {
     runReport.result({
       dryRun: true,
@@ -225,7 +217,7 @@ export async function runPreflight(
     }
   }
 
-  // Documented write escapes (e.g. publish destination, export-svg out, story out)
+  // Note: allow documented explicit write targets (publish dest, export --out, reportHtml)
   const escapes: string[] = [];
   if (validatedOptions.dest) escapes.push(String(validatedOptions.dest));
   if (validatedOptions.out) escapes.push(String(validatedOptions.out));
@@ -243,7 +235,6 @@ export async function runPreflight(
     })),
   );
 
-  // Construct and freeze PreflightContext
   const context: PreflightContext = Object.freeze({
     mode,
     root,
@@ -273,9 +264,6 @@ export async function runPreflight(
     resolver,
   });
 
-  // Stage 10: Execute Command Action
   const action = await spec.loadAction();
   await action(...positionalArgs, validatedOptions, context);
-
-  // Stage 11: Report finalized in runCli
 }

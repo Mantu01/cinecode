@@ -6,7 +6,6 @@ import { createThreeStudioController } from "./panels/three-studio.js";
 import { createGraphicLoupeController } from "./panels/graphic-loupe.js";
 import { createPdfStudioController } from "./panels/pdf-studio.js";
 import { createAudioDawController } from "./panels/audio-daw.js";
-import { createDataVizController } from "./panels/dataviz-panel.js";
 import { createErrorOverlayController } from "./panels/error-overlay.js";
 import { createProfilerController } from "./panels/profiler.js";
 import { createWorkspaceRouter } from "./panels/workspace-router.js";
@@ -19,7 +18,8 @@ const READ_ONLY_WS = new Set([
   "hello", "ping", "status:request", "select", "view:set", "view:reset",
   "camera:orbit", "camera:zoom", "camera:pan", "camera:preset", "camera:reset",
   "play", "pause", "seek", "fps", "loop", "layer:visibility", "layer:solo", "layer:mute",
-  "effects", "effects:mode", "seed", "audio:bus", "preview:frame", "ir/get", "frame/request",
+  "effects", "effects:mode", "seed", "audio:bus", "cadence:set", "onion:set",
+  "preview:frame", "ir/get", "frame/request",
 ]);
 const $ = (id) => document.getElementById(id);
 const errorBannerEl = $("error-banner");
@@ -117,13 +117,12 @@ const pdfStudio = createPdfStudioController({
   onSeekPage: (page) => { sendWs({ type: "seek", frame: page, interactive: false }); requestFinalFrame(page); },
 });
 const audioDaw = createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs, onSeekFrame: (frame) => sendWs({ type: "seek", frame, interactive: false }) });
-const dataViz = createDataVizController({ subpanelEl });
 const animeStage = createAnimeStageController({ subpanelEl, toolbarEl: $("viewport-toolbar"), stageEl: $("viewport-stage"), frameEl, loupeCanvasEl: $("loupe-canvas"), sendWs });
 const profilerPanel = createProfilerController({
   subpanelEl, onJumpFrame: (frame) => sendWs({ type: "seek", frame, interactive: false }),
   onClearHistory: () => { state.profilerHistory = []; profilerPanel.render(state); inspector.render(state); },
 });
-const workspaceRouter = createWorkspaceRouter({ modeTabsEl: $("mode-tabs"), toolbarEl: $("viewport-toolbar"), subpanelEl, frameEl, emptyEl, inspector, threeStudio, graphicLoupe, pdfStudio, audioDaw, dataViz, profilerPanel, animeStage });
+const workspaceRouter = createWorkspaceRouter({ modeTabsEl: $("mode-tabs"), toolbarEl: $("viewport-toolbar"), subpanelEl, frameEl, emptyEl, inspector, threeStudio, graphicLoupe, pdfStudio, audioDaw, profilerPanel, animeStage });
 const sidebar = createNodeSidebar({ nodeListEl, onSelectNode: (node) => void selectNode(node) });
 const chrome = createChromeController({
   headerEl: $("studio-chrome"), drawerEl: $("diagnostics-drawer"),
@@ -153,7 +152,6 @@ function renderAll() {
   exportModal.render(state);
   errorOverlay.render(state);
   if (state.activeWorkspace === "profiler") profilerPanel.render(state);
-  else if (state.activeWorkspace === "dataviz") dataViz.render(state);
   else if (state.activeWorkspace === "audio") audioDaw.render(state);
   layoutReady = true;
 }
@@ -175,7 +173,7 @@ async function selectNode(node) {
   transport.clear();
   frameEl.hidden = true;
   emptyEl.style.display = "block";
-  state.activeWorkspace = node.primaryMode || node.capabilities?.primaryMode || (node.kind === "3d" ? "3d" : node.kind === "document" ? "document" : node.kind === "audio" ? "audio" : node.kind === "data" ? "dataviz" : "timeline");
+  state.activeWorkspace = node.primaryMode || node.capabilities?.primaryMode || (node.kind === "3d" ? "3d" : node.kind === "document" ? "document" : node.kind === "audio" ? "audio" : "timeline");
   sendWs({ type: "select", node: node.id });
   await fetchNodeMeta(node.id);
   await workspaceRouter.routeWorkspace(state, Boolean(lastBlob));

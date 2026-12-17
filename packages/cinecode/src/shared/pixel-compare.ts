@@ -34,13 +34,25 @@ export function comparePixels(
   region: PixelRegion,
   options: PixelCompareOptions = {},
 ): PixelCompareResult {
+  if (!Number.isInteger(region.width) || !Number.isInteger(region.height) || region.width <= 0 || region.height <= 0) {
+    throw new RangeError(`Pixel region dimensions must be positive integers, got ${region.width}x${region.height}`);
+  }
   const left = toBytes(leftInput);
   const right = toBytes(rightInput);
+  const expectedBytes = region.width * region.height * 4;
+  if (left.length !== expectedBytes || right.length !== expectedBytes) {
+    throw new RangeError(
+      `Pixel buffer size mismatch for ${region.width}x${region.height}: expected ${expectedBytes} bytes, got ${left.length} and ${right.length}`,
+    );
+  }
   const threshold = options.threshold ?? 0;
   const useMean = options.thresholdMetric === "mean";
   const overlay = options.overlay;
+  if (overlay && overlay.length !== expectedBytes) {
+    throw new RangeError(`Diff overlay buffer size mismatch: expected ${expectedBytes} bytes, got ${overlay.length}`);
+  }
   const dimFactor = options.dimFactor ?? 0.35;
-  const pixels = Math.max(1, region.width * region.height);
+  const pixels = region.width * region.height;
 
   let differingPixels = 0;
   let deltaSum = 0;

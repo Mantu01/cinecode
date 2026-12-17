@@ -23,25 +23,12 @@ export function createEnvelope(options: EnvelopeOptions): {
   let timeInStage = 0;
   let gateActive = false;
 
-  function computeValue(t: number, target: number, rate: number): number {
-    if (curve === "exponential" && rate !== Infinity) {
-      return target - (target - value) * Math.exp(-rate * t);
+  function stepValue(current: number, target: number, rate: number, dt: number, falling: boolean): number {
+    if (rate === Infinity) return target;
+    if (curve === "exponential") {
+      return current + (target - current) * (1 - Math.exp(-rate * dt));
     }
-    return Math.min(1, value + rate * t);
-  }
-
-  function computeDecayValue(t: number): number {
-    if (curve === "exponential" && decayRate !== Infinity) {
-      return sustain + (1 - sustain) * Math.exp(-decayRate * t);
-    }
-    return Math.max(sustain, 1 - decayRate * t);
-  }
-
-  function computeReleaseValue(t: number): number {
-    if (curve === "exponential" && releaseRate !== Infinity) {
-      return value * Math.exp(-releaseRate * t);
-    }
-    return Math.max(0, value - releaseRate * t);
+    return falling ? Math.max(target, current - rate * dt) : Math.min(target, current + rate * dt);
   }
 
   return {
@@ -62,9 +49,9 @@ export function createEnvelope(options: EnvelopeOptions): {
 
           case "attack":
             timeInStage += dt;
-            value = computeValue(timeInStage, 1, attackRate);
+            value = stepValue(value, 1, attackRate, dt, false);
             output[offset + i] = value;
-            if (timeInStage >= attack) {
+            if (timeInStage >= attack || value >= 0.9999) {
               stage = "decay";
               timeInStage = 0;
               value = 1;
@@ -73,7 +60,7 @@ export function createEnvelope(options: EnvelopeOptions): {
 
           case "decay":
             timeInStage += dt;
-            value = computeDecayValue(timeInStage);
+            value = stepValue(value, sustain, decayRate, dt, true);
             output[offset + i] = value;
             if (value <= sustain || timeInStage >= decay) {
               stage = "sustain";
@@ -92,7 +79,7 @@ export function createEnvelope(options: EnvelopeOptions): {
 
           case "release":
             timeInStage += dt;
-            value = computeReleaseValue(timeInStage);
+            value = stepValue(value, 0, releaseRate, dt, true);
             output[offset + i] = value;
             if (value <= 0 || timeInStage >= release) {
               stage = "done";

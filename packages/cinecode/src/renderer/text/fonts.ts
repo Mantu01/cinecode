@@ -4,7 +4,7 @@ import { basename, extname, isAbsolute, join, resolve } from "node:path";
 import type { FontEntry } from "../../core/types/index.js";
 import { isPathInside, isUnsafeWindowsPath, resolveRealPathOrAncestor } from "../../media/paths.js";
 import { registerBundledFonts } from "./bundled-fonts.js";
-import { clearTextLayoutCache } from "./engine.js";
+import { clearTextCache } from "./engine.js";
 import { resetFontFallbackResolver } from "./font-fallback.js";
 
 export const SUPPORTED_FONT_EXTENSIONS: readonly string[] = [".ttf", ".otf", ".ttc"];
@@ -208,15 +208,15 @@ export function registerProjectFonts(
 
   if (accepted.length > 0) {
     resetFontFallbackResolver();
-    clearTextLayoutCache();
+    clearTextCache();
   }
   return { fonts: accepted, errors, warnings };
 }
 
 export {
   BUNDLED_FONT_FAMILIES,
-  getBundledFontPath,
-  getRegisteredBundledFonts,
+  bundledFontPath,
+  bundledFonts,
   registerBundledFonts,
   type BundledFontRecord,
 } from "./bundled-fonts.js";

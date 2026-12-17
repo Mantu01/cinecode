@@ -1,32 +1,5 @@
-import { getPooledByteBuffer, getPooledFloat32Buffer } from "./kernels/pool.js";
-
-function clampByte(v: number): number {
-  return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
-}
-
-function sampleBilinear(
-  src: Uint8ClampedArray,
-  width: number,
-  height: number,
-  x: number,
-  y: number,
-): [number, number, number, number] {
-  const cx = x < 0 ? 0 : x > width - 1 ? width - 1 : x;
-  const cy = y < 0 ? 0 : y > height - 1 ? height - 1 : y;
-  const x0 = Math.floor(cx), y0 = Math.floor(cy);
-  const x1 = x0 + 1 < width ? x0 + 1 : x0;
-  const y1 = y0 + 1 < height ? y0 + 1 : y0;
-  const fx = cx - x0, fy = cy - y0;
-  const i00 = (y0 * width + x0) * 4, i10 = (y0 * width + x1) * 4;
-  const i01 = (y1 * width + x0) * 4, i11 = (y1 * width + x1) * 4;
-  const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
-  return [
-    src[i00]! * w00 + src[i10]! * w10 + src[i01]! * w01 + src[i11]! * w11,
-    src[i00 + 1]! * w00 + src[i10 + 1]! * w10 + src[i01 + 1]! * w01 + src[i11 + 1]! * w11,
-    src[i00 + 2]! * w00 + src[i10 + 2]! * w10 + src[i01 + 2]! * w01 + src[i11 + 2]! * w11,
-    src[i00 + 3]! * w00 + src[i10 + 3]! * w10 + src[i01 + 3]! * w01 + src[i11 + 3]! * w11,
-  ];
-}
+import { clampByte, sampleBilinearRgba as sampleBilinear } from "../shared/math.js";
+import { pooledBytes, pooledFloat32 } from "./kernels/pool.js";
 
 export function kernelRadialBlur(
   data: Uint8ClampedArray,
@@ -39,7 +12,7 @@ export function kernelRadialBlur(
   mode: "zoom" | "spin",
 ): void {
   if (strength === 0 || samples <= 1) return;
-  const src = getPooledByteBuffer(data.length, "anime-radial-src");
+  const src = pooledBytes(data.length, "anime-radial-src");
   src.set(data);
   const fx = Math.abs(cx) <= 1 ? cx * width : cx;
   const fy = Math.abs(cy) <= 1 ? cy * height : cy;
@@ -91,7 +64,7 @@ export function kernelDirectionalBlur(
   samples: number,
 ): void {
   if (distancePx <= 0 || samples <= 1) return;
-  const src = getPooledByteBuffer(data.length, "anime-dir-src");
+  const src = pooledBytes(data.length, "anime-dir-src");
   src.set(data);
   const rad = (angleDeg * Math.PI) / 180;
   const dx = Math.cos(rad) * distancePx;
@@ -195,10 +168,10 @@ export function kernelOutline(
   alphaThreshold: number,
 ): void {
   if (thickness <= 0 || width <= 0 || height <= 0) return;
-  const src = getPooledByteBuffer(data.length, "anime-outline-src");
+  const src = pooledBytes(data.length, "anime-outline-src");
   src.set(data);
   const pixelCount = width * height;
-  const dist = getPooledFloat32Buffer(pixelCount, "anime-outline-dist");
+  const dist = pooledFloat32(pixelCount, "anime-outline-dist");
   const INF = 1e6;
   const SQRT2 = Math.SQRT2;
 

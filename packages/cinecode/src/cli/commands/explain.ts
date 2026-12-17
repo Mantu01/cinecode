@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { categorizeError, createError, ErrorCode, ErrorMessages, FIX_HINTS } from "../../errors/index.js";
 import { runReport } from "../output/run-report.js";
 import { renderTable } from "../output/table.js";
-import { exitCodeForError } from "../shared/exit-codes.js";
+import { exitCodeForError } from "../../errors/exit-codes.js";
 
 export interface ExplainCommandOptions {
   readonly list?: boolean;

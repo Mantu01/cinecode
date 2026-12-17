@@ -1,4 +1,20 @@
-export * from "./types.js";
-export * from "./parse.js";
-export * from "./operations.js";
+export {
+  parseColor,
+  toHexString,
+  mixColors,
+  mixHexColors,
+  lighten,
+  darken,
+  alpha,
+  interpolateGradient,
+  type Rgba,
+  type Hsla,
+  type GradientStop,
+  type GradientType,
+  type LinearGradient,
+  type RadialGradient,
+  type ConicGradient,
+  type Gradient,
+  type Paint,
+} from "../../shared/color.js";
 export * from "./profiles.js";

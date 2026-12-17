@@ -1,24 +1,28 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { Canvas } from "@napi-rs/canvas";
 import type { FontEntry } from "../../../../dist/esm/core/types/index.js";
+import {
+  BUNDLED_FONT_FAMILIES,
+  bundledFontPath,
+  bundledFonts,
+  registerBundledFonts,
+} from "../../../../dist/esm/renderer/text/bundled-fonts.js";
+import { FontFallbackResolver } from "../../../../dist/esm/renderer/text/font-fallback.js";
 import { describeRegisteredFonts, registerProjectFonts } from "../../../../dist/esm/renderer/text/fonts.js";
+import { layoutTextLetters, measureTextWidth } from "../../../../dist/esm/renderer/text/utils.js";
 
-let projectRoot = process.cwd();
-while (
-  projectRoot !== resolve(projectRoot, "..") &&
-  !existsSync(resolve(projectRoot, "example/sql/assets/fonts/SpaceGrotesk-Bold.ttf"))
-) {
-  projectRoot = resolve(projectRoot, "..");
-}
-const mediaDir = "example/sql/assets/fonts";
+const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
+const mediaDir = "assets/fonts";
 const family = "Cinecode Test Grotesk";
 const source = "SpaceGrotesk-Bold.ttf";
 const fontSrc = `${mediaDir}/${source}`;
+const STYLE = { fontFamily: "Arial", fontWeight: "normal", fontStyle: "normal", fontSize: 48 };
 
 function fonts(): FontEntry[] {
   return [{ family, src: fontSrc }];
@@ -64,14 +68,18 @@ test("web font formats are rejected clearly", () => {
 
 test("fonts must live inside the media root", () => {
   const root = mkdtempSync(resolve(tmpdir(), "cinecode-font-outside-"));
-  mkdirSync(resolve(root, "media"), { recursive: true });
-  copyFileSync(resolve(projectRoot, mediaDir, source), resolve(root, "outside.ttf"));
-  const result = registerProjectFonts([{ family: "Outside Font", src: "outside.ttf" }], {
-    projectRoot: root,
-    mediaDir: "media",
-  });
-  assert.equal(result.errors.length, 1);
-  assert.match(result.errors[0]?.message ?? "", /media root/);
+  try {
+    mkdirSync(resolve(root, "media"), { recursive: true });
+    copyFileSync(resolve(projectRoot, mediaDir, source), resolve(root, "outside.ttf"));
+    const result = registerProjectFonts([{ family: "Outside Font", src: "outside.ttf" }], {
+      projectRoot: root,
+      mediaDir: "media",
+    });
+    assert.equal(result.errors.length, 1);
+    assert.match(result.errors[0]?.message ?? "", /media root/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("duplicate families resolve deterministically to the first configured face", () => {
@@ -106,4 +114,92 @@ test("a worker process registers the same configured font", async () => {
   assert.equal(result.errors, 0);
   assert.equal(result.width, local);
   assert.ok(result.registered.families.includes(family));
+});
+
+test("registerBundledFonts loads JetBrains Mono and Space Grotesk from package assets", () => {
+  const registered = registerBundledFonts();
+  assert.ok(registered.length >= 10, `expected bundled records + aliases, got ${registered.length}`);
+
+  for (const familyName of BUNDLED_FONT_FAMILIES) {
+    assert.ok(bundledFontPath(familyName), `missing bundled path for ${familyName}`);
+  }
+  assert.ok(bundledFontPath("Space Grotesk")?.endsWith("SpaceGrotesk-Medium.ttf"));
+  assert.ok(bundledFontPath("JetBrains Mono")?.endsWith("JetBrainsMono-Regular.ttf"));
+  assert.ok(bundledFonts().every((r) => r.pack === "cinecode/assets/fonts"));
+});
+
+test("FontFallbackResolver defaults to deterministic mode (useSystemFonts: false) and discovers project font dirs", () => {
+  const deterministic = new FontFallbackResolver({ useSystemFonts: false });
+  assert.equal(deterministic.isAvailable("Space Grotesk"), true);
+  assert.equal(deterministic.isAvailable("JetBrains Mono"), true);
+  assert.equal(deterministic.isAvailable("Cinecode Sans"), true);
+  assert.equal(deterministic.isAvailable("Cinecode Mono"), true);
+  assert.equal(deterministic.isAvailable("Times New Roman"), false);
+
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "cinecode-fonts-dir-")));
+  try {
+    mkdirSync(join(root, "media", "fonts"), { recursive: true });
+    mkdirSync(join(root, ".cinecode", "fonts"), { recursive: true });
+    copyFileSync(bundledFontPath("Space Grotesk")!, join(root, "media", "fonts", "MediaDisplay.ttf"));
+    copyFileSync(bundledFontPath("JetBrains Mono")!, join(root, ".cinecode", "fonts", "DotBrandMono.ttf"));
+
+    const res = registerProjectFonts([], { projectRoot: root, mediaDir: "media" });
+    assert.deepEqual(res.errors, []);
+    const families = res.fonts.map((f) => f.family);
+    assert.ok(families.includes("MediaDisplay"));
+    assert.ok(families.includes("DotBrandMono"));
+
+    const after = new FontFallbackResolver({ useSystemFonts: false });
+    assert.equal(after.isAvailable("MediaDisplay"), true);
+    assert.equal(after.isAvailable("DotBrandMono"), true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("empty text measures to zero width", () => {
+  assert.equal(measureTextWidth("", STYLE), 0);
+});
+
+test("wider fonts produce wider text", () => {
+  const narrow = measureTextWidth("HELLO", { ...STYLE, fontSize: 24 });
+  const wide = measureTextWidth("HELLO", { ...STYLE, fontSize: 96 });
+  assert.ok(wide > narrow * 1.9, `expected ~2x scaling, got ${narrow} -> ${wide}`);
+});
+
+test("letter spacing accumulates between characters only", () => {
+  const plain = measureTextWidth("ABC", STYLE);
+  const spaced = measureTextWidth("ABC", { ...STYLE, letterSpacing: 10 });
+  assert.ok(Math.abs(spaced - (plain + 20)) < 1e-6, `expected +20 for 2 gaps, got ${spaced - plain}`);
+});
+
+test("layout positions letters left to right with exact advances", () => {
+  const layout = layoutTextLetters("ABC", { ...STYLE, letterSpacing: 4 });
+  assert.equal(layout.letters.length, 3);
+  const first = layout.letters[0];
+  assert.ok(first);
+  assert.equal(first.x, 0);
+  for (let i = 1; i < layout.letters.length; i += 1) {
+    const prev = layout.letters[i - 1];
+    const cur = layout.letters[i];
+    assert.ok(prev && cur);
+    assert.ok(Math.abs(cur.x - (prev.x + prev.width + 4)) < 1e-6, `gap mismatch at index ${i}`);
+  }
+  const last = layout.letters[2];
+  assert.ok(last);
+  assert.ok(Math.abs(layout.totalWidth - (last.x + last.width)) < 1e-6);
+});
+
+test("letter centers sit at the midpoint of each advance", () => {
+  const layout = layoutTextLetters("AB", STYLE);
+  for (const letter of layout.letters) {
+    assert.ok(Math.abs(letter.center - (letter.x + letter.width / 2)) < 1e-6);
+  }
+});
+
+test("layout letters match per-character width measurement", () => {
+  const style = { ...STYLE, letterSpacing: 3 };
+  const layout = layoutTextLetters("CINECODE", style);
+  const total = measureTextWidth("CINECODE", style);
+  assert.ok(Math.abs(layout.totalWidth - total) < 1e-6, `${layout.totalWidth} vs ${total}`);
 });

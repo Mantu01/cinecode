@@ -1,5 +1,5 @@
 import type { ParticleClip } from "../core/types/clips.js";
-import type { Rgba } from "../renderer/color/types.js";
+import type { Rgba } from "../renderer/color/index.js";
 import { parseColor } from "../renderer/color/parse.js";
 
 export interface ParticleVector {

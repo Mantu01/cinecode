@@ -1,21 +1,22 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { createProjectResolver } from "../cli/resolve/project-resolver.js";
-import { runCheck, type CheckReport } from "../cli/gate/check.js";
+import { createProjectResolver } from "../project/resolver.js";
+import { runCheck, type CheckReport } from "../project/check.js";
 import { isInsideDir, recordPendingImportWaiter, resolveProjectRelativePath } from "../loader/index.js";
 import { createMediaCache } from "../media/cache.js";
 import { createRenderCache } from "../pipeline/cache.js";
 import { setMediaCacheForRenderer } from "../renderer/engine.js";
+import { evictOldest } from "../renderer/pool.js";
 import { PreviewEngine } from "../renderer/preview-engine.js";
 import { extractAstModuleDependencies } from "./ast-deps.js";
 import { HmrEngine } from "./hmr/engine.js";
-import type { MemoryCacheBackend } from "./memory-cache-backend.js";
+import type { MemoryCacheBackend } from "./memory-cache.js";
 import { PROTOCOL_VERSION, type ServerStatusMessage } from "./protocol.js";
 import type { ClientSession, PreviewServerContext } from "./server-types.js";
 import type { DevServerOptions } from "./types.js";
 import type { EffectsPreviewMode } from "../renderer/preview-engine.js";
-import type { ResolutionScale } from "../renderer/scale.js";
+import type { ResolutionScale } from "../renderer/engine-types.js";
 import { clearSessionTimers, createDefaultSession } from "./session-cache.js";
 import { buildWelcomePayload } from "./hmr/session-sync.js";
 import type { ErrorOverlayPayload } from "./hmr/overlay.js";
@@ -120,7 +121,7 @@ function collectSourceFiles(
   for (const entry of entries) {
     if (entry.name.startsWith(".")) continue;
     const full = join(dir, entry.name);
-    if (ignore.shouldIgnore(relative(rootDir, full).replaceAll("\\", "/"))) continue;
+    if (ignore.shouldIgnore(relative(rootDir, full).replaceAll("\\", "/"), entry.isDirectory())) continue;
     if (entry.isDirectory()) {
       collectSourceFiles(rootDir, full, ignore, out, depth + 1);
     } else if (/\.(?:ts|tsx|mts|cts|js|mjs)$/i.test(entry.name)) {
@@ -249,11 +250,7 @@ export async function validateProject(context: PreviewServerContext): Promise<Ch
   }
 
   context.validationCache.set(key, report);
-  while (context.validationCache.size > 32) {
-    const oldest = context.validationCache.keys().next().value;
-    if (oldest === undefined) break;
-    context.validationCache.delete(oldest);
-  }
+  evictOldest(context.validationCache, 32);
 
   context.broadcast({ type: "validation", version: PROTOCOL_VERSION, report });
   if (!report.ok && report.errors.length > 0) {

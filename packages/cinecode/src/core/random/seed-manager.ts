@@ -1,4 +1,4 @@
-import { noise1d, noise2d, random, type SeededRandom } from "./prng.js";
+import { mix32, noise1d, noise2d, random, type SeededRandom } from "./prng.js";
 
 export type SeedComponent = string | number;
 
@@ -6,16 +6,6 @@ export const DEFAULT_ROOT_SEED = 42;
 
 const FNV_OFFSET = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
-
-function mix32(value: number): number {
-  let hash = value >>> 0;
-  hash ^= hash >>> 16;
-  hash = Math.imul(hash, 0x7feb352d) >>> 0;
-  hash ^= hash >>> 15;
-  hash = Math.imul(hash, 0x846ca68b) >>> 0;
-  hash ^= hash >>> 16;
-  return hash >>> 0;
-}
 
 export function hashSeedComponent(component: SeedComponent): number {
   if (typeof component === "number") {
@@ -102,7 +92,7 @@ export function createSeedManager(rootSeed: number = DEFAULT_ROOT_SEED): SeedMan
   return new SeedManager(rootSeed);
 }
 
-export function getDefaultSeedManager(): SeedManager {
+export function seedManager(): SeedManager {
   return defaultSeedManager;
 }
 

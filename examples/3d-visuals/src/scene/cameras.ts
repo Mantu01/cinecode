@@ -1,4 +1,4 @@
-import { Camera, createOrbitCamera } from "cinecode/renderer";
+import { Camera, orbitCamera } from "cinecode/render";
 import type { CameraViewPreset } from "./types.ts";
 
 export const CAMERA_VIEW_PRESETS: readonly CameraViewPreset[] = [
@@ -75,7 +75,7 @@ export function createCinecodeCameraForView(
   const baseElevation = (Math.asin(Math.max(-0.99, Math.min(0.99, dy / baseDist))) * 180) / Math.PI;
 
   const zoom = Math.max(0.25, Math.min(4, orbitOffset.zoom ?? 1));
-  const orbit = createOrbitCamera({
+  const orbit = orbitCamera({
     target: preset.target,
     azimuthDegrees: baseAzimuth + ((orbitOffset.theta ?? 0) * 180) / Math.PI,
     elevationDegrees: baseElevation + ((orbitOffset.phi ?? 0) * 180) / Math.PI,

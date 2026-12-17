@@ -8,7 +8,7 @@ import {
   type ContainerLayoutItem,
   type Size,
 } from "../renderer/layout/engine.js";
-import { measureTextWidth } from "../renderer/text/measure.js";
+import { measureTextWidth } from "../renderer/text/utils.js";
 import type { AirContainerChild, AirContainerNode, AirDocument, AirLeafNode, AirNode } from "./schema.js";
 
 export interface ContentMeasurer {
@@ -107,7 +107,7 @@ function measureNodeSize(node: AirLeafNode | AirContainerNode, containerSize: Si
     return { width: Math.max(1, maxW), height: Math.max(1, maxH) };
   }
   if (node.type === "text") {
-    return measurer.measureText(node.text, { fontSize: node.fontSize, fontFamily: node.fontFamily });
+    return measurer.measureText(node.text, { fontSize: node.fontSize, fontFamily: node.fontFamily }, node.maxWidth);
   }
   if ((node.type === "image" || node.type === "video") && measurer.mediaSize) {
     const probed = measurer.mediaSize(node.src);

@@ -15,11 +15,10 @@ export type DevNodeKind =
   | "3d"
   | "vector"
   | "document"
-  | "data"
   | "scene"
   | "timeline";
 
-export type StudioWorkspaceMode = "timeline" | "anime-2d" | "3d" | "graphic" | "document" | "audio" | "dataviz";
+export type StudioWorkspaceMode = "timeline" | "anime-2d" | "3d" | "graphic" | "document" | "audio";
 
 export interface DevNode {
   readonly id: string;

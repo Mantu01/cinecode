@@ -28,7 +28,6 @@ const EXPECTED_PANEL_FILES = [
   "panels/graphic-loupe.js",
   "panels/pdf-studio.js",
   "panels/audio-daw.js",
-  "panels/dataviz-panel.js",
   "panels/anime-stage.js",
   "panels/frame-transport.js",
   "panels/node-sidebar.js",

@@ -1,3 +1,4 @@
+import { createError, ErrorCode } from "../errors/index.js";
 import { createPixelBufferPool, type PixelBufferPool } from "../renderer/buffer-pool.js";
 
 export const SLOT_FREE = 0;
@@ -49,17 +50,13 @@ export class SharedSlotPool {
     this.states = this.headerSab ? new Int32Array(this.headerSab) : new Int32Array(headerWords);
   }
 
-  private constructorFromDescriptor(desc: SlotPoolDescriptor): void {
-    void desc;
-  }
-
   static fromDescriptor(desc: SlotPoolDescriptor): WorkerSlotView {
     return new WorkerSlotView(desc);
   }
 
   getDescriptor(): SlotPoolDescriptor {
     if (!this.headerSab) {
-      throw new Error("SlotPoolDescriptor requires shared: true");
+      throw createError(ErrorCode.CC7005, { reason: "SlotPoolDescriptor requires shared: true" });
     }
     return {
       slotCount: this.slotCount,

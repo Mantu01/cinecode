@@ -4,7 +4,7 @@ import type { CinecodeConfig, ManifestEntryBase } from "../core/types/index.js";
 import { createError, ErrorCode, type CinecodeError } from "../errors/index.js";
 import { checkEntryExport } from "./brands.js";
 import { validateEntryDuration } from "./duration.js";
-import { loadModuleFile } from "./loader.js";
+import { loadModuleFile } from "./index.js";
 
 export async function validateManifestEntryFile(params: {
   readonly kind: "image" | "audio" | "scene" | "timeline" | "character" | "motion";

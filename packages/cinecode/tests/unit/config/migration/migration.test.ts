@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { ErrorCode, isCinecodeError } from "../../../../dist/esm/errors/index.js";
 import { validateAuthoringConfig } from "../../../../dist/esm/config/validator.js";
 import { SCHEMA_VERSION } from "../../../../dist/esm/config/zod-schema.js";
-import { ConfigMigrationEngine, formatDiffSummary } from "../../../../dist/esm/config/migration/engine.js";
+import { ConfigMigrator, formatDiffSummary } from "../../../../dist/esm/config/migration/engine.js";
 
 function createTempDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "cinecode-migration-test-"));
@@ -35,7 +35,7 @@ test("v1 JSON fixture migrates and validates against current schema", () => {
   );
   fs.writeFileSync(filePath, v1Content, "utf8");
 
-  const engine = new ConfigMigrationEngine();
+  const engine = new ConfigMigrator();
   const result = engine.migrate(filePath, { backup: true });
 
   assert.equal(result.originalVersion, 1);
@@ -85,7 +85,7 @@ export default defineConfig({
 `;
   fs.writeFileSync(filePath, v1Content, "utf8");
 
-  const engine = new ConfigMigrationEngine();
+  const engine = new ConfigMigrator();
   const result = engine.migrate(filePath);
 
   assert.equal(result.originalVersion, 1);
@@ -123,7 +123,7 @@ export default defineConfig({
   fs.writeFileSync(filePath, v2Content, "utf8");
   const originalBytes = fs.readFileSync(filePath);
 
-  const engine = new ConfigMigrationEngine();
+  const engine = new ConfigMigrator();
   const result = engine.migrate(filePath);
 
   assert.equal(result.originalVersion, 2);
@@ -151,7 +151,7 @@ export default defineConfig({
   fs.writeFileSync(filePath, customImportContent, "utf8");
   const originalBytes = fs.readFileSync(filePath);
 
-  const engine = new ConfigMigrationEngine();
+  const engine = new ConfigMigrator();
   try {
     engine.migrate(filePath);
     assert.fail("Expected migration to throw");
@@ -179,7 +179,7 @@ export default defineConfig({
   fs.writeFileSync(filePath, commentContent, "utf8");
   const originalBytes = fs.readFileSync(filePath);
 
-  const engine = new ConfigMigrationEngine();
+  const engine = new ConfigMigrator();
   try {
     engine.migrate(filePath);
     assert.fail("Expected migration to throw");
@@ -200,7 +200,7 @@ test("future schema version is refused with CC1004, file byte-identical", () => 
   fs.writeFileSync(filePath, futureContent, "utf8");
   const originalBytes = fs.readFileSync(filePath);
 
-  const engine = new ConfigMigrationEngine();
+  const engine = new ConfigMigrator();
   try {
     engine.migrate(filePath);
     assert.fail("Expected migration to throw");
@@ -226,7 +226,7 @@ export default defineConfig({
   fs.writeFileSync(filePath, brokenContent, "utf8");
   const originalBytes = fs.readFileSync(filePath);
 
-  const engine = new ConfigMigrationEngine();
+  const engine = new ConfigMigrator();
   try {
     engine.migrate(filePath);
     assert.fail("Expected migration to throw");
@@ -247,7 +247,7 @@ test("transform/validation failure leaves file byte-identical", () => {
   fs.writeFileSync(filePath, invalidContent, "utf8");
   const originalBytes = fs.readFileSync(filePath);
 
-  const engine = new ConfigMigrationEngine();
+  const engine = new ConfigMigrator();
   try {
     engine.migrate(filePath);
     assert.fail("Expected migration to throw validation error");
@@ -266,7 +266,7 @@ test("dry-run produces transformed preview without writing files", () => {
   fs.writeFileSync(filePath, v1Content, "utf8");
   const originalBytes = fs.readFileSync(filePath);
 
-  const engine = new ConfigMigrationEngine();
+  const engine = new ConfigMigrator();
   const result = engine.migrate(filePath, { dryRun: true });
 
   assert.equal(result.modified, true);

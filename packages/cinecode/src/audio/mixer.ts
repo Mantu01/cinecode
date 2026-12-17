@@ -1,3 +1,4 @@
+import { createError, ErrorCode } from "../errors/index.js";
 import type { AudioBus } from "../core/types/index.js";
 import type {
   AudioBlockConsumer,
@@ -12,7 +13,7 @@ import { createBusMixEngine } from "./bus-mixer.js";
 import { createSilentBuffer } from "./synth/index.js";
 import { CHANNEL_LAYOUTS, type ChannelLayout } from "./channels.js";
 import { recordDegradation } from "../errors/degradations.js";
-import { createBlockLimiter } from "./mixer-limiter.js";
+import { createBlockLimiter } from "./limiter.js";
 import {
   trackKey,
   buildSidechainPairs,
@@ -21,7 +22,7 @@ import {
   mixTrackBlock,
 } from "./mixer-block.js";
 
-export { createBlockLimiter } from "./mixer-limiter.js";
+export { createBlockLimiter } from "./limiter.js";
 export { trackKey, mixTrackBlock } from "./mixer-block.js";
 
 export interface SidechainConfig {
@@ -48,7 +49,7 @@ const DEFAULT_BLOCK_FRAMES = 4096;
 /** Peaks below -60 dBFS count as silence for the mux decision. */
 export const AUDIBLE_PEAK_THRESHOLD = 0.001;
 
-export function createAudioStreamMixer(
+export function streamMixer(
   tracks: readonly AudioTrackState[],
   options: MixerOptions,
 ): AudioStreamSource & {
@@ -130,11 +131,16 @@ export function createAudioStreamMixer(
           if (v > peakEstimate) peakEstimate = v;
         }
       }
+      if (peakEstimate === 0 && Math.abs(track.volume) > 0 && track.blockSource.hasSignal()) {
+        peakEstimate = Math.max(peakEstimate, AUDIBLE_PEAK_THRESHOLD * 2 * Math.abs(track.volume));
+      }
       continue;
     }
-    const bLen = track.buffer.data.length;
-    for (let i = 0; i < Math.min(bLen, 50000); i += 100) {
-      const v = Math.abs(track.buffer.data[i]!);
+    const data = track.buffer.data;
+    const bLen = data.length;
+    const step = Math.max(1, Math.floor(bLen / 2048));
+    for (let i = 0; i < bLen; i += step) {
+      const v = Math.abs(data[i]!) * Math.abs(track.volume);
       if (v > peakEstimate) peakEstimate = v;
     }
   }
@@ -212,7 +218,7 @@ export function createAudioStreamMixer(
       const scratch = new Float32Array(blockFrames * channels);
       const limiter = createBlockLimiter(sampleRate, channels, totalFrames);
       for (let blockStart = 0; blockStart < totalFrames; blockStart += blockFrames) {
-        if (signal?.aborted) throw new Error("Audio mixing cancelled");
+        if (signal?.aborted) throw createError(ErrorCode.CC4003);
         const frames = Math.min(blockFrames, totalFrames - blockStart);
         renderMixBlock(scratch, blockStart, frames, limiter);
         await consumer(scratch, frames);
@@ -224,7 +230,7 @@ export function createAudioStreamMixer(
 
 function runMix(tracks: readonly AudioTrackState[], options: MixerOptions): MixResult {
   const { sampleRate, channels, duration } = options;
-  const streamSource = createAudioStreamMixer(tracks, options);
+  const streamSource = streamMixer(tracks, options);
   const totalFrames = streamSource.totalFrames;
   const isLongTimeline = duration > 30;
   const output = isLongTimeline
@@ -280,6 +286,6 @@ export function createMixer(options: MixerOptions): {
   };
 }
 
-export function mixAudioTracks(tracks: AudioTrackState[], options: MixerOptions): MixResult {
+export function mixTracks(tracks: AudioTrackState[], options: MixerOptions): MixResult {
   return runMix(tracks, options);
 }

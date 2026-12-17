@@ -136,7 +136,7 @@ export const PRODUCT_AUTHOR_COMMANDS: readonly CommandSpec[] = [
       },
     },
     options: [
-      { name: "template", flags: "-t, --template <name>", description: "Project template preset: starter, video, 3d, graphic, audio, pdf, typescript, javascript", type: "string", group: "Target", default: undefined },
+      { name: "template", flags: "-t, --template <name>", description: "Project template preset: starter, video, 3d, graphic, audio, pdf, anime, typescript, javascript", type: "string", group: "Target", default: undefined },
       { name: "name", flags: "-n, --name <name>", description: "Project name", type: "string", group: "Target", default: undefined },
       { name: "ts", flags: "--ts", description: "Use TypeScript", type: "boolean", group: "Format & Encoding", default: undefined },
       { name: "js", flags: "--js", description: "Use JavaScript", type: "boolean", group: "Format & Encoding", default: undefined },

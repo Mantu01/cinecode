@@ -1,9 +1,10 @@
 import path from "node:path";
+import { parseMemoryBudgetMb } from "../../config/defaults.js";
 import { createError, ErrorCode } from "../../errors/index.js";
-import { UsageError } from "../shared/usage-error.js";
+import { UsageError } from "../../errors/usage-error.js";
 import type { CommandOptionSpec, CommandSpec } from "../registry/types.js";
 
-import { parseSetOverride } from "./set-overrides.js";
+import { parseSetOverride } from "../../config/set-overrides.js";
 
 export const VALID_LOG_LEVELS = ["silent", "error", "warn", "info", "debug"] as const;
 export type CliLogLevel = (typeof VALID_LOG_LEVELS)[number];
@@ -59,18 +60,6 @@ export const GLOBAL_FLAGS = new Set([
   "--events",
   "--set",
 ]);
-
-import { parseMemoryBudgetMb as parseRawMemoryBudgetMb } from "../../config/defaults.js";
-
-/** Parse memory budget string into megabytes (e.g. "1GB" -> 1024, "512MB" -> 512). */
-export function parseMemoryBudgetMb(value: unknown): number {
-  try {
-    return parseRawMemoryBudgetMb(value);
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    throw createError(ErrorCode.CC0001, { reason }, { fixHint: "Provide memory budget >= 16MB like '1GB' or '512MB'." });
-  }
-}
 
 const VALUE_FLAG = (args: readonly string[], idx: number, flag: string, allowDash = false): { val: string; nextIdx: number } | undefined => {
   const arg = args[idx]!;
@@ -147,23 +136,18 @@ export function preParseArgs(
       continue;
     }
 
-    // If it starts with - and is not a global flag
     if (arg.startsWith("-")) {
       if (commandToken === undefined) {
-        // Unknown flag before command token
         throw new UsageError(`error: unknown option '${arg}'`);
       }
-      // Belongs to the command
       commandArgs.push(arg);
       i++;
       continue;
     }
 
-    // Positional argument
     if (commandToken === undefined) {
       commandToken = arg;
     } else {
-      // Bare positional after command token
       commandArgs.push(arg);
     }
     i++;
@@ -262,7 +246,6 @@ export function validateCommandOptions(
   for (const opt of spec.options) {
     const val = result[opt.name];
     if (val !== undefined && val !== null) {
-      // Conflicts check
       if (opt.conflicts && opt.conflicts.length > 0) {
         for (const conflict of opt.conflicts) {
           if (result[conflict] !== undefined && result[conflict] !== null && result[conflict] !== false) {
@@ -275,7 +258,6 @@ export function validateCommandOptions(
         }
       }
 
-      // Requires check
       if (opt.requires && opt.requires.length > 0) {
         for (const req of opt.requires) {
           if (result[req] === undefined || result[req] === null) {
@@ -288,7 +270,6 @@ export function validateCommandOptions(
         }
       }
 
-      // Type checks
       if (opt.type === "number") {
         result[opt.name] = validateNumericBounds(opt, val);
       } else if (opt.type === "enum") {
@@ -299,7 +280,6 @@ export function validateCommandOptions(
         result[opt.name] = path.resolve(baseDir, rawPath);
       }
     } else if (opt.default !== undefined) {
-      // Apply default only when absent
       result[opt.name] = opt.default;
     }
   }
@@ -313,9 +293,13 @@ export function validateCommandOptions(
     result.set = entries;
   }
 
-  // Canonical memory budget check
   if (result.memoryBudget !== undefined) {
-    result.memoryBudgetMb = parseMemoryBudgetMb(result.memoryBudget);
+    try {
+      result.memoryBudgetMb = parseMemoryBudgetMb(result.memoryBudget);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      throw createError(ErrorCode.CC0001, { reason }, { fixHint: "Provide memory budget >= 16MB like '1GB' or '512MB'." });
+    }
   }
 
   return result;

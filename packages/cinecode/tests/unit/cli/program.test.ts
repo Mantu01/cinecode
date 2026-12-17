@@ -1,14 +1,23 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, mock } from "node:test";
+import { test, mock, after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createProgram, runCli } from "../../../dist/esm/cli/program.js";
-import { EXIT_CODES, exitCodeForError } from "../../../dist/esm/cli/shared/exit-codes.js";
-import { loadAliases, loadLocalAliases, resolveAliases } from "../../../dist/esm/cli/parse/profiles.js";
+import { EXIT_CODES, exitCodeForError } from "../../../dist/esm/errors/exit-codes.js";
+import { loadAliases, loadLocalAliases, resolveAliases } from "../../../dist/esm/cli/parse/aliases.js";
+
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
 
 const require = createRequire(import.meta.url);
 const cjsFs = require("node:fs") as { existsSync: (path: string) => boolean };
@@ -34,7 +43,7 @@ function capture(run: (sinks: Sinks) => Promise<number>): Promise<{ code: number
 }
 
 function tempProject(packageJson: Record<string, unknown> = {}, files: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "cinecode-cli-"));
+  const dir = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-cli-")));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "probe", private: true, ...packageJson }, null, 2));
   for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
   return dir;
@@ -116,21 +125,7 @@ test("a real validation failure exits with the validation code", async () => {
 
 
 
-test("the exit-code table maps every documented failure", () => {
-  assert.deepEqual(
-    { ...EXIT_CODES },
-    { success: 0, runtime: 1, usage: 2, validation: 3, environment: 4, unsupportedRuntime: 78, cancelled: 130 },
-  );
-  assert.equal(exitCodeForError("CC1001"), EXIT_CODES.validation);
-  assert.equal(exitCodeForError("CC3001"), EXIT_CODES.validation);
-  assert.equal(exitCodeForError("CC7001"), EXIT_CODES.unsupportedRuntime);
-  assert.equal(exitCodeForError("CC7003"), EXIT_CODES.environment);
-  assert.equal(exitCodeForError("CC6002"), EXIT_CODES.environment);
-  assert.equal(exitCodeForError("CC4003"), EXIT_CODES.cancelled);
-  assert.equal(exitCodeForError("CC4002"), EXIT_CODES.runtime);
-});
-
-test("the exit-code table maps unknown code to runtime fallback", () => {
+test("the exit-code table maps documented failures and falls back to runtime for unknown codes", () => {
   assert.deepEqual(
     { ...EXIT_CODES },
     { success: 0, runtime: 1, usage: 2, validation: 3, environment: 4, unsupportedRuntime: 78, cancelled: 130 },
@@ -183,7 +178,7 @@ test("alias expansion is bounded, cycle-safe and local-first", () => {
     { cinecode: { aliases: { r: "render", only: "package" } } },
     { "cinecode.json": JSON.stringify({ aliases: { r: "still" } }) },
   );
-  const home = mkdtempSync(join(tmpdir(), "cinecode-home-"));
+  const home = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-home-")));
   mkdirSync(join(home, ".cinecode"), { recursive: true });
   writeFileSync(join(home, ".cinecode", "config.json"), JSON.stringify({ aliases: { r: "inspect", global: "version" } }));
 
@@ -198,7 +193,7 @@ test("alias expansion is bounded, cycle-safe and local-first", () => {
 });
 
 test("help and version are clean exits; unknown command and flag are not", () => {
-  const dir = mkdtempSync(join(tmpdir(), "cinecode-clean-"));
+  const dir = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-clean-")));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "probe", private: true }));
   const cliEntry = fileURLToPath(new URL("../../../dist/esm/cli/main.js", import.meta.url));
   const invoke = (args: string[]) => {
@@ -235,7 +230,7 @@ test("help and version are clean exits; unknown command and flag are not", () =>
 });
 
 test("cold start for help and version imports no render stack", () => {
-  const dir = mkdtempSync(join(tmpdir(), "cinecode-cold-"));
+  const dir = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-cold-")));
   const logFile = join(dir, "loaded.log");
   writeFileSync(join(dir, "loaded.log"), "");
   writeFileSync(

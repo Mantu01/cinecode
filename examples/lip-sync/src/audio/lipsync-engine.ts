@@ -2,18 +2,19 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  alignBoundariesWithAudioEnvelope,
-  analyzeAudioEnvelope,
-  buildPhonemeBoundaries,
-  sampleLipSyncCurve,
+  alignSpeech,
+  envelope,
+  getBinaries,
+  phonemes,
+  setBinaries,
+  visemeAt,
   type AudioEnvelopeWindow,
   type LipSyncSample,
   type PhonemeVisemeCue,
   type VisemeCode,
   type WordBoundary,
 } from "cinecode";
-import { decodeAudioFile } from "cinecode/audio";
-import { getBinaryConfig, setBinaryConfig } from "cinecode/binary";
+import { decodeAudio } from "cinecode/audio";
 import { FPS } from "../theme.ts";
 import { SPEECH_CUES } from "./script-cues.ts";
 
@@ -57,7 +58,7 @@ function buildRawWordBoundaries(): readonly WordBoundary[] {
   for (let i = 0; i < SPEECH_CUES.length; i += 1) {
     const cue = SPEECH_CUES[i]!;
     const duration = Math.max(0.08, cue.end - cue.start);
-    const cues = buildPhonemeBoundaries(cue.phonetic, cue.start, duration, {
+    const cues = phonemes(cue.phonetic, cue.start, duration, {
       fps: FPS,
       minDwellFrames: 2,
       coalesceDuplicates: true,
@@ -86,33 +87,33 @@ export function getLipSyncAnalysis(): Promise<LipSyncAnalysis> {
 
 async function computeLipSyncAnalysis(): Promise<LipSyncAnalysis> {
   const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-  const existingBin = getBinaryConfig();
+  const existingBin = getBinaries();
   if (!existingBin.root) {
-    setBinaryConfig({ ...existingBin, root: projectRoot });
+    setBinaries({ ...existingBin, root: projectRoot });
   }
   const audioPath = resolveAudioPath();
-  const decoded = await decodeAudioFile(audioPath, {
+  const decoded = await decodeAudio(audioPath, {
     targetSampleRate: DEFAULT_SAMPLE_RATE,
     targetChannels: 1,
   });
-  const envelope = analyzeAudioEnvelope(decoded.buffer, {
+  const env = envelope(decoded.buffer, {
     fps: FPS,
     silenceThreshold: SILENCE_THRESHOLD,
   });
   const rawBoundaries = buildRawWordBoundaries();
-  const alignedCues = alignBoundariesWithAudioEnvelope(rawBoundaries, decoded.buffer, {
+  const alignedCues = alignSpeech(rawBoundaries, decoded.buffer, {
     fps: FPS,
     silenceThreshold: SILENCE_THRESHOLD,
     minDwellFrames: 2,
   });
   let maxRms = 0.01;
-  for (let i = 0; i < envelope.length; i += 1) {
-    const w = envelope[i]!;
+  for (let i = 0; i < env.length; i += 1) {
+    const w = env[i]!;
     if (w.rms > maxRms) maxRms = w.rms;
   }
   return {
     alignedCues,
-    envelope,
+    envelope: env,
     durationSeconds: decoded.duration,
     maxRms,
   };
@@ -158,7 +159,7 @@ function smoothStep(t: number): number {
 export function evaluateLipSyncAt(analysis: LipSyncAnalysis, timeSeconds: number): EvaluatedLipSync {
   const t = Math.max(0, timeSeconds);
   const cues = analysis.alignedCues as unknown as readonly WordBoundary[];
-  const current = sampleLipSyncCurve(cues, t);
+  const current = visemeAt(cues, t);
   const env = sampleEnvelopeAt(analysis, t);
 
   const curBoundary = current.boundaryIndex >= 0 ? analysis.alignedCues[current.boundaryIndex] : undefined;
@@ -168,12 +169,12 @@ export function evaluateLipSyncAt(analysis: LipSyncAnalysis, timeSeconds: number
   if (curBoundary) {
     const rem = curBoundary.endSeconds - t;
     if (rem >= 0 && rem < COARTICULATION_WINDOW) {
-      const lookahead = sampleLipSyncCurve(cues, curBoundary.endSeconds + 0.004);
+      const lookahead = visemeAt(cues, curBoundary.endSeconds + 0.004);
       nextSample = lookahead;
       blend = smoothStep(1 - rem / COARTICULATION_WINDOW) * 0.5;
     }
   } else {
-    const upcoming = sampleLipSyncCurve(cues, t + COARTICULATION_WINDOW);
+    const upcoming = visemeAt(cues, t + COARTICULATION_WINDOW);
     if (upcoming.viseme !== "rest") {
       nextSample = upcoming;
       blend = 0.22;

@@ -1,16 +1,17 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { createError, ErrorCode } from "../../errors/index.js";
 import { consumePendingImportWaiters, disposeUserModuleCache, isInsideDir } from "../../loader/index.js";
 import { normalizeHmrTarget } from "../../loader/hmr-state.js";
 import { PluginHotReloader } from "../../plugin/hot-reload.js";
 import { getPluginRegistry } from "../../plugin/registry.js";
 import { clearCanvasModuleCache } from "../../renderer/clip-canvas.js";
-import { clearRendererCaches } from "../../renderer/engine.js";
+import { clearRenderCache } from "../../renderer/engine.js";
 import { PROTOCOL_VERSION } from "../protocol.js";
 import type { PreviewServerContext } from "../server-types.js";
 import type { HmrRecycleInfo, PreviewFrame } from "../types.js";
-import { DEFAULT_DEV_MEMORY_BUDGET_MB } from "../memory-cache-backend.js";
+import { DEFAULT_DEV_MEMORY_BUDGET_MB } from "../memory-cache.js";
 import { classifyChanges } from "./graph.js";
 import {
   runFallbackConfigChanges,
@@ -18,7 +19,7 @@ import {
   runFallbackPluginChanges,
   runFallbackSourceChanges,
   type FallbackHmrState,
-} from "./in-process-fallback.js";
+} from "./fallback.js";
 import type { ErrorOverlayPayload } from "./overlay.js";
 import { buildWelcomePayload, clearAllPreviewCaches, emitHmrOverlay, refreshAllSessions, syncHmrSnapshotContext, type HmrSnapshot } from "./session-sync.js";
 import { TypecheckHost } from "./typecheck-host.js";
@@ -83,7 +84,9 @@ export class HmrEngine {
   }
 
   async renderViaWorker(params: Parameters<HmrWorkerHost["renderPreview"]>[0]): Promise<PreviewFrame> {
-    if (!this.workerHost) throw new Error("HMR worker is not initialized.");
+    if (!this.workerHost) {
+      throw createError(ErrorCode.CC4010, { frame: 0, reason: "HMR worker is not initialized." });
+    }
     return this.workerHost.renderPreview(params);
   }
 
@@ -103,7 +106,7 @@ export class HmrEngine {
 
   async requestAsset(params: Parameters<HmrWorkerHost["requestAsset"]>[0]): Promise<Awaited<ReturnType<HmrWorkerHost["requestAsset"]>>> {
     if (!this.workerHost) {
-      throw new Error("HMR worker is not initialized.");
+      throw createError(ErrorCode.CC4010, { frame: 0, reason: "HMR worker is not initialized." });
     }
     return this.workerHost.requestAsset(params);
   }
@@ -324,7 +327,7 @@ export class HmrEngine {
     }
     disposeUserModuleCache();
     clearCanvasModuleCache();
-    clearRendererCaches();
+    clearRenderCache();
     clearAllPreviewCaches(context);
     context.options.onHmrRecycle?.(info);
     context.broadcast({ type: "hmr:recycled", version: PROTOCOL_VERSION, ...info });

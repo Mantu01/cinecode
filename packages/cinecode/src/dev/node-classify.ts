@@ -60,7 +60,6 @@ export function classifyDevNode(
   let kind: DevNodeKind = manifestKind;
   if (capabilities.hasPdf && (manifestKind === "timeline" || formats.includes("pdf"))) kind = "document";
   else if (capabilities.primaryMode === "3d") kind = "3d";
-  else if (capabilities.primaryMode === "dataviz") kind = "data";
   else if (capabilities.primaryMode === "graphic" && capabilities.hasVector) kind = "vector";
 
   return { kind, manifestKind, primaryMode: capabilities.primaryMode, capabilities };

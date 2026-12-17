@@ -5,7 +5,7 @@ import { createError, ErrorCode } from "../../errors/index.js";
 import type { PreviewImageFormat } from "../server-render.js";
 import type { PreviewFrame } from "../types.js";
 import type { EffectsPreviewMode, PreviewCameraState, PreviewLayerState } from "../../renderer/preview-engine.js";
-import type { ResolutionScale } from "../../renderer/scale.js";
+import type { ResolutionScale } from "../../renderer/engine-types.js";
 import type { PreviewOnionSkinConfig, WorkerRpcRequest, WorkerRpcResponse, WorkerSnapshotPayload } from "./worker-types.js";
 
 export interface WorkerHostInitOptions {
@@ -50,7 +50,7 @@ export class HmrWorkerHost {
   private disposed = false;
 
   private spawnInstance(opts?: Partial<WorkerHostInitOptions>): WorkerInstance {
-    const workerUrl = new URL("./hmr-worker.js", import.meta.url);
+    const workerUrl = new URL("./worker.js", import.meta.url);
     const workerData = opts?.rootDir
       ? { rootDir: opts.rootDir, mediaDir: opts.mediaDir, sourceDir: opts.sourceDir, readOnly: opts.readOnly }
       : undefined;
@@ -139,7 +139,7 @@ export class HmrWorkerHost {
     void this.maybePrewarmStandby(opts);
     if (res.kind !== "init") {
       const detail = res.kind === "ack" && res.error ? `: ${res.error}` : "";
-      throw new Error(`HMR worker failed to initialize${detail}`);
+      throw createError(ErrorCode.CC4010, { frame: 0, reason: `HMR worker failed to initialize${detail}` });
     }
     return res.snapshot;
   }
@@ -152,11 +152,11 @@ export class HmrWorkerHost {
     readonly configFiles?: readonly string[];
   }): Promise<WorkerSnapshotPayload> {
     if (!this.active) {
-      throw new Error("HMR worker is not running.");
+      throw createError(ErrorCode.CC4010, { frame: 0, reason: "HMR worker is not running." });
     }
     const res = await this.rpc(this.active, { kind: "changes", ...params });
     if (res.kind !== "changes") {
-      throw new Error("HMR worker dropped change request.");
+      throw createError(ErrorCode.CC4010, { frame: 0, reason: "HMR worker dropped change request." });
     }
     return res.snapshot;
   }
@@ -184,7 +184,7 @@ export class HmrWorkerHost {
     });
     if (initRes.kind !== "init") {
       await nextInst.worker.terminate().catch(() => 0);
-      throw new Error("Replacement HMR worker failed to boot.");
+      throw createError(ErrorCode.CC4010, { frame: 0, reason: "Replacement HMR worker failed to boot." });
     }
 
     this.active = nextInst;

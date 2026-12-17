@@ -10,12 +10,21 @@ export interface Size {
 
 export type Anchor = "top-left" | "center" | "top" | "bottom" | "left" | "right" | "top-right" | "bottom-left" | "bottom-right";
 
+export type AngleName = "front" | "side" | "back" | "threeQuarterFront" | "threeQuarterBack" | "top";
+export type ViewAngle = AngleName | (string & {});
+
 export interface Transform {
   readonly x?: number;
   readonly y?: number;
+  readonly z?: number;
   readonly scaleX?: number;
   readonly scaleY?: number;
+  readonly scaleZ?: number;
   readonly rotation?: number;
+  readonly rotateX?: number;
+  readonly rotateY?: number;
+  readonly rotateZ?: number;
+  readonly perspective?: number;
   readonly anchor?: Anchor;
   /** Joint pivot coordinates (px by default, or 0-100 percentage when pivotUnit is "percent"). */
   readonly pivot?: Point;

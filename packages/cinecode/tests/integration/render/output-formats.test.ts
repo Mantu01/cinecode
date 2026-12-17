@@ -17,8 +17,8 @@ import {
   resolveOutputPlan,
   type RenderFormat,
 } from "../../../dist/esm/core/output-plan.js";
-import { encodeAnimatedGif } from "../../../dist/esm/encoder/outputs.js";
-import { encodeWavBuffer } from "../../../dist/esm/audio/muxer.js";
+import { encodeGif } from "../../../dist/esm/formats/animated.js";
+import { encodeWav } from "../../../dist/esm/audio/muxer.js";
 import { assertFormatFlags } from "../../../dist/esm/cli/pipeline/render-run.js";
 import { parse as parseSvg } from "svg-parser";
 
@@ -348,18 +348,18 @@ test("gif flags reach the encoder", async (t) => {
     const floyd = join(dir, "floyd.gif");
     const low = join(dir, "low.gif");
     const high = join(dir, "high.gif");
-    const written = await encodeAnimatedGif(frames, none, { fps: 10, overwrite: true, dither: "none" });
+    const written = await encodeGif(frames, none, { fps: 10, overwrite: true, dither: "none" });
     assert.equal(written.frames, 6);
-    await encodeAnimatedGif(frames, floyd, { fps: 10, overwrite: true, dither: "floyd-steinberg" });
-    await encodeAnimatedGif(frames, low, { fps: 10, overwrite: true, quality: 1 });
-    await encodeAnimatedGif(frames, high, { fps: 10, overwrite: true, quality: 8 });
+    await encodeGif(frames, floyd, { fps: 10, overwrite: true, dither: "floyd-steinberg" });
+    await encodeGif(frames, low, { fps: 10, overwrite: true, quality: 1 });
+    await encodeGif(frames, high, { fps: 10, overwrite: true, quality: 8 });
     assert.notDeepEqual(await readFile(none), await readFile(floyd));
     assert.notDeepEqual(await readFile(low), await readFile(high));
   });
 });
 
 test("wav encoding writes a valid PCM RIFF header", () => {
-  const wav = encodeWavBuffer({ sampleRate: 48000, channels: 2, length: 480, data: new Float32Array(960) });
+  const wav = encodeWav({ sampleRate: 48000, channels: 2, length: 480, data: new Float32Array(960) });
   assert.equal(wav.subarray(0, 4).toString("ascii"), "RIFF");
   assert.equal(wav.subarray(8, 12).toString("ascii"), "WAVE");
   assert.equal(wav.length, 44 + 960 * 4);

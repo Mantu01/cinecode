@@ -8,8 +8,8 @@ import { resolveBinary } from "../../../dist/esm/binary/resolver.js";
 import { requireFfmpeg } from "../../helpers/helpers.ts";
 import { OUTPUT_FORMATS, OUTPUT_PLANS, type RenderFormat } from "../../../dist/esm/core/output-plan.js";
 import { renderVideo } from "../../../dist/esm/pipeline/index.js";
-import { buildSdrColorArgs, sdrTransferFor } from "../../../dist/esm/encoder/color-args.js";
-import { buildVideoEncoderArgs, type EncoderOptions } from "../../../dist/esm/encoder/index.js";
+import { buildSdrColorArgs, sdrTransferFor } from "../../../dist/esm/formats/video-hw.js";
+import { videoArgs, type EncoderOptions } from "../../../dist/esm/formats/index.js";
 
 const COLOUR_STRIPES = [
   { name: "red", rgb: [255, 0, 0] },
@@ -121,7 +121,7 @@ test("the SDR builder emits one conversion filter and the four tags", () => {
 });
 
 test("HDR arguments stay byte-identical and skip the SDR filter", () => {
-  const args = buildVideoEncoderArgs({
+  const args = videoArgs({
     ...encoderOptions("mp4", "h265", false, "out.mp4"),
     hdr: { colorPrimaries: "bt2020", transfer: "hlg", matrix: "bt2020nc" },
   });
@@ -148,7 +148,7 @@ test("every SDR codec round trips within one level with the four tags", async (t
     await writeColourCard(card, width, height);
     for (const entry of CODEC_CASES) {
       const outputPath = join(dir, `colour-${entry.format}${entry.extension}`);
-      const args = buildVideoEncoderArgs(encoderOptions(entry.format, entry.codec, entry.alpha === true, outputPath));
+      const args = videoArgs(encoderOptions(entry.format, entry.codec, entry.alpha === true, outputPath));
       const encoded = spawnSync(
         resolveBinary("ffmpeg").path,
         [

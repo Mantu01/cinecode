@@ -2,14 +2,14 @@ import type { SKRSContext2D } from "@napi-rs/canvas";
 import type { Composition, SceneClip, Timeline } from "../core/types/index.js";
 import { computeClipSpan } from "../core/validation/timeline.js";
 import { resolveAnimatedProp } from "../core/keyframes/engine.js";
-import { quantizeFrame, timeQuantizeOptionsOf } from "../core/time-quantize.js";
+import { quantizeFrame, quantizeOpts } from "../core/time-quantize.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { applyTransform, createDefaultTransform, type Rect, type ShapeDrawParams } from "./shapes/index.js";
 import { clearCanvas } from "./composite/engine.js";
 import { resolveBlendMode } from "./shapes-render.js";
 import type { RenderContext } from "./engine-types.js";
 import type { DrawClipFn } from "./clip-matte.js";
-import { renderTrackHierarchyWithDraw } from "./track-hierarchy-engine.js";
+import { renderTrackHierarchyWithDraw } from "./track-hierarchy.js";
 import { needsHierarchicalTrackPass } from "./track-tree.js";
 
 export async function drawSceneClip(
@@ -45,7 +45,7 @@ export async function drawSceneClip(
   const offsetFrames = Math.round(offsetSeconds * context.conversion.fpsFloat);
   const rawLocal = context.frame - span.startFrames;
   const localFrame = quantizeFrame(rawLocal, {
-    ...timeQuantizeOptionsOf(clip),
+    ...quantizeOpts(clip),
     ...(clip.loop ? { durationFrames: clipDurationFrames } : {}),
   });
   if (localFrame === null) return;

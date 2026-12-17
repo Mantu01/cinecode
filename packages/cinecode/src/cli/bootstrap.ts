@@ -4,6 +4,7 @@ import { COMMANDS, formatHelpText } from "./registry/assemble.js";
 import { attachCommandHelp } from "./registry/build.js";
 import type { CommandSpec } from "./registry/types.js";
 import type { Reporter } from "./output/reporter.js";
+import { setTableNoColor } from "./output/table.js";
 
 /** Single source for the global options every command exposes. */
 export const GLOBAL_OPTIONS: ReadonlyArray<readonly [string, string]> = [
@@ -53,7 +54,8 @@ export async function updateInvocationState(patch: {
   quiet?: boolean;
   logLevel?: "silent" | "error" | "warn" | "info" | "debug";
 }): Promise<void> {
-  const { setInvocationState } = await import("../observability/invocation-context.js");
+  if (patch.noColor !== undefined) setTableNoColor(patch.noColor);
+  const { setInvocationState } = await import("../observability/index.js");
   setInvocationState(patch);
 }
 

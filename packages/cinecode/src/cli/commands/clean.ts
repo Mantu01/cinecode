@@ -1,18 +1,17 @@
 import { readdir, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { pc } from "../output/palette.js";
+import { pc, renderTable, sectionHeader, statusPill } from "../output/table.js";
 import prompts from "prompts";
-import { colorEnabled } from "../../observability/invocation-context.js";
-import { loadProjectContext } from "../resolve/project-context.js";
+import { colorEnabled } from "../../observability/index.js";
+import { loadProjectContext } from "../../project/context.js";
 import { collectFrameCacheGarbage, type CacheGcResult } from "../../pipeline/cache-gc.js";
 import { runReport } from "../output/run-report.js";
-import { renderTable, sectionHeader, statusPill } from "../output/table.js";
 import { sweepSpools } from "../shared/spool.js";
 import { createError, ErrorCode } from "../../errors/index.js";
-import { CancellationSignal } from "../shared/exit-codes.js";
+import { CancellationSignal } from "../../errors/exit-codes.js";
 import { getGlobalCacheService } from "../../pipeline/global-cache.js";
 import type { PreflightContext } from "../gate/preflight.js";
-import { formatBytes } from "../../shared/format-units.js";
+import { formatBytes } from "../../shared/text.js";
 import { containsPath, isPathInside } from "../../shared/path-guard.js";
 
 export interface CleanOptions {
@@ -79,7 +78,6 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
   const resolvedTmpDir = join(resolvedCacheDir, "tmp");
   const resolvedOutputDir = resolve(ctx.roots.output);
 
-  // Spool sweep is safe and idempotent
   const spools = sweepSpools(resolvedCacheDir);
 
   const cacheTargets: TargetFileInfo[] = [];
@@ -114,7 +112,6 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
     outputTargets.push(...files);
   }
 
-  // Safety invariant: Ensure no targets are outside their respective roots
   for (const t of [...cacheTargets, ...tmpTargets]) {
     const resolved = resolve(t.path);
     if (!containsPath(resolvedCacheDir, resolved)) {
@@ -187,7 +184,6 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
     return;
   }
 
-  // Consent & Confirmation
   const hasConsent = options.yes === true || options.force === true;
   if (!hasConsent) {
     if (!process.stdin.isTTY || runReport.isMachine()) {
@@ -215,7 +211,6 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
     }
   }
 
-  // Perform deletion
   const deleted: string[] = [];
 
   for (const t of [...cacheTargets, ...tmpTargets]) {

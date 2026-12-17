@@ -34,6 +34,8 @@ export class ProgressReporter {
   private readonly phaseWeights: Readonly<Record<RenderStage, number>>;
   private readonly startTime = Date.now();
   private frameCount = 0;
+  private reportedFrameCount = 0;
+  private chunkFrameCount = 0;
   private currentStage: RenderStage = "preparing";
   private lastReportTime = 0;
   private lastFrameAt = 0;
@@ -78,7 +80,8 @@ export class ProgressReporter {
 
   reportFrame(frame: number): void {
     const now = Date.now();
-    this.frameCount = frame + 1;
+    this.reportedFrameCount = Math.max(this.reportedFrameCount, frame + 1);
+    this.frameCount = Math.min(this.totalFrames, Math.max(this.reportedFrameCount, this.chunkFrameCount));
     if (this.lastFrameAt > 0) {
       const duration = now - this.lastFrameAt;
       this.frameDurations.push(duration);
@@ -180,7 +183,8 @@ export class ProgressReporter {
   }
 
   reportChunk(chunkIndex: number, completedCount: number): void {
-    this.frameCount = Math.min(this.totalFrames, this.frameCount + completedCount);
+    this.chunkFrameCount = Math.min(this.totalFrames, this.chunkFrameCount + Math.max(0, completedCount));
+    this.frameCount = Math.min(this.totalFrames, Math.max(this.reportedFrameCount, this.chunkFrameCount));
     const now = Date.now();
     const elapsedMs = now - this.startTime;
     const remainingMs = this.estimateRemainingMs();

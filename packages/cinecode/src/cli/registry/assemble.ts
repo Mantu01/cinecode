@@ -3,7 +3,7 @@ import { PRODUCT_RENDER_COMMANDS } from "./commands-product-render.js";
 import { PRODUCT_AUTHOR_COMMANDS } from "./commands-product-author.js";
 import { RESOURCE_COMMANDS } from "./commands-resource.js";
 import { MAINTENANCE_COMMANDS } from "./commands-maintenance.js";
-import { declareResultKeys } from "../output/result-contract.js";
+import { declareResultKeys } from "../output/reporter-helpers.js";
 import { renderTable, sectionHeader } from "../output/table.js";
 
 export const INFORMATIONAL_COMMANDS: readonly CommandSpec[] = [];

@@ -1,7 +1,7 @@
 /** ANSI, colour-gating and clock primitives shared by CLI and dev terminal renderers. */
 
 const CSI_LEAD = `[${String.fromCharCode(27, 155)}]`;
-const ANSI_PATTERN = new RegExp(`${CSI_LEAD}\\\\[[0-9;?]*[ -/]*[@-~]`, "g");
+const ANSI_PATTERN = new RegExp(`${CSI_LEAD}\\[[0-9;?]*[ -/]*[@-~]`, "g");
 
 export interface ColorGateOptions {
   readonly noColor?: boolean;

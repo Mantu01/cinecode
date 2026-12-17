@@ -1,12 +1,15 @@
 import type { EffectInput, EffectProcessor } from "./engine.js";
-import { defineEffect } from "./engine.js";
+import { defineEffect, getSessionEffectCache } from "./engine.js";
+import type { RenderSession } from "../renderer/session-types.js";
 import { withFramePixels } from "./kernels/index.js";
-import { uniformMargin } from "../renderer/bounds/margins.js";
-import { loadCubeLut, loadCubeLutSync, type CubeLut } from "./lut-cube-parser.js";
+import { uniformMargin } from "../renderer/bounds/types.js";
+import { loadCubeLut, loadCubeLutSync, type CubeLut } from "./cube-lut.js";
 import { createError, ErrorCode } from "../errors/index.js";
+import { clampByte } from "../shared/math.js";
+import { LruCache } from "../shared/lru-cache.js";
 
-export type { CubeLut } from "./lut-cube-parser.js";
-export { loadCubeLut, loadCubeLutSync, parseCubeLut } from "./lut-cube-parser.js";
+export type { CubeLut } from "./cube-lut.js";
+export { loadCubeLut, loadCubeLutSync, parseCubeLut } from "./cube-lut.js";
 
 export interface Lut3D {
   readonly size: number;
@@ -40,41 +43,33 @@ export interface LutParams {
 }
 
 const MAX_CUBE_CACHE_ENTRIES = 32;
-const cubeCache = new Map<string, CubeLut>();
+const fallbackCubeCache = new LruCache<string, CubeLut>({ maxEntries: MAX_CUBE_CACHE_ENTRIES });
 
-function touchCubeCache(filePath: string, lut: CubeLut): void {
-  cubeCache.delete(filePath);
-  cubeCache.set(filePath, lut);
-  while (cubeCache.size > MAX_CUBE_CACHE_ENTRIES) {
-    const oldest = cubeCache.keys().next().value;
-    if (oldest === undefined) break;
-    cubeCache.delete(oldest);
-  }
+function lutCache(session?: RenderSession): LruCache<string, CubeLut> {
+  return session
+    ? getSessionEffectCache(session, "cube-lut", () => new LruCache<string, CubeLut>({ maxEntries: MAX_CUBE_CACHE_ENTRIES }))
+    : fallbackCubeCache;
 }
 
-export async function preloadLut(filePath: string): Promise<CubeLut> {
-  const cached = cubeCache.get(filePath);
-  if (cached) {
-    touchCubeCache(filePath, cached);
-    return cached;
-  }
+export async function preloadLut(filePath: string, session?: RenderSession): Promise<CubeLut> {
+  const cache = lutCache(session);
+  const cached = cache.get(filePath);
+  if (cached) return cached;
   const lut = await loadCubeLut(filePath);
-  touchCubeCache(filePath, lut);
+  cache.set(filePath, lut);
   return lut;
 }
 
-export function clearLutCache(): void {
-  cubeCache.clear();
+export function clearLutCache(session?: RenderSession): void {
+  lutCache(session).clear();
 }
 
-export function getPreloadedLut(filePath: string): CubeLut | undefined {
-  const cached = cubeCache.get(filePath);
-  if (cached) touchCubeCache(filePath, cached);
-  return cached;
+export function getPreloadedLut(filePath: string, session?: RenderSession): CubeLut | undefined {
+  return lutCache(session).get(filePath) ?? fallbackCubeCache.get(filePath);
 }
 
-export function storePreloadedLut(filePath: string, lut: CubeLut): void {
-  touchCubeCache(filePath, lut);
+export function storePreloadedLut(filePath: string, lut: CubeLut, session?: RenderSession): void {
+  lutCache(session).set(filePath, lut);
 }
 
 export async function loadLut(filePath: string): Promise<Lut3D> {
@@ -219,19 +214,15 @@ export function applyLut3D(
   applyCubeLut(input, cube, { intensity: strength, interpolation });
 }
 
-function clampByte(value: number): number {
-  return Math.max(0, Math.min(255, Math.round(value)));
-}
-
-function resolveLutFromParams(params: LutParams): CubeLut | null {
+function resolveLutFromParams(params: LutParams, session?: RenderSession): CubeLut | null {
   if (params.lut) return params.lut;
   const filePath = params.path || params.file;
   if (filePath) {
-    const cached = getPreloadedLut(filePath);
+    const cached = getPreloadedLut(filePath, session);
     if (cached) return cached;
     try {
       const loaded = loadCubeLutSync(filePath);
-      touchCubeCache(filePath, loaded);
+      lutCache(session).set(filePath, loaded);
       return loaded;
     // Note: handled: optional value absent; caller handles the fallback
     } catch {
@@ -264,7 +255,7 @@ export const lutEffect: EffectProcessor = defineEffect({
     path: { default: "", type: "string" },
   },
   process: (input, params) => {
-    const lut = resolveLutFromParams(params as LutParams);
+    const lut = resolveLutFromParams(params as LutParams, input.session);
     if (!lut) return;
     applyCubeLut(input, lut, {
       intensity: (params.intensity as number | undefined) ?? (params.strength as number | undefined) ?? 1,

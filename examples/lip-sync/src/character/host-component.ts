@@ -1,7 +1,7 @@
 import {
-  createComponentRegistry,
+  componentSet,
   defineComponent,
-  VISEME_CODES,
+  visemes,
 } from "cinecode";
 import { canvasClip, track } from "cinecode/core";
 import { DURATION, HEIGHT, WIDTH } from "../theme.ts";
@@ -13,7 +13,7 @@ export interface HostComponentProps {
   readonly seed?: number;
 }
 
-export const lipSyncComponentRegistry = createComponentRegistry();
+export const lipSyncComponentRegistry = componentSet();
 
 export const hostComponent = defineComponent<HostComponentProps>(
   "HostPresenter",
@@ -38,7 +38,7 @@ export const hostComponent = defineComponent<HostComponentProps>(
             duration: d,
             seed,
             params: {
-              visemes: [...VISEME_CODES],
+              visemes: [...visemes],
               characterId: "aarav",
             },
           }),

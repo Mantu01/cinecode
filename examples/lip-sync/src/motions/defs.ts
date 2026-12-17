@@ -1,4 +1,4 @@
-import { createMotionRegistry, defineMotion, resolveMotionSpec } from "cinecode";
+import { motionSet, defineMotion, resolveMotion } from "cinecode";
 
 export const hostEnterMotion = defineMotion({
   id: "host-enter",
@@ -81,7 +81,7 @@ export const PROJECT_MOTIONS = [
   stageCardPopMotion,
 ] as const;
 
-export const motionRegistry = createMotionRegistry(PROJECT_MOTIONS);
+export const motionRegistry = motionSet(PROJECT_MOTIONS);
 
 function easeRatio(t: number, easing?: string): number {
   const x = Math.max(0, Math.min(1, t));
@@ -101,7 +101,7 @@ function easeRatio(t: number, easing?: string): number {
 }
 
 export function evaluateMotionProp(motionId: string, prop: string, normalizedTime: number, fallback: number): number {
-  const spec = resolveMotionSpec(motionId, motionRegistry);
+  const spec = resolveMotion(motionId, motionRegistry);
   const track = spec?.keyframes?.[prop];
   if (!Array.isArray(track) || track.length === 0) return fallback;
   const clamped = Math.max(0, Math.min(1, normalizedTime));

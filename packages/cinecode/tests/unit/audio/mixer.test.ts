@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mixAudioTracks, type MixerOptions } from "../../../dist/esm/audio/mixer.js";
-import { prepareAudioTracks } from "../../../dist/esm/audio/prepare.js";
+import { mixTracks, type MixerOptions } from "../../../dist/esm/audio/mixer.js";
+import { prepareTracks } from "../../../dist/esm/audio/prepare.js";
 import type { AudioBuffer, AudioTrackState } from "../../../dist/esm/audio/types.js";
 import { createConversion } from "../../../dist/esm/core/time/index.js";
 import { resetDiagnostics, takeDegradations } from "../../../dist/esm/errors/index.js";
@@ -62,7 +62,7 @@ function isFiniteBuffer(buffer: AudioBuffer): boolean {
 
 test("a 60 second stereo 48 kHz mix with fades, pan and sidechain completes under the ceiling", async () => {
   const seconds = 60;
-  const tracks = await prepareAudioTracks(
+  const tracks = await prepareTracks(
     [
       { type: "sound", name: "music", buffer: stereo(seconds), duration: seconds, fadeIn: 0.5, fadeOut: 0.5 } as never,
       { type: "sound", name: "voice", buffer: mono(seconds), duration: seconds, pan: -0.5, sidechainFrom: "music" } as never,
@@ -76,7 +76,7 @@ test("a 60 second stereo 48 kHz mix with fades, pan and sidechain completes unde
       trackNames: ["music", "voice"],
     },
   );
-  const result = mixAudioTracks(tracks, options({ duration: seconds }));
+  const result = mixTracks(tracks, options({ duration: seconds }));
 
   assert.equal(result.buffer.length, seconds * 48000);
   assert.ok(isFiniteBuffer(result.buffer), "every mixed sample must be finite");
@@ -92,7 +92,7 @@ test("a 60 second stereo 48 kHz mix with fades, pan and sidechain completes unde
 });
 
 test("block size does not change the mix", async () => {
-  const fade = await prepareAudioTracks(
+  const fade = await prepareTracks(
     [{ type: "sound", name: "music", buffer: stereo(1), duration: 1, fadeIn: 0.25, fadeOut: 0.25 } as never],
     {
       cache: {} as never,
@@ -105,8 +105,8 @@ test("block size does not change the mix", async () => {
   );
   const tracks = [...fade, track("target", mono(1), { sidechainFrom: "music", pan: 0.25 })];
 
-  const wide = mixAudioTracks(tracks, options({ blockSize: 4096 }));
-  const narrow = mixAudioTracks(tracks, options({ blockSize: 64 }));
+  const wide = mixTracks(tracks, options({ blockSize: 4096 }));
+  const narrow = mixTracks(tracks, options({ blockSize: 64 }));
   assert.equal(wide.buffer.data.length, narrow.buffer.data.length);
   for (let i = 0; i < wide.buffer.data.length; i += 1) {
     assert.equal(wide.buffer.data[i], narrow.buffer.data[i]);
@@ -115,7 +115,7 @@ test("block size does not change the mix", async () => {
 
 test("a fade spanning a block boundary stays continuous", async () => {
   resetDiagnostics();
-  const [faded] = await prepareAudioTracks(
+  const [faded] = await prepareTracks(
     [{ type: "sound", name: "fade", buffer: stereo(1, 48000, 0.8), duration: 1, fadeIn: 0.5 } as never],
     {
       cache: {} as never,
@@ -126,7 +126,7 @@ test("a fade spanning a block boundary stays continuous", async () => {
       trackNames: ["fade"],
     },
   );
-  const result = mixAudioTracks([faded!], options({ blockSize: 100 }));
+  const result = mixTracks([faded!], options({ blockSize: 100 }));
   let maxStep = 0;
   for (let i = 2; i < result.buffer.data.length; i += 2) {
     maxStep = Math.max(maxStep, Math.abs(result.buffer.data[i]! - result.buffer.data[i - 2]!));
@@ -139,7 +139,7 @@ test("a non-finite track is reported and excluded", async () => {
   const poisoned = stereo(0.5);
   poisoned.data[100] = Number.NaN;
   poisoned.data[101] = Number.POSITIVE_INFINITY;
-  const result = mixAudioTracks(
+  const result = mixTracks(
     [track("bad", poisoned), track("good", stereo(0.5))],
     options({ duration: 0.5 }),
   );
@@ -154,23 +154,23 @@ test("a non-finite track is reported and excluded", async () => {
 });
 
 test("silence is only produced when no track is audible", () => {
-  const empty = mixAudioTracks([], options());
+  const empty = mixTracks([], options());
   assert.equal(empty.report.silent, true);
   assert.equal(empty.report.tracksMixed, 0);
 
-  const muted = mixAudioTracks(
+  const muted = mixTracks(
     [track("muted", stereo(1), { muted: true })],
     options(),
   );
   assert.equal(muted.report.silent, true);
   assert.deepEqual(muted.report.mutedTracks, ["muted"]);
 
-  const audible = mixAudioTracks([track("live", stereo(1))], options());
+  const audible = mixTracks([track("live", stereo(1))], options());
   assert.equal(audible.report.silent, false);
 });
 
 test("a mono source into a stereo output is reported as an upmix", () => {
-  const result = mixAudioTracks([track("mono", mono(0.5))], options({ duration: 0.5 }));
+  const result = mixTracks([track("mono", mono(0.5))], options({ duration: 0.5 }));
   assert.deepEqual(
     result.report.channelConversions.map((entry) => [entry.from, entry.to, entry.kind]),
     [[1, 2, "upmix"]],
@@ -184,7 +184,7 @@ test("a mono source into a stereo output is reported as an upmix", () => {
 
 test("a stereo source into a mono output is reported as a downmix", () => {
   resetDiagnostics();
-  const result = mixAudioTracks([track("stereo", stereo(0.5))], options({ duration: 0.5, channels: 1 }));
+  const result = mixTracks([track("stereo", stereo(0.5))], options({ duration: 0.5, channels: 1 }));
   assert.deepEqual(
     result.report.channelConversions.map((entry) => [entry.from, entry.to, entry.kind]),
     [[2, 1, "downmix"]],
@@ -193,7 +193,7 @@ test("a stereo source into a mono output is reported as a downmix", () => {
 });
 
 test("a hot mix is limited to the ceiling", () => {
-  const result = mixAudioTracks([track("hot", stereo(1, 48000, 3))], options());
+  const result = mixTracks([track("hot", stereo(1, 48000, 3))], options());
   assert.ok(isFiniteBuffer(result.buffer));
   assert.ok(result.report.peakBeforeLimit > 1);
   assert.ok(result.report.peakAfterLimit <= 0.95 + 1e-6);

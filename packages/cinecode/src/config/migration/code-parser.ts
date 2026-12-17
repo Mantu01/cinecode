@@ -1,6 +1,6 @@
 import { createError, ErrorCode } from "../../errors/index.js";
 import { tokenize, type Token } from "./tokenizer.js";
-import type { ConfigObject } from "./types.js";
+import type { ConfigObject } from "./rules.js";
 
 export function parseCodeConfigSafe(source: string, absPath: string): ConfigObject {
   const tokens = tokenize(source, absPath);

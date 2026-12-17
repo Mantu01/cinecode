@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, after } from "node:test";
 import { ErrorCode } from "../../../dist/esm/errors/index.js";
 import { normalizeConfig } from "../../../dist/esm/config/schema.js";
 import { validateManifestDocument } from "../../../dist/esm/manifest/validation.js";
@@ -11,13 +11,22 @@ import { assembleTimelineComposition, loadManifestProject } from "../../../dist/
 import { renderCommand } from "../../../dist/esm/cli/commands/render.js";
 import { runReport } from "../../../dist/esm/cli/output/run-report.js";
 
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
+
 const CONFIG = { schemaVersion: 2, project: { entry: "./main.ts" }, video: { width: 32, height: 32, fps: 30 } };
 const config = normalizeConfig(CONFIG);
 const TRACKS = "export default { tracks: [{ name: 'a', clips: [{ type: 'solid', color: '#000000', duration: 2 }] }] };\n";
 const BUFFER = "export default { sampleRate: 48000, channels: 2, length: 0, data: new Float32Array() };\n";
 
 function project(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), "cinecode-audio-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-audio-")));
   writeFileSync(join(root, "cinecode.json"), JSON.stringify(CONFIG));
   mkdirSync(join(root, "src"), { recursive: true });
   for (const [name, content] of Object.entries(files)) {

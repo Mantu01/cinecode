@@ -6,28 +6,27 @@ import {
   handlePipelineRenderFailure,
   initializePipelineRun,
   resolvePipelineTransportSetup,
-} from "./pipeline-lifecycle.js";
+} from "./lifecycle.js";
 import type { FrameManager } from "./workers.js";
 import type { SharedDecodeService } from "../media/decode-service.js";
 import { createProgressReporter } from "./progress.js";
-import { createCancellationController } from "./signals.js";
-import { type FrameSink } from "./strategy-sinks.js";
+import { type FrameSink } from "./sinks.js";
 import { createError, ErrorCode } from "../errors/codes.js";
 import { getPluginRegistry } from "../plugin/registry.js";
 import { createExtensionDescriptor } from "../plugin/descriptor.js";
 import { resetFrameTransportStats } from "./frame-format.js";
-import type { RenderOptions, RenderResult, RenderJob } from "./pipeline-types.js";
-import { executeFrameProducer } from "./pipeline-producer.js";
-import { preparePipeline } from "./pipeline-prep.js";
-import { createVideoSinkFactory, executeStreamPipeline } from "./pipeline-stream.js";
-import { executeNonStreamStrategy } from "./pipeline-nonstream.js";
+import type { RenderOptions, RenderResult, RenderJob } from "./types.js";
+import { executeFrameProducer } from "./producer.js";
+import { preparePipeline } from "./prep.js";
+import { createVideoSinkFactory, executeStreamPipeline } from "./stream.js";
+import { executeNonStreamStrategy } from "./nonstream.js";
+import { createCancellationController } from "./lifecycle-utils.js";
+import { createRenderJob as createPipelineJob } from "./producer-helpers.js";
 
-import { createRenderJob as createPipelineJob } from "./pipeline-job.js";
-
-export * from "./pipeline-types.js";
-export * from "./pipeline-exports.js";
+export * from "./types.js";
+export * from "./exports.js";
 export { FrameQueue } from "./frame-queue.js";
-export { muxError } from "./pipeline-audio.js";
+export { muxError } from "./audio.js";
 
 export async function renderVideo(options: RenderOptions): Promise<RenderResult> {
   resetFrameTransportStats();
@@ -193,6 +192,7 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
         checkpointManager,
         resumedFrames,
         compositionHash,
+        noCache,
         canResume,
         colorTransform,
         renderConversion,
@@ -279,6 +279,7 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
     startTime,
     cacheReuseFrames,
     getCacheReuseFrames: () => cacheReuseFrames,
+    resetCacheReuseFrames: () => { cacheReuseFrames = 0; },
     getFinalBudgetStats: () => finalBudgetStats,
     resolvedEncoding,
     encoderThreads: transportBudget.plan.encoderThreads,
@@ -289,6 +290,7 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
       cacheDir,
       noCache,
       renderCache,
+      mediaCache,
       checkpointManager,
       reporter,
       renderSession,
@@ -303,6 +305,7 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
     return handlePipelineRenderFailure({
       error,
       renderSession,
+      mediaCache,
       aborting,
       pendingChunkCallbacks,
       renderCache,

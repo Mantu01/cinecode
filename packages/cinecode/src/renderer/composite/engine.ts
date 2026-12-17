@@ -1,9 +1,10 @@
 import { Canvas } from "@napi-rs/canvas";
 import type { SKRSContext2D } from "@napi-rs/canvas";
-import type { Rgba, Gradient } from "../color/types.js";
+import type { Rgba, Gradient } from "../color/index.js";
 import type { BlendMode, Transform } from "../shapes/primitives.js";
 import { applyBlendMode, applyFill, applyTransform } from "../shapes/primitives.js";
 import type { RenderSession } from "../session-types.js";
+import { LruCache } from "../../shared/lru-cache.js";
 import {
   applyMaskToContext,
   type Mask,
@@ -169,22 +170,13 @@ export function compositeLayers(
 }
 
 const MAX_STANDALONE_MATTE_POOL = 8;
-const matteLayerPool = new Map<string, Canvas>();
-const matteCanvasPool = new Map<string, Canvas>();
+const matteLayerPool = new LruCache<string, Canvas>({ maxEntries: MAX_STANDALONE_MATTE_POOL });
+const matteCanvasPool = new LruCache<string, Canvas>({ maxEntries: MAX_STANDALONE_MATTE_POOL });
 
-function acquireLruMatteCanvas(pool: Map<string, Canvas>, width: number, height: number): Canvas {
+function acquireLruMatteCanvas(pool: LruCache<string, Canvas>, width: number, height: number): Canvas {
   const key = `${width}x${height}`;
   const existing = pool.get(key);
-  if (existing) {
-    pool.delete(key);
-    pool.set(key, existing);
-    return existing;
-  }
-  while (pool.size >= MAX_STANDALONE_MATTE_POOL) {
-    const oldest = pool.keys().next().value;
-    if (oldest === undefined) break;
-    pool.delete(oldest);
-  }
+  if (existing) return existing;
   const created = new Canvas(width, height);
   pool.set(key, created);
   return created;

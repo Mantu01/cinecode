@@ -9,7 +9,7 @@ const ts = require("typescript");
 
 export const MAX_FILE_LINES = 399;
 
-export const ALLOWED_ENUM_FILES = new Set(["packages/cinecode/src/errors/code-enum.ts"]);
+export const ALLOWED_ENUM_FILES = new Set();
 
 export const LEGACY_OVER_400_LIMITS = {};
 

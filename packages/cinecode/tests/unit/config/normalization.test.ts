@@ -1,15 +1,24 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { collectSchemaFields } from "../../../dist/esm/config/json-schema.js";
 import { explicitPathsOf, loadConfig, normalizeConfig } from "../../../dist/esm/config/schema.js";
 import { REMOVED_CONFIG_KEYS, validateAuthoringConfig } from "../../../dist/esm/config/validator.js";
 import { SCHEMA_VERSION } from "../../../dist/esm/config/zod-schema.js";
 import { ErrorCode } from "../../../dist/esm/errors/index.js";
-import { buildVideoEncoderArgs } from "../../../dist/esm/encoder/index.js";
+import { videoArgs } from "../../../dist/esm/formats/index.js";
+
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
 
 const FULL: Record<string, unknown> = {
   $schema: "./cinecode.schema.json",
@@ -144,7 +153,7 @@ test("a fully populated config normalizes every retained field", () => {
 });
 
 test("retained render fields reach the encoder plan", () => {
-  const args = buildVideoEncoderArgs({
+  const args = videoArgs({
     fps: 24,
     width: 1280,
     height: 720,
@@ -178,7 +187,7 @@ test("every removed key is rejected with its replacement", () => {
 
 test("a future schema version is refused with the supported version", async () => {
   assert.equal(SCHEMA_VERSION, 2);
-  const dir = mkdtempSync(join(tmpdir(), "cinecode-version-"));
+  const dir = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-version-")));
   const file = join(dir, "cinecode.config.json");
   writeFileSync(file, JSON.stringify({ schemaVersion: 3 }));
   await assert.rejects(loadConfig(file), (error: any) => {

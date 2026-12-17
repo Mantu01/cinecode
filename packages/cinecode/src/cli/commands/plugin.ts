@@ -4,11 +4,11 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { readPackageMarker } from "../../plugin/discover.js";
 import { isPathInside, resolveRealPathOrAncestor } from "../../media/paths.js";
-import { scaffoldPlugin, type TemplateType } from "../../plugin/scaffold/index.js";
-import { loadProjectContext } from "../resolve/project-context.js";
+import { scaffoldPlugin, type TemplateType } from "../../plugin/scaffold/templates.js";
+import { loadProjectContext } from "../../project/context.js";
 import { runReport } from "../output/run-report.js";
 import { renderTable } from "../output/table.js";
-import { UsageError } from "../shared/usage-error.js";
+import { UsageError } from "../../errors/usage-error.js";
 
 const SUPPORTED_API_MAJOR = 1;
 const LOCAL_PLUGIN_EXTS = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);

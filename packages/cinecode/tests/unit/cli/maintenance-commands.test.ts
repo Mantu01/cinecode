@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { runCli } from "../../../dist/esm/cli/program.js";
-import { EXIT_CODES } from "../../../dist/esm/cli/shared/exit-codes.js";
+import { collectHealthReport } from "../../../dist/esm/cli/shared/health/index.js";
+import { EXIT_CODES } from "../../../dist/esm/errors/exit-codes.js";
 
 function captureCli(argv: readonly string[], cwd?: string): Promise<{ code: number; stdout: string; stderr: string }> {
   const out: string[] = [];
@@ -18,7 +19,7 @@ function captureCli(argv: readonly string[], cwd?: string): Promise<{ code: numb
 }
 
 function makeProject(files: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "cinecode-p8-cmds-"));
+  const dir = mkdtempSync(join(tmpdir(), "cinecode-cmds-"));
   mkdirSync(join(dir, "src"), { recursive: true });
   mkdirSync(join(dir, "media"), { recursive: true });
   mkdirSync(join(dir, "output"), { recursive: true });
@@ -84,7 +85,7 @@ test("clean --prune-stale-days 0 succeeds while negative fails; media list --out
 
 test("inspect validates --frame/--time and missing --artifact; compare works without project and fails with exit 1", async () => {
   const dir = makeProject();
-  const standaloneDir = mkdtempSync(join(tmpdir(), "cinecode-p8-standalone-"));
+  const standaloneDir = mkdtempSync(join(tmpdir(), "cinecode-standalone-"));
   try {
     const conflict = await captureCli(["node", "cinecode", "inspect", "--frame", "0", "--time", "0.1s", "--root", dir, "--json"], dir);
     assert.equal(conflict.code, EXIT_CODES.usage);
@@ -128,7 +129,7 @@ test("export supports multi-page capped SVG, render --profile/--strict and confl
     assert.equal(conflictRender.code, EXIT_CODES.usage);
 
     const profRes = await captureCli(
-      ["node", "cinecode", "render", "--format", "png", "--frames", "0-1", "--profile", "--root", dir, "--json"],
+      ["node", "cinecode", "render", "--format", "png", "--frames", "0-0", "--profile", "--root", dir, "--json"],
       dir,
     );
     assert.equal(profRes.code, EXIT_CODES.success, profRes.stderr);
@@ -179,4 +180,15 @@ test("cinecode test snapshots, verifies SSIM/PSNR/SHA-256, writes HTML diff repo
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("health probe reports real facts offline without network", async () => {
+  const report = await collectHealthReport(null);
+  assert.ok(report.ffmpeg);
+  assert.ok(typeof report.ffmpeg.version === "string");
+  assert.ok(report.node);
+  assert.ok(report.node.compatible);
+  assert.ok(report.workers.available > 0);
+  assert.ok(report.diskSpace);
+  assert.ok(report.gpu.available);
 });

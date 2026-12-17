@@ -1,10 +1,11 @@
 import type { MessagePort } from "node:worker_threads";
-import { encodeWavBuffer } from "../../audio/muxer.js";
+import { encodeWav } from "../../audio/muxer.js";
 import { getDefaultConfig } from "../../config/schema.js";
 import type { Composition } from "../../core/types/index.js";
+import { createError, ErrorCode } from "../../errors/index.js";
 import type { MediaCache } from "../../media/cache.js";
 import { PreviewEngine } from "../../renderer/preview-engine.js";
-import { serializeFrameToSvg } from "../../svg/serializer.js";
+import { frameSvg } from "../../formats/svg.js";
 import { computeAudioWaveform, producePooledServerPreview, produceServerPreview, resolveServerComposition } from "../server-render.js";
 import type { PreviewServerContext } from "../server-types.js";
 import { renderNodePdfBuffer, renderNodePdfPageBuffer, resolveNodeAudioBuffer, resolveNodeGlb, sliceAudioBuffer } from "../studio-assets.js";
@@ -67,7 +68,7 @@ function createWorkerPreviewContext(state: WorkerState): PreviewServerContext {
       return resolved;
     },
     validate: async () => {
-      throw new Error("Validation unavailable inside HMR render worker");
+      throw createError(ErrorCode.CC4010, { frame: 0, reason: "Validation unavailable inside HMR render worker" });
     },
     requestFrame: () => {},
     send: () => {},
@@ -191,8 +192,8 @@ export async function handleWorkerAsset(
     const ctx = createWorkerPreviewContext(state);
     if (req.asset === "svg") {
       const comp = await ctx.resolveComposition(node);
-      if (!comp) throw new Error("Node is not a composition");
-      const text = serializeFrameToSvg(comp, req.frame, { rootDir: state.rootDir, mediaDir: state.config?.mediaDir, sourceDir: state.config?.sourceDir });
+      if (!comp) throw createError(ErrorCode.CC3007, { kind: "composition node", id: node.id, available: "composition" });
+      const text = frameSvg(comp, req.frame, { rootDir: state.rootDir, mediaDir: state.config?.mediaDir, sourceDir: state.config?.sourceDir });
       port.postMessage({ id: req.id, kind: "asset", ok: true, contentType: "image/svg+xml; charset=utf-8", text } satisfies WorkerRpcResponse);
       return;
     }
@@ -203,27 +204,27 @@ export async function handleWorkerAsset(
         port.postMessage({ id: req.id, kind: "asset", ok: true, contentType: "application/json; charset=utf-8", json } satisfies WorkerRpcResponse);
         return;
       }
-      const wav = encodeWavBuffer(sliceAudioBuffer(full, req.startSec, req.durSec), 16);
+      const wav = encodeWav(sliceAudioBuffer(full, req.startSec, req.durSec), 16);
       const copy = Uint8Array.from(wav);
       port.postMessage({ id: req.id, kind: "asset", ok: true, contentType: "audio/wav", data: copy.buffer } satisfies WorkerRpcResponse, [copy.buffer]);
       return;
     }
     if (req.asset === "glb") {
       const glb = await resolveNodeGlb(ctx, node);
-      if (!glb) throw new Error(`Node '${node.id}' contains no 3D scene.`);
+      if (!glb) throw createError(ErrorCode.CC3007, { kind: "3D node", id: node.id, available: "3D scene" });
       const copy = Uint8Array.from(glb);
       port.postMessage({ id: req.id, kind: "asset", ok: true, contentType: "model/gltf-binary", data: copy.buffer } satisfies WorkerRpcResponse, [copy.buffer]);
       return;
     }
     if (req.asset === "scene-state") {
       const sceneState = await buildNodeSceneState(ctx, node, req.frame);
-      if (!sceneState) throw new Error("Node has no 3D composition scene state.");
+      if (!sceneState) throw createError(ErrorCode.CC3007, { kind: "3D composition node", id: node.id, available: "scene3d" });
       port.postMessage({ id: req.id, kind: "asset", ok: true, contentType: "application/json; charset=utf-8", json: sceneState } satisfies WorkerRpcResponse);
       return;
     }
     if (req.asset === "pdf") {
       const pdf = await renderNodePdfBuffer(ctx, node, req.frame);
-      if (!pdf) throw new Error("Node is not a composition.");
+      if (!pdf) throw createError(ErrorCode.CC3007, { kind: "composition node", id: node.id, available: "composition" });
       const copy = Uint8Array.from(pdf);
       port.postMessage({ id: req.id, kind: "asset", ok: true, contentType: "application/pdf", data: copy.buffer } satisfies WorkerRpcResponse, [copy.buffer]);
       return;
@@ -231,7 +232,7 @@ export async function handleWorkerAsset(
     if (req.asset === "pdf-page") {
       const pageIndex = Math.max(0, req.pageIndex ?? req.frame);
       const rendered = await renderNodePdfPageBuffer(ctx, node, pageIndex);
-      if (!rendered) throw new Error(`PDF page ${pageIndex} unavailable for '${node.id}'.`);
+      if (!rendered) throw createError(ErrorCode.CC4010, { frame: pageIndex, reason: `PDF page ${pageIndex} unavailable for '${node.id}'.` });
       const copy = Uint8Array.from(rendered.buffer);
       port.postMessage({
         id: req.id,
@@ -248,7 +249,7 @@ export async function handleWorkerAsset(
       } satisfies WorkerRpcResponse, [copy.buffer]);
       return;
     }
-    throw new Error(`Unsupported worker asset kind '${String(req.asset)}'`);
+    throw createError(ErrorCode.CC1014, { kind: "worker asset", name: String(req.asset), available: "svg, audio, waveform, glb, scene-state, pdf, pdf-page" });
   } catch (err) {
     port.postMessage({ id: req.id, kind: "asset", ok: false, error: err instanceof Error ? err.message : String(err) } satisfies WorkerRpcResponse);
   }

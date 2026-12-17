@@ -1,14 +1,12 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
 import type { Camera } from "../../renderer/camera/rig.js";
 import type { ParticlePhysicsConfig } from "../../particles/types.js";
-import type { MaterialSlotOverride } from "../../model-3d/materials/types.js";
-import type { FitMode, Point } from "./visual.js";
-import type { ColorValue, Stroke } from "./visual.js";
+import type { MaterialSlotOverride } from "../../3d/materials.js";
+import type { FitMode, Point, ColorValue, Stroke, Anchor, ViewAngle } from "./visual.js";
 import type { CropProps, PathSegment, VisualProps } from "./clips-base.js";
-import type { Anchor } from "./visual.js";
 import type { VisualClip } from "./clips.js";
 
-export type CameraTransitionType = "cut" | "dissolve" | "wipe";
+export type CameraTransitionType = "cut" | "dissolve" | "wipe" | "smooth";
 
 export interface CameraSwitchEvent {
   readonly timestampSeconds: number;
@@ -44,6 +42,7 @@ export interface Model3dClip extends VisualProps {
   readonly width?: number;
   readonly height?: number;
   readonly camera?: {
+    readonly angle?: ViewAngle;
     readonly orbit?: boolean;
     readonly radius?: number;
     readonly speed?: number;
@@ -151,24 +150,6 @@ export interface ChromaKeyClip extends VisualProps {
   readonly height?: number;
 }
 
-export interface DataVizClip extends VisualProps {
-  readonly type: "dataViz";
-  readonly data: readonly number[] | ReadonlyArray<{ label: string; value: number }>;
-  readonly chartType: "bar" | "line" | "scatter";
-  readonly xAxisLabel?: string;
-  readonly yAxisLabel?: string;
-  readonly colors?: readonly string[];
-  readonly showValues?: boolean;
-  readonly animDuration?: number;
-}
-
-export interface StickerClip extends VisualProps {
-  readonly type: "sticker";
-  readonly emoji: string;
-  readonly size: number;
-  readonly font?: string;
-}
-
 export interface GradientMeshClip extends VisualProps {
   readonly type: "gradient-mesh";
   readonly gridCols: number;
@@ -193,6 +174,7 @@ export interface Text3dClip extends VisualProps {
   readonly backColor?: string;
   readonly rotationY?: number;
   readonly rotationX?: number;
+  readonly rotationZ?: number;
   readonly width?: number;
   readonly height?: number;
 }

@@ -3,15 +3,15 @@ import { test } from "node:test";
 import { EventEmitter } from "node:events";
 import type { MessagePort } from "node:worker_threads";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
-import { createInProcessFrameManager } from "../../../dist/esm/pipeline/in-process-manager.js";
-import { createChunks } from "../../../dist/esm/pipeline/chunk-identity.js";
+import { createInProcessFrameManager } from "../../../dist/esm/pipeline/in-process.js";
+import { createChunks } from "../../../dist/esm/pipeline/chunk-plan.js";
 import { createWorkerManager } from "../../../dist/esm/pipeline/workers.js";
 import { CHUNK_BYTES_CAP, createResourcePlan } from "../../../dist/esm/pipeline/resource-planner.js";
 import { getRemoteCacheClient, disposeRemoteCacheClient } from "../../../dist/esm/pipeline/worker-remote-frames.js";
 
 function composition(width = 64, height = 36): Composition {
   return {
-    name: "phase-04",
+    name: "bounds-test-comp",
     width,
     height,
     fps: 30,

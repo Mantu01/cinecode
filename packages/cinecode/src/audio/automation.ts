@@ -1,6 +1,6 @@
 import type { AudioBuffer } from "./types.js";
 import { detectSilence, removeSilence, normalizePeak, normalizeRms, measurePeaks, type SilenceRegion } from "./metering.js";
-import { compressAudio, type CompressorOptions } from "./compressor.js";
+import { compress, type CompressorOptions } from "./compressor.js";
 import { applyFade, type FadeShape } from "./processing.js";
 
 /**
@@ -78,7 +78,7 @@ export function applyAutomation(buffer: AudioBuffer, policy: AutomationPolicy = 
   }
 
   if (policy.compressor) {
-    const compressed = compressAudio(current, policy.compressor);
+    const compressed = compress(current, policy.compressor);
     current = compressed.buffer;
     gainReductionDb = compressed.gainReductionDb;
   }

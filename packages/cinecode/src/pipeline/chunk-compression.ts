@@ -1,5 +1,6 @@
 import { promisify } from "node:util";
 import zlib from "node:zlib";
+import { createError, ErrorCode } from "../errors/index.js";
 
 const deflateRawAsync = promisify(zlib.deflateRaw);
 const inflateRawAsync = promisify(zlib.inflateRaw);
@@ -67,10 +68,14 @@ function packRawChunk(frames: readonly { readonly index: number; readonly buffer
 }
 
 function unpackRawChunk(raw: Buffer): { index: number; buffer: Buffer }[] {
-  if (raw.length < 4) throw new Error("Corrupt chunk payload: truncated frame count");
+  if (raw.length < 4) {
+    throw createError(ErrorCode.CC4007, { path: "chunk", reason: "Corrupt chunk payload: truncated frame count" });
+  }
   const count = raw.readUInt32BE(0);
   const dataStart = 4 + count * 8;
-  if (raw.length < dataStart) throw new Error("Corrupt chunk payload: truncated frame table");
+  if (raw.length < dataStart) {
+    throw createError(ErrorCode.CC4007, { path: "chunk", reason: "Corrupt chunk payload: truncated frame table" });
+  }
   const frames: { index: number; buffer: Buffer }[] = [];
   let cursor = dataStart;
   for (let position = 0; position < count; position += 1) {
@@ -78,12 +83,22 @@ function unpackRawChunk(raw: Buffer): { index: number; buffer: Buffer }[] {
     const frameIndex = raw.readInt32BE(tableOffset);
     const length = raw.readUInt32BE(tableOffset + 4);
     if (cursor + length > raw.length) {
-      throw new Error(`Corrupt chunk payload: frame ${frameIndex} out of bounds`);
+      throw createError(ErrorCode.CC4007, { path: "chunk", reason: `Corrupt chunk payload: frame ${frameIndex} out of bounds` });
     }
     frames.push({ index: frameIndex, buffer: Buffer.from(raw.subarray(cursor, cursor + length)) });
     cursor += length;
   }
   return frames;
+}
+
+function validateDecodedChunk(raw: Buffer, expectedRawLength: number): { index: number; buffer: Buffer }[] {
+  if (raw.length !== expectedRawLength) {
+    throw createError(ErrorCode.CC4007, {
+      path: "chunk",
+      reason: `Chunk decompressed size mismatch (${raw.length} !== ${expectedRawLength})`,
+    });
+  }
+  return unpackRawChunk(raw);
 }
 
 const MIN_COMPRESS_BYTES = 8192;
@@ -136,15 +151,14 @@ export function decompressChunkPayload(stored: Buffer): { index: number; buffer:
     } else if (codec === CODEC_DEFLATE) {
       raw = zlib.inflateRawSync(body);
     } else if (codec === CODEC_ZSTD) {
-      if (!zstdFns.decompress) throw new Error("Zstd decompression unavailable in this Node runtime");
+      if (!zstdFns.decompress) {
+        throw createError(ErrorCode.CC4007, { path: "chunk", reason: "Zstd decompression unavailable in this Node runtime" });
+      }
       raw = zstdFns.decompress(body);
     } else {
-      throw new Error(`Unsupported chunk compression codec: ${codec}`);
+      throw createError(ErrorCode.CC4007, { path: "chunk", reason: `Unsupported chunk compression codec: ${codec}` });
     }
-    if (raw.length !== expectedRawLength) {
-      throw new Error(`Chunk decompressed size mismatch (${raw.length} !== ${expectedRawLength})`);
-    }
-    return unpackRawChunk(raw);
+    return validateDecodedChunk(raw, expectedRawLength);
   }
   return unpackRawChunk(stored);
 }
@@ -202,15 +216,12 @@ export async function decompressChunkPayloadAsync(stored: Buffer): Promise<{ ind
       } else if (zstdFns.decompress) {
         raw = zstdFns.decompress(body);
       } else {
-        throw new Error("Zstd decompression unavailable in this Node runtime");
+        throw createError(ErrorCode.CC4007, { path: "chunk", reason: "Zstd decompression unavailable in this Node runtime" });
       }
     } else {
-      throw new Error(`Unsupported chunk compression codec: ${codec}`);
+      throw createError(ErrorCode.CC4007, { path: "chunk", reason: `Unsupported chunk compression codec: ${codec}` });
     }
-    if (raw.length !== expectedRawLength) {
-      throw new Error(`Chunk decompressed size mismatch (${raw.length} !== ${expectedRawLength})`);
-    }
-    return unpackRawChunk(raw);
+    return validateDecodedChunk(raw, expectedRawLength);
   }
   return unpackRawChunk(stored);
 }

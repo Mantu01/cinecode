@@ -9,7 +9,7 @@ import {
   createBuiltinRegistry,
 } from "../../../dist/esm/extensions/bootstrap.js";
 import { getExtensions, setExtensions } from "../../../dist/esm/extensions/index.js";
-import { createRenderRuntime } from "../../../dist/esm/renderer/runtime.js";
+import { renderRuntime } from "../../../dist/esm/renderer/runtime.js";
 import { renderFrame } from "../../../dist/esm/renderer/engine.js";
 
 const EXPECTED_EFFECTS = [
@@ -42,15 +42,11 @@ const EXPECTED_EFFECTS = [
   "outline",
   "overlay",
   "posterize",
-  "procedural-texture",
   "radial-blur",
   "rgb-curves",
   "saturation",
   "sharpen",
-  "speed-lines",
   "threshold",
-  "typography",
-  "ui-overlay",
   "vignette",
 ];
 
@@ -138,7 +134,7 @@ test("built-in inventory is complete, unique and versioned", () => {
 });
 
 test("every built-in resolves from the bootstrap registry", () => {
-  const runtime = createRenderRuntime(createBuiltinRegistry());
+  const runtime = renderRuntime(createBuiltinRegistry());
   for (const name of EXPECTED_EFFECTS) assert.ok(runtime.resolveEffect(name), `effect ${name}`);
   for (const name of EXPECTED_TRANSITIONS) {
     assert.ok(runtime.resolveTransition(name), `transition ${name}`);
@@ -216,7 +212,7 @@ test("main-thread and worker renders of effects and transitions are pixel-identi
 
 test("default registry is bootstrap-backed and replaceable", () => {
   const bootstrapRegistry = createBuiltinRegistry();
-  const runtime = createRenderRuntime(bootstrapRegistry);
+  const runtime = renderRuntime(bootstrapRegistry);
   assert.equal(runtime.listEffects().length, EXPECTED_EFFECTS.length);
   setExtensions(bootstrapRegistry);
   assert.equal(getExtensions(), bootstrapRegistry);

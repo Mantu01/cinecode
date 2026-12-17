@@ -2,13 +2,12 @@ import { CommanderError } from "commander";
 import { CINECODE_VERSION } from "../version.js";
 import { findCommand, formatHelpText, suggestCommand, commandNames } from "./registry/assemble.js";
 import { buildCommanderCommand } from "./registry/build.js";
-import { EXIT_CODES } from "./shared/exit-codes.js";
-import { UsageError } from "./shared/usage-error.js";
-import { loadEnabledAliases, resolveAliases } from "./parse/profiles.js";
+import { EXIT_CODES } from "../errors/exit-codes.js";
+import { UsageError } from "../errors/usage-error.js";
+import { loadEnabledAliases, resolveAliases } from "./parse/aliases.js";
 import { reportError } from "./output/failure-report.js";
 import { runReport } from "./output/run-report.js";
-import { Reporter } from "./output/reporter.js";
-import { processStderr, processStdout, stderrIsTTY } from "./output/streams.js";
+import { Reporter, processStderr, processStdout, stderrIsTTY } from "./output/reporter.js";
 import {
   INFORMATIONAL_COMMANDS,
   configureRunOutput,
@@ -156,8 +155,6 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
         } else if (token === "media:download") {
           token = "media";
           commandArgs = ["download", ...commandArgs];
-        } else if (token === "render-multi") {
-          token = "render";
         } else if (token === "health") {
           token = "doctor";
         } else if (token === "create") {
@@ -184,7 +181,7 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
         ensureUnifiedModuleHook();
       }
       if (spec.needsCanvas) {
-        const { initCanvasBackend } = await import("../renderer/canvas-init.js");
+        const { initCanvasBackend } = await import("../renderer/text/bundled-fonts.js");
         initCanvasBackend();
       }
     }
@@ -213,10 +210,10 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
         const lvl = validateLogLevel(opts.logLevel);
         reporter.setLogLevel(lvl);
         await updateInvocationState({ logLevel: lvl });
-        const { logger } = await import("../observability/logger.js");
+        const { logger } = await import("../observability/index.js");
         logger.setLevel(lvl);
       } else if (initialLogLevel !== "info") {
-        const { logger } = await import("../observability/logger.js");
+        const { logger } = await import("../observability/index.js");
         logger.setLevel(initialLogLevel);
       }
       if (opts.events !== undefined) {
@@ -225,7 +222,7 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
       if (applied.length > 0 && (opts.verbose === true || preParsed.globalOptions.verbose)) reporter.diagnostic(`cinecode: alias ${applied.join(", ")}`);
       if (opts.json === true || preParsed.globalOptions.json) {
         await updateInvocationState({ machine: true });
-        const { setJsonMode } = await import("../observability/logger.js");
+        const { setJsonMode } = await import("../observability/index.js");
         setJsonMode(true);
         jsonMode = true;
         reporter.setMachine(true);
@@ -244,7 +241,8 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
     if (preParsed.globalOptions.help) executionTokens.push("--help");
     if (preParsed.globalOptions.version) executionTokens.push("--version");
     if (preParsed.globalOptions.logLevel) executionTokens.push(`--log-level=${preParsed.globalOptions.logLevel}`);
-    if (typeof preParsed.globalOptions.events === "string") executionTokens.push(`--events=${preParsed.globalOptions.events}`);
+    if (preParsed.globalOptions.events === true) executionTokens.push("--events");
+    else if (typeof preParsed.globalOptions.events === "string") executionTokens.push(`--events=${preParsed.globalOptions.events}`);
     for (const s of preParsed.globalOptions.set) executionTokens.push(`--set=${s}`);
     executionTokens.push(...commandArgs);
 
@@ -270,13 +268,13 @@ export async function runCli(argv: readonly string[] = process.argv, options: Ru
     return reportError(error, verbose, !noColor && (isStderrTTY || forceColor), machine, reporter);
   } finally {
     if (jsonMode) {
-      const { setJsonMode } = await import("../observability/logger.js");
+      const { setJsonMode } = await import("../observability/index.js");
       setJsonMode(false);
     }
     if (!isInformationalInvocation) {
       const { teardownPluginRegistry } = await import("../plugin/registry.js");
       await teardownPluginRegistry().catch(() => undefined);
-      const { resetInvocationState } = await import("../observability/invocation-context.js");
+      const { resetInvocationState } = await import("../observability/index.js");
       resetInvocationState();
     }
   }

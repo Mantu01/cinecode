@@ -1,6 +1,6 @@
 import type { AudioBuffer } from "../audio/types.js";
 import { measureTruePeakDb } from "../audio/limiter.js";
-import { measureLoudness } from "../audio/loudness.js";
+import { measureLufs } from "../audio/loudness.js";
 import { compositionTotalFrames } from "../core/time/index.js";
 import type { Composition } from "../core/types/index.js";
 import type { PreviewOnionSkinConfig } from "./hmr/worker-types.js";
@@ -12,7 +12,7 @@ import {
   type ManifestProject,
 } from "../manifest/index.js";
 import { renderImageBuffer } from "../renderer/image.js";
-import { encodeWavBuffer } from "../audio/muxer.js";
+import { encodeWav } from "../audio/muxer.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import type { DevNode, PreviewFrame } from "./types.js";
 import {
@@ -21,7 +21,7 @@ import {
   type PreviewCameraState,
   type PreviewLayerState,
 } from "../renderer/preview-engine.js";
-import type { ResolutionScale } from "../renderer/scale.js";
+import type { ResolutionScale } from "../renderer/engine-types.js";
 
 export type PreviewImageFormat = "png" | "jpeg" | "webp" | "avif";
 
@@ -194,7 +194,7 @@ export function computeAudioWaveform(buffer: AudioBuffer, requestedBuckets = 128
 
   const rms = totalSamples > 0 ? Math.sqrt(sumSq / totalSamples) : 0;
   const rmsDb = rms > 1e-6 ? -0.691 + 20 * Math.log10(rms) : -96;
-  const loudness = measureLoudness(buffer);
+  const loudness = measureLufs(buffer);
   const lastShort = loudness.shortTermLufs.at(-1)?.lufs ?? loudness.momentaryLufs.at(-1)?.lufs ?? loudness.integratedLufs;
   const integratedLufs = finiteDb(loudness.integratedLufs, rmsDb);
   const shortTermLufs = finiteDb(lastShort, integratedLufs);
@@ -269,7 +269,7 @@ export async function produceServerPreview(
     }
     case "audio": {
       const buffer = await resolveAudioBuffer(project, node.id);
-      return { buffer: encodeWavBuffer(buffer), contentType: "audio/wav", frame: 0 };
+      return { buffer: encodeWav(buffer), contentType: "audio/wav", frame: 0 };
     }
     case "scene":
     case "timeline": {

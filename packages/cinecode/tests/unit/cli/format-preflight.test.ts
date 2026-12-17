@@ -1,13 +1,22 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, after } from "node:test";
 import { explicitPathsOf, normalizeConfig } from "../../../dist/esm/config/schema.js";
-import { resolveRenderParameters } from "../../../dist/esm/cli/resolve/precedence.js";
-import { assertRenderableFormat } from "../../../dist/esm/cli/gate/format-preflight.js";
+import { resolveRenderParameters } from "../../../dist/esm/project/precedence.js";
+import { assertRenderableFormat } from "../../../dist/esm/project/format-preflight.js";
 import { renderCommand } from "../../../dist/esm/cli/commands/render.js";
-import { UsageError } from "../../../dist/esm/cli/shared/usage-error.js";
+import { UsageError } from "../../../dist/esm/errors/usage-error.js";
+
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
 
 function preflight(input: Parameters<typeof assertRenderableFormat>[0]): void {
   assertRenderableFormat(input);
@@ -67,7 +76,7 @@ test("config format and manifest entry format run the same validation", () => {
 });
 
 test("a rejected preset render creates no cache, output or temp files", async () => {
-  const root = mkdtempSync(join(tmpdir(), "cinecode-preflight-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-preflight-")));
   writeFileSync(join(root, "cinecode.json"), JSON.stringify({ schemaVersion: 2 }));
   mkdirSync(join(root, "src"), { recursive: true });
   writeFileSync(

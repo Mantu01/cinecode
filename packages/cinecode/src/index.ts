@@ -1,5 +1,5 @@
 /** Current Cinecode package version. */
-export { CINECODE_VERSION } from "./version.js";
+export { CINECODE_VERSION as version } from "./version.js";
 
 // Authoring API (P22)
 export {
@@ -15,11 +15,11 @@ export {
   group,
   text,
   image,
-  clip,
+  video,
   shape,
   solid,
   gradient,
-  gradientMesh,
+  colorMesh,
   adjustment,
   audio,
   sound,
@@ -32,25 +32,17 @@ export {
   svg,
   particle,
   noise,
-  audioVisualizer,
-  dataViz,
-  meshWarp,
-  sticker,
-  chromakey,
+  visualizer,
+  warp,
+  chromaKey,
   component,
+  views,
+  cameraAngles,
   cel,
-  camera2d,
-  typography,
-  proceduralTexture,
-  uiOverlay,
+  camera,
   bone,
   rig,
-  lipSync,
-  autoBlink,
-  inkStroke,
-  celShade,
-  smearFrame,
-  impactFrame,
+  ink,
   drive,
   crossfade,
   wipe,
@@ -66,18 +58,19 @@ export {
   spin,
   wipeDiagonal,
   wipeCurve,
-  makeTransition,
+  transition,
 } from "./authoring/index.js";
-export type { CanvasBuilderOptions } from "./authoring/index.js";
+export type {
+  CanvasBuilderOptions,
+  AngleName,
+  ViewAngle,
+  CameraAnglesOptions,
+} from "./authoring/index.js";
 export type {
   BoneNodeSpec,
   BoneOptions,
   RigIKConstraint,
   RigOptions,
-  LipSyncOptions,
-  AutoBlinkOptions,
-  SmearFrameOptions,
-  ImpactFrameOptions,
 } from "./authoring/index.js";
 export {
   cycle,
@@ -104,18 +97,17 @@ export {
   remap,
 } from "./renderer/motion.js";
 export {
-  createSpringChain,
-  evaluatePendulumChain,
+  springChain,
+  pendulumChain,
   squashStretch,
-  sampleMotionDriver,
+  motionDriver,
   type SpringChainLink,
   type SpringChainOptions,
   type PendulumChainParams,
 } from "./renderer/secondary-motion.js";
 export {
   poseSkeleton,
-  poseSkeletonTransforms,
-  humanoidSkeleton,
+  poseTransforms,
   type Bone,
   type Skeleton,
   type Pose,
@@ -125,10 +117,10 @@ export {
   type SkeletonPoseResolution,
 } from "./renderer/skeleton.js";
 export {
-  solveTwoBoneIK,
-  solveFabrikIK,
+  limbIk,
+  fabrikIk,
   interpolatePose,
-  normalizeAngleDelta,
+  wrapAngle,
   type IKTarget,
   type BoneConstraint,
   type TwoBoneIKResult,
@@ -136,8 +128,8 @@ export {
   type FabrikIKResult,
 } from "./renderer/ik-solver.js";
 export {
-  variableWidthPath,
-  resolveCelShadeVectors,
+  ribbonPath,
+  shadeVectors,
   type VariableWidthPathOptions,
   type VariableWidthRibbon,
   type CelShadeConfig,
@@ -164,7 +156,13 @@ export type {
   CinecodeConfig,
 } from "./core/types/index.js";
 export { cubicBezier } from "./core/easing/index.js";
-export { seconds, frames, timeInputToFrames, durationToFrames, framesToSeconds } from "./core/time/index.js";
+export {
+  seconds,
+  frames,
+  timeInputToFrames as toFrames,
+  durationFrames,
+  framesToSeconds as toSeconds,
+} from "./core/time/index.js";
 
 // Definition helpers
 export {
@@ -180,18 +178,25 @@ export {
   defineSound,
   trackKind,
 } from "./core/define/definitions.js";
-export { ComponentRegistry, createComponentRegistry } from "./core/define/component-registry.js";
-export { MotionRegistry, createMotionRegistry, resolveMotionSpec } from "./core/define/motion-presets.js";
 export {
-  VISEME_CODES,
-  visemeIndex,
-  tokenizeGraphemes,
-  buildPhonemeBoundaries,
+  ComponentRegistry,
+  componentSet,
+} from "./core/define/component-registry.js";
+export {
+  MotionRegistry,
+  motionSet,
+  resolveMotion,
+} from "./core/define/motion-presets.js";
+export {
+  visemeCodes as visemes,
+  visemeIndex as visemeMap,
+  tokenizeGraphemes as graphemes,
+  phonemeCues as phonemes,
 } from "./tts/phoneme-g2p.js";
 export {
-  analyzeAudioEnvelope,
-  alignBoundariesWithAudioEnvelope,
-  sampleLipSyncCurve,
+  audioEnvelope as envelope,
+  alignSpeech,
+  sampleViseme as visemeAt,
 } from "./tts/audio-envelope.js";
 export { composition, timeline, audioTrack, subtitleTrack } from "./core/clips/builders.js";
 export type {
@@ -212,21 +217,24 @@ export type {
 } from "./core/define/definitions.js";
 export type { VisemeCode, PhonemeVisemeCue } from "./tts/phoneme-g2p.js";
 export type { AudioEnvelopeWindow, LipSyncSample } from "./tts/audio-envelope.js";
-export type { WordBoundary } from "./tts/ssml-parser.js";
+export type { WordBoundary } from "./tts/ssml-speech.js";
 export { defineEffect } from "./effects/engine.js";
 export type { EffectDefinition } from "./effects/engine.js";
-export { defineTransition, BUILTIN_TRANSITION_NAMES } from "./transitions/index.js";
+export {
+  defineTransition,
+  BUILTIN_TRANSITION_NAMES as transitions,
+} from "./transitions/index.js";
 export type { TransitionDefinition } from "./transitions/index.js";
 
 // Plugin SDK
 export {
-  PLUGIN_API_VERSION,
+  PLUGIN_API_VERSION as pluginVersion,
   definePlugin,
   defineManifest,
   hook,
   effectPlugin,
   transitionPlugin,
-  audioProcessorPlugin,
+  audioPlugin,
   commandPlugin,
 } from "./plugin/sdk.js";
 export type {
@@ -239,22 +247,25 @@ export type {
 // Programmatic Render API
 export { render } from "./api/render.js";
 export type { RenderApiOptions, RenderApiResult } from "./api/render.js";
-export { renderFrame, renderStill, renderSplitScreen } from "./renderer/engine.js";
+export { renderFrame, renderStill, splitScreen } from "./renderer/engine.js";
 export type { RenderContext, RenderResult } from "./renderer/engine.js";
 
 // Config helpers
 export { loadConfig } from "./config/schema.js";
 export type { LoadConfigOptions } from "./config/schema.js";
-export { validateConfigWithZod, CinecodeConfigSchema } from "./config/zod-schema.js";
+export {
+  validateConfigWithZod as validateConfig,
+  CinecodeConfigSchema as configSchema,
+} from "./config/zod-schema.js";
 export type { InferredCinecodeConfig } from "./config/zod-schema.js";
-export { generateSchema, generateSchemaJson } from "./config/json-schema.js";
-export { ConfigMigrationEngine } from "./config/migration/engine.js";
+export { generateSchema, schemaJson } from "./config/json-schema.js";
+export { ConfigMigrator } from "./config/migration/engine.js";
 
 // Error & Deprecation API
 export {
   ErrorCode,
-  ErrorMessages,
-  FIX_HINTS,
+  ErrorMessages as errorMessages,
+  FIX_HINTS as fixHints,
   createError,
   isCinecodeError,
   formatError,
@@ -262,4 +273,6 @@ export {
 export type { CinecodeError } from "./errors/codes.js";
 export { recordDegradation, pendingDegradations, deprecate } from "./errors/degradations.js";
 export type { Degradation } from "./errors/degradations.js";
-export { exitCodeForError, EXIT_CODES } from "./cli/shared/exit-codes.js";
+export { exitCodeForError as errorExit, EXIT_CODES as exitCodes } from "./errors/exit-codes.js";
+export { getBinaries, setBinaries, resetBinaries, resolveBinary } from "./binary/resolver.js";
+export type { BinaryResolution, BinaryResolverConfig, ResolveBinaryOptions } from "./binary/resolver.js";

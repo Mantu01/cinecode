@@ -1,10 +1,31 @@
+import { createError, ErrorCode } from "../errors/index.js";
+import type { Composition, SubtitleClip } from "../core/types/index.js";
 import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
-import { resolve } from "node:path";
-import type { SubtitleClip } from "../core/types/clips.js";
+import { extname, resolve } from "node:path";
 import { getGlobalCacheService } from "../pipeline/global-cache.js";
-import { detectSubtitleFormat, parseSubtitleText } from "./load.js";
-import { parseVttCueStyles, type SubtitleCueStyle, type SubtitleEntry } from "./parser.js";
+import { LruCache } from "../shared/lru-cache.js";
+import type { SubtitleCueStyle, SubtitleEntry } from "./parser.js";
+import { parseAss, parseSrt, parseVtt, parseVttCueStyles } from "./parser.js";
+
+export type SubtitleFormat = "srt" | "vtt" | "ass" | "ssa";
+
+export function detectSubtitleFormat(filePath: string): SubtitleFormat {
+  const ext = extname(filePath).toLowerCase();
+  if (ext === ".vtt") return "vtt";
+  if (ext === ".ass" || ext === ".ssa") return "ass";
+  return "srt";
+}
+
+export function parseSubtitleText(text: string, format: SubtitleFormat): SubtitleEntry[] {
+  if (format === "vtt") return parseVtt(text);
+  if (format === "ass" || format === "ssa") return parseAss(text);
+  return parseSrt(text);
+}
+
+export async function loadSubtitles(filePath: string): Promise<SubtitleEntry[]> {
+  return parseSubtitleText(await readFile(filePath, "utf-8"), detectSubtitleFormat(filePath));
+}
 
 export interface SubtitleCacheData {
   readonly entries: SubtitleEntry[];
@@ -17,7 +38,13 @@ interface CachedSubtitleRecord {
 }
 
 const MAX_SUBTITLE_CACHE = 64;
-const subtitleCache = new Map<string, CachedSubtitleRecord>();
+let syncingFromGlobal = false;
+const subtitleCache = new LruCache<string, CachedSubtitleRecord>({
+  maxEntries: MAX_SUBTITLE_CACHE,
+  onEvict: (evictedKey) => {
+    if (!syncingFromGlobal) getGlobalCacheService().delete("subtitles", evictedKey);
+  },
+});
 const SUBTITLE_FILE_EXT = /\.(srt|vtt|ass|ssa)$/i;
 const PATH_PREFIX = /^(?:\.\.?[\\/]|[\\/]|~[\\/]|[a-zA-Z]:[\\/])/;
 
@@ -34,7 +61,7 @@ function looksLikeInlineContent(value: string): boolean {
 }
 
 /** Returns the referenced subtitle file path when a clip points to a file rather than inline text. */
-export function resolveSubtitleFilePath(clip: Pick<SubtitleClip, "src" | "text">): string | undefined {
+export function subtitlePath(clip: Pick<SubtitleClip, "src" | "text">): string | undefined {
   const explicitSrc = typeof clip.src === "string" && clip.src.trim().length > 0 ? clip.src : undefined;
   const candidate =
     explicitSrc ?? (typeof clip.text === "string" && clip.text.trim().length > 0 ? clip.text : undefined);
@@ -72,10 +99,10 @@ export async function getSubtitleData(filePath: string): Promise<SubtitleCacheDa
   const key = resolve(filePath);
   const info = await stat(key);
   const signature = `${info.mtimeMs}:${info.size}`;
-  const cached = subtitleCache.get(key);
+  const cached = subtitleCache.peek(key);
   if (cached && cached.signature === signature) {
-    subtitleCache.delete(key);
-    subtitleCache.set(key, cached);
+    subtitleCache.get(key);
+    getGlobalCacheService().get("subtitles", key);
     return cached.promise;
   }
   const promise = loadSubtitleData(key).catch((error) => {
@@ -84,14 +111,16 @@ export async function getSubtitleData(filePath: string): Promise<SubtitleCacheDa
   });
   subtitleCache.set(key, { signature, promise });
   getGlobalCacheService().set("subtitles", key, signature, Math.max(256, info.size), {
-    onEvict: (evictedKey) => subtitleCache.delete(evictedKey),
+    suppressReplaceEvict: true,
+    onEvict: (evictedKey) => {
+      syncingFromGlobal = true;
+      try {
+        subtitleCache.delete(evictedKey);
+      } finally {
+        syncingFromGlobal = false;
+      }
+    },
   });
-  while (subtitleCache.size > MAX_SUBTITLE_CACHE) {
-    const oldest = subtitleCache.keys().next().value;
-    if (oldest === undefined) break;
-    subtitleCache.delete(oldest);
-    getGlobalCacheService().delete("subtitles", oldest);
-  }
   return promise;
 }
 
@@ -101,18 +130,19 @@ export async function getSubtitleEntries(filePath: string): Promise<SubtitleEntr
 }
 
 /** Resolves subtitle entries and cue styles for either a file-backed or inline subtitle clip. */
-export async function resolveClipSubtitleData(
+export async function clipSubtitles(
   clip: Pick<SubtitleClip, "src" | "text">,
   inlineDurationSeconds = Number.POSITIVE_INFINITY,
 ): Promise<SubtitleCacheData> {
-  const filePath = resolveSubtitleFilePath(clip);
+  const filePath = subtitlePath(clip);
   if (filePath !== undefined) {
     try {
       return await getSubtitleData(filePath);
     } catch (error) {
-      throw new Error(
-        `Subtitle file "${filePath}" could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error },
+      throw createError(
+        ErrorCode.CC2003,
+        { path: filePath, reason: `Subtitle file "${filePath}" could not be loaded: ${error instanceof Error ? error.message : String(error)}` },
+        { location: { file: filePath }, cause: error },
       );
     }
   }
@@ -133,10 +163,27 @@ export async function resolveClipSubtitleData(
 }
 
 export function clearSubtitleCache(): void {
-  subtitleCache.clear();
+  syncingFromGlobal = true;
+  try {
+    subtitleCache.clear();
+  } finally {
+    syncingFromGlobal = false;
+  }
   getGlobalCacheService().clear("subtitles");
 }
 
 export function isSubtitleCached(filePath: string): boolean {
   return subtitleCache.has(resolve(filePath));
+}
+
+export async function preloadSubtitles(composition: Composition): Promise<void> {
+  const files = new Set<string>();
+  for (const track of composition.rootTimeline.tracks) {
+    if (track.kind !== "subtitle") continue;
+    for (const clip of track.clips) {
+      const filePath = subtitlePath(clip as SubtitleClip);
+      if (filePath !== undefined) files.add(filePath);
+    }
+  }
+  await Promise.all([...files].map((file) => getSubtitleEntries(file).catch(() => [])));
 }

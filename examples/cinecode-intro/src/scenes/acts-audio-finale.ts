@@ -1,4 +1,3 @@
-import { parseAnsi } from "cinecode/effects";
 import {
   type CanvasCtx,
   FONTS,
@@ -22,6 +21,30 @@ import {
   getSpectrumAt,
   roundedRectPath,
 } from "./primitives.ts";
+
+const ANSI_COLORS: Record<number, string> = { 32: "#4ade80", 36: "#22d3ee" };
+
+function parseAnsi(input: string): ReadonlyArray<ReadonlyArray<{ readonly text: string; readonly color?: string; readonly bold?: boolean }>> {
+  const escRe = /\x1b\[([0-9;]*)m/g;
+  return input.split("\n").map((line) => {
+    const segs: Array<{ text: string; color?: string; bold?: boolean }> = [];
+    let color: string | undefined;
+    let bold = false;
+    let last = 0;
+    for (const m of line.matchAll(escRe)) {
+      const idx = m.index ?? 0;
+      if (idx > last) segs.push({ text: line.slice(last, idx), color, bold });
+      for (const code of m[1]!.split(";").map(Number)) {
+        if (code === 0) { color = undefined; bold = false; }
+        else if (code === 1) bold = true;
+        else if (ANSI_COLORS[code]) color = ANSI_COLORS[code];
+      }
+      last = idx + m[0].length;
+    }
+    if (last < line.length) segs.push({ text: line.slice(last), color, bold });
+    return segs;
+  });
+}
 
 export function drawAudioEngineScene(
   ctx: CanvasCtx,

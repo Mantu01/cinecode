@@ -1,3 +1,5 @@
+import { clamp } from "../../shared/math.js";
+
 export interface ColorGradeKernelParams {
   readonly liftR: number;
   readonly liftG: number;
@@ -11,9 +13,7 @@ export interface ColorGradeKernelParams {
   readonly saturation: number;
 }
 
-function clampByte(value: number): number {
-  return value < 0 ? 0 : value > 255 ? 255 : value;
-}
+const clampByte = (value: number): number => clamp(value, 0, 255);
 
 export function kernelBrightness(data: Uint8ClampedArray, amount: number): void {
   if (amount === 0) return;

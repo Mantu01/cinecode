@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, after } from "node:test";
 import type { Composition } from "../../../../dist/esm/core/types/index.js";
 import { createRenderJob } from "../../../../dist/esm/pipeline/index.js";
 import { validateComposition } from "../../../../dist/esm/core/validation/composition.js";
+
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
 
 function fixture(overrides: Partial<Composition> = {}): Composition {
   return {
@@ -146,7 +155,7 @@ test("the render pipeline refuses to start on a fatal issue", async () => {
   (comp.rootTimeline.tracks[0] as { clips: unknown[] }).clips = [
     { type: "text", name: "title", start: 0, duration: 1 },
   ];
-  const cacheDir = mkdtempSync(join(tmpdir(), "cinecode-validation-"));
+  const cacheDir = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-validation-")));
   const job = createRenderJob({
     composition: comp,
     outputPath: join(cacheDir, "out.mp4"),

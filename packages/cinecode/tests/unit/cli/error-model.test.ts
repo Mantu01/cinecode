@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { test } from "node:test";
+import { test, after } from "node:test";
 import { fileURLToPath } from "node:url";
-import { EXIT_CODES, exitCodeForError } from "../../../dist/esm/cli/shared/exit-codes.js";
+import { EXIT_CODES, exitCodeForError } from "../../../dist/esm/errors/exit-codes.js";
 import { runReport, validateMachineReport, type MachineReport } from "../../../dist/esm/cli/output/run-report.js";
 import { recordDegradation } from "../../../dist/esm/errors/degradations.js";
 import { createError, ErrorCode } from "../../../dist/esm/errors/index.js";
@@ -13,11 +13,20 @@ import { createMediaCache } from "../../../dist/esm/media/cache.js";
 import { createMediaResolver } from "../../../dist/esm/media/resolver.js";
 import { muxError } from "../../../dist/esm/pipeline/index.js";
 
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
+
 const cliEntry = fileURLToPath(new URL("../../../dist/esm/cli/main.js", import.meta.url));
 const checker = fileURLToPath(new URL("../../../../../scripts/gate/silent-catches.mjs", import.meta.url));
 
 function project(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "cinecode-errors-"));
+  const dir = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-errors-")));
   for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
   return dir;
 }

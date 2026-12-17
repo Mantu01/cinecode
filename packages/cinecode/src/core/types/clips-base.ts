@@ -1,6 +1,6 @@
 import type { AnimatableValue } from "./animatable.js";
 import type { EasingDescriptor } from "./easing.js";
-import type { BlendMode, Point, Shadow, Transform } from "./visual.js";
+import type { BlendMode, Point, Shadow, Transform, ViewAngle } from "./visual.js";
 
 export interface TimeRange {
   readonly start?: number | string;
@@ -37,6 +37,7 @@ export interface VisualProps {
   readonly loop?: boolean | "pingpong";
   readonly muted?: boolean;
   readonly depth?: number;
+  readonly angle?: ViewAngle;
   readonly parallax?: number | Point;
   readonly timeRemap?: KeyframeTrack<number>;
 }

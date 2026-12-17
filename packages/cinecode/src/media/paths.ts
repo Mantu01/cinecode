@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import type { CinecodeConfig } from "../core/types/index.js";
 import { createError, ErrorCode } from "../errors/codes.js";
-import { emitDiagnosticNote } from "../observability/notes.js";
+import { emitDiagnosticNote } from "../observability/index.js";
 import { CASE_INSENSITIVE_PATHS, isPathInside } from "../shared/path-guard.js";
 
 export { isPathInside };
@@ -342,9 +342,4 @@ export function resolveProjectReadPath(
     );
   }
   return resolved;
-}
-
-/** Resolves an explicit output path against the project root. */
-export function resolveOutputPath(projectRoot: string, outputPath: string): string {
-  return resolve(projectRoot, outputPath);
 }

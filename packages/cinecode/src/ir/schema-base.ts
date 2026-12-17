@@ -135,9 +135,15 @@ export const AirKeyframeMapSchema = z.record(z.string().min(1), z.array(AirKeyfr
 export const AirTransformSchema = z.object({
   x: z.number().finite().optional(),
   y: z.number().finite().optional(),
+  z: z.number().finite().optional(),
   scaleX: z.number().finite().optional(),
   scaleY: z.number().finite().optional(),
+  scaleZ: z.number().finite().optional(),
   rotation: z.number().finite().optional(),
+  rotateX: z.number().finite().optional(),
+  rotateY: z.number().finite().optional(),
+  rotateZ: z.number().finite().optional(),
+  perspective: z.number().positive().finite().optional(),
   anchor: AirAnchorSchema.optional(),
   pivot: z.object({ x: z.number().finite(), y: z.number().finite() }).strict().optional(),
   pivotUnit: z.enum(["px", "percent"]).optional(),
@@ -168,6 +174,13 @@ export const BaseNodeProps = {
   flex: z.number().nonnegative().optional(),
   scale: z.number().positive().optional(),
   rotation: z.number().finite().optional(),
+  z: z.number().finite().optional(),
+  rotateX: z.number().finite().optional(),
+  rotateY: z.number().finite().optional(),
+  rotateZ: z.number().finite().optional(),
+  scaleZ: z.number().finite().optional(),
+  perspective: z.number().positive().finite().optional(),
+  angle: z.string().min(1).optional(),
   pivot: z.object({ x: z.number().finite(), y: z.number().finite() }).strict().optional(),
   pivotUnit: z.enum(["px", "percent"]).optional(),
   skewX: z.number().finite().optional(),
@@ -195,3 +208,20 @@ export const BaseNodeProps = {
   transitionIn: AirTransitionMarkerSchema.optional(),
   transitionOut: AirTransitionMarkerSchema.optional(),
 };
+
+export const AirRigBoneSchema = z.object({
+  name: z.string().min(1),
+  parent: z.string().min(1).nullable(),
+  length: z.number().nonnegative().finite(),
+  angle: z.number().finite(),
+  minAngle: z.number().finite().optional(),
+  maxAngle: z.number().finite().optional(),
+  offset: z.object({ x: z.number().finite(), y: z.number().finite() }).strict().optional(),
+  zIndex: z.number().finite().optional(),
+}).strict();
+
+export const AirCameraDofSchema = z.object({
+  focusDepth: z.number().finite().optional(),
+  aperture: z.number().nonnegative().finite().optional(),
+  maxBlur: z.number().nonnegative().finite().optional(),
+}).strict();

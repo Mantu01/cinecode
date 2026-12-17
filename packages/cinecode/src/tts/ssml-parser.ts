@@ -1,13 +1,3 @@
-export {
-  buildEdgeSsml,
-  buildWordBoundaries,
-  segmentToEdgeSsmlMarkup,
-  toSystemSpeechSteps,
-  visemeForWord,
-  type SystemSpeechStep,
-  type WordBoundary,
-} from "./ssml-output.js";
-
 export type SsmlEmphasisLevel = "strong" | "moderate" | "reduced" | "none";
 export type SsmlInterpretAs = "cardinal" | "ordinal" | "characters" | "date" | "time" | "fraction" | "telephone";
 
@@ -216,35 +206,43 @@ export function parseSsml(input: string): ParsedSsml {
         continue;
       }
       if (tag === "sub") {
-        stack.push({ ...current, substitution: attributes.alias ?? "" });
+        if (!selfClosing) stack.push({ ...current, substitution: attributes.alias ?? "" });
         continue;
       }
       if (tag === "prosody") {
-        stack.push({
-          ...current,
-          rate: current.rate * parseRate(attributes.rate),
-          pitchSemitones: current.pitchSemitones + parsePitch(attributes.pitch),
-          volumeDb: current.volumeDb + parseVolumeDb(attributes.volume),
-        });
+        if (!selfClosing) {
+          stack.push({
+            ...current,
+            rate: current.rate * parseRate(attributes.rate),
+            pitchSemitones: current.pitchSemitones + parsePitch(attributes.pitch),
+            volumeDb: current.volumeDb + parseVolumeDb(attributes.volume),
+          });
+        }
         continue;
       }
       if (tag === "emphasis") {
         const level = (attributes.level ?? "moderate").toLowerCase();
-        stack.push({
-          ...current,
-          emphasis: level === "strong" || level === "reduced" || level === "none" ? level : "moderate",
-        });
+        if (!selfClosing) {
+          stack.push({
+            ...current,
+            emphasis: level === "strong" || level === "reduced" || level === "none" ? level : "moderate",
+          });
+        }
         continue;
       }
       if (tag === "say-as") {
-        stack.push({ ...current, sayAs: (attributes["interpret-as"] ?? attributes.interpretas ?? "cardinal").toLowerCase() as SsmlInterpretAs });
+        if (!selfClosing) {
+          stack.push({ ...current, sayAs: (attributes["interpret-as"] ?? attributes.interpretas ?? "cardinal").toLowerCase() as SsmlInterpretAs });
+        }
         continue;
       }
       if (tag === "phoneme") {
-        stack.push({
-          ...current,
-          phoneme: { alphabet: attributes.alphabet ?? "ipa", ph: attributes.ph ?? "" },
-        });
+        if (!selfClosing) {
+          stack.push({
+            ...current,
+            phoneme: { alphabet: attributes.alphabet ?? "ipa", ph: attributes.ph ?? "" },
+          });
+        }
         continue;
       }
       if (!selfClosing) stack.push({ ...current });

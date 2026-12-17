@@ -4,11 +4,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
-import { box3d, createScene3d } from "../../../dist/esm/model-3d/scene-builder.js";
-import { buildInteractiveStoryBundle, bundleStoryHtml } from "../../../dist/esm/encoder/story-bundler.js";
+import { box3d, scene3d } from "../../../dist/esm/3d/scene-builder.js";
+import { buildStory, bundleStoryHtml } from "../../../dist/esm/formats/story.js";
 
 function storyComposition(): Composition {
-  const scene = createScene3d("story-box");
+  const scene = scene3d("story-box");
   const mat = scene.addMaterial({ name: "blue", baseColor: [0.2, 0.6, 0.95, 1] });
   const mesh = scene.addMesh("cube", box3d(1, 1, 1), mat);
   scene.addNode({ name: "hero", meshIndex: mesh });
@@ -66,10 +66,10 @@ test("bundleStoryHtml emits layer-aware player without legacy Frame placeholder 
   assert.match(html, /id="cinecode-story-data"/);
 });
 
-test("buildInteractiveStoryBundle embeds PNG keyframes, synced WAV audio, and base64 GLB 3D viewer", async () => {
+test("buildStory embeds PNG keyframes, synced WAV audio, and base64 GLB 3D viewer", async () => {
   const dir = await mkdtemp(join(tmpdir(), "cc-story-"));
   try {
-    const res = await buildInteractiveStoryBundle(storyComposition(), {
+    const res = await buildStory(storyComposition(), {
       cacheDir: join(dir, "cache"),
       rootDir: dir,
       maxPreviewFrames: 2,

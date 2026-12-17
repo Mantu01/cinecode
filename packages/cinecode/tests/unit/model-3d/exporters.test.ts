@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { box3d, sphere3d, torus3d, plane3d } from "../../../dist/esm/model-3d/scene-geometry.js";
-import { createScene3d } from "../../../dist/esm/model-3d/scene-builder.js";
-import { parseGLB, toGLBScene } from "../../../dist/esm/model-3d/gltf-parser.js";
-import { exportSceneToGlb } from "../../../dist/esm/model-3d/exporters/glb.js";
-import { exportSceneToGltf } from "../../../dist/esm/model-3d/exporters/gltf.js";
-import { exportSceneToObj } from "../../../dist/esm/model-3d/exporters/obj.js";
+import { box3d, sphere3d, torus3d, plane3d } from "../../../dist/esm/3d/scene-geometry.js";
+import { scene3d } from "../../../dist/esm/3d/scene-builder.js";
+import { parseGLB, toGLBScene } from "../../../dist/esm/3d/gltf-parser.js";
+import { exportGlb } from "../../../dist/esm/3d/export-glb.js";
+import { exportGltf } from "../../../dist/esm/3d/export-glb.js";
+import { exportObj } from "../../../dist/esm/3d/export-obj.js";
 
 function buildRichPbrScene() {
-  const builder = createScene3d("pbr-test", { background: "#101820", ambient: [0.2, 0.25, 0.3] });
+  const builder = scene3d("pbr-test", { background: "#101820", ambient: [0.2, 0.25, 0.3] });
   const texData = new Uint8Array([
     255, 60, 60, 255, 60, 255, 60, 255,
     60, 60, 255, 255, 255, 255, 60, 255,
@@ -52,11 +52,11 @@ function buildRichPbrScene() {
   return builder.build();
 }
 
-test("exportSceneToGlb produces spec-compliant binary glTF 2.0 that roundtrips via parseGLB", async () => {
+test("exportGlb produces spec-compliant binary glTF 2.0 that roundtrips via parseGLB", async () => {
   const scene = buildRichPbrScene();
   const expectedTris = scene.meshes.reduce((acc, m) => acc + Math.floor(m.indices.length / 3), 0);
 
-  const glb = exportSceneToGlb(scene);
+  const glb = exportGlb(scene);
   assert.equal(glb.readUInt32LE(0), 0x46546c67);
   assert.equal(glb.readUInt32LE(4), 2);
   assert.equal(glb.readUInt32LE(8), glb.length);
@@ -87,10 +87,10 @@ test("exportSceneToGlb produces spec-compliant binary glTF 2.0 that roundtrips v
   assert.equal(parsedTris, expectedTris);
 });
 
-test("exportSceneToGltf & exportSceneToObj produce valid JSON, companion .bin and .obj/.mtl", () => {
+test("exportGltf & exportObj produce valid JSON, companion .bin and .obj/.mtl", () => {
   const scene = buildRichPbrScene();
 
-  const embedded = exportSceneToGltf(scene, { embedAssets: true });
+  const embedded = exportGltf(scene, { embedAssets: true });
   const gltfObj = JSON.parse(embedded.gltfJson) as { asset: { version: string }; buffers: Array<{ uri?: string }>; extensionsUsed?: string[] };
   assert.equal(gltfObj.asset.version, "2.0");
   assert.ok(gltfObj.buffers[0]?.uri?.startsWith("data:application/octet-stream;base64,"));
@@ -98,12 +98,12 @@ test("exportSceneToGltf & exportSceneToObj produce valid JSON, companion .bin an
   assert.ok(gltfObj.extensionsUsed?.includes("KHR_materials_ior"));
   assert.ok(gltfObj.extensionsUsed?.includes("KHR_lights_punctual"));
 
-  const external = exportSceneToGltf(scene, { embedAssets: false, binUri: "scene.bin" });
+  const external = exportGltf(scene, { embedAssets: false, binUri: "scene.bin" });
   assert.ok(external.binBuffer && external.binBuffer.length > 0);
   const extJson = JSON.parse(external.gltfJson) as { buffers: Array<{ uri?: string }> };
   assert.equal(extJson.buffers[0]?.uri, "scene.bin");
 
-  const objOut = exportSceneToObj(scene, { mtlFilename: "scene.mtl" });
+  const objOut = exportObj(scene, { mtlFilename: "scene.mtl" });
   assert.ok(objOut.obj.includes("mtllib scene.mtl"));
   assert.ok(objOut.obj.includes("usemtl crown-glass"));
   assert.ok(objOut.obj.includes("\nv "));

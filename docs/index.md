@@ -1,47 +1,27 @@
----
-id: index
-title: Cinecode Documentation
-description: Progressive 3-hop documentation router for Cinecode v1.
-kind: index
-contract:
-  type: router
-  target: cinecode
-stability: stable
-since: "1.0.0"
-deprecated: false
-replaced_by: null
-token_budget: 600
-related:
-  - getting-started/index.md
-  - reference/index.md
-  - architecture/index.md
-  - messages/index.md
----
-
 # Cinecode Documentation
 
-<!-- GENERATED:START id="version" -->
-Framework v1.0.0 · Node `>=22.18.0` · Machine Schema v1
-<!-- GENERATED:END -->
+Framework v1.0.0 · Node `>=22.18.0` · Native ESM & TypeScript type stripping · AIR v1.
 
-Deterministic, code-first video, motion graphics, vector SVG, PDF, 3D PBR, and audio rendering framework for Node.js ESM and zero-build TypeScript.
+Deterministic, code-first framework for video timelines, 2D motion graphics, rigged character animation (`bone`, `rig`, `cel`, `ink`), 3D PBR & multi-angle views (`views`, `cameraAngles`, `model3d`, `multiCamera`, `text3d`), SVG, PDF, HTML stories, and procedural/mixed audio.
 
-## Intent Router
+## Three-Hop Navigation
 
-| Goal | Start Here |
-| --- | --- |
-| Quickstart, prerequisites & layout | [Getting Started](./getting-started/index.md) |
-| Authoring timelines, audio & plugins | [Guides](./guides/index.md) |
-| Upgrade `schemaVersion: 1` to `2` | [v1 to v2 Migration](./guides/upgrading/v1-to-v2.md) |
-| Package API (`cinecode` exports) | [API Reference](./reference/api/index.md) |
-| CLI commands, flags & `--json` | [CLI Reference](./reference/cli/index.md) |
-| `cinecode.config.ts` schema & consumers | [Config Reference](./reference/config/index.md) |
-| AIR v1 & manifest schemas | [Schemas Reference](./reference/schemas/index.md) |
-| Four Roots, isolation & output matrix | [Architecture](./architecture/index.md) |
-| `CCxxxx` error code lookup | [Error Catalog](./messages/index.md) |
+1. Scan [`llms.txt`](./llms.txt) or this index (Hop 1).
+2. Jump directly to the relevant domain guide or reference leaf (Hop 2), or run `cinecode explain <CCxxxx>`.
+3. Follow inline cross-links only for exact CLI flags, config fields, or schemas (Hop 3).
 
-## Agent Lookup Protocol
-
-1. Read [llms.txt](./llms.txt) or this router (Hop 1).
-2. Open one section index or run `cinecode explain <CCxxxx>` (Hop 2).
-3. Read one single leaf doc (`<=1,500` tokens) before editing or rendering (Hop 3).
+| Domain | Document | Covers |
+| --- | --- | --- |
+| Quickstart & Roots | [Getting Started](./getting-started.md) | Node runtime, Four Roots, project vs file mode, verify loop |
+| Declarative Authoring | [Authoring Guide](./authoring.md) | `compose`, `track`, containers, clip primitives, keyframes, `cinecode:media` |
+| 3D, 3-Angle Views & Rigging | [Animation & 3D Guide](./animation-and-3d.md) | `views`, `cameraAngles`, 3-axis 3D transforms, `model3d`, `rig`/`bone`, `cel`, IK & lip-sync |
+| Audio, Effects & Plugins | [Audio, Effects & Plugins](./audio-and-effects.md) | Buses, EQ, ducking, LUFS, TTS, 35 effects, 14 transitions, custom plugins |
+| Architecture & Outputs | [Architecture & Formats](./architecture.md) | Isolation invariants, 5-layer precedence, 20 `OUTPUT_PLANS`, 15 presets, v1->v2 upgrade |
+| Package Exports | [API Reference](./reference/api.md) | All 14 package export subpaths and key TypeScript APIs |
+| CLI Commands & Flags | [CLI Reference](./reference/cli/index.md) | All 19 CLI commands, global flags, exit codes, `--json` envelope |
+| CLI `still` Leaf | [cinecode still](./reference/cli/still.md) | Frame extraction options and examples |
+| CLI Command Table | [Command Index](./command-reference.md) | Flat summary table across all 19 commands |
+| Config Schema | [Config Reference](./config-reference.md) | Full `cinecode.config.ts` field table, types, defaults |
+| Config Consumers | [Config Inventory](./config-inventory.md) | Maps every config key to source consumers and removed keys |
+| Manifest & AIR | [Manifest & AIR Reference](./manifest-reference.md) | `defineMain` manifest, duration rules, audio beds, time grammar |
+| Error Codes | [Error Code Catalog](./messages/index.md) | All `CCxxxx` families, exit codes, and remediation hints |

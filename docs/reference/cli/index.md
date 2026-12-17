@@ -1,45 +1,54 @@
----
-id: reference-cli-index
-title: CLI Reference
-description: All canonical cinecode CLI commands, global flags, and exit codes.
-kind: index
-contract:
-  type: cli-index
-  target: COMMANDS
-stability: stable
-since: "1.0.0"
-deprecated: false
-replaced_by: null
-token_budget: 800
-related:
-  - reference/cli/global-options.md
-  - reference/cli/exit-codes.md
----
+# CLI Command Reference
 
-# CLI Reference
+All 19 CLI commands emit clean human diagnostics on `stderr`, or **one valid JSON envelope** on `stdout` when `--json` is passed.
 
-Shared contracts: [Global Options](./global-options.md) · [Exit Codes](./exit-codes.md)
+## Global Options
 
-<!-- GENERATED:START id="commands" -->
-| Command | Category | Summary |
+| Flag | Description |
+| --- | --- |
+| `--root <dir>` | Project root directory |
+| `--config <path>` | Config file path |
+| `--json` | Emit one machine-readable JSON envelope on `stdout` |
+| `--no-color` | Disable coloured output |
+| `-v, --verbose` | Verbose diagnostics and full docs on `explain` |
+| `--quiet` | Suppress progress and info output |
+| `--log-level <level>` | `silent`, `error`, `warn`, `info`, `debug` |
+| `--events [path]` | Stream NDJSON progress events to `stderr` or file |
+| `--set <path=value>` | Override any config key (repeatable) |
+| `--licence` | Show licence identifier and exit |
+
+## Exit Codes
+
+| Code | Name | Meaning |
 | --- | --- | --- |
-| [`clean`](./clean.md) | product | Delete cache and output directories |
-| [`compare`](./compare.md) | resource | Pixel-diff or semantic-diff two compositions |
-| [`completion`](./completion.md) | maintenance | Generate shell completion script (bash, zsh, fish, powershell) |
-| [`dev`](./dev.md) | product | Start the dev server with HMR and live preview |
-| [`doctor`](./doctor.md) | product | Run environment and project health checks |
-| [`explain`](./explain.md) | maintenance | Explain a Cinecode CCxxxx error code or documentation topic |
-| [`export`](./export.md) | product | Export a composition to 3D, vector, PDF, audio, HTML, or JSON |
-| [`init`](./init.md) | product | Scaffold a new Cinecode project |
-| [`inspect`](./inspect.md) | product | Print the resolved timeline for a composition |
-| [`license`](./license.md) | maintenance | Display license and SPDX identifier |
-| [`media`](./media.md) | resource | List, search, download, or inspect project media assets |
-| [`plugin`](./plugin.md) | resource | Manage installed plugins |
-| [`preview`](./preview.md) | product | Start the read-only live preview server |
-| [`render`](./render.md) | product | Render timelines or a composition to a video |
-| [`schema`](./schema.md) | maintenance | Print the Cinecode JSON Schema (config or AIR) |
-| [`still`](./still.md) | product | Render a single frame to PNG, JPEG, or WebP |
-| [`test`](./test.md) | product | Run deterministic golden frame and snapshot tests across comp... |
-| [`upgrade`](./upgrade.md) | maintenance | Migrate config schema and check for Cinecode upgrades |
-| [`validate`](./validate.md) | product | Validate configuration, compositions, media, fonts, and ignor... |
-<!-- GENERATED:END -->
+| `0` | `success` | Command completed cleanly |
+| `1` | `runtime` | Render, mux, audio, or unexpected failure (`CC4xxx`, `CC5xxx`, `CC9xxx`) |
+| `2` | `usage` | Invalid command, arguments, or flags (`CC0001`, `CC1014`) |
+| `3` | `validation` | Config, AIR, media, authoring, or plugin failure (`CC1xxx`, `CC2xxx`, `CC3xxx`, `CC8xxx`) |
+| `4` | `environment` | Missing binary, network opt-in required, or permissions (`CC6xxx`, `CC7xxx`) |
+| `78` | `unsupportedRuntime` | Node.js below `22.18.0` (`CC7001`) |
+| `130` | `cancelled` | Operation interrupted (`CC4003`) |
+
+## Commands Summary
+
+| Command | Purpose & Key Flags |
+| --- | --- |
+| `dev` | HMR studio server (`--file`, `--port`, `--host`, `--effects`, `--preview`, `--read-only`, `--no-hmr`, `--allow-network`) |
+| `preview` | Read-only live studio (`0` project disk writes; `--file`, `--port`, `--host`, `--effects`) |
+| `render` | Encode video/animation/sequence/audio (`--file`, `--timeline`, `--scene`, `--all`, `--out`, `--frames`, `--format`, `--preset`, `--quality`, `--codec`, `--crf`, `--bitrate`, `--alpha`, `--two-pass`, `--list`, `--concurrency`, `--chunk-size`, `--hardware-acceleration`, `--memory-budget`, `--no-cache`, `--fresh`, `--resume`, `--overwrite`, `--seed`, `--deterministic`, `--strict`, `--dry-run`, `--explain`, `--profile`) |
+| [`still`](./still.md) | Render single frame (`--frame`, `--time`, `--format png\|jpg\|webp\|avif\|svg\|pdf`, `--transparent`, `--out`) |
+| `export` | Export artifact (`--target glb\|gltf\|obj\|svg\|pdf\|wav\|mp3\|flac\|html\|json`, `--out`, `--embed-assets`, `--optimize`, `--pages`, `--dpi`) |
+| `validate` (alias `check`) | Validate config, manifest, media, fonts & determinism (`--mode all\|authoring-only\|media\|fonts`, `--strict`, `--fix`) |
+| `clean` | Remove cache/temp/output (`--cache`, `--tmp`, `--output`, `--all`, `--prune`, `--prune-stale-days`, `--yes`, `--dry-run`) |
+| `init` (alias `create`) | Scaffold project (`-t, --template starter\|video\|3d\|graphic\|audio\|pdf\|anime\|typescript\|javascript`, `--ts`, `--js`, `--fps`, `--resolution`, `--pm`, `--skip-install`, `--dry-run`) |
+| `doctor` (alias `health`) | Environment & isolation diagnostics (`--fix`, `--install-binaries`, `--verify-isolation`, `--strict`, `--hardware`, `--gpu`) |
+| `inspect` | Inspect resolved timeline (`--file`, `--frame`, `--time`, `--deep`, `--format dot\|mermaid\|ascii`, `--depth`, `--artifact`) |
+| `test` | Golden frame & snapshot testing (`--frames`, `--seed`, `--golden-dir`, `--update-snapshots`, `--max-diff`, `--max-level-diff`, `--report-html`) |
+| `plugin` | List, scaffold, or verify project plugins (`list`, `scaffold <name> --type ...`, `--verify`) |
+| `media` | Manage project media (`list`, `inspect <name>`, `download`, `--missing`, `--type`, `--confirm`) |
+| `compare` | Pixel or semantic diff between two compositions (`<file-a> <file-b>`, `--frames`, `--fail-on-difference`) |
+| `upgrade` (hidden) | Atomic `schemaVersion: 1 -> 2` config migration (`--write`, `--dry-run`, `--confirm`) |
+| `schema` | Print Draft-07 JSON Schema (`cinecode schema config\|air`) |
+| `explain` | Offline error & doc lookup (`cinecode explain <CCxxxx\|topic>`, `--list`, `--verbose`) |
+| `completion` | Generate shell completion (`bash`, `zsh`, `fish`, `powershell`) |
+| `license` (alias `licence`) | Display SPDX MIT license summary |

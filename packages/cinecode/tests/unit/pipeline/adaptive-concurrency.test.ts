@@ -5,28 +5,28 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { Writable } from "node:stream";
 import { test } from "node:test";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
-import { analyzeWorkload, tuneConcurrency } from "../../../dist/esm/pipeline/concurrency-tuner.js";
-import { AdaptiveDispatchController } from "../../../dist/esm/pipeline/adaptive-dispatch.js";
+import { analyzeWorkload, tuneConcurrency } from "../../../dist/esm/pipeline/tuner.js";
+import { AdaptiveDispatchController } from "../../../dist/esm/pipeline/producer-helpers.js";
 import { estimateChunkBytes, estimateFrameBytes } from "../../../dist/esm/pipeline/memory.js";
 import { createResourcePlan } from "../../../dist/esm/pipeline/resource-planner.js";
 import { SharedSlotPool } from "../../../dist/esm/pipeline/slot-pool.js";
-import { createInProcessFrameManager } from "../../../dist/esm/pipeline/in-process-manager.js";
+import { createInProcessFrameManager } from "../../../dist/esm/pipeline/in-process.js";
 import { createWorkerManager } from "../../../dist/esm/pipeline/workers.js";
-import { createChunkIdentity, createChunks } from "../../../dist/esm/pipeline/chunk-identity.js";
+import { createChunkIdentity, createChunks } from "../../../dist/esm/pipeline/chunk-plan.js";
 import { OrderedFrameFeed } from "../../../dist/esm/pipeline/ordered-feed.js";
 import { FrameQueue } from "../../../dist/esm/pipeline/frame-queue.js";
-import { WaiterQueue } from "../../../dist/esm/pipeline/waiter-queue.js";
+import { WaiterQueue } from "../../../dist/esm/pipeline/producer-helpers.js";
 import { ByteBudget } from "../../../dist/esm/pipeline/memory.js";
-import { executeTwoPassEncoding } from "../../../dist/esm/pipeline/pipeline-two-pass.js";
+import { executeTwoPassEncoding } from "../../../dist/esm/pipeline/twopass.js";
 import { placeholderBuffer } from "../../../dist/esm/pipeline/frame-policy.js";
 import { renderVideo } from "../../../dist/esm/pipeline/index.js";
-import { buildVideoEncoderArgs, createStreamingEncoder } from "../../../dist/esm/encoder/index.js";
-import type { VideoEncoder } from "../../../dist/esm/encoder/index.js";
+import { videoArgs, streamEncoder } from "../../../dist/esm/formats/index.js";
+import type { VideoEncoder } from "../../../dist/esm/formats/index.js";
 import type { ProgressReporter } from "../../../dist/esm/pipeline/progress.js";
 
 function makeSolidComp(frames: number, width = 64, height = 64): Composition {
   return {
-    name: "phase-1-test-comp",
+    name: "pipeline-test-comp",
     width,
     height,
     fps: 30,
@@ -89,7 +89,7 @@ test("AdaptiveDispatchController throttles concurrency under RSS growth and rend
   assert.equal(throttle.allowedConcurrency(baseline + 85 * 1024 * 1024), 2);
   assert.equal(throttle.allowedConcurrency(baseline + 96 * 1024 * 1024), 1);
 
-  const dir = await mkdtemp(join(tmpdir(), "cinecode-p1-auto-"));
+  const dir = await mkdtemp(join(tmpdir(), "cinecode-auto-"));
   try {
     const outSeq = join(dir, "seq");
     const result = await renderVideo({
@@ -205,7 +205,7 @@ test("720p 10-bit chunkSize=8 completes without frame-5 deadlock in InProcessFra
 });
 
 test("StreamingEncoder accepts 10-bit rgba64le frame bytes and placeholderBuffer allocates 10-bit frames", async () => {
-  const enc10 = createStreamingEncoder({
+  const enc10 = streamEncoder({
     fps: 30,
     width: 16,
     height: 16,
@@ -277,7 +277,7 @@ test("OrderedFrameFeed pipelines monotonically, WaiterQueue wakes all, -threads 
   assert.deepEqual(fedIndices, [0, 1, 2, 3, 4, 5]);
 
   for (const codec of ["h264", "h265", "av1"] as const) {
-    const args = buildVideoEncoderArgs({
+    const args = videoArgs({
       fps: 30,
       width: 320,
       height: 180,
@@ -294,7 +294,7 @@ test("OrderedFrameFeed pipelines monotonically, WaiterQueue wakes all, -threads 
     assert.ok(tIdx >= 0 && args[tIdx + 1] === "4", `expected -threads 4 for ${codec}`);
   }
 
-  const dir = await mkdtemp(join(tmpdir(), "cinecode-p1-twopass-"));
+  const dir = await mkdtemp(join(tmpdir(), "cinecode-twopass-"));
   try {
     let producerCalls = 0;
     const pass1Frames: Buffer[] = [];

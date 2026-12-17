@@ -31,6 +31,7 @@ export function createGraphicLoupeController({
   onStepSeed,
 }) {
   let active = false;
+  let allowOverlay = true;
   let zoom = 1;
   let panX = 0;
   let panY = 0;
@@ -72,6 +73,7 @@ export function createGraphicLoupeController({
   }
 
   function drawOverlay() {
+    if (!allowOverlay) return;
     const showOverlay = active && (guides || zoom >= 4 || Boolean(highlightedSvgEl));
     loupeCanvasEl.hidden = !showOverlay;
     if (!showOverlay) return;
@@ -294,8 +296,9 @@ export function createGraphicLoupeController({
     }
   }
 
-  async function activate(state, vectorFocused) {
+  async function activate(state, vectorFocused, enableOverlay = true) {
     active = true;
+    allowOverlay = enableOverlay !== false;
     currentNodeId = state.selected ? state.selected.id : null;
     lastFrame = state.frame || 0;
     highlightedSvgEl = null;

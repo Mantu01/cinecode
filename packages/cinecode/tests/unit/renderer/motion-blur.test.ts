@@ -3,10 +3,10 @@ import test from "node:test";
 import { composition, shape, solid, text, timeline, track } from "../../../dist/esm/core/index.js";
 import { createConversion } from "../../../dist/esm/core/time/index.js";
 import { defineEffect } from "../../../dist/esm/effects/engine.js";
-import { createRenderRuntime } from "../../../dist/esm/renderer/runtime.js";
-import { createRenderSession, renderFrame } from "../../../dist/esm/renderer/engine.js";
+import { renderRuntime } from "../../../dist/esm/renderer/runtime.js";
+import { createSession, renderFrame } from "../../../dist/esm/renderer/engine.js";
 import { computeMotionBlurSamples, resolveMotionBlur } from "../../../dist/esm/renderer/motion-blur.js";
-import { getRenderPlanCounts, resetRenderPlanCounts } from "../../../dist/esm/renderer/render-plan.js";
+import { getRenderPlanCounts, resetRenderPlanCounts } from "../../../dist/esm/renderer/plan.js";
 
 function rgbaBuffer(
   canvas: {
@@ -77,10 +77,10 @@ test("analytic blur streak length matches v * shutter / 360 within 1 px and pres
     ),
   });
 
-  const offRes = await renderFrame(comp, 3, 0, { motionBlur: "off", session: createRenderSession() });
+  const offRes = await renderFrame(comp, 3, 0, { motionBlur: "off", session: createSession() });
   const offData = offRes.canvas.getContext("2d").getImageData(0, 0, 320, 120).data;
   const onRes = await renderFrame(comp, 3, 0, {
-    session: createRenderSession(),
+    session: createSession(),
     motionBlur: { shutter: 180, samples: 17, maxSamples: 32, phase: "centered" },
   });
   const onData = onRes.canvas.getContext("2d").getImageData(0, 0, 320, 120).data;
@@ -115,8 +115,8 @@ test("static scenes are byte-identical with motion blur on vs off and preview ig
     ),
   });
 
-  const offRes = await renderFrame(comp, 5, 0, { motionBlur: "off", session: createRenderSession() });
-  const onRes = await renderFrame(comp, 5, 0, { motionBlur: "auto", session: createRenderSession() });
+  const offRes = await renderFrame(comp, 5, 0, { motionBlur: "off", session: createSession() });
+  const onRes = await renderFrame(comp, 5, 0, { motionBlur: "auto", session: createSession() });
   assert.equal(Buffer.compare(rgbaBuffer(offRes.canvas, 160, 120), rgbaBuffer(onRes.canvas, 160, 120)), 0);
 
   const moving = composition({
@@ -141,8 +141,8 @@ test("static scenes are byte-identical with motion blur on vs off and preview ig
       ]),
     ),
   });
-  const previewOff = await renderFrame(moving, 5, 0, { motionBlur: "off", previewMode: true, session: createRenderSession() });
-  const previewIgnored = await renderFrame(moving, 5, 0, { motionBlur: "auto", previewMode: true, session: createRenderSession() });
+  const previewOff = await renderFrame(moving, 5, 0, { motionBlur: "off", previewMode: true, session: createSession() });
+  const previewIgnored = await renderFrame(moving, 5, 0, { motionBlur: "auto", previewMode: true, session: createSession() });
   assert.equal(
     Buffer.compare(rgbaBuffer(previewOff.canvas, 160, 120), rgbaBuffer(previewIgnored.canvas, 160, 120)),
     0,
@@ -196,8 +196,8 @@ test("output is deterministic across runs and supports rotation, scale, text, an
     ),
   });
 
-  const r1 = await renderFrame(comp, 10, 0, { motionBlur: "auto", session: createRenderSession() });
-  const r2 = await renderFrame(comp, 10, 0, { motionBlur: "auto", session: createRenderSession() });
+  const r1 = await renderFrame(comp, 10, 0, { motionBlur: "auto", session: createSession() });
+  const r2 = await renderFrame(comp, 10, 0, { motionBlur: "auto", session: createSession() });
   assert.equal(Buffer.compare(rgbaBuffer(r1.canvas, 240, 160), rgbaBuffer(r2.canvas, 240, 160)), 0);
 
   const optInComp = composition({
@@ -230,7 +230,7 @@ test("output is deterministic across runs and supports rotation, scale, text, an
 test("interactions: opacity, mask, blend mode, transition, adjustment, linear effect", async () => {
   let linearCalls = 0;
   let nonLinearCalls = 0;
-  const runtime = createRenderRuntime();
+  const runtime = renderRuntime();
   runtime.registry.register(
     "effect",
     "test-linear",
@@ -322,7 +322,7 @@ test("static layers stay at 1 sample while moving layers adapt to speed", async 
     ),
   });
 
-  const session = createRenderSession();
+  const session = createSession();
   resetRenderPlanCounts();
   await renderFrame(comp, 5, 0, { session, motionBlur: "auto" });
   const counts = getRenderPlanCounts();

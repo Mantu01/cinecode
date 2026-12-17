@@ -19,9 +19,9 @@ import type { Timeline } from "../types/tracks.js";
 import type { ComponentDef } from "../define/definitions.js";
 import type { ComponentRegistry } from "../define/component-registry.js";
 import { resolveComponentDef } from "../define/component-expand.js";
-import { COMMON_VISUAL_KEYS, validateClipOptions, type WithVisual } from "./factories-validation.js";
+import { COMMON_VISUAL_KEYS, validateClipOptions, type WithVisual } from "./validate.js";
 
-export * from "./factories-advanced.js";
+export * from "./advanced.js";
 
 const VIDEO_KEYS: readonly string[] = [
   ...COMMON_VISUAL_KEYS,
@@ -95,7 +95,7 @@ const SOLID_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height"]
 const ADJUSTMENT_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height", "scope"];
 const GROUP_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "children", "compositing", "skeleton", "pose"];
 const SCENE_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "width", "height", "timeline"];
-const COMPONENT_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "timeline", "compositing"];
+const COMPONENT_KEYS: readonly string[] = [...COMMON_VISUAL_KEYS, "timeline", "compositing", "mirrorX", "views"];
 
 const AUDIO_KEYS: readonly string[] = [
   "start", "end", "duration", "name", "volume", "gain", "pan", "fadeIn", "fadeOut",
@@ -225,6 +225,7 @@ export function component(
   options: Omit<VisualProps, "name"> & {
     readonly timeline?: Timeline;
     readonly compositing?: "passthrough" | "isolated";
+    readonly mirrorX?: boolean;
     readonly registry?: ComponentRegistry;
   } = {},
 ): ComponentClip {

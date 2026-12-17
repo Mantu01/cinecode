@@ -1,8 +1,7 @@
 import type { KeyframeTrack } from "../core/types/index.js";
 import { resolveAnimatedProp } from "../core/keyframes/engine.js";
 import { createConversion } from "../core/time/convert.js";
-import { spatialAttenuation, onePoleCoefficient, type SpatialPosition } from "./spatial/attenuation.js";
-import { computeStereoSpan } from "./spatial/panning.js";
+import { computeStereoSpan, onePoleCoefficient, spatialAttenuation, type SpatialPosition } from "./spatial.js";
 import type { AudioBuffer, AudioTrackBlockSource } from "./types.js";
 
 const LOOP_SEAM_SECONDS = 0.01;

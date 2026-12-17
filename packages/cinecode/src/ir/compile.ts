@@ -1,6 +1,7 @@
-import { adjustment, audio, composition, group, image, shape, solid, text, timeline, track, video } from "../core/index.js";
+import { adjustment, audio, celClip, composition, group, image, shape, solid, text, timeline, track, video } from "../core/index.js";
+import { resolveAngleViewKey } from "../core/define/angles.js";
 import { expandComponentClip, listComponentDefs } from "../core/define/component-expand.js";
-import type { CharacterEntry, Clip, ComponentClip, Composition, AudioClip, SoundClip, Timeline, TtsClip, VisualClip, AnyTrack } from "../core/types/index.js";
+import { isAudioClip, type CharacterEntry, type Clip, type ComponentClip, type Composition, type AudioClip, type SoundClip, type Timeline, type TtsClip, type VisualClip, type AnyTrack } from "../core/types/index.js";
 import { resolveSizePreset } from "../core/units.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { planAudioSidechains } from "./passes/audio.js";
@@ -9,7 +10,6 @@ import {
   AIR_PASS_PIPELINE,
   assertValidLoweredComposition,
   buildCommonProps,
-  resolveAssets,
   resolveAudio,
   resolveEdits,
   resolveLayout,
@@ -22,7 +22,6 @@ import {
 } from "./compile-pipeline.js";
 export {
   AIR_PASS_PIPELINE,
-  resolveAssets,
   resolveAudio,
   resolveEdits,
   resolveLayout,
@@ -149,10 +148,6 @@ function lowerLeaf(
   }
 }
 
-function isAudioClip(clip: Clip): clip is AudioClip | SoundClip | TtsClip {
-  return clip.type === "audio" || clip.type === "sound" || clip.type === "tts";
-}
-
 function lowerNode(
   node: AirNode,
   fps: number,
@@ -172,11 +167,73 @@ function lowerNode(
     if (node.type === "component") {
       const duration = resolveSeconds(node.for ?? node.duration, fps, 5);
       const common = buildCommonProps(node, fps, duration, compileOptions);
+      const lowerViewEntry = (rawEntry: unknown): VisualClip | null => {
+        const built = typeof rawEntry === "function" ? (rawEntry as (p: Record<string, unknown>) => unknown)(node.props ?? {}) : rawEntry;
+        const normalizeOne = (item: unknown): VisualClip | null => {
+          if (!item || typeof item !== "object") return null;
+          if ("tracks" in item && Array.isArray((item as Timeline).tracks)) {
+            const items: VisualClip[] = [];
+            for (const tr of (item as Timeline).tracks) {
+              for (const c of tr.clips) {
+                const lowered = "ir" in c || !("start" in c) ? lowerNode(c as AirNode, fps, compSize, hoistedAudio, depth + 1, compileOptions, duration) : c;
+                if (lowered && !isAudioClip(lowered)) items.push(lowered);
+              }
+            }
+            return items.length === 1 ? items[0]! : group(items, { start: 0, duration });
+          }
+          const isAirLike = !("start" in item) || "at" in item || "for" in item;
+          const res = isAirLike
+            ? lowerNode(item as AirNode, fps, compSize, hoistedAudio, depth + 1, compileOptions, duration)
+            : (item as Clip);
+          return res && !isAudioClip(res) ? res : null;
+        };
+        if (Array.isArray(built)) {
+          const children = built.map(normalizeOne).filter((v): v is VisualClip => v !== null);
+          return group(children, { start: 0, duration });
+        }
+        return normalizeOne(built);
+      };
+
+      const rawAngleKfs = node.keyframes && Array.isArray((node.keyframes as Record<string, unknown>).angle)
+        ? ((node.keyframes as Record<string, ReadonlyArray<{ readonly at: number | string; readonly value: unknown }>>).angle)
+        : undefined;
+      if (rawAngleKfs && rawAngleKfs.length > 0 && node.views) {
+        const viewKeys = Object.keys(node.views);
+        const cues = rawAngleKfs.map((kf) => {
+          const atSec = resolveSeconds(kf.at, fps, 0);
+          const resolved = resolveAngleViewKey(viewKeys, String(kf.value ?? "front"));
+          const baseVisual = resolved.key ? lowerViewEntry(node.views![resolved.key]) : null;
+          const clipItem = baseVisual
+            ? (resolved.autoMirror || node.mirrorX
+                ? group([baseVisual], { start: 0, duration, transform: { scaleX: -1 } })
+                : baseVisual)
+            : group([], { start: 0, duration });
+          return { atFrame: Math.max(0, Math.round(atSec * fps)), item: clipItem };
+        });
+        const restKfs = Object.fromEntries(Object.entries(node.keyframes ?? {}).filter(([k]) => k !== "angle"));
+        return celClip({
+          ...common,
+          ...(Object.keys(restKfs).length > 0 ? { keyframes: common.keyframes } : {}),
+          cues: cues as never,
+          playMode: "once",
+        });
+      }
+
+      const loweredViews = node.views
+        ? Object.fromEntries(
+            Object.entries(node.views)
+              .map(([k, v]) => [k, lowerViewEntry(v)])
+              .filter(([, v]) => v !== null),
+          )
+        : undefined;
       const expanded = expandComponentClip(
         {
           ...common,
           type: "component",
           ref: node.ref,
+          ...(node.angle ? { angle: node.angle } : {}),
+          ...(node.mirrorX !== undefined ? { mirrorX: node.mirrorX } : {}),
+          ...(loweredViews ? { views: loweredViews as ComponentClip["views"] } : {}),
           ...(node.props ? { props: node.props } : {}),
           ...(node.timeline ? { timeline: node.timeline as Timeline } : {}),
         } as ComponentClip,

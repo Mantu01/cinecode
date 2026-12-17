@@ -64,7 +64,7 @@ export function splitRegionClip(
   return selected.clip;
 }
 
-export async function renderSplitScreen(
+export async function splitScreen(
   composition: Composition,
   context: RenderContext,
   seed: number,

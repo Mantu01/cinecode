@@ -1,16 +1,21 @@
 import type { AnyTrack, AudioClip, EffectRef, KeyframeTrack, SoundClip, TimelineMarker, TtsClip, VisualClip } from "../core/types/index.js";
-import { parseDurationInput } from "../core/time-input.js";
+import { parseTimeInput } from "../core/time-input.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import type { AirDocument, AirTimeValue, AirTrack } from "./schema.js";
 
-export function resolveAirSeconds(val: AirTimeValue | undefined, fps: number, fallback: number): number {
-  if (val === undefined) return fallback;
-  if (typeof val === "number") return val;
-  const parsed = parseDurationInput(val, fps);
+export function parseAirSec(val: unknown, fps: number, pointer: string): number | undefined {
+  if (val === undefined) return undefined;
+  if (typeof val === "number") return Number.isFinite(val) ? val : undefined;
+  if (typeof val !== "string") return undefined;
+  const parsed = parseTimeInput(val, fps);
   if (!parsed.ok) {
-    throw createError(ErrorCode.CC1305, { pointer: "/", reason: `invalid duration "${val}"` });
+    throw createError(ErrorCode.CC1305, { pointer, reason: `invalid time "${val}": ${parsed.error}` });
   }
-  return parsed.seconds;
+  return parsed.time.seconds;
+}
+
+export function resolveAirSeconds(val: unknown, fps: number, fallback: number): number {
+  return parseAirSec(val, fps, "/") ?? fallback;
 }
 
 export interface LowerableEffectRef {

@@ -3,7 +3,7 @@ import path from "node:path";
 import { getPluginRegistry } from "./registry.js";
 import { loadPluginFromFile } from "./loader.js";
 import { invalidateModuleTransitive, invalidateUserModules } from "../loader/index.js";
-import { logger } from "../observability/logger.js";
+import { logger } from "../observability/index.js";
 
 export interface PluginWatcherOptions {
   readonly rootDir?: string;

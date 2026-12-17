@@ -38,15 +38,14 @@ import {
 import { drawSolidOrShapeClip } from "./clip-shapes.js";
 import { drawImageClip, drawVideoClip, drawSvgClip } from "./clip-visual.js";
 import { drawTextClip } from "./clip-text.js";
-import { measureClipDrawBounds } from "./bounds/index.js";
+import { clipDrawBounds, clipSurfaceBox } from "./bounds/index.js";
+import { clipUsesPlane3d, drawClipWithPlane3d } from "./plane3d.js";
 import { drawModel3dClip, drawMultiCameraClip, drawText3dClip } from "./clip-3d.js";
-import { drawAudioVisualizerClip } from "./clip-audio-reactive.js";
+import { drawAudioVisualizerClip } from "./clip-audio.js";
 import {
   drawParticleClip,
   drawNoiseClip,
   drawChromaKeyClip,
-  drawDataVizClip,
-  drawStickerClip,
   drawGradientMeshClip,
   drawMeshWarpClip,
 } from "./clip-generators.js";
@@ -54,10 +53,6 @@ import { drawCanvasClip } from "./clip-canvas.js";
 import { drawCelClip } from "./cel-sequence.js";
 import type { DrawClipMode } from "./clip-matte.js";
 export type { DrawClipMode };
-
-export function isAudioClip(clip: { type: string }): clip is VisualClip & { type: "audio" | "sound" | "tts" } {
-  return clip.type === "audio" || clip.type === "sound" || clip.type === "tts";
-}
 
 export async function drawClip(
   ctx: SKRSContext2D,
@@ -67,13 +62,14 @@ export async function drawClip(
   drawMode: DrawClipMode = "direct",
 ): Promise<void> {
   if (clip.muted === true) return;
-  const bounds = measureClipDrawBounds(clip, {
+  const bounds = clipDrawBounds(clip, {
     width: context.width,
     height: context.height,
     frame: context.frame,
     time: context.time,
     session: context.session,
     composition: context.composition,
+    componentRegistry: context.componentRegistry,
   });
   const transform = getClipTransform(clip, bounds.width, bounds.height);
   const rawBlendMode = resolveBlendMode(clip.blendMode ?? clip.blend);
@@ -100,6 +96,23 @@ export async function drawClip(
 
   if (mask) {
     applyMaskToContext(ctx, mask, bounds.width, bounds.height);
+  }
+
+  if (clipUsesPlane3d(clip)) {
+    const surfaceBox = clipSurfaceBox(clip, {
+      width: context.width,
+      height: context.height,
+      frame: context.frame,
+      time: context.time,
+      session: context.session,
+      composition: context.composition,
+      componentRegistry: context.componentRegistry,
+    });
+    await drawClipWithPlane3d(ctx, clip, surfaceBox, context, seed, (tCtx, flat, c, s) =>
+      drawClip(tCtx, flat, c, s, "layer"),
+    );
+    ctx.restore();
+    return;
   }
 
   switch (clip.type) {
@@ -216,12 +229,6 @@ export async function drawClip(
       break;
     case "chromakey":
       await drawChromaKeyClip(ctx, clip, bounds, params, context);
-      break;
-    case "dataViz":
-      drawDataVizClip(ctx, clip as never, bounds, params, context);
-      break;
-    case "sticker":
-      drawStickerClip(ctx, clip as never, bounds, params);
       break;
     case "gradient-mesh":
       drawGradientMeshClip(ctx, clip as GradientMeshClip, bounds, params);

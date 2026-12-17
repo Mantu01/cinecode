@@ -5,6 +5,7 @@ import type { Canvas, SKRSContext2D } from "@napi-rs/canvas";
 import { canonicalPath } from "../loader/resolve-specifier.js";
 import type { Composition, VisualClip } from "../core/types/index.js";
 import { serializeStable } from "../core/clips/serialize.js";
+import { LruCache } from "../shared/lru-cache.js";
 import { resolveEffectParams } from "../core/keyframes/engine.js";
 import { resolveFrameCamera2D } from "./camera-2d.js";
 import { intersectBounds, measureClipBounds } from "./bounds/index.js";
@@ -13,7 +14,7 @@ import { drawClip } from "./clip-dispatch.js";
 import { isEffectActive } from "./clip-effects.js";
 import { createCanvas, createContext, type CompositeClipRect } from "./composite/engine.js";
 import type { RenderContext } from "./engine-types.js";
-import type { PlannedClip } from "./render-plan.js";
+import type { PlannedClip } from "./plan.js";
 import { hasSubtitleTracks } from "./shapes-render.js";
 import { getFontRegistryVersion } from "./text/fonts.js";
 import {
@@ -21,7 +22,7 @@ import {
   buildTemporalSubKey,
   isClipTreeStaticSafe,
   resolveQuantizedClipLocalFrame,
-} from "./static-cache-eligibility.js";
+} from "./cache-policy.js";
 
 export interface StaticLayerEntry {
   readonly canvas: Canvas;
@@ -43,7 +44,9 @@ function omitRecordKeys(source: Record<string, unknown>, omitted: ReadonlySet<st
 const STATIC_LAYER_OMIT = new Set(["start", "duration", "end", "id", "name", "opacity", "effects"]);
 const STATIC_FRAME_OMIT = new Set(["start", "duration", "end", "effects", "keyframes", "transitionIn", "transitionOut"]);
 
-const dynamicDigestCache = new Map<string, { readonly mtimeMs: number; readonly size: number; readonly digest: string }>();
+const dynamicDigestCache = new LruCache<string, { readonly mtimeMs: number; readonly size: number; readonly digest: string }>({
+  maxEntries: 512,
+});
 const sessionInflightHashes = new WeakMap<object, Map<string, Promise<string>>>();
 const globalInflightHashes = new Map<string, Promise<string>>();
 
@@ -163,6 +166,11 @@ export function buildStaticLayerKey(
     fontVersion: getFontRegistryVersion(),
     assetHash: computeAssetHash(clip, context),
     scale: `${context.width}x${context.height}`,
+    resolutionScale: context.resolutionScale ?? 1,
+    seed: context.seed,
+    precision: context.precision ?? "standard",
+    dither: context.dither ?? "auto",
+    bitDepth: context.bitDepth ?? 8,
     bounds,
   });
 

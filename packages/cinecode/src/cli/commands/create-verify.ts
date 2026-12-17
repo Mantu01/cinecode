@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { containsPath } from "../../config/roots.js";
 import { validateConfig } from "../../config/validator.js";
-import { createProjectResolver } from "../resolve/project-resolver.js";
+import { createProjectResolver } from "../../project/resolver.js";
 
 export interface ScaffoldVerificationReport {
   readonly configValid: boolean;

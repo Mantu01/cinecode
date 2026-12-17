@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PDFDocument, PDFName } from "pdf-lib";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
-import { isVectorPdfClip, renderCompositionToHybridPdf } from "../../../dist/esm/pdf/index.js";
+import { isPdfVector, hybridPdf } from "../../../dist/esm/formats/pdf.js";
 
 function mixedPdfComposition(): Composition {
   return {
@@ -67,10 +67,10 @@ function mixedPdfComposition(): Composition {
 
 test("hybrid PDF separates native vector/text objects from non-vector raster layers across pages", async () => {
   const comp = mixedPdfComposition();
-  assert.equal(isVectorPdfClip(comp.rootTimeline.tracks[0]!.clips[0]!), true);
-  assert.equal(isVectorPdfClip(comp.rootTimeline.tracks[1]!.clips[0]!), false);
+  assert.equal(isPdfVector(comp.rootTimeline.tracks[0]!.clips[0]!), true);
+  assert.equal(isPdfVector(comp.rootTimeline.tracks[1]!.clips[0]!), false);
 
-  const built = await renderCompositionToHybridPdf(comp, {
+  const built = await hybridPdf(comp, {
     frames: [0, 1],
     dpi: 150,
     bleedPt: 18,

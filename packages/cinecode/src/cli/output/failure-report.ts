@@ -9,8 +9,8 @@ import {
   mapUserModuleError,
   type CinecodeError,
 } from "../../errors/index.js";
-import { EXIT_CODES, ExitSignal, isCancellation, exitCodeForError } from "../shared/exit-codes.js";
-import { UsageError } from "../shared/usage-error.js";
+import { EXIT_CODES, ExitSignal, isCancellation, exitCodeForError } from "../../errors/exit-codes.js";
+import { UsageError } from "../../errors/usage-error.js";
 import type { Reporter } from "./reporter.js";
 import type { MachineErrorRecord } from "./reporter-envelope.js";
 

@@ -5,8 +5,8 @@ import { audioTrack, composition, folderTrack, timeline } from "../../../dist/es
 import { createConversion } from "../../../dist/esm/core/time/index.js";
 import { compileAir } from "../../../dist/esm/ir/compile.js";
 import { resolveAudioTrackContext } from "../../../dist/esm/audio/bus-mixer.js";
-import { mixAudioTracks } from "../../../dist/esm/audio/mixer.js";
-import { prepareAudioTracks } from "../../../dist/esm/audio/prepare.js";
+import { mixTracks } from "../../../dist/esm/audio/mixer.js";
+import { prepareTracks } from "../../../dist/esm/audio/prepare.js";
 import type { AudioBuffer, AudioTrackState } from "../../../dist/esm/audio/types.js";
 
 function constBuffer(valueL: number, valueR: number, sampleRate = 4800, seconds = 1): AudioBuffer {
@@ -49,7 +49,7 @@ test("hierarchical audio buses route bottom-up with gain, pan, solo/mute, and st
   const bgmTrack = makeTrack("bgm-1", constBuffer(0.2, 0.2, sr, 0.5), { busId: "master" });
 
   // Hierarchy: sfx (gain 0.5, pan -1) -> stems (gain 0.5) -> master
-  const routed = mixAudioTracks([sfxTrack, bgmTrack], {
+  const routed = mixTracks([sfxTrack, bgmTrack], {
     sampleRate: sr,
     channels: 2,
     masterVolume: 1,
@@ -60,16 +60,23 @@ test("hierarchical audio buses route bottom-up with gain, pan, solo/mute, and st
     ],
   });
   // Account for 1ms lookahead delay in createBlockLimiter (round(4800 * 0.001) = 5 frames)
-  // and constant-power center pan (SQRT1_2) in mixTrackBlock for stereo tracks
+  // and unity center pan (1) in mixTrackBlock for stereo tracks
   const delay = Math.round(sr * 0.001);
-  const cPan = Math.SQRT1_2;
+  const cPan = 1;
   // sfx L = (0.4 * cPan) * 0.5 (sfx) * 0.5 (stems) + (0.2 * cPan) = 0.30 * cPan; R = 0 (panned left) + 0.2 * cPan
   const idx = (delay + 10) * 2;
   assert.ok(Math.abs(routed.buffer.data[idx]! - 0.3 * cPan) < 1e-4, `expected L=${0.3 * cPan}, got ${routed.buffer.data[idx]}`);
   assert.ok(Math.abs(routed.buffer.data[idx + 1]! - 0.2 * cPan) < 1e-4, `expected R=${0.2 * cPan}, got ${routed.buffer.data[idx + 1]}`);
 
+  // Unity center pan check: stereo track with pan=0 preserves L=0.5, R=0.5
+  const unity = mixTracks([makeTrack("unity", constBuffer(0.5, 0.5, sr, 0.2), { pan: 0 })], {
+    sampleRate: sr, channels: 2, masterVolume: 1, duration: 0.2,
+  });
+  assert.ok(Math.abs(unity.buffer.data[idx]! - 0.5) < 1e-4);
+  assert.ok(Math.abs(unity.buffer.data[idx + 1]! - 0.5) < 1e-4);
+
   // Soloing bus "sfx" mutes unsoloed "bgm-1" on master
-  const soloMix = mixAudioTracks([sfxTrack, bgmTrack], {
+  const soloMix = mixTracks([sfxTrack, bgmTrack], {
     sampleRate: sr,
     channels: 2,
     masterVolume: 1,
@@ -82,7 +89,7 @@ test("hierarchical audio buses route bottom-up with gain, pan, solo/mute, and st
   assert.ok(Math.abs(soloMix.buffer.data[idx]! - 0.2 * cPan) < 1e-4, `expected solo L=${0.2 * cPan}, got ${soloMix.buffer.data[idx]}`);
 
   // Muting parent bus "stems" silences child bus "sfx"
-  const mutedMix = mixAudioTracks([sfxTrack, bgmTrack], {
+  const mutedMix = mixTracks([sfxTrack, bgmTrack], {
     sampleRate: sr,
     channels: 2,
     masterVolume: 1,
@@ -105,8 +112,8 @@ test("hierarchical audio buses route bottom-up with gain, pan, solo/mute, and st
       ],
     },
   ];
-  const narrow = mixAudioTracks([tone], { sampleRate: sr, channels: 2, masterVolume: 1, duration: 0.5, blockSize: 64, buses: fxBuses });
-  const wide = mixAudioTracks([tone], { sampleRate: sr, channels: 2, masterVolume: 1, duration: 0.5, blockSize: 4096, buses: fxBuses });
+  const narrow = mixTracks([tone], { sampleRate: sr, channels: 2, masterVolume: 1, duration: 0.5, blockSize: 64, buses: fxBuses });
+  const wide = mixTracks([tone], { sampleRate: sr, channels: 2, masterVolume: 1, duration: 0.5, blockSize: 4096, buses: fxBuses });
   for (let i = 0; i < narrow.buffer.data.length; i++) {
     assert.ok(Math.abs(narrow.buffer.data[i]! - wide.buffer.data[i]!) < 1e-6, `blockSize mismatch at sample ${i}`);
   }
@@ -140,7 +147,7 @@ test("folder track mute/solo/busId propagate to audio tracks and timeRemap remap
   for (let i = 0; i < len; i++) rampData[i] = i / 1000;
   const rampBuf: AudioBuffer = { sampleRate: sr, channels: 1, length: len, data: rampData };
 
-  const prepared = await prepareAudioTracks(
+  const prepared = await prepareTracks(
     [{
       type: "audio",
       src: "memory",
@@ -160,7 +167,7 @@ test("folder track mute/solo/busId propagate to audio tracks and timeRemap remap
     },
   );
   assert.equal(prepared[0]?.busId, "vo");
-  const mixed = mixAudioTracks(prepared, {
+  const mixed = mixTracks(prepared, {
     sampleRate: sr,
     channels: 1,
     masterVolume: 1,

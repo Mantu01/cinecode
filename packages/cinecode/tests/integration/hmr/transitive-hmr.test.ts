@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Canvas, loadImage } from "@napi-rs/canvas";
-import { createProjectResolver } from "../../../dist/esm/cli/resolve/project-resolver.js";
+import { createProjectResolver } from "../../../dist/esm/project/resolver.js";
 import { clearTrackedModuleState, disposeUserModuleCache } from "../../../dist/esm/loader/index.js";
 import { setPluginRegistry } from "../../../dist/esm/plugin/registry.js";
 import { PreviewHost } from "../../../dist/esm/dev/server.js";

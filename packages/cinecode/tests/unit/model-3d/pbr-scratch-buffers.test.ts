@@ -4,17 +4,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createMaterial3d, createScene3d } from "../../../dist/esm/model-3d/scene-builder.js";
-import { box3d } from "../../../dist/esm/model-3d/scene-geometry.js";
-import { Model3dRenderer } from "../../../dist/esm/model-3d/renderer.js";
-import { renderScene3dSoftware } from "../../../dist/esm/model-3d/software-pbr.js";
-import { createModel3dScratch } from "../../../dist/esm/model-3d/pbr-scratch.js";
-import { createShadingScratch, shadeSurfacePixel, shadeSurfacePixelInto } from "../../../dist/esm/model-3d/software-lighting.js";
-import { resolveLight } from "../../../dist/esm/model-3d/materials/pbr.js";
-import { loadEquirectangular } from "../../../dist/esm/model-3d/environment/cubeMap.js";
+import { createMaterial3d, scene3d } from "../../../dist/esm/3d/scene-builder.js";
+import { box3d } from "../../../dist/esm/3d/scene-geometry.js";
+import { Model3dRenderer } from "../../../dist/esm/3d/renderer.js";
+import { renderScene3d } from "../../../dist/esm/3d/software-pbr.js";
+import { modelScratch, resolveLight } from "../../../dist/esm/3d/pbr.js";
+import { createShadingScratch, shadeSurfacePixel, shadeSurfacePixelInto } from "../../../dist/esm/3d/software-lighting.js";
+import { loadEquirectangular } from "../../../dist/esm/3d/env-maps.js";
 
 test("Model3dRenderer pools depth, color, and shadow buffers deterministically across frames", async () => {
-  const sceneBuilder = createScene3d("pbr-pool", { background: "#101820" });
+  const sceneBuilder = scene3d("pbr-pool", { background: "#101820" });
   const matIdx = sceneBuilder.addMaterial(createMaterial3d({ baseColor: [0.85, 0.25, 0.2, 1], roughness: 0.4 }));
   const meshIdx = sceneBuilder.addMesh("cube", box3d(1.4, 1.4, 1.4), matIdx);
   sceneBuilder.addNode({ name: "cubeNode", meshIndex: meshIdx });
@@ -36,7 +35,7 @@ test("Model3dRenderer pools depth, color, and shadow buffers deterministically a
   assert.equal(stats.colorBufferReuses, 2);
   assert.equal(stats.shadowMapReuses, 2);
 
-  const fresh = renderScene3dSoftware(scene, 0, 30, opts, createModel3dScratch());
+  const fresh = renderScene3d(scene, 0, 30, opts, modelScratch());
   assert.deepEqual(f0.data(), fresh.data());
   renderer.dispose();
 });

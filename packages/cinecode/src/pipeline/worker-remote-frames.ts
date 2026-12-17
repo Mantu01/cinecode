@@ -32,7 +32,7 @@ export function disposeRemoteCacheClient(port: MessagePort): void {
 
 export function disableWorkerLocalDecode(session?: RenderSession): Promise<void> {
   if (!session) {
-    return Promise.reject(new Error("RenderSession is required for disableWorkerLocalDecode"));
+    return Promise.reject(createError(ErrorCode.CC4010, { frame: 0, reason: "RenderSession is required for disableWorkerLocalDecode" }));
   }
   if (!disabledSessions.has(session)) {
     setDisableLocalVideoDecode(true, session);
@@ -55,7 +55,7 @@ export async function fetchRemoteFrames(
 ): Promise<number> {
   if (!port) return 0;
   if (!session) {
-    throw new Error("RenderSession is required for fetchRemoteFrames");
+    throw createError(ErrorCode.CC4010, { frame: 0, reason: "RenderSession is required for fetchRemoteFrames" });
   }
   const assetKeys = collectMissingSharedAssetKeys(composition, session);
   const refs = await videoFrameRefsFor(composition, frames, session);

@@ -3,13 +3,13 @@ import type { Composition, DitherMode, FontEntry, MotionBlurSetting, RenderBitDe
 import type { ExtensionDescriptor } from "../plugin/descriptor.js";
 import type { ColorSpace } from "../renderer/color/profiles.js";
 import type { RenderRuntime } from "../renderer/runtime.js";
-import type { FrameChunk } from "./chunk-identity.js";
 import { frameTransfer } from "./frame-format.js";
 import type { FrameErrorPolicy, FrameFailure, ResolvedFrameErrorPolicy } from "./frame-policy.js";
 import type { SlotPoolDescriptor } from "./slot-pool.js";
 import type { SerializedWorkerError } from "./worker-errors.js";
 import type {
   ActiveWorker,
+  FrameChunk,
   WorkerManagerOptions,
   WorkerPoolStats,
   WorkerResult,

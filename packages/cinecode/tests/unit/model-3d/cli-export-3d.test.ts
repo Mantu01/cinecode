@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { box3d } from "../../../dist/esm/model-3d/scene-geometry.js";
-import { createScene3d } from "../../../dist/esm/model-3d/scene-builder.js";
-import { exportSceneToGlb } from "../../../dist/esm/model-3d/exporters/glb.js";
+import { box3d } from "../../../dist/esm/3d/scene-geometry.js";
+import { scene3d } from "../../../dist/esm/3d/scene-builder.js";
+import { exportGlb } from "../../../dist/esm/3d/export-glb.js";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = resolve(currentDir, "../../..");
@@ -20,13 +20,13 @@ test("CLI cinecode export --target glb|gltf|obj & cinecode still produce 3D arti
   mkdirSync(join(dir, "media"), { recursive: true });
   mkdirSync(join(dir, "output"), { recursive: true });
 
-  const builder = createScene3d("cli-model", { background: "#0c121a" });
+  const builder = scene3d("cli-model", { background: "#0c121a" });
   const mat = builder.addMaterial({ name: "steel", baseColor: [0.6, 0.72, 0.85, 1], metallic: 0.7, roughness: 0.3 });
   const mesh = builder.addMesh("cube", box3d(1.2, 1.2, 1.2), mat);
   builder.addNode({ name: "cube-node", meshIndex: mesh });
   builder.addLight({ name: "sun", type: "directional", direction: [0.4, -0.7, 0.6], color: [1, 1, 1], intensity: 1.6 });
   const glbPath = join(dir, "media", "hero.glb");
-  writeFileSync(glbPath, exportSceneToGlb(builder.build()));
+  writeFileSync(glbPath, exportGlb(builder.build()));
 
   writeFileSync(
     join(dir, "src", "main.ts"),

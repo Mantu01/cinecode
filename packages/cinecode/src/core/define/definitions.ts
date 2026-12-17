@@ -18,23 +18,69 @@ export interface ComponentDefOptions {
   readonly registry?: ComponentRegistry;
 }
 
+export type ComponentViewBuilder<P> = (props: P) => Timeline | Clip | readonly Clip[];
+export type ComponentViews<P> = Readonly<Record<string, ComponentViewBuilder<P> | Timeline | Clip | readonly Clip[]>>;
+
 export interface ComponentDef<P> {
   readonly kind: "component";
   readonly name: string;
   readonly build: (props: P) => Timeline;
+  readonly views?: ComponentViews<P>;
+  readonly defaultAngle?: string;
   readonly timeStep?: number;
   readonly holdFrames?: number;
   readonly timeScale?: number;
   readonly compositing?: "passthrough" | "isolated";
 }
 
+function coerceComponentTimeline(built: unknown, label: string): Timeline {
+  if (built && typeof built === "object") {
+    if ("tracks" in built && Array.isArray((built as Timeline).tracks)) {
+      return built as Timeline;
+    }
+    if ("rootTimeline" in built && (built as { rootTimeline?: unknown }).rootTimeline) {
+      return (built as { rootTimeline: Timeline }).rootTimeline;
+    }
+    if ("node" in built && "for" in built) {
+      const inner = (built as { node: unknown }).node;
+      return { name: label, tracks: [{ name: label, kind: "visual", clips: [inner as import("../types/clips.js").VisualClip] }] };
+    }
+    if ("type" in built) {
+      return { name: label, tracks: [{ name: label, kind: "visual", clips: [built as import("../types/clips.js").VisualClip] }] };
+    }
+  }
+  if (Array.isArray(built)) {
+    const clips = built.map((c) => (c && typeof c === "object" && "node" in c ? (c as { node: unknown }).node : c)) as import("../types/clips.js").VisualClip[];
+    return { name: label, tracks: [{ name: label, kind: "visual", clips }] };
+  }
+  return { name: label, tracks: [] };
+}
+
 export function defineComponent<P = Record<string, unknown>>(
   name: string,
-  build: (props: P) => Timeline,
-  options: ComponentDefOptions = {},
+  buildOrViews: ((props: P) => Timeline | Clip | readonly Clip[]) | ComponentViews<P>,
+  options: ComponentDefOptions & { readonly defaultAngle?: string } = {},
 ): ComponentDef<P> {
-  const { registry, ...meta } = options;
-  const def: ComponentDef<P> = { kind: "component", name, build, ...meta };
+  const { registry, defaultAngle = "front", ...meta } = options;
+  const isViewMap = typeof buildOrViews === "object" && buildOrViews !== null;
+  const viewsMap = isViewMap ? (buildOrViews as ComponentViews<P>) : undefined;
+  const build = (props: P): Timeline => {
+    if (!viewsMap) {
+      const out = (buildOrViews as (p: P) => unknown)(props);
+      return coerceComponentTimeline(out, name);
+    }
+    const keys = Object.keys(viewsMap);
+    const chosen = viewsMap[defaultAngle] ?? viewsMap.front ?? (keys[0] ? viewsMap[keys[0]] : undefined);
+    const raw = typeof chosen === "function" ? (chosen as ComponentViewBuilder<P>)(props) : chosen;
+    return coerceComponentTimeline(raw, `${name}:${defaultAngle}`);
+  };
+  const def: ComponentDef<P> = {
+    kind: "component",
+    name,
+    build,
+    ...(viewsMap ? { views: viewsMap, defaultAngle } : {}),
+    ...meta,
+  };
   if (registry) registry.register(def);
   return def;
 }

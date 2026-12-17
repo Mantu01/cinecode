@@ -51,7 +51,7 @@ function resolveWidthAt(
  * Generates an analytical tapered variable-width ink ribbon polygon + closed SVG path `d`
  * from a spine polyline, ideal for hand-inked anime line art and smear strokes.
  */
-export function variableWidthPath(
+export function ribbonPath(
   spine: readonly Point[],
   options: VariableWidthPathOptions = {},
 ): VariableWidthRibbon {
@@ -125,7 +125,7 @@ export interface CelShadeConfig {
 }
 
 /** Computes directional ink shadow + rim light vector offsets for fast multi-pass cel shading. */
-export function resolveCelShadeVectors(config: CelShadeConfig = {}): {
+export function shadeVectors(config: CelShadeConfig = {}): {
   readonly shadowDx: number;
   readonly shadowDy: number;
   readonly rimDx: number;

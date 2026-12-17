@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { Canvas } from "@napi-rs/canvas";
 import type { Composition, VisualClip } from "../../../dist/esm/core/types/index.js";
 import {
-  clearRendererCaches,
-  createRenderSession,
+  clearRenderCache,
+  createSession,
   renderFrame,
 } from "../../../dist/esm/renderer/engine.js";
 
@@ -95,10 +95,10 @@ test("incremental rendering matches a fresh render across changing clips", async
     shape("first", 0, 1 / 30),
     shape("second", 1 / 30, 1, { fill: "#00ff00" }),
   ]);
-  const session = createRenderSession();
+  const session = createSession();
   await renderFrame(comp, 0, 0.5, { session });
   const incremental = await renderFrame(comp, 1, 0.5, { session });
-  clearRendererCaches();
+  clearRenderCache();
   const fresh = await renderFrame(comp, 1, 0.5);
   assert.deepEqual(bytes(incremental.canvas), bytes(fresh.canvas));
   assert.equal(alphaAt(fresh.canvas, 0, 0), 255);
@@ -112,7 +112,7 @@ test("effect margins are not clipped by dirty-rect drawing", async () => {
       effects: [{ name: "blur", params: { radius: 6 } }],
     }),
   ]);
-  const session = createRenderSession();
+  const session = createSession();
   const result = await renderFrame(comp, 0, 0.5, { session });
   assert.ok(alphaAt(result.canvas, 14, 4) > 0, "blur should spread outside the clip box");
 });
@@ -121,7 +121,7 @@ test("renderer caches clear between jobs and stay usable", async () => {
   const comp = composition([shape("base", 0, 1)]);
   const first = await renderFrame(comp, 0, 0.5);
   const before = bytes(first.canvas);
-  clearRendererCaches();
+  clearRenderCache();
   const second = await renderFrame(comp, 0, 0.5);
   assert.deepEqual(bytes(second.canvas), before);
 });

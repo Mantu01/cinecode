@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Composition, VisualClip } from "../../../dist/esm/core/types/index.js";
 import { renderFrame } from "../../../dist/esm/renderer/engine.js";
 import { resetDiagnostics, pendingDegradations } from "../../../dist/esm/errors/degradations.js";
-import { logger } from "../../../dist/esm/observability/logger.js";
+import { logger } from "../../../dist/esm/observability/index.js";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

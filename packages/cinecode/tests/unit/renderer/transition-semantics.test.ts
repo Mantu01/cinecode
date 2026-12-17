@@ -112,3 +112,26 @@ test("standard and preview paths produce the same transition frame", async () =>
   );
   assert.deepEqual(actual, expected);
 });
+
+test("curveWipe and irisClose render smooth asymmetric progress states", async () => {
+  const curveComp = composition([
+    solid("a", "#ff0000", 0, 2),
+    solid("b", "#0000ff", 1, 1, { transitionIn: { name: "wipe-curve", duration: 1, params: { curveAmount: 0.6 } } }),
+  ]);
+  const [cr0, , cb0] = await pixelAt(curveComp, 30);
+  const [cr2, , cb2] = await pixelAt(curveComp, 59);
+  assert.ok(cr0 > 200 && cb0 < 30, "wipe-curve p=0 must preserve underlying frame");
+  assert.ok(cb2 > 220 && cr2 < 30, "wipe-curve p=1 must cover target frame");
+
+  const irisComp = composition([
+    solid("a", "#ff0000", 0, 2),
+    solid("b", "#0000ff", 1, 1, { transitionIn: { name: "iris-close", duration: 1 } }),
+  ]);
+  const [ir0, , ib0] = await pixelAt(irisComp, 30);
+  const cornerRes = await renderFrame(irisComp, 45, 0.5);
+  const corner = cornerRes.canvas.getContext("2d").getImageData(2, 2, 1, 1).data;
+  const [irMid, , ibMid] = await pixelAt(irisComp, 45);
+  assert.ok(ir0 > 200 && ib0 < 30, "iris-close p=0 starts open showing outgoing clip");
+  assert.ok(irMid > 200 && ibMid < 30, "iris-close midpoint keeps center open on outgoing clip");
+  assert.ok(corner[2]! > 200 && corner[0]! < 30, "iris-close midpoint closes outer corner to incoming target");
+});

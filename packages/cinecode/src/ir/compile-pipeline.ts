@@ -20,19 +20,17 @@ export interface AirCompileOptions {
   readonly characters?: ReadonlyMap<string, CharacterEntry>;
 }
 
-export const resolveAssets: AirCompilerPass = (air) => air;
-export const resolveEdits: AirCompilerPass = (air) => resolveEditsPass(air);
 export const resolveUnits: AirCompilerPass = (air) => resolveUnitsPass(air);
 export const resolveLayout: AirCompilerPass = (air) => resolveLayoutPass(air);
+export const resolveEdits: AirCompilerPass = (air) => resolveEditsPass(air);
 export const resolveTime: AirCompilerPass = (air) => resolveTimePass(air);
 export const resolveTransitions: AirCompilerPass = (air) => resolveTransitionsPass(air);
 export const resolveAudio: AirCompilerPass = (air) => resolveAudioPass(air);
 
 export const AIR_PASS_PIPELINE: readonly AirCompilerPass[] = [
-  resolveAssets,
-  resolveEdits,
   resolveUnits,
   resolveLayout,
+  resolveEdits,
   resolveTime,
   resolveTransitions,
   resolveAudio,
@@ -89,8 +87,14 @@ export function buildCommonProps(
   const baseVisual = {
     ...(node.opacity !== undefined ? { opacity: node.opacity } : {}),
     ...(node.position ? { x: Number(node.position.x), y: Number(node.position.y) } : {}),
+    ...(node.z !== undefined ? { z: node.z } : {}),
     ...(node.scale !== undefined ? { scale: node.scale } : {}),
+    ...(node.scaleZ !== undefined ? { scaleZ: node.scaleZ } : {}),
     ...(node.rotation !== undefined ? { rotation: node.rotation } : {}),
+    ...(node.rotateX !== undefined ? { rotateX: node.rotateX } : {}),
+    ...(node.rotateY !== undefined ? { rotateY: node.rotateY } : {}),
+    ...(node.rotateZ !== undefined ? { rotateZ: node.rotateZ } : {}),
+    ...(node.perspective !== undefined ? { perspective: node.perspective } : {}),
   };
   const mergedRawKeyframes = motionBindings?.keyframes || node.keyframes
     ? { ...(motionBindings?.keyframes ?? {}), ...(node.keyframes ?? {}) }
@@ -114,14 +118,26 @@ export function buildCommonProps(
     node.pivot !== undefined ||
     node.pivotUnit !== undefined ||
     node.skewX !== undefined ||
-    node.skewY !== undefined;
+    node.skewY !== undefined ||
+    node.z !== undefined ||
+    node.rotateX !== undefined ||
+    node.rotateY !== undefined ||
+    node.rotateZ !== undefined ||
+    node.scaleZ !== undefined ||
+    node.perspective !== undefined;
   const transform = hasExplicitRigTransform
     ? {
         ...(motionBindings?.transform ?? {}),
         ...(node.transform ?? {}),
         ...(node.position ? { x: Number(node.position.x), y: Number(node.position.y) } : {}),
+        ...(node.z !== undefined ? { z: node.z } : {}),
         ...(node.scale !== undefined ? { scaleX: node.scale, scaleY: node.scale } : {}),
+        ...(node.scaleZ !== undefined ? { scaleZ: node.scaleZ } : {}),
         ...(node.rotation !== undefined ? { rotation: node.rotation } : {}),
+        ...(node.rotateX !== undefined ? { rotateX: node.rotateX } : {}),
+        ...(node.rotateY !== undefined ? { rotateY: node.rotateY } : {}),
+        ...(node.rotateZ !== undefined ? { rotateZ: node.rotateZ } : {}),
+        ...(node.perspective !== undefined ? { perspective: node.perspective } : {}),
         ...(node.anchor !== undefined ? { anchor: node.anchor } : {}),
         ...(node.pivot !== undefined ? { pivot: node.pivot } : {}),
         ...(node.pivotUnit !== undefined ? { pivotUnit: node.pivotUnit } : {}),
@@ -152,6 +168,7 @@ export function buildCommonProps(
     ...(node.loop !== undefined ? { loop: node.loop } : {}),
     ...(node.muted !== undefined ? { muted: node.muted } : {}),
     ...(node.depth !== undefined ? { depth: node.depth } : {}),
+    ...(node.angle !== undefined ? { angle: node.angle } : {}),
     ...(node.parallax !== undefined ? { parallax: node.parallax } : {}),
     ...(node.motionBlur !== undefined ? { motionBlur: node.motionBlur } : {}),
     ...(motion.keyframes ? { keyframes: motion.keyframes } : {}),

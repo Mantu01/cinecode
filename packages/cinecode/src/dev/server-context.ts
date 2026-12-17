@@ -7,8 +7,8 @@ import { runReport } from "../cli/output/run-report.js";
 import type { ManifestProject } from "../manifest/index.js";
 import { setMediaCacheForRenderer } from "../renderer/engine.js";
 import type { PreviewEngine, EffectsPreviewMode, PreviewCameraState } from "../renderer/preview-engine.js";
-import type { ResolutionScale } from "../renderer/scale.js";
-import type { MemoryCacheBackend } from "./memory-cache-backend.js";
+import type { ResolutionScale } from "../renderer/engine-types.js";
+import type { MemoryCacheBackend } from "./memory-cache.js";
 import type { ModuleGraph } from "./module-graph.js";
 import type { HmrEngine } from "./hmr/engine.js";
 import type { ServerStatusMessage } from "./protocol.js";
@@ -70,7 +70,7 @@ export interface PreviewHostAdapter {
   cachePreview(key: string, preview: PreviewFrame): PreviewFrame;
   producePreview(node: DevNode, frame: number, scaleOrOptions?: ResolutionScale | ServerPreviewOptions, camera?: PreviewCameraState): Promise<PreviewFrame>;
   resolveComposition(node: DevNode): Promise<Composition | null>;
-  validate(): Promise<import("../cli/gate/check.js").CheckReport>;
+  validate(): Promise<import("../project/check.js").CheckReport>;
   requestFrame(session: ClientSession, frame: number, requestedScale?: ResolutionScale, requestOptions?: FrameRequestOptions): void;
   send(client: WsClient, message: unknown): void;
   broadcast(message: unknown): void;
@@ -150,7 +150,6 @@ export async function cleanupHostState(params: {
   readonly previews: Map<string, PreviewFrame>;
   readonly previewLru: Map<string, PreviewFrame>;
   readonly validationCache: Map<string, unknown>;
-  readonly registeredFontMtimes: Map<string, number>;
   readonly server: import("node:http").Server | null;
 }): Promise<void> {
   for (const id of [...params.sessions.keys()]) params.clearAndDropSession(params.sessions, id);
@@ -161,7 +160,6 @@ export async function cleanupHostState(params: {
   params.previews.clear();
   params.previewLru.clear();
   params.validationCache.clear();
-  params.registeredFontMtimes.clear();
   setMediaCacheForRenderer(null);
   clearTrackedModuleState();
   disposeUserModuleCache();

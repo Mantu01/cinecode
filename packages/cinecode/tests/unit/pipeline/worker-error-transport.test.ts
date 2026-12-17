@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
 import { createError, ErrorCode, isCinecodeError, type CinecodeError } from "../../../dist/esm/errors/index.js";
-import { extractFfmpegErrorTail } from "../../../dist/esm/encoder/video-args.js";
+import { ffmpegTail } from "../../../dist/esm/formats/video-args.js";
 import { createChunkIdentity, createWorkerManager } from "../../../dist/esm/pipeline/workers.js";
 import { deserializeWorkerError, serializeWorkerError } from "../../../dist/esm/pipeline/worker-errors.js";
 import { frameAbortError } from "../../../dist/esm/pipeline/frame-policy.js";
@@ -158,9 +158,9 @@ test("frameAbortError preserves serialized inner CinecodeError on cause", () => 
   assert.equal(cause.location?.line, 9);
 });
 
-test("extractFfmpegErrorTail extracts last meaningful stderr lines for CC2203 and CC4002", () => {
+test("ffmpegTail extracts last meaningful stderr lines for CC2203 and CC4002", () => {
   const noisy = "\n\nframe= 12 fps=0.0 q=0.0 size=0kB\n[libx264 @ 0x1] width not divisible by 2\nError opening output file out.mp4\n\n";
-  const tail = extractFfmpegErrorTail(noisy, "exit code 1", 2);
+  const tail = ffmpegTail(noisy, "exit code 1", 2);
   assert.equal(tail, "[libx264 @ 0x1] width not divisible by 2 | Error opening output file out.mp4");
   const cc2203 = createError(ErrorCode.CC2203, { reason: tail });
   const cc4002 = createError(ErrorCode.CC4002, { details: tail });

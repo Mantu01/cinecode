@@ -1,6 +1,6 @@
 import { createResourcePlan, type ResourcePlan } from "./resource-planner.js";
 import type { EncoderBackendKind } from "./scheduler.js";
-import { formatBytes } from "../shared/format-units.js";
+import { formatBytes } from "../shared/text.js";
 
 export { formatBytes };
 

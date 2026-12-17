@@ -27,7 +27,6 @@ export interface StudioCapabilities {
   readonly hasText3d: boolean;
   readonly hasVector: boolean;
   readonly hasPdf: boolean;
-  readonly hasDataViz: boolean;
   readonly hasParticle: boolean;
   readonly hasSubtitles: boolean;
   readonly hasCanvas: boolean;
@@ -54,8 +53,8 @@ const MARKER_SPECS: ReadonlyArray<readonly [string, string]> = [
   ["audio", "audio"], ["sound", "sound"], ["tts", "tts"],
   ["model3d", "model3d"], ["svg", "svg"], ["particle", "particle"],
   ["noise", "noise"], ["audioVisualizer", "audioVisualizer"], ["chromakey", "chromakey"],
-  ["subtitle", "subtitle"], ["dataViz", "dataViz"], ["sticker", "sticker"],
-  ["gradient-mesh", "gradientMesh"], ["meshwarp", "meshWarp"], ["text3d", "text3d"],
+  ["subtitle", "subtitle"],
+  ["gradient-mesh", "gradientMesh|colorMesh"], ["meshwarp", "meshWarp|warp"], ["text3d", "text3d"],
   ["multiCamera", "multiCamera"], ["adjustment", "adjustment"], ["canvas", "canvas"],
   ["cel", "cel|drawing"], ["anime", "animeStage"],
 ];
@@ -142,13 +141,11 @@ export function buildStudioCapabilitiesFromCounts(
   const hasSubtitles = c("subtitle") > 0;
   const threeDCount = c("model3d") + c("text3d") + c("multiCamera");
   const vectorCount = c("svg") + c("shape");
-  const dataCount = c("dataViz");
   const audioCount = c("audio") + c("sound") + c("tts") + c("audioVisualizer");
   const videoCount = c("video") + c("chromakey") + c("meshwarp");
   const has3d = threeDCount > 0;
   const hasVector = vectorCount > 0;
   const hasPdf = outputFormats.includes("pdf");
-  const hasDataViz = dataCount > 0;
   const hasAudio = audioCount > 0 || Boolean(options.hasManifestAudio) || (options.audioBuses?.length ?? 0) > 0;
   const hasCanvas = c("canvas") > 0;
   const hasVideo = videoCount > 0;
@@ -157,7 +154,7 @@ export function buildStudioCapabilitiesFromCounts(
 
   const otherVisual =
     c("text") + c("image") + c("solid") + c("particle") + c("noise") +
-    c("subtitle") + c("adjustment") + c("canvas") + c("sticker") + c("gradient-mesh");
+    c("subtitle") + c("adjustment") + c("canvas") + c("gradient-mesh");
 
   const workspaces: StudioWorkspaceMode[] = [];
   const addWorkspace = (mode: StudioWorkspaceMode): void => {
@@ -166,19 +163,17 @@ export function buildStudioCapabilitiesFromCounts(
   if (hasVideo || options.hasTimelineEntries || otherVisual > 0 || totalClips === 0) addWorkspace("timeline");
   if (hasAnime2d) addWorkspace("anime-2d");
   if (has3d) addWorkspace("3d");
-  if (hasVector || options.hasImageEntries || c("gradient-mesh") > 0 || c("sticker") > 0) addWorkspace("graphic");
+  if (hasVector || options.hasImageEntries || c("gradient-mesh") > 0) addWorkspace("graphic");
   if (hasPdf) addWorkspace("document");
   if (hasAudio) addWorkspace("audio");
-  if (hasDataViz) addWorkspace("dataviz");
   if (workspaces.length === 0) addWorkspace("timeline");
 
   const nonSpecializedVisual = otherVisual + videoCount;
   let primaryMode: StudioWorkspaceMode = options.defaultPrimary ?? "timeline";
-  if (hasPdf && !has3d && !hasVideo && !hasDataViz) primaryMode = "document";
-  else if (has3d && threeDCount >= nonSpecializedVisual && threeDCount >= dataCount) primaryMode = "3d";
+  if (hasPdf && !has3d && !hasVideo) primaryMode = "document";
+  else if (has3d && threeDCount >= nonSpecializedVisual) primaryMode = "3d";
   else if (hasAnime2d && animeCount >= videoCount && !has3d && !hasPdf) primaryMode = "anime-2d";
-  else if (hasDataViz && dataCount >= nonSpecializedVisual) primaryMode = "dataviz";
-  else if (hasVector && nonSpecializedVisual === 0 && !has3d && !hasDataViz) primaryMode = "graphic";
+  else if (hasVector && nonSpecializedVisual === 0 && !has3d) primaryMode = "graphic";
   else if (options.hasImageEntries && !options.hasTimelineEntries && !hasVideo && !has3d) primaryMode = "graphic";
   else if (hasAudio && totalClips === audioCount && !options.hasTimelineEntries) primaryMode = "audio";
 
@@ -205,7 +200,6 @@ export function buildStudioCapabilitiesFromCounts(
     hasText3d,
     hasVector,
     hasPdf,
-    hasDataViz,
     hasParticle,
     hasSubtitles,
     hasCanvas,

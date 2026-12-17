@@ -34,50 +34,58 @@
       "types": "./dist/esm/index.d.ts",
       "import": "./dist/esm/index.js"
     },
-    "./loader-preload": {
-      "types": "./dist/esm/loader/preload.d.ts",
-      "import": "./dist/esm/loader/preload.js"
+    "./core": {
+      "types": "./dist/esm/core/index.d.ts",
+      "import": "./dist/esm/core/index.js"
+    },
+    "./audio": {
+      "types": "./dist/esm/audio/index.d.ts",
+      "import": "./dist/esm/audio/index.js"
+    },
+    "./effects": {
+      "types": "./dist/esm/effects/index.d.ts",
+      "import": "./dist/esm/effects/index.js"
+    },
+    "./3d": {
+      "types": "./dist/esm/3d/index.d.ts",
+      "import": "./dist/esm/3d/index.js"
+    },
+    "./render": {
+      "types": "./dist/esm/render/index.d.ts",
+      "import": "./dist/esm/render/index.js"
+    },
+    "./formats": {
+      "types": "./dist/esm/formats/index.d.ts",
+      "import": "./dist/esm/formats/index.js"
+    },
+    "./config": {
+      "types": "./dist/esm/config/index.d.ts",
+      "import": "./dist/esm/config/index.js"
+    },
+    "./plugin": {
+      "types": "./dist/esm/plugin/index.d.ts",
+      "import": "./dist/esm/plugin/index.js"
+    },
+    "./errors": {
+      "types": "./dist/esm/errors/index.d.ts",
+      "import": "./dist/esm/errors/index.js"
+    },
+    "./cli": {
+      "types": "./dist/esm/cli/index.d.ts",
+      "import": "./dist/esm/cli/index.js"
     },
     "./cli/main.js": {
       "types": "./dist/esm/cli/main.d.ts",
       "import": "./dist/esm/cli/main.js"
     },
-    "./core": { "types": "./dist/esm/core/index.d.ts", "import": "./dist/esm/core/index.js" },
-    "./core/random": { "types": "./dist/esm/core/random/index.d.ts", "import": "./dist/esm/core/random/index.js" },
-    "./core/keyframes": { "types": "./dist/esm/core/keyframes/index.d.ts", "import": "./dist/esm/core/keyframes/index.js" },
-    "./random": { "types": "./dist/esm/core/random/index.d.ts", "import": "./dist/esm/core/random/index.js" },
-    "./keyframes": { "types": "./dist/esm/core/keyframes/index.d.ts", "import": "./dist/esm/core/keyframes/index.js" },
-    "./config": { "types": "./dist/esm/config/index.d.ts", "import": "./dist/esm/config/index.js" },
-    "./renderer": { "types": "./dist/esm/renderer/index.d.ts", "import": "./dist/esm/renderer/index.js" },
-    "./encoder": { "types": "./dist/esm/encoder/index.d.ts", "import": "./dist/esm/encoder/index.js" },
-    "./media": { "types": "./dist/esm/media/index.d.ts", "import": "./dist/esm/media/index.js" },
-    "./noise": { "types": "./dist/esm/noise/index.d.ts", "import": "./dist/esm/noise/index.js" },
-    "./gradients": { "types": "./dist/esm/gradients/index.d.ts", "import": "./dist/esm/gradients/index.js" },
-    "./warp": { "types": "./dist/esm/warp/index.d.ts", "import": "./dist/esm/warp/index.js" },
-    "./stickers": { "types": "./dist/esm/stickers/index.d.ts", "import": "./dist/esm/stickers/index.js" },
-    "./api": { "types": "./dist/esm/api/index.d.ts", "import": "./dist/esm/api/index.js" },
-    "./errors": { "types": "./dist/esm/errors/index.d.ts", "import": "./dist/esm/errors/index.js" },
-    "./manifest": { "types": "./dist/esm/manifest/index.d.ts", "import": "./dist/esm/manifest/index.js" },
-    "./effects": { "types": "./dist/esm/effects/index.d.ts", "import": "./dist/esm/effects/index.js" },
-    "./transitions": { "types": "./dist/esm/transitions/index.d.ts", "import": "./dist/esm/transitions/index.js" },
-    "./audio": { "types": "./dist/esm/audio/index.d.ts", "import": "./dist/esm/audio/index.js" },
-    "./plugin": { "types": "./dist/esm/plugin/index.d.ts", "import": "./dist/esm/plugin/index.js" },
-    "./pipeline": { "types": "./dist/esm/pipeline/index.d.ts", "import": "./dist/esm/pipeline/index.js" },
-    "./extensions": { "types": "./dist/esm/extensions/index.d.ts", "import": "./dist/esm/extensions/index.js" },
-    "./observability": { "types": "./dist/esm/observability/index.d.ts", "import": "./dist/esm/observability/index.js" },
-    "./binary": { "types": "./dist/esm/binary/resolver.d.ts", "import": "./dist/esm/binary/resolver.js" },
-    "./model-3d": { "types": "./dist/esm/model-3d/index.d.ts", "import": "./dist/esm/model-3d/index.js" },
-    "./text-3d": { "types": "./dist/esm/text-3d/index.d.ts", "import": "./dist/esm/text-3d/index.js" },
-    "./particles": { "types": "./dist/esm/particles/index.d.ts", "import": "./dist/esm/particles/index.js" },
-    "./midi": { "types": "./dist/esm/midi/index.d.ts", "import": "./dist/esm/midi/index.js" },
-    "./tts": { "types": "./dist/esm/tts/index.d.ts", "import": "./dist/esm/tts/index.js" },
-    "./svg": { "types": "./dist/esm/svg/index.d.ts", "import": "./dist/esm/svg/index.js" },
-    "./pdf": { "types": "./dist/esm/pdf/index.d.ts", "import": "./dist/esm/pdf/index.js" },
-    "./dataviz": { "types": "./dist/esm/dataviz/index.d.ts", "import": "./dist/esm/dataviz/index.js" },
-    "./subtitles": { "types": "./dist/esm/subtitles/index.d.ts", "import": "./dist/esm/subtitles/index.js" },
-    "./authoring": { "types": "./dist/esm/authoring/index.d.ts", "import": "./dist/esm/authoring/index.js" },
-    "./ir": { "types": "./dist/esm/ir/index.d.ts", "import": "./dist/esm/ir/index.js" },
-    "./agent": { "types": "./dist/esm/agent/index.d.ts", "import": "./dist/esm/agent/index.js" },
+    "./agent": {
+      "types": "./dist/esm/agent/index.d.ts",
+      "import": "./dist/esm/agent/index.js"
+    },
+    "./loader-preload": {
+      "types": "./dist/esm/loader/preload.d.ts",
+      "import": "./dist/esm/loader/preload.js"
+    },
     "./package.json": "./package.json"
   },
   "bin": {

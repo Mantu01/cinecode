@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { recordProcessSpawn } from "../media/instrumentation.js";
+import { recordProcessSpawn } from "../media/cache-helpers.js";
 import { writeFileAtomicSync } from "../shared/atomic-fs.js";
 
 export interface FfmpegBuildInfo {
@@ -48,10 +48,12 @@ export const REQUIRED_SYSTEM_ENCODERS: readonly string[] = ["libx264"];
 const HARDWARE_ENCODER_SUFFIXES = ["_nvenc", "_amf", "_qsv", "_videotoolbox", "_vaapi"];
 
 const capabilityCache = new Map<string, FfmpegCapabilities>();
+const encoderListCache = new Map<string, Set<string>>();
 const integrityCache = new Map<string, { readonly mtimeMs: number; readonly size: number; readonly sha256: string }>();
 
 export function resetCapabilityCache(): void {
   capabilityCache.clear();
+  encoderListCache.clear();
   integrityCache.clear();
 }
 
@@ -66,7 +68,7 @@ export function parseFfmpegVersion(output: string): { readonly version: string; 
 export function parseFfmpegEncoders(output: string): string[] {
   const encoders: string[] = [];
   for (const line of output.split(/\r?\n/)) {
-    const match = /^\s*[VAFS.]{6}\s+(\S+)/.exec(line);
+    const match = /^\s*[VAS.][FSXBD.]{5}\s+(\S+)/.exec(line);
     if (match?.[1]) encoders.push(match[1]);
   }
   return encoders;
@@ -255,4 +257,38 @@ export function meetsMinimumFfmpegRequirements(
     return { ok: false, reason: `FFmpeg binary is missing required encoder(s): ${missing.join(", ")}` };
   }
   return { ok: true };
+}
+
+const CODEC_ENCODER_CANDIDATES: Readonly<Record<string, readonly string[]>> = {
+  h264: ["libx264", "libx264rgb", "h264_nvenc", "h264_amf", "h264_qsv", "h264_videotoolbox", "nvenc", "nvenc_h264"],
+  hevc: ["libx265", "hevc_nvenc", "hevc_amf", "hevc_qsv", "hevc_videotoolbox", "nvenc_hevc"],
+  h265: ["libx265", "hevc_nvenc", "hevc_amf", "hevc_qsv", "hevc_videotoolbox", "nvenc_hevc"],
+  av1: ["libsvtav1", "libaom-av1", "librav1e", "av1_nvenc", "av1_amf", "av1_qsv", "av1_vaapi"],
+  vp9: ["libvpx-vp9", "vp9_vaapi", "vp9_qsv"],
+  prores: ["prores_ks", "prores", "prores_videotoolbox", "prores_aw"],
+  ffv1: ["ffv1"],
+};
+
+export function probeAvailableEncoders(ffmpegPath: string): Set<string> {
+  const cached = encoderListCache.get(ffmpegPath);
+  if (cached) return cached;
+  try {
+    const out = runFfmpegProbe(ffmpegPath, ["-hide_banner", "-encoders"]);
+    const encoders = new Set(parseFfmpegEncoders(out));
+    encoderListCache.set(ffmpegPath, encoders);
+    return encoders;
+  } catch {
+    // Note: handled: callers inspect empty set or throw coded error
+    return new Set<string>();
+  }
+}
+
+export function hasCodecEncoder(codec: string, encoders: ReadonlySet<string>): boolean {
+  const candidates = CODEC_ENCODER_CANDIDATES[codec.toLowerCase()];
+  return candidates ? candidates.some((name) => encoders.has(name)) : encoders.has(codec);
+}
+
+export function probeAvifEncoder(ffmpegPath: string): string | null {
+  const encoders = probeAvailableEncoders(ffmpegPath);
+  return ["libaom-av1", "libsvtav1", "librav1e"].find((name) => encoders.has(name)) ?? null;
 }

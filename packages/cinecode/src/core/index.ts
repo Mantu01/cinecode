@@ -32,12 +32,5 @@ export {
   pulse,
   remap,
 } from "../renderer/motion.js";
-export {
-  diffCompositions as diffCompositionSemantics,
-  diffCompositions as diffSemanticTree,
-  formatDiffMarkdown,
-  type CompositionSemanticDiff,
-  type SemanticDiffEntry,
-  type DiffChangeType,
-} from "./diff/engine.js";
+export { getBinaries, setBinaries, resetBinaries, resolveBinary, type BinaryResolution, type BinaryResolverConfig, type ResolveBinaryOptions } from "../binary/resolver.js";
 

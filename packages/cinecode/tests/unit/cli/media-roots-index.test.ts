@@ -1,13 +1,22 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { test } from "node:test";
-import { createProjectResolver } from "../../../dist/esm/cli/resolve/project-resolver.js";
+import { test, after } from "node:test";
+import { createProjectResolver } from "../../../dist/esm/project/resolver.js";
 import { downloadFileAtomic } from "../../../dist/esm/cli/pipeline/media-download.js";
 import { ensureGitignoreEntries } from "../../../dist/esm/config/gitignore.js";
 import { ErrorCode } from "../../../dist/esm/errors/index.js";
 import { requireFfmpeg } from "../../helpers/helpers.ts";
+
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
 
 const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
@@ -15,7 +24,7 @@ function makeProject(options: {
   config?: Record<string, unknown>;
   files?: Record<string, string | Buffer>;
 } = {}): string {
-  const root = mkdtempSync(join(tmpdir(), "cinecode-media-roots-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-media-roots-")));
   const config = {
     schemaVersion: 2,
     project: {

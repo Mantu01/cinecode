@@ -159,6 +159,7 @@ export function resolveTimePass(air: AirDocument, ctx: TimeResolveContext = {}):
   const computeSequenceChildren = (
     children: readonly AirContainerChild[],
     gap: number,
+    markerBaseSec: number,
   ): { readonly maxEnd: number; readonly starts: readonly number[] } => {
     const starts: number[] = new Array(children.length).fill(0);
     let cursor = 0;
@@ -186,7 +187,7 @@ export function resolveTimePass(air: AirDocument, ctx: TimeResolveContext = {}):
         }
         const nextStart = prevSpan!.end - d;
         starts[i + 1] = nextStart;
-        const nextSpan = computeNodeSpan(next, nextStart);
+        const nextSpan = computeNodeSpan(next, nextStart, markerBaseSec);
         const nextDur = nextSpan.end - nextSpan.start;
         if (d > nextDur + 1e-9) {
           throw createError(ErrorCode.CC1305, { pointer: "/", reason: `transition duration ${d}s exceeds following clip duration ${nextDur}s` });
@@ -199,7 +200,7 @@ export function resolveTimePass(air: AirDocument, ctx: TimeResolveContext = {}):
         continue;
       }
       starts[i] = cursor;
-      const cSpan = computeNodeSpan(child, cursor);
+      const cSpan = computeNodeSpan(child, cursor, markerBaseSec);
       cursor = cSpan.end + gap;
       maxEnd = Math.max(maxEnd, cSpan.end);
       prevSpan = cSpan;
@@ -208,7 +209,7 @@ export function resolveTimePass(air: AirDocument, ctx: TimeResolveContext = {}):
     return { maxEnd, starts };
   };
 
-  const computeNodeSpan = (node: AirNode, fallbackStart: number): Span => {
+  const computeNodeSpan = (node: AirNode, fallbackStart: number, markerBaseSec = 0): Span => {
     if (node.type === "transition") {
       throw createError(ErrorCode.CC1305, { pointer: "/", reason: "transition node is only valid inside a sequence" });
     }
@@ -225,24 +226,25 @@ export function resolveTimePass(air: AirDocument, ctx: TimeResolveContext = {}):
     if (explicitAt !== undefined) {
       t0 = explicitAt;
     } else if (node.after !== undefined) {
-      t0 = resolveRefTime(node.after, "end");
+      t0 = Math.max(0, resolveRefTime(node.after, "end") - markerBaseSec);
     }
 
     let dur: number;
     if (node.during !== undefined) {
       const [fromRef, toRef] = Array.isArray(node.during) ? node.during : [node.during.from, node.during.to];
-      t0 = resolveRefTime(fromRef, "start");
-      const t1 = resolveRefTime(toRef, "end");
+      t0 = Math.max(0, resolveRefTime(fromRef, "start") - markerBaseSec);
+      const t1 = Math.max(t0, resolveRefTime(toRef, "end") - markerBaseSec);
       dur = t1 - t0;
     } else if ("children" in node) {
       const stagger = parseTimeSec(node.stagger, fpsFloat) ?? 0;
       const gap = typeof node.gap === "number" ? node.gap : 0;
       let maxEnd = 0;
+      const childBase = markerBaseSec + t0;
       if (node.type === "sequence") {
-        maxEnd = computeSequenceChildren(node.children, gap).maxEnd;
+        maxEnd = computeSequenceChildren(node.children, gap, childBase).maxEnd;
       } else {
         node.children.forEach((child, idx) => {
-          const cSpan = computeNodeSpan(child, idx * stagger);
+          const cSpan = computeNodeSpan(child, idx * stagger, childBase);
           maxEnd = Math.max(maxEnd, cSpan.end);
         });
       }
@@ -260,19 +262,20 @@ export function resolveTimePass(air: AirDocument, ctx: TimeResolveContext = {}):
     }
 
     const span: Span = { start: t0, end: t0 + dur };
+    const globalSpan: Span = { start: markerBaseSec + t0, end: markerBaseSec + t0 + dur };
     if (node.id) {
       visiting.delete(node.id);
-      resolvedSpan.set(node.id, span);
+      resolvedSpan.set(node.id, globalSpan);
     }
-    if (node.marker) markers.set(node.marker, span.end);
+    if (node.marker) markers.set(node.marker, globalSpan.end);
     return span;
   };
 
-  const applyNodeTimes = (node: AirNode, parentOffsetSec: number, defaultStartSec: number): AirNode => {
+  const applyNodeTimes = (node: AirNode, parentOffsetSec: number, defaultStartSec: number, globalBaseSec = 0): AirNode => {
     if (node.type === "transition") {
       return { ...node, duration: resolveTransitionDur(node) };
     }
-    const span = computeNodeSpan(node, defaultStartSec);
+    const span = computeNodeSpan(node, defaultStartSec, globalBaseSec);
     const absStart = parentOffsetSec + span.start;
     const absEnd = parentOffsetSec + span.end;
     const f0 = boundaryFrame(absStart, fpsRat);
@@ -283,13 +286,14 @@ export function resolveTimePass(air: AirDocument, ctx: TimeResolveContext = {}):
     if ("children" in node) {
       const stagger = parseTimeSec(node.stagger, fpsFloat) ?? 0;
       const gap = typeof node.gap === "number" ? node.gap : 0;
-      const seqInfo = node.type === "sequence" ? computeSequenceChildren(node.children, gap) : null;
+      const nextGlobal = globalBaseSec + absStart;
+      const seqInfo = node.type === "sequence" ? computeSequenceChildren(node.children, gap, nextGlobal) : null;
       const children = node.children.map((child, idx) => {
         if (child.type === "transition") {
           return { ...child, duration: resolveTransitionDur(child) };
         }
         const childDefault = seqInfo ? seqInfo.starts[idx]! : idx * stagger;
-        return applyNodeTimes(child, 0, childDefault) as AirLeafNode;
+        return applyNodeTimes(child, 0, childDefault, nextGlobal) as AirLeafNode;
       });
       const outType: AirContainerNode["type"] =
         node.type === "parallel" || node.type === "scene" ? "group" : node.type;

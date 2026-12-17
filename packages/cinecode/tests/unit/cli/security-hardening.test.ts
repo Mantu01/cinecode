@@ -9,9 +9,8 @@ import net from "node:net";
 import dns from "node:dns";
 import { PassThrough } from "node:stream";
 import { assertPathInsideRoot, isPathInside, isUnsafeWindowsPath, resolveMediaFilePath } from "../../../dist/esm/media/paths.js";
-import { assertNonEmptyMediaFile, assertSafeMediaDimensions } from "../../../dist/esm/media/limits.js";
-import { parseSvgSource } from "../../../dist/esm/svg/parser.js";
-import { buildConcatDemuxerManifest, buildSegmentConcatArgs } from "../../../dist/esm/pipeline/segments.js";
+import { assertNonEmptyMediaFile, assertSafeMediaDimensions } from "../../../dist/esm/media/cache-helpers.js";
+import { parseSvgSource } from "../../../dist/esm/formats/svg-parser.js";
 import { listInstalledPlugins } from "../../../dist/esm/cli/commands/plugin.js";
 import { loadPluginsFromConfig } from "../../../dist/esm/plugin/loader.js";
 import { PluginRegistry } from "../../../dist/esm/plugin/registry.js";
@@ -70,21 +69,6 @@ test("Path safety: rejects traversal, symlinks, and Windows edge cases", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test("FFmpeg hardening: concat manifest rejects hostile paths and uses -safe 1 with -protocol_whitelist", () => {
-  for (const bad of ["http://evil.com/seg.mp4", "file:///etc/passwd", "../escape.mp4", "/abs/seg.mp4", "CON"]) {
-    assert.throws(
-      () => buildConcatDemuxerManifest([bad]),
-      (err: { code?: string }) => err.code === "CC1003",
-    );
-  }
-  const args = buildSegmentConcatArgs("list.txt", "out.mp4");
-  assert.ok(args.includes("-protocol_whitelist"));
-  assert.equal(args[args.indexOf("-protocol_whitelist") + 1], "file,pipe");
-  assert.ok(args.includes("-safe"));
-  assert.equal(args[args.indexOf("-safe") + 1], "1");
-  assert.equal(args.includes("0"), false);
 });
 
 test("Media robustness: zero-length, decompression bombs, and hostile SVGs fail with coded errors", () => {

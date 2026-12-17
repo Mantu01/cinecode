@@ -1,6 +1,6 @@
-import { noise1d, random } from "../core/random/prng.js";
+import { noise1d } from "../core/random/prng.js";
 import { parseColor } from "../renderer/color/parse.js";
-import { ZERO_MARGIN, uniformMargin } from "../renderer/bounds/margins.js";
+import { ZERO_MARGIN, uniformMargin } from "../renderer/bounds/types.js";
 import type { EffectProcessor } from "./engine.js";
 import { defineEffect, getData, getTempCanvas, putData, type EffectInput } from "./engine.js";
 import {
@@ -161,84 +161,7 @@ export const outlineEffect: EffectProcessor = defineEffect({
   },
 });
 
-export function applySpeedLines(input: EffectInput, params: Record<string, unknown>): void {
-  const { ctx, width, height } = input;
-  const count = Math.max(1, Math.min(360, Math.floor((params.count as number | undefined) ?? 48)));
-  const innerFrac = Math.max(0.05, Math.min(0.95, (params.innerRadius as number | undefined) ?? 0.25));
-  const thickness = Math.max(0.5, (params.thickness as number | undefined) ?? 3);
-  const color = (params.color as string | undefined) ?? "#ffffff";
-  const opacity = Math.max(0, Math.min(1, (params.opacity as number | undefined) ?? 0.85));
-  const hold = Math.max(1, Math.floor((params.flickerHold as number | undefined) ?? 2));
-  const baseSeed = Math.max(0, Math.floor((params.seed as number | undefined) ?? input.seed ?? 1));
-  const tickBucket = Math.floor((input.time * 30) / hold);
-  const rng = random((baseSeed + tickBucket * 997) >>> 0);
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, width, height);
-  ctx.clip();
-  ctx.globalAlpha *= opacity;
-  ctx.fillStyle = color;
-
-  if (params.mode === "directional") {
-    const ang = (((params.angleDeg as number | undefined) ?? 0) * Math.PI) / 180;
-    const dx = Math.cos(ang), dy = Math.sin(ang);
-    const nx = -dy, ny = dx;
-    const diag = Math.hypot(width, height);
-    for (let i = 0; i < count; i++) {
-      const along = (rng.next() - 0.5) * diag;
-      const across = (rng.next() - 0.5) * diag;
-      const len = diag * (0.25 + rng.next() * 0.55);
-      const w = thickness * (0.5 + rng.next() * 1.1);
-      const x0 = width * 0.5 + dx * along + nx * across;
-      const y0 = height * 0.5 + dy * along + ny * across;
-      ctx.beginPath();
-      ctx.moveTo(x0 - dx * len * 0.5, y0 - dy * len * 0.5);
-      ctx.lineTo(x0 + nx * w * 0.5, y0 + ny * w * 0.5);
-      ctx.lineTo(x0 + dx * len * 0.5, y0 + dy * len * 0.5);
-      ctx.lineTo(x0 - nx * w * 0.5, y0 - ny * w * 0.5);
-      ctx.closePath();
-      ctx.fill();
-    }
-  } else {
-    const cx = width * 0.5, cy = height * 0.5;
-    const maxR = Math.hypot(cx, cy) * 1.1;
-    const baseInner = Math.min(cx, cy) * innerFrac;
-    for (let i = 0; i < count; i++) {
-      const ang = ((i + rng.next() * 0.7) / count) * Math.PI * 2;
-      const rIn = baseInner * (0.85 + rng.next() * 0.45);
-      const wAng = (thickness / Math.max(20, maxR)) * (0.5 + rng.next());
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(ang) * rIn, cy + Math.sin(ang) * rIn);
-      ctx.lineTo(cx + Math.cos(ang - wAng) * maxR, cy + Math.sin(ang - wAng) * maxR);
-      ctx.lineTo(cx + Math.cos(ang + wAng) * maxR, cy + Math.sin(ang + wAng) * maxR);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  ctx.restore();
-}
-
-export const speedLinesEffect: EffectProcessor = defineEffect({
-  name: "speed-lines",
-  cost: "light",
-  native: true,
-  params: {
-    mode: { default: "radial", type: "string" },
-    count: { default: 48, type: "number" },
-    innerRadius: { default: 0.25, type: "number" },
-    thickness: { default: 3, type: "number" },
-    color: { default: "#ffffff", type: "color" },
-    opacity: { default: 0.85, type: "number" },
-    angleDeg: { default: 0, type: "number" },
-    flickerHold: { default: 2, type: "number" },
-    seed: { default: 1, type: "number" },
-  },
-  margin: () => ZERO_MARGIN,
-  process: applySpeedLines,
-});
-
-export function applyCameraShakeEffect(input: EffectInput, params: Record<string, unknown>): void {
+function runCameraShake(input: EffectInput, params: Record<string, unknown>): void {
   const trauma = Math.max(0, Math.min(1, (params.trauma as number | undefined) ?? 0.5));
   if (trauma === 0) return;
   const maxOffset = (params.maxOffset as number | undefined) ?? 16;
@@ -281,7 +204,7 @@ export const cameraShakeEffect: EffectProcessor = defineEffect({
     const rot = Math.ceil(Math.abs((params.maxRotation as number | undefined) ?? 2.5) * 2);
     return uniformMargin(off + rot + 2);
   },
-  process: applyCameraShakeEffect,
+  process: runCameraShake,
 });
 
 export const ANIME_EFFECTS: readonly EffectProcessor[] = [
@@ -291,6 +214,5 @@ export const ANIME_EFFECTS: readonly EffectProcessor[] = [
   thresholdEffect,
   posterizeEffect,
   outlineEffect,
-  speedLinesEffect,
   cameraShakeEffect,
 ];

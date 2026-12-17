@@ -7,7 +7,7 @@ const targetDirs = [
   path.join(rootDir, "packages", "cinecode", "src", "core"),
   path.join(rootDir, "packages", "cinecode", "src", "pipeline"),
   path.join(rootDir, "packages", "cinecode", "src", "renderer"),
-  path.join(rootDir, "packages", "cinecode", "src", "encoder"),
+  path.join(rootDir, "packages", "cinecode", "src", "formats"),
 ];
 
 export function checkConsoleWrites(dirs = targetDirs) {

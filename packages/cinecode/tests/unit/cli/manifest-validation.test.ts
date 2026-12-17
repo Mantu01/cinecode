@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, mock } from "node:test";
-import { createProjectResolver } from "../../../dist/esm/cli/resolve/project-resolver.js";
+import { test, mock, after } from "node:test";
+import { createProjectResolver } from "../../../dist/esm/project/resolver.js";
 import { runCli } from "../../../dist/esm/cli/program.js";
 import { ErrorCode } from "../../../dist/esm/errors/index.js";
+
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
 
 const TIMELINE = "export default { tracks: [] };\n";
 const SCENE = "export default { kind: 'scene', name: 's', duration: 5, build: () => ({ tracks: [] }) };\n";
@@ -29,7 +38,7 @@ function capture(run: (sinks: Sinks) => Promise<number>): Promise<{ code: number
 }
 
 function project(files: Record<string, string> = {}): string {
-  const root = mkdtempSync(join(tmpdir(), "cinecode-val-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-val-")));
   writeFileSync(
     join(root, "cinecode.json"),
     JSON.stringify({

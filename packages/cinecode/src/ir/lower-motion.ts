@@ -1,7 +1,7 @@
-import { parseTimeInput } from "../core/time-input.js";
-import { resolveMotionSpec, type MotionRegistry } from "../core/define/motion-presets.js";
+import { resolveMotion, type MotionRegistry } from "../core/define/motion-presets.js";
 import type { KeyframeMap, TransitionRef } from "../core/types/index.js";
 import { createError, ErrorCode } from "../errors/index.js";
+import { resolveAirSeconds } from "./lower-shared.js";
 import type { AirTimeValue } from "./schema.js";
 
 type KeyframeEntry = readonly [time: number, value: unknown, easing?: string];
@@ -30,27 +30,15 @@ export interface MotionLoweringOutput {
   readonly transitionOut?: TransitionRef;
 }
 
-function resolveAirSeconds(val: unknown, fps: number, fallback: number): number {
-  if (val === undefined) return fallback;
-  if (typeof val === "number" && Number.isFinite(val)) return val;
-  if (typeof val === "string") {
-    const parsed = parseTimeInput(val, fps);
-    if (!parsed.ok) {
-      throw createError(ErrorCode.CC1305, { pointer: "/", reason: `invalid duration "${val}"` });
-    }
-    return parsed.time.seconds;
-  }
-  return fallback;
-}
-
 function isMotionDescriptor(ref: TransitionRef | undefined): boolean {
   if (!ref?.params) return false;
-  return "from" in ref.params || "to" in ref.params || "delay" in ref.params;
+  const p = ref.params as Record<string, unknown>;
+  return p.mode === "motion" || "from" in p || "to" in p || "delay" in p;
 }
 
 function baseValueForProp(prop: string, base: MotionLoweringInput["baseVisual"]): number {
   if (prop === "opacity") return base.opacity ?? 1;
-  if (prop === "scale") return base.scale ?? 1;
+  if (prop === "scale" || prop === "scaleZ") return base.scale ?? 1;
   if (prop === "rotation") return base.rotation ?? 0;
   if (prop === "x") return base.x ?? 0;
   if (prop === "y") return base.y ?? 0;
@@ -191,12 +179,12 @@ export function resolveAirMotionBindings(
   readonly effects?: readonly LowerableEffectLike[];
 } | null {
   if (!motionRef) return null;
-  const spec = resolveMotionSpec(motionRef, registry);
+  const spec = resolveMotion(motionRef, registry);
   if (!spec) {
     throw createError(ErrorCode.CC3007, {
       kind: "motion",
       id: motionRef,
-      available: registry?.list().join(", ") || "bounce, float, popIn, fadeIn, slideUp, squashStretch",
+      available: registry?.list().join(", ") || "none",
     });
   }
   const rawKeyframes: Record<string, readonly { readonly at: AirTimeValue; readonly value: unknown; readonly easing?: string }[]> = {};

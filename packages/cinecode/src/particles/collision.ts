@@ -62,35 +62,60 @@ function polygonContact(particle: Particle, collider: Extract<ParticleCollider, 
   const points = collider.points;
   if (points.length < 3) return null;
   const radius = particle.size / 2;
-  let contact: CollisionContact | null = null;
+  const inside = pointInPolygon(particle.x, particle.y, points);
+  let bestDistSq = Number.POSITIVE_INFINITY;
+  let bestNormalX = 0;
+  let bestNormalY = 0;
+  let centroidX = 0;
+  let centroidY = 0;
+  for (const point of points) {
+    centroidX += point.x;
+    centroidY += point.y;
+  }
+  centroidX /= points.length;
+  centroidY /= points.length;
+
   for (let index = 0; index < points.length; index += 1) {
     const start = points[index]!;
     const end = points[(index + 1) % points.length]!;
     const edgeX = end.x - start.x;
     const edgeY = end.y - start.y;
-    const length = Math.hypot(edgeX, edgeY) || 1;
-    let normalX = -edgeY / length;
-    let normalY = edgeX / length;
-    const middleX = (start.x + end.x) / 2;
-    const middleY = (start.y + end.y) / 2;
-    const centroidX = points.reduce((sum, point) => sum + point.x, 0) / points.length;
-    const centroidY = points.reduce((sum, point) => sum + point.y, 0) / points.length;
-    if ((middleX - centroidX) * normalX + (middleY - centroidY) * normalY < 0) {
-      normalX = -normalX;
-      normalY = -normalY;
+    const lenSq = edgeX * edgeX + edgeY * edgeY;
+    const t = lenSq > 1e-8
+      ? Math.max(0, Math.min(1, ((particle.x - start.x) * edgeX + (particle.y - start.y) * edgeY) / lenSq))
+      : 0;
+    const closestX = start.x + t * edgeX;
+    const closestY = start.y + t * edgeY;
+    const dx = particle.x - closestX;
+    const dy = particle.y - closestY;
+    const distSq = dx * dx + dy * dy;
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      const dist = Math.sqrt(distSq);
+      if (dist > 1e-6) {
+        const sign = inside ? -1 : 1;
+        bestNormalX = (dx / dist) * sign;
+        bestNormalY = (dy / dist) * sign;
+      } else {
+        const edgeLen = Math.sqrt(lenSq) || 1;
+        let nx = -edgeY / edgeLen;
+        let ny = edgeX / edgeLen;
+        const midX = (start.x + end.x) * 0.5;
+        const midY = (start.y + end.y) * 0.5;
+        if ((midX - centroidX) * nx + (midY - centroidY) * ny < 0) {
+          nx = -nx;
+          ny = -ny;
+        }
+        bestNormalX = nx;
+        bestNormalY = ny;
+      }
     }
-    const signed = (particle.x - start.x) * normalX + (particle.y - start.y) * normalY;
-    if (signed >= radius) continue;
-    const inside = pointInPolygon(particle.x, particle.y, points);
-    if (!inside) continue;
-    const candidate: CollisionContact = {
-      normal: { x: -normalX, y: -normalY },
-      penetration: radius - signed,
-      collider,
-    };
-    if (!contact || candidate.penetration > contact.penetration) contact = candidate;
   }
-  return contact;
+
+  const dist = Math.sqrt(bestDistSq);
+  if (!inside && dist >= radius) return null;
+  const penetration = inside ? radius + dist : radius - dist;
+  return { normal: { x: bestNormalX, y: bestNormalY }, penetration, collider };
 }
 
 export function detectCollision(particle: Particle, collider: ParticleCollider): CollisionContact | null {

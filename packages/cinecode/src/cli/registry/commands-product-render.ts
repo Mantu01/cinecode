@@ -38,7 +38,7 @@ export const PRODUCT_RENDER_COMMANDS: readonly CommandSpec[] = [
     examples: ["cinecode dev --config ./cinecode.config.ts"],
     machineResult: PREVIEW_MACHINE_RESULT,
     options: DEV_OPTIONS,
-    loadAction: async () => (await import("../commands/dev.js")).devCommand as CommandActionFunction,
+    loadAction: async () => (await import("../pipeline/preview-host.js")).devCommand as CommandActionFunction,
   },
   {
     name: "preview",
@@ -60,7 +60,7 @@ export const PRODUCT_RENDER_COMMANDS: readonly CommandSpec[] = [
     examples: ["cinecode preview --config ./cinecode.config.ts"],
     machineResult: PREVIEW_MACHINE_RESULT,
     options: PREVIEW_OPTIONS,
-    loadAction: async () => (await import("../commands/dev.js")).previewCommand as CommandActionFunction,
+    loadAction: async () => (await import("../pipeline/preview-host.js")).previewCommand as CommandActionFunction,
   },
   {
     name: "render",

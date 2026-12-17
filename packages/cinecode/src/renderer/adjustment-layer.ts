@@ -1,7 +1,7 @@
 import type { Canvas, SKRSContext2D } from "@napi-rs/canvas";
 import type { AnyTrack, VisualClip } from "../core/types/index.js";
 import { clipTransform, intersectBounds, pixelAlignedBounds, transformBox } from "./bounds/transform.js";
-import { ZERO_MARGIN } from "./bounds/margins.js";
+import { ZERO_MARGIN } from "./bounds/types.js";
 import { clearCanvas, compositeLayers, createCanvas, createContext, type CompositeClipRect } from "./composite/engine.js";
 import { createDefaultTransform } from "./shapes/index.js";
 import { resolveBlendMode } from "./shapes-render.js";

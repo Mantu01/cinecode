@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parse as parseSvg } from "svg-parser";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
-import { serializeFrameToSvg } from "../../../dist/esm/svg/serializer.js";
-import { exportCompositionToSvg } from "../../../dist/esm/svg/exporter.js";
+import { frameSvg } from "../../../dist/esm/formats/svg.js";
+import { exportSvg } from "../../../dist/esm/formats/emit.js";
 
 function vectorComposition(): Composition {
   return {
@@ -91,7 +91,7 @@ function vectorComposition(): Composition {
 }
 
 test("canonical clips serialize into clean parseable SVG DOM with gradients and shapes", () => {
-  const svg = serializeFrameToSvg(vectorComposition(), 0, { optimize: false });
+  const svg = frameSvg(vectorComposition(), 0, { optimize: false });
   assert.match(svg, /^<svg\b/);
   assert.match(svg, /<linearGradient\b/);
   assert.match(svg, /<rect\b/);
@@ -135,7 +135,7 @@ test("SVGO optimization and non-vector hybrid raster fallback preserve vector ge
     },
   };
 
-  const result = await exportCompositionToSvg(comp, 0, { optimize: true });
+  const result = await exportSvg(comp, 0, { optimize: true });
   assert.deepEqual(result.hybridClips, ["custom-canvas-badge"]);
   assert.match(result.svg, /<image\b[^>]*href="data:image\/png;base64,/);
   assert.match(result.svg, /<text\b[^>]*>Cinecode Vector<\/text>/);

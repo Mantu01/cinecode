@@ -1,4 +1,4 @@
-import { GlobalFonts } from "@napi-rs/canvas";
+import { getTextRenderer, GlobalFonts, setTextRenderer } from "@napi-rs/canvas";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -95,17 +95,31 @@ export function registerBundledFonts(): readonly BundledFontRecord[] {
   return bundledRecords;
 }
 
-export function getBundledFontPath(family: string): string | undefined {
+export function bundledFontPath(family: string): string | undefined {
   registerBundledFonts();
   return familyToPath.get(family.toLowerCase().trim());
 }
 
-export function getRegisteredBundledFonts(): readonly BundledFontRecord[] {
+export function bundledFonts(): readonly BundledFontRecord[] {
   registerBundledFonts();
   return bundledRecords;
 }
 
-export function isBundledFontFamily(family: string): boolean {
+export function hasBundledFont(family: string): boolean {
   registerBundledFonts();
   return bundledFamiliesLower.has(family.toLowerCase().trim());
+}
+
+let canvasInitialized = false;
+
+export function initCanvasBackend(): void {
+  if (canvasInitialized) return;
+  setTextRenderer("portable");
+  registerBundledFonts();
+  canvasInitialized = true;
+}
+
+export function textRenderer(): "portable" | "system" {
+  initCanvasBackend();
+  return getTextRenderer();
 }

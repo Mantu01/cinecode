@@ -31,7 +31,7 @@ function createTestVideo(outputPath: string, durationSec: number = 2, fps: numbe
   });
 }
 
-describe("SharedDecodeService (Phase 27)", () => {
+describe("SharedDecodeService", () => {
   const testDir = join(tmpdir(), `cinecode-decode-test-${Date.now()}`);
   const videoPath = join(testDir, "test_source.mp4");
   const corruptPath = join(testDir, "corrupt.mp4");

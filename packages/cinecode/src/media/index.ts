@@ -1,4 +1,5 @@
 export * from "./cache.js";
+export * from "./cache-helpers.js";
 export * from "./paths.js";
 export * from "./inspector.js";
 export {
@@ -10,12 +11,8 @@ export {
   type FrameExtractorOptions,
 } from "./frames.js";
 export * from "./conform.js";
-export * from "./media-index.js";
+export * from "./catalog.js";
 export * from "./resolver.js";
-export * from "./resolver-types.js";
-export * from "./resolverChain.js";
-export { FileSystemMediaResolver } from "./resolvers/filesystem.js";
 export * from "./preprocess.js";
 export * from "./formats.js";
 export * from "./decode-service.js";
-export * from "./instrumentation.js";

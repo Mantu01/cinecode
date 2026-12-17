@@ -2,20 +2,21 @@ import type { Canvas, SKRSContext2D } from "@napi-rs/canvas";
 import type { Clip, GroupClip, VisualClip } from "../core/types/index.js";
 import { computeClipSpan } from "../core/validation/timeline.js";
 import { resolveAnimatedProp, resolveClipKeyframes } from "../core/keyframes/engine.js";
-import { quantizeFrame, timeQuantizeOptionsOf } from "../core/time-quantize.js";
+import { quantizeFrame, quantizeOpts } from "../core/time-quantize.js";
 import { applyTransform, createDefaultTransform, type Rect } from "./shapes/index.js";
 import { compositeLayers, createCanvas, createContext } from "./composite/engine.js";
 import type { RenderContext } from "./engine-types.js";
 import { getMask, resolveBlendMode } from "./shapes-render.js";
-import { measureClipBounds, measureGroupLocalBounds } from "./bounds/index.js";
+import { measureClipBounds, groupBounds } from "./bounds/index.js";
 import { applyEffects, evaluateClipVisual, isEffectActive } from "./clip-effects.js";
 import { resolveClipMatte, type DrawClipFn } from "./clip-matte.js";
 import { renderAdjustmentClipLayer } from "./adjustment-layer.js";
 import { buildClipRigResolution } from "./rig-hierarchy.js";
 import { getCompositionVisualClips } from "./composition-index.js";
-import { poseSkeletonTransforms } from "./skeleton.js";
+import { poseTransforms } from "./skeleton.js";
 import { buildStaticLayerKey, ensureStaticCacheAsset, isClipStatic, padBounds1px } from "./static-cache.js";
 import { applyMatrixToContext, IDENTITY_MATRIX, multiplyMatrices, type Matrix2D } from "./transform-matrix.js";
+import { clipUsesPlane3d } from "./plane3d.js";
 
 export { drawSceneClip } from "./clip-scene.js";
 
@@ -60,7 +61,7 @@ function childNeedsIsolation(child: VisualClip, context: RenderContext): boolean
   if (child.transitionIn !== undefined || child.transitionOut !== undefined) return true;
   if (getMask(child, context.width, context.height) !== undefined) return true;
   if (child.effects && child.effects.some((e) => isEffectActive(e, context))) return true;
-  if ((child.opacity ?? 1) < 1 && (child.type === "group" || child.type === "scene" || child.type === "text")) return true;
+  if ((child.opacity ?? 1) < 1 && (child.type === "group" || child.type === "scene" || child.type === "text" || clipUsesPlane3d(child))) return true;
   if (child.type === "group") {
     return !canPassthroughGroup(child as VisualClip & { readonly children: readonly Clip[] }, context);
   }
@@ -82,7 +83,7 @@ async function renderGroupChildren(
   const groupSpan = computeClipSpan(clip as Clip, context.conversion);
   const rawRelative = context.frame - groupSpan.startFrames;
   const groupDuration = Math.max(1, groupSpan.endFrames - groupSpan.startFrames);
-  const qOpts = timeQuantizeOptionsOf(clip);
+  const qOpts = quantizeOpts(clip);
   const quantizedFrame = quantizeFrame(rawRelative, {
     ...qOpts,
     ...(clip.loop ? { durationFrames: groupDuration } : {}),
@@ -114,7 +115,7 @@ async function renderGroupChildren(
   );
   const groupRec = clip as GroupClip;
   const solvedSkeleton = groupRec.skeleton && groupRec.skeleton.length > 0
-    ? poseSkeletonTransforms(groupRec.skeleton, groupRec.pose ?? {}, { x: 0, y: 0 })
+    ? poseTransforms(groupRec.skeleton, groupRec.pose ?? {}, { x: 0, y: 0 })
     : null;
 
   const activeEntries = visualChildren
@@ -295,7 +296,7 @@ export async function drawGroupClip(
 ): Promise<GroupRender> {
   const fullWidth = Math.max(1, Math.round(context.width));
   const fullHeight = Math.max(1, Math.round(context.height));
-  const local = measureGroupLocalBounds(clip as GroupClip, {
+  const local = groupBounds(clip as GroupClip, {
     width: context.width,
     height: context.height,
     frame: context.frame,

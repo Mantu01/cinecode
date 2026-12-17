@@ -9,11 +9,12 @@ import { createError, ErrorCode } from "../../errors/index.js";
 import { renderStill, setMediaCacheForRenderer } from "../../renderer/engine.js";
 import { registerProjectFonts } from "../../renderer/text/fonts.js";
 import type { PreflightContext } from "../gate/preflight.js";
-import { colorEnabled } from "../../observability/invocation-context.js";
-import { runReport } from "../output/run-report.js";
+import { colorEnabled } from "../../observability/index.js";
+import {runReport, reportResolution } from "../output/run-report.js";
 import { renderTable, sectionHeader, statusPill } from "../output/table.js";
-import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
+import { createProjectResolver } from "../../project/resolver.js";
 import { comparePixels } from "../../shared/pixel-compare.js";
+import { escapeHtml } from "../../shared/text.js";
 
 export interface TestCommandOptions {
   readonly file?: string;
@@ -53,15 +54,6 @@ interface ImageMetrics {
   readonly ssim: number;
   readonly psnr: number;
   readonly diffPng: Buffer;
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }
 
 function sanitizeKey(name: string): string {

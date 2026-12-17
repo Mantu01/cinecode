@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { createColors } from "picocolors";
+import { stripAnsiSequences } from "../shared/ansi-ui.js";
 import type { ErrorLocation } from "./codes.js";
 
 export interface CodeFrameOptions {
@@ -6,11 +8,7 @@ export interface CodeFrameOptions {
   readonly color?: boolean;
 }
 
-const ANSI_ESCAPE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
-
-export function stripAnsi(text: string): string {
-  return text.replace(ANSI_ESCAPE, "");
-}
+export { stripAnsiSequences as stripAnsi };
 
 function visualColumnOffset(rawLine: string, column: number | undefined): number {
   if (column === undefined || !Number.isInteger(column) || column < 1) {
@@ -46,26 +44,22 @@ export function extractCodeFrame(
   const end = Math.min(lines.length, line + context);
   const gutterWidth = String(end).length;
 
-  const useColor = options.color === true;
-  const red = useColor ? "\x1b[31m" : "";
-  const gray = useColor ? "\x1b[90m" : "";
-  const bold = useColor ? "\x1b[1m" : "";
-  const reset = useColor ? "\x1b[0m" : "";
+  const pc = createColors(options.color === true);
 
   const rendered: string[] = [];
   for (let current = start; current <= end; current += 1) {
     const rawLine = lines[current - 1] ?? "";
     const displayLine = rawLine.replace(/\t/g, "  ");
     const lineNo = String(current).padStart(gutterWidth, " ");
-    const marker = current === line ? `${red}>${reset} ` : "  ";
-    const text = current === line && useColor ? `${bold}${displayLine}${reset}` : displayLine;
-    rendered.push(`${marker}${gray}${lineNo} |${reset} ${text}`);
+    const marker = current === line ? `${pc.red(">")} ` : "  ";
+    const text = current === line ? pc.bold(displayLine) : displayLine;
+    rendered.push(`${marker}${pc.gray(`${lineNo} |`)} ${text}`);
 
     if (current === line) {
       const offset = visualColumnOffset(rawLine, column);
       const pad = " ".repeat(gutterWidth);
       const caretPad = " ".repeat(offset);
-      rendered.push(`  ${gray}${pad} |${reset} ${caretPad}${red}^~~~${reset}`);
+      rendered.push(`  ${pc.gray(`${pad} |`)} ${caretPad}${pc.red("^~~~")}`);
     }
   }
 

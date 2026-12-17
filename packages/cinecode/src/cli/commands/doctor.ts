@@ -1,18 +1,17 @@
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { isAbsolute, relative } from "node:path";
-import { pc } from "../output/palette.js";
-import { statusPill } from "../output/table.js";
+import { pc, statusPill } from "../output/table.js";
 import { isCinecodeError } from "../../errors/codes.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { runReport } from "../output/run-report.js";
-import { createProjectResolver, type ProjectResolution } from "../resolve/project-resolver.js";
+import { createProjectResolver, type ProjectResolution } from "../../project/resolver.js";
 import { ensureGitignoreEntries } from "../../config/gitignore.js";
 import { authoredRoots } from "../../config/roots.js";
-import { collectHealthReport } from "../shared/health/collect.js";
-import type { HealthSectionStatus } from "../shared/health/types.js";
-import { colorEnabled } from "../../observability/invocation-context.js";
-import { probeHardwareEncoders, VENDOR_VALIDATION_STATUS, type HwProfile } from "../../encoder/hw-probe.js";
+import { collectHealthReport } from "../shared/health/index.js";
+import type { HealthSectionStatus } from "../shared/health/index.js";
+import { colorEnabled } from "../../observability/index.js";
+import { probeHardwareEncoders, VENDOR_VALIDATION_STATUS, type HwProfile } from "../../formats/video-probe.js";
 import { probeGpuAdapters, type GpuProbeReport } from "../../renderer/gpu-probe.js";
 import { installProjectBinaries, type InstallProjectBinariesResult } from "../../binary/installer.js";
 

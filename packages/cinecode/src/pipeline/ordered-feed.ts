@@ -1,6 +1,6 @@
-import type { ChunkIdentity } from "./chunk-identity.js";
+import type { ChunkIdentity } from "./chunk-plan.js";
 import { createError, ErrorCode } from "../errors/codes.js";
-import { WaiterQueue } from "./waiter-queue.js";
+import { WaiterQueue } from "./producer-helpers.js";
 
 export interface FeedFrameItem {
   readonly index: number;
@@ -195,5 +195,54 @@ export class OrderedFrameFeed {
         reason: `Missing frame ${this.nextFrame} in encoder stream (completed ${this.completedCount} of ${this.totalFrames})`,
       });
     }
+  }
+}
+
+export class AsyncQueue<T> {
+  private queue: T[] = [];
+  private waiters: ((val: IteratorResult<T>) => void)[] = [];
+  private spaceWaiters: (() => void)[] = [];
+  private readonly maxSize: number;
+  private closed = false;
+
+  constructor(maxSize = Infinity) {
+    this.maxSize = maxSize;
+  }
+
+  push(item: T): void {
+    if (this.closed) return;
+    const waiter = this.waiters.shift();
+    if (waiter) waiter({ value: item, done: false });
+    else this.queue.push(item);
+  }
+
+  async enqueue(item: T): Promise<void> {
+    if (this.closed) return;
+    while (!this.closed && this.queue.length >= this.maxSize && this.waiters.length === 0) {
+      await new Promise<void>((resolve) => this.spaceWaiters.push(resolve));
+    }
+    this.push(item);
+  }
+
+  close(): void {
+    this.closed = true;
+    for (const waiter of this.waiters) waiter({ value: undefined as unknown as T, done: true });
+    this.waiters = [];
+    for (const space of this.spaceWaiters) space();
+    this.spaceWaiters = [];
+  }
+
+  [Symbol.asyncIterator](): AsyncIterator<T> {
+    return {
+      next: (): Promise<IteratorResult<T>> => {
+        if (this.queue.length > 0) {
+          const value = this.queue.shift()!;
+          this.spaceWaiters.shift()?.();
+          return Promise.resolve({ value, done: false });
+        }
+        if (this.closed) return Promise.resolve({ value: undefined as unknown as T, done: true });
+        return new Promise<IteratorResult<T>>((resolve) => this.waiters.push(resolve));
+      },
+    };
   }
 }

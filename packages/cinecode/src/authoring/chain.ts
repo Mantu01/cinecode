@@ -1,29 +1,12 @@
 import type { MaskProps } from "../core/types/clips.js";
-import type { BlendMode } from "../core/types/visual.js";
+import type { BlendMode, ViewAngle } from "../core/types/visual.js";
+import { assertKnownKeys } from "../core/clips/validate.js";
 import { isFrames, type TimeInput } from "../core/time/values.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import type { AirEditOp, AirNode, AirTimeValue } from "../ir/schema.js";
 import type { ChainableNode, DuckOptions, KeyframeSpec, MediaInput, MotionSpec, OverlayOptions, SpeedRangeOptions } from "./types.js";
 
-export function assertKnownKeys(
-  options: Record<string, unknown> | undefined,
-  allowed: readonly string[],
-  kind: string,
-): void {
-  if (!options) return;
-  if (typeof options !== "object" || Array.isArray(options)) {
-    throw createError(ErrorCode.CC1012, { reason: `${kind} options must be a plain object` });
-  }
-  for (const key of Object.keys(options)) {
-    if (!allowed.includes(key)) {
-      throw createError(ErrorCode.CC1014, {
-        kind: `${kind} option`,
-        name: key,
-        available: allowed.join(", "),
-      });
-    }
-  }
-}
+export { assertKnownKeys };
 
 export function resolveMediaSrc(input: MediaInput): string {
   if (typeof input === "string") return input;
@@ -35,37 +18,58 @@ export function unwrapNode(item: AirNode | ChainableNode): AirNode {
   return "node" in item ? item.node : item;
 }
 
+function normalizeAirTime(value: AirTimeValue): AirTimeValue {
+  const raw = value as TimeInput;
+  return isFrames(raw) ? (`${raw.__cinecode_frames}f` as AirTimeValue) : value;
+}
+
 export function wrapNode<T extends AirNode>(raw: T): ChainableNode<T> {
   const frozen = Object.freeze({ ...raw }) as T;
   const cloneWith = (patch: Record<string, unknown>): ChainableNode<T> =>
     wrapNode({ ...frozen, ...patch } as T);
+  const existingTransform = (): Record<string, unknown> =>
+    "transform" in frozen && frozen.transform && typeof frozen.transform === "object"
+      ? (frozen.transform as Record<string, unknown>)
+      : {};
 
   return Object.freeze({
     node: frozen,
-    at: (time: AirTimeValue) => cloneWith({ at: time }),
-    for: (duration: AirTimeValue) => cloneWith({ for: duration }),
+    at: (time: AirTimeValue) => cloneWith({ at: normalizeAirTime(time) }),
+    for: (duration: AirTimeValue) => cloneWith({ for: normalizeAirTime(duration) }),
     after: (ref: string) => cloneWith({ after: ref }),
     during: (from: string, to: string) => cloneWith({ during: [from, to] }),
-    stagger: (step: AirTimeValue) => cloneWith({ stagger: step }),
+    stagger: (step: AirTimeValue) => cloneWith({ stagger: normalizeAirTime(step) }),
     enter: (motion: MotionSpec) => {
       assertKnownKeys(motion as Record<string, unknown>, ["from", "to", "over", "delay"], "enter");
-      const dur = motion.over ?? 0.5;
+      const dur = motion.over !== undefined ? normalizeAirTime(motion.over) : 0.5;
+      const delay = motion.delay !== undefined ? normalizeAirTime(motion.delay) : undefined;
       return cloneWith({
         transitionIn: {
           name: "fade",
           duration: dur,
-          ...(motion.from || motion.to || motion.delay !== undefined ? { params: { ...motion } } : {}),
+          params: {
+            mode: "motion",
+            ...(motion.from ? { from: motion.from } : {}),
+            ...(motion.to ? { to: motion.to } : {}),
+            ...(delay !== undefined ? { delay } : {}),
+          },
         },
       });
     },
     exit: (motion: MotionSpec) => {
       assertKnownKeys(motion as Record<string, unknown>, ["from", "to", "over", "delay"], "exit");
-      const dur = motion.over ?? 0.5;
+      const dur = motion.over !== undefined ? normalizeAirTime(motion.over) : 0.5;
+      const delay = motion.delay !== undefined ? normalizeAirTime(motion.delay) : undefined;
       return cloneWith({
         transitionOut: {
           name: "fade",
           duration: dur,
-          ...(motion.from || motion.to || motion.delay !== undefined ? { params: { ...motion } } : {}),
+          params: {
+            mode: "motion",
+            ...(motion.from ? { from: motion.from } : {}),
+            ...(motion.to ? { to: motion.to } : {}),
+            ...(delay !== undefined ? { delay } : {}),
+          },
         },
       });
     },
@@ -78,10 +82,8 @@ export function wrapNode<T extends AirNode>(raw: T): ChainableNode<T> {
       }
       const normalized = frames.map((kf) => {
         assertKnownKeys(kf as Record<string, unknown>, ["at", "value", "easing"], "animate");
-        const rawAt = kf.at as TimeInput;
-        const atValue: AirTimeValue = isFrames(rawAt) ? `${rawAt.__cinecode_frames}f` : (rawAt as AirTimeValue);
         return Object.freeze({
-          at: atValue,
+          at: normalizeAirTime(kf.at),
           value: kf.value,
           ...(kf.easing !== undefined ? { easing: kf.easing } : {}),
         });
@@ -108,6 +110,12 @@ export function wrapNode<T extends AirNode>(raw: T): ChainableNode<T> {
     anchor: (value: Parameters<ChainableNode<T>["anchor"]>[0]) => cloneWith({ anchor: value }),
     scale: (value: number) => cloneWith({ scale: value }),
     rotation: (degrees: number) => cloneWith({ rotation: degrees }),
+    z: (value: number) => cloneWith({ transform: Object.freeze({ ...existingTransform(), z: value }) }),
+    rotateX: (degrees: number) => cloneWith({ transform: Object.freeze({ ...existingTransform(), rotateX: degrees }) }),
+    rotateY: (degrees: number) => cloneWith({ transform: Object.freeze({ ...existingTransform(), rotateY: degrees }) }),
+    rotateZ: (degrees: number) => cloneWith({ transform: Object.freeze({ ...existingTransform(), rotateZ: degrees }) }),
+    perspective: (px: number) => cloneWith({ transform: Object.freeze({ ...existingTransform(), perspective: px }) }),
+    angle: (view: ViewAngle) => cloneWith({ angle: view }),
     pivot: (x: number, y: number, unit: "px" | "percent" = "px") =>
       cloneWith({ pivot: Object.freeze({ x, y }), pivotUnit: unit }),
     skew: (skewX: number, skewY?: number) =>
@@ -123,24 +131,45 @@ export function wrapNode<T extends AirNode>(raw: T): ChainableNode<T> {
     id: (value: string) => cloneWith({ id: value }),
     marker: (name: string) => cloneWith({ marker: name }),
     volume: (value: number) => cloneWith({ volume: value }),
-    offset: (time: AirTimeValue) => cloneWith({ offset: time }),
+    offset: (time: AirTimeValue) => cloneWith({ offset: normalizeAirTime(time) }),
     trim: ((
       value: AirTimeValue | { readonly start?: AirTimeValue; readonly end?: AirTimeValue },
       end?: AirTimeValue,
     ) => {
       if (end !== undefined) {
         const edits = "edits" in frozen && Array.isArray(frozen.edits) ? (frozen.edits as readonly AirEditOp[]) : [];
-        return cloneWith({ edits: Object.freeze([...edits, Object.freeze({ op: "trim", start: value as AirTimeValue, end })]) });
+        return cloneWith({
+          edits: Object.freeze([
+            ...edits,
+            Object.freeze({ op: "trim", start: normalizeAirTime(value as AirTimeValue), end: normalizeAirTime(end) }),
+          ]),
+        });
       }
-      return cloneWith({ trim: value });
+      if (typeof value === "object" && value !== null && !isFrames(value as TimeInput)) {
+        const obj = value as { readonly start?: AirTimeValue; readonly end?: AirTimeValue };
+        return cloneWith({
+          trim: Object.freeze({
+            ...(obj.start !== undefined ? { start: normalizeAirTime(obj.start) } : {}),
+            ...(obj.end !== undefined ? { end: normalizeAirTime(obj.end) } : {}),
+          }),
+        });
+      }
+      const norm = normalizeAirTime(value as AirTimeValue);
+      if (frozen.type === "video") {
+        const edits = "edits" in frozen && Array.isArray(frozen.edits) ? (frozen.edits as readonly AirEditOp[]) : [];
+        return cloneWith({ edits: Object.freeze([...edits, Object.freeze({ op: "trim", start: 0, end: norm })]) });
+      }
+      return cloneWith({ trim: norm });
     }) as ChainableNode<T>["trim"],
     split: (at: AirTimeValue) => {
       const edits = "edits" in frozen && Array.isArray(frozen.edits) ? (frozen.edits as readonly AirEditOp[]) : [];
-      return cloneWith({ edits: Object.freeze([...edits, Object.freeze({ op: "split", at })]) });
+      return cloneWith({ edits: Object.freeze([...edits, Object.freeze({ op: "split", at: normalizeAirTime(at) })]) });
     },
     remove: (from: AirTimeValue, to: AirTimeValue) => {
       const edits = "edits" in frozen && Array.isArray(frozen.edits) ? (frozen.edits as readonly AirEditOp[]) : [];
-      return cloneWith({ edits: Object.freeze([...edits, Object.freeze({ op: "remove", from, to })]) });
+      return cloneWith({
+        edits: Object.freeze([...edits, Object.freeze({ op: "remove", from: normalizeAirTime(from), to: normalizeAirTime(to) })]),
+      });
     },
     speed: (factor: number, range: SpeedRangeOptions = {}) => {
       assertKnownKeys(range as Record<string, unknown>, ["from", "to"], "speed");
@@ -151,8 +180,8 @@ export function wrapNode<T extends AirNode>(raw: T): ChainableNode<T> {
           Object.freeze({
             op: "speed",
             factor,
-            ...(range.from !== undefined ? { from: range.from } : {}),
-            ...(range.to !== undefined ? { to: range.to } : {}),
+            ...(range.from !== undefined ? { from: normalizeAirTime(range.from) } : {}),
+            ...(range.to !== undefined ? { to: normalizeAirTime(range.to) } : {}),
           }),
         ]),
       });
@@ -161,10 +190,31 @@ export function wrapNode<T extends AirNode>(raw: T): ChainableNode<T> {
       assertKnownKeys(options as Record<string, unknown>, ["at", "for", "track", "replaceAudio"], "overlay");
       const edits = "edits" in frozen && Array.isArray(frozen.edits) ? (frozen.edits as readonly AirEditOp[]) : [];
       return cloneWith({
-        edits: Object.freeze([...edits, Object.freeze({ op: "overlay", src: resolveMediaSrc(source), ...options })]),
+        edits: Object.freeze([
+          ...edits,
+          Object.freeze({
+            op: "overlay",
+            src: resolveMediaSrc(source),
+            ...(options.at !== undefined ? { at: normalizeAirTime(options.at) } : {}),
+            ...(options.for !== undefined ? { for: normalizeAirTime(options.for) } : {}),
+            ...(options.track !== undefined ? { track: options.track } : {}),
+            ...(options.replaceAudio !== undefined ? { replaceAudio: options.replaceAudio } : {}),
+          }),
+        ]),
       });
     },
-    fade: (value: Parameters<ChainableNode<T>["fade"]>[0]) => cloneWith({ fade: value }),
+    fade: (value: Parameters<ChainableNode<T>["fade"]>[0]) => {
+      if (typeof value === "object" && value !== null && !isFrames(value as TimeInput)) {
+        const obj = value as { readonly in?: AirTimeValue; readonly out?: AirTimeValue };
+        return cloneWith({
+          fade: Object.freeze({
+            ...(obj.in !== undefined ? { in: normalizeAirTime(obj.in) } : {}),
+            ...(obj.out !== undefined ? { out: normalizeAirTime(obj.out) } : {}),
+          }),
+        });
+      }
+      return cloneWith({ fade: normalizeAirTime(value as AirTimeValue) });
+    },
     duck: (source: string, options: DuckOptions = {}) => {
       assertKnownKeys(
         options as Record<string, unknown>,

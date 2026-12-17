@@ -43,7 +43,7 @@ export function quantizeFrame(
 }
 
 /** Extracts `TimeQuantizeOptions` from a clip or track-like object. */
-export function timeQuantizeOptionsOf(source: {
+export function quantizeOpts(source: {
   readonly timeStep?: number;
   readonly holdFrames?: number;
   readonly timeScale?: number;

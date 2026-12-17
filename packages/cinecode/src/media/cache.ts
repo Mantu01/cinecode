@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import zlib from "node:zlib";
 import { writeFileAtomic } from "../shared/atomic-fs.js";
 import { getGlobalCacheService } from "../pipeline/global-cache.js";
-import { MediaFrameLru, mediaFrameLegacyPath, mediaFrameShardedPath } from "./media-lru.js";
+import { MediaFrameLru, mediaFrameLegacyPath, mediaFrameShardedPath } from "./lru.js";
 import { canonicalPathIdentity } from "./paths.js";
 
 const deflateRawAsync = promisify(zlib.deflateRaw);
@@ -64,7 +64,7 @@ import {
   setCachedAudioBuffer,
   setCachedRemoteBuffer,
   type CachedAudioResult,
-} from "./cache-aux.js";
+} from "./cache-helpers.js";
 export type { CachedAudioResult };
 
 export interface MediaMetadata {
@@ -333,19 +333,23 @@ export class MediaCache {
     return removed;
   }
 
+  private getRemoteKey(uri: string): string {
+    return createHash("sha256").update(uri).digest("hex");
+  }
+
   remoteFilePath(uri: string): string {
-    return computeRemoteFilePath(this.remoteDir, this.getCacheKey(uri), uri);
+    return computeRemoteFilePath(this.remoteDir, this.getRemoteKey(uri), uri);
   }
 
   async getRemote(uri: string): Promise<Buffer | null> {
-    const buffer = await getCachedRemoteBuffer(this.remoteDir, this.getCacheKey(uri), uri);
+    const buffer = await getCachedRemoteBuffer(this.remoteDir, this.getRemoteKey(uri), uri);
     if (buffer) this.hits += 1;
     else this.misses += 1;
     return buffer;
   }
 
   async setRemote(uri: string, buffer: Buffer): Promise<string> {
-    return setCachedRemoteBuffer(this.remoteDir, this.getCacheKey(uri), uri, buffer);
+    return setCachedRemoteBuffer(this.remoteDir, this.getRemoteKey(uri), uri, buffer);
   }
 
   getStats(): { hits: number; misses: number; hitRate: number; frameCount: number; frameBytes: number } {
@@ -357,6 +361,10 @@ export class MediaCache {
       frameCount: this.frameLru.size,
       frameBytes: this.frameLru.bytes,
     };
+  }
+
+  close(): void {
+    getGlobalCacheService().unregisterDiskCache(`media-cache:${this.cacheDir}`);
   }
 }
 

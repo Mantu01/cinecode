@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createProjectResolver } from "../../../dist/esm/cli/resolve/project-resolver.js";
+import { createProjectResolver } from "../../../dist/esm/project/resolver.js";
 import {
   composeAudioComposition,
   composeImageComposition,

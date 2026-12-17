@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { runCli } from "../../../dist/esm/cli/program.js";
-import { createSafeConcatManifest } from "../../../dist/esm/encoder/concat-safe.js";
-import { encodeAnimatedGif, encodeAnimatedPng } from "../../../dist/esm/encoder/outputs.js";
+import { encodeGif, encodeApng } from "../../../dist/esm/formats/animated.js";
+import { createScopedTempDir } from "../../../dist/esm/pipeline/lifecycle-utils.js";
 import { ErrorCode } from "../../../dist/esm/errors/index.js";
 import { installProjectBinaries } from "../../../dist/esm/binary/installer.js";
-import { resetBinaryCache, resetBinaryConfig, resolveBinary } from "../../../dist/esm/binary/resolver.js";
+import { resetBinaryCache, resetBinaries, resolveBinary } from "../../../dist/esm/binary/resolver.js";
 
 function makeTempProject(): string {
   return realpathSync(mkdtempSync(join(tmpdir(), "cinecode-bin-iso-")));
@@ -22,7 +22,7 @@ test("project .cinecode/bin takes priority, verifies checksums, and blocks PATH 
   const prevEnv = process.env[FFMPEG_ENV_KEY];
   try {
     resetBinaryCache();
-    resetBinaryConfig();
+    resetBinaries();
 
     const suffix = process.platform === "win32" ? ".exe" : "";
     const srcBinDir = join(dir, "seed-bins");
@@ -84,7 +84,7 @@ test("project .cinecode/bin takes priority, verifies checksums, and blocks PATH 
     if (prevEnv === undefined) delete process.env[FFMPEG_ENV_KEY];
     else process.env[FFMPEG_ENV_KEY] = prevEnv;
     resetBinaryCache();
-    resetBinaryConfig();
+    resetBinaries();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -106,15 +106,15 @@ test("scoped temp dirs, concat manifests, gif/apng encoders, and clean --tmp avo
     writeFileSync(segB, "b");
 
     const beforeTmp = new Set(readdirSync(tmpdir()).filter((n) => n.startsWith("cinecode-gif-") || n.startsWith("cinecode-apng-")));
-    const gifRes = await encodeAnimatedGif([], join(dir, "output", "out.gif"), { cacheDir });
-    const apngRes = await encodeAnimatedPng([], join(dir, "output", "out.png"), { cacheDir });
+    const gifRes = await encodeGif([], join(dir, "output", "out.gif"), { cacheDir });
+    const apngRes = await encodeApng([], join(dir, "output", "out.png"), { cacheDir });
     assert.equal(gifRes.success, false);
     assert.equal(apngRes.success, false);
     const afterTmp = new Set(readdirSync(tmpdir()).filter((n) => n.startsWith("cinecode-gif-") || n.startsWith("cinecode-apng-")));
     assert.deepEqual([...afterTmp], [...beforeTmp]);
 
-    const manifestPath = await createSafeConcatManifest([segA, segB], { cacheDir });
-    assert.ok(manifestPath.startsWith(join(cacheDir, "tmp")), `expected manifest under cacheDir/tmp, got ${manifestPath}`);
+    const scoped = await createScopedTempDir({ cacheDir, prefix: "iso" });
+    assert.ok(scoped.path.startsWith(join(cacheDir, "tmp")), `expected temp dir under cacheDir/tmp, got ${scoped.path}`);
     assert.equal(readdirSync(mediaDir).filter((n) => n.includes("concat")).length, 0);
 
     // Verify clean --tmp removes cacheDir/tmp cleanly

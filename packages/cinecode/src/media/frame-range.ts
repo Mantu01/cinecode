@@ -1,7 +1,6 @@
-import { spawn } from "node:child_process";
-import { resolveBinary } from "../binary/resolver.js";
+import { execFfmpeg, spawnFfmpegProcess } from "../binary/ffmpeg.js";
 import { DEFAULT_IMAGES } from "../config/defaults.js";
-import { frameCacheKey, getDefaultFrameCache, type FrameCache } from "./frame-cache.js";
+import { frameCacheKey, defaultFrameCache, type FrameCache } from "./frame-cache.js";
 import { createError, ErrorCode } from "../errors/codes.js";
 import { getVideoResolution } from "./frames.js";
 
@@ -40,33 +39,16 @@ function seekToTimestamp(timestampSeconds: number): number {
   return Math.max(0, timestampSeconds);
 }
 
-function collectFfmpeg(args: readonly string[]): Promise<Buffer> {
-  return new Promise<Buffer>((resolve, reject) => {
-    const child = spawn(resolveBinary("ffmpeg").path, [...args], { windowsHide: true });
-    const chunks: Buffer[] = [];
-    let stderr = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      chunks.push(chunk);
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString();
-    });
-    child.on("error", (error) => {
-      reject(new Error(`Failed to spawn ffmpeg: ${error.message}`));
-    });
-    child.on("close", (code) => {
-      if (code !== 0) {
-        reject(createError(ErrorCode.CC2601, { reason: stderr.trim() || `exit code ${code}` }));
-        return;
-      }
-      const buffer = Buffer.concat(chunks);
-      if (buffer.length === 0) {
-        reject(createError(ErrorCode.CC2602, { time: "requested" }));
-        return;
-      }
-      resolve(buffer);
-    });
-  });
+async function collectFfmpeg(args: readonly string[]): Promise<Buffer> {
+  const res = await execFfmpeg(args, { collectStdout: true });
+  if (res.error) throw createError(ErrorCode.CC2601, { reason: `Failed to spawn ffmpeg: ${res.error.message}` }, { cause: res.error });
+  if (res.code !== 0) {
+    throw createError(ErrorCode.CC2601, { reason: res.stderr.trim() || `exit code ${res.code}` });
+  }
+  if (res.stdout.length === 0) {
+    throw createError(ErrorCode.CC2602, { time: "requested" });
+  }
+  return res.stdout;
 }
 
 async function extractFrameUncached(
@@ -91,7 +73,7 @@ export async function extractFrame(
   options: FrameExtractOptions = {},
 ): Promise<Buffer> {
   if (options.useCache === false) return extractFrameUncached(videoPath, timestampSeconds, options);
-  const cache = options.cache ?? getDefaultFrameCache();
+  const cache = options.cache ?? defaultFrameCache();
   const key = frameCacheKey({
     source: videoPath,
     timestamp: timestampSeconds,
@@ -115,7 +97,7 @@ export async function extractFrames(
   return frames;
 }
 
-export async function* extractFrameRange(
+export async function* frameRange(
   videoPath: string,
   startSec: number,
   endSec: number,
@@ -140,7 +122,7 @@ export async function* extractFrameRange(
     "-pix_fmt", "rgba",
     "-",
   ];
-  const child = spawn(resolveBinary("ffmpeg").path, args, { windowsHide: true });
+  const child = spawnFfmpegProcess(args);
   const queue: Buffer[] = [];
   const pendingChunks: Buffer[] = [];
   let pendingBytes = 0;
@@ -183,7 +165,7 @@ export async function* extractFrameRange(
     stderr += chunk.toString();
   });
   child.on("error", (error) => {
-    failure = new Error(`Failed to spawn ffmpeg: ${error.message}`);
+    failure = createError(ErrorCode.CC2601, { reason: `Failed to spawn ffmpeg: ${error.message}` }, { cause: error });
     finished = true;
     wake();
   });

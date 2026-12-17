@@ -63,7 +63,7 @@ function clampBoneAngle(raw: number, bone: Bone): number {
 }
 
 /** Resolves joint positions, world angles, clamped constraints, and attachment transforms for a skeleton under a pose. */
-export function poseSkeletonTransforms(
+export function poseTransforms(
   skeleton: Skeleton,
   pose: Pose = {},
   anchor: SkeletonAnchor = { x: 0, y: 0 },
@@ -150,7 +150,7 @@ export function poseSkeleton(
   pose: Pose = {},
   anchor: SkeletonAnchor = { x: 0, y: 0 },
 ): JointPositions {
-  return poseSkeletonTransforms(skeleton, pose, anchor).joints;
+  return poseTransforms(skeleton, pose, anchor).joints;
 }
 
 export interface DrawSkeletonParams {
@@ -209,25 +209,4 @@ export function drawSkeleton(
     ctx.restore();
   }
   return joints;
-}
-
-/**
- * A minimal humanoid stick-figure skeleton, useful as a starting point for
- * code-authored characters. It is a primitive example, not shipped content —
- * authors are expected to define their own skeletons.
- */
-export function humanoidSkeleton(scale = 1): Skeleton {
-  return [
-    { name: "hips", parent: null, length: 0, angle: -Math.PI / 2 },
-    { name: "spine", parent: "hips", length: 40 * scale, angle: 0 },
-    { name: "head", parent: "spine", length: 24 * scale, angle: 0 },
-    { name: "upperArmL", parent: "spine", length: 28 * scale, angle: Math.PI * 0.75 },
-    { name: "lowerArmL", parent: "upperArmL", length: 26 * scale, angle: Math.PI * 0.15 },
-    { name: "upperArmR", parent: "spine", length: 28 * scale, angle: -Math.PI * 0.75 },
-    { name: "lowerArmR", parent: "upperArmR", length: 26 * scale, angle: -Math.PI * 0.15 },
-    { name: "upperLegL", parent: "hips", length: 34 * scale, angle: Math.PI * 0.55 },
-    { name: "lowerLegL", parent: "upperLegL", length: 32 * scale, angle: -Math.PI * 0.1 },
-    { name: "upperLegR", parent: "hips", length: 34 * scale, angle: -Math.PI * 0.55 },
-    { name: "lowerLegR", parent: "upperLegR", length: 32 * scale, angle: Math.PI * 0.1 },
-  ];
 }

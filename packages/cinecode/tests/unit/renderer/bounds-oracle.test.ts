@@ -9,7 +9,7 @@ import { Canvas } from "@napi-rs/canvas";
 import type { Composition, VisualClip } from "../../../dist/esm/core/types/index.js";
 import { compositionConversion } from "../../../dist/esm/core/time/index.js";
 import { serializeComposition } from "../../../dist/esm/core/clips/serialize.js";
-import { createRenderSession, type RenderSession } from "../../../dist/esm/renderer/session.js";
+import { createSession, type RenderSession } from "../../../dist/esm/renderer/session.js";
 import type { RenderContext } from "../../../dist/esm/renderer/engine-types.js";
 import { drawClip } from "../../../dist/esm/renderer/clip-dispatch.js";
 import { measureClipBounds } from "../../../dist/esm/renderer/bounds/index.js";
@@ -134,7 +134,7 @@ before(async () => {
   const subtitlePath = join(dir, "subs.vtt");
   writeFileSync(subtitlePath, "WEBVTT\n\n00:00:00.000 --> 00:00:10.000\nGuard me\n");
   assets = { imageSrc: imagePath, subtitleSrc: subtitlePath };
-  session = createRenderSession();
+  session = createSession();
   composition = fixture();
   await loadCachedImage(imagePath, session);
 });

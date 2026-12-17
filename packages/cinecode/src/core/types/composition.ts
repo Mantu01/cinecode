@@ -5,7 +5,7 @@ import type { SidechainConfig } from "../../audio/mixer.js";
 
 import type { KeyframeMap, KeyframeProp } from "./clips-base.js";
 import type { SplitRegion } from "../../renderer/pip.js";
-import type { TempoRegion } from "../time/tempoMap.js";
+import type { TempoRegion } from "../time/tempo-map.js";
 
 export interface AudioBusEffect {
   readonly type: "gain" | "eq" | "compressor" | string;

@@ -1,20 +1,29 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   SCHEMA_VERSIONS,
   validateConfigWithZod,
   validateNormalizedConfigWithZod,
 } from "../../../dist/esm/config/zod-schema.js";
-import { collectSchemaFields, generateReferenceMarkdown, generateSchema, generateSchemaJson } from "../../../dist/esm/config/json-schema.js";
+import { collectSchemaFields, generateSchema, schemaJson } from "../../../dist/esm/config/json-schema.js";
 import { validateAuthoringConfig, validateConfig, validateNormalizedConfig } from "../../../dist/esm/config/validator.js";
 import { normalizeConfig } from "../../../dist/esm/config/schema.js";
 import { parseAir } from "../../../dist/esm/ir/index.js";
 import { ErrorCode } from "../../../dist/esm/errors/index.js";
+
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
 
 type JsonNode = Record<string, any>;
 
@@ -199,8 +208,9 @@ function fieldOfZodPath(path: string): string {
 }
 
 function documentedFields(): Map<string, { type: string; values: string[] }> {
+  const docsPath = fileURLToPath(new URL("../../../../../docs/config-reference.md", import.meta.url));
   const rows = new Map<string, { type: string; values: string[] }>();
-  for (const line of generateReferenceMarkdown().split("\n")) {
+  for (const line of readFileSync(docsPath, "utf8").split(/\r?\n/)) {
     const match = line.match(/^\| `([^`]+)` \| (.*?) \| (.*?) \| (?:yes|no) \|$/);
     if (!match) continue;
     const values = match[3] === "—" ? [] : match[3]!.split(", ").map((value) => value.replace(/^`|`$/g, ""));
@@ -280,7 +290,7 @@ test("unknown keys are rejected with their path everywhere", () => {
   assert.deepEqual(json, ["render.bogusOption", "unexpectedKey"]);
   assert.ok(!documentedFields().has("unexpectedKey"));
 
-  const dir = mkdtempSync(join(tmpdir(), "cinecode-schema-"));
+  const dir = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-schema-")));
   const configPath = join(dir, "cinecode.config.json");
   writeFileSync(configPath, JSON.stringify({ schemaVersion: 2, render: { bogusOption: 1 } }));
   const cli = fileURLToPath(new URL("../../../dist/esm/cli/main.js", import.meta.url));
@@ -292,9 +302,7 @@ test("unknown keys are rejected with their path everywhere", () => {
 
 test("the JSON schema regeneration is byte-identical", () => {
   const root = fileURLToPath(new URL("../../..", import.meta.url));
-  assert.equal(readFileSync(join(root, "cinecode.schema.json"), "utf8"), generateSchemaJson());
-  const docs = fileURLToPath(new URL("../../../../../docs/config-reference.md", import.meta.url));
-  assert.equal(readFileSync(docs, "utf8"), generateReferenceMarkdown());
+  assert.equal(readFileSync(join(root, "cinecode.schema.json"), "utf8"), schemaJson());
 });
 
 test("the JSON schema carries the runtime version enum and field set", () => {
@@ -317,7 +325,7 @@ test("the shipped template and authoring config pass the same validators", async
     .replace("{{FPS}}", "30")
     .replace("{{PROJECT_NAME}}", "parity")
     .replace(/from ["']cinecode["']/, `from "${indexUrl}"`);
-  const dir = mkdtempSync(join(tmpdir(), "cinecode-template-"));
+  const dir = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-template-")));
   const mainFile = join(dir, "main.mjs");
   writeFileSync(mainFile, source);
   const templateEntry = (await import(pathToFileURL(mainFile).href)).default as unknown;

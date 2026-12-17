@@ -31,7 +31,7 @@ function escapeRegex(value: string): string {
   return value.replace(/[.+^${}()|[\]\\]/g, "\\$&");
 }
 
-function globToRegExp(pattern: string): RegExp {
+function globToRegExps(pattern: string): { readonly entry: RegExp; readonly dirOnlyChild: RegExp; readonly dirOnlyExact: RegExp } {
   let source = pattern.replace(/\\/g, "/").trim();
   let anchored = false;
   if (source.startsWith("/")) {
@@ -82,7 +82,11 @@ function globToRegExp(pattern: string): RegExp {
   }
 
   const prefix = anchored ? "^" : "(?:^|.*/)";
-  return new RegExp(`${prefix}${regex}(?:/.*)?$`);
+  return {
+    entry: new RegExp(`${prefix}${regex}(?:/.*)?$`),
+    dirOnlyChild: new RegExp(`${prefix}${regex}/.+$`),
+    dirOnlyExact: new RegExp(`${prefix}${regex}$`),
+  };
 }
 
 function parseRules(content: string, startLine = 1): IgnoreRule[] {
@@ -111,15 +115,27 @@ function normalizePath(path: string): string {
   return path.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
 }
 
+interface CompiledRule {
+  readonly rule: IgnoreRule;
+  readonly entry: RegExp;
+  readonly dirOnlyChild: RegExp;
+  readonly dirOnlyExact: RegExp;
+}
+
+function matchesCompiledRule(entry: CompiledRule, normalized: string, treatAsDir: boolean): boolean {
+  if (!entry.rule.directoryOnly) return entry.entry.test(normalized);
+  return entry.dirOnlyChild.test(normalized) || (treatAsDir && entry.dirOnlyExact.test(normalized));
+}
+
 export class CinecodeIgnore {
   private readonly rules: readonly IgnoreRule[];
-  private readonly compiled: readonly { readonly rule: IgnoreRule; readonly regex: RegExp }[];
+  private readonly compiled: readonly CompiledRule[];
 
   constructor(options: CinecodeIgnoreOptions = {}, fileRules: readonly IgnoreRule[] = []) {
     const inline = (options.patterns ?? []).flatMap((pattern, index) => parseRules(pattern, index + 1));
     const defaults = options.useDefaults === false ? [] : parseRules(DEFAULT_IGNORE_PATTERNS.join("\n"));
     this.rules = [...defaults, ...fileRules, ...inline].filter((rule) => rule.pattern.length > 0);
-    this.compiled = this.rules.map((rule) => ({ rule, regex: globToRegExp(rule.pattern) }));
+    this.compiled = this.rules.map((rule) => ({ rule, ...globToRegExps(rule.pattern) }));
   }
 
   static fromFile(path: string, options: CinecodeIgnoreOptions = {}): CinecodeIgnore {
@@ -129,23 +145,25 @@ export class CinecodeIgnore {
     return new CinecodeIgnore(options, parseRules(content));
   }
 
-  shouldIgnore(relativePath: string): boolean {
+  shouldIgnore(relativePath: string, isDirectory = false): boolean {
     const normalized = normalizePath(relativePath);
     if (normalized.length === 0) return false;
+    const treatAsDir = isDirectory || /[\\/]$/.test(relativePath.trim());
     let ignored = false;
-    for (const { rule, regex } of this.compiled) {
-      if (regex.test(normalized)) ignored = !rule.isNegation;
+    for (const compiled of this.compiled) {
+      if (matchesCompiledRule(compiled, normalized, treatAsDir)) ignored = !compiled.rule.isNegation;
     }
     return ignored;
   }
 
   /** The rule that decides the path, honoring later negation rules. */
-  matchRule(relativePath: string): IgnoreRule | null {
+  matchRule(relativePath: string, isDirectory = false): IgnoreRule | null {
     const normalized = normalizePath(relativePath);
     if (normalized.length === 0) return null;
+    const treatAsDir = isDirectory || /[\\/]$/.test(relativePath.trim());
     let matched: IgnoreRule | null = null;
-    for (const { rule, regex } of this.compiled) {
-      if (regex.test(normalized)) matched = rule;
+    for (const compiled of this.compiled) {
+      if (matchesCompiledRule(compiled, normalized, treatAsDir)) matched = compiled.rule;
     }
     return matched && !matched.isNegation ? matched : null;
   }

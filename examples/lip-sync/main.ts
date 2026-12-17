@@ -1,4 +1,4 @@
-import { defineMain, VISEME_CODES } from "cinecode";
+import { defineMain, visemes } from "cinecode";
 import { DURATION } from "./src/theme.ts";
 
 export default defineMain({
@@ -19,7 +19,7 @@ export default defineMain({
       file: "./src/character/host-component.ts",
       componentId: "HostPresenter",
       rigRoot: "torso-rig",
-      mouthVisemes: [...VISEME_CODES],
+      mouthVisemes: [...visemes],
       assetTags: ["presenter", "lipsync", "body-motion"],
       motionRefs: ["host-enter", "host-idle-float", "host-gesture-accent", "stage-card-pop"],
     },

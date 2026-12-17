@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { executeStreamPipeline } from "../../../dist/esm/pipeline/pipeline-stream.js";
-import type { VideoEncoder } from "../../../dist/esm/encoder/index.js";
+import { executeStreamPipeline } from "../../../dist/esm/pipeline/stream.js";
+import type { VideoEncoder } from "../../../dist/esm/formats/index.js";
 
 function makeBaseParams(
   root: string,

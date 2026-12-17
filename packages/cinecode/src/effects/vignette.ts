@@ -1,7 +1,10 @@
 import { Canvas } from "@napi-rs/canvas";
 import type { EffectProcessor } from "./engine.js";
-import { defineEffect, getData, getEffectsEngine, putData, recordEffectAllocation, type EffectInput } from "./engine.js";
+import { defineEffect, getData, getEffectsEngine, getSessionEffectCache, putData, recordEffectAllocation, type EffectInput } from "./engine.js";
+import type { RenderSession } from "../renderer/session-types.js";
 import { parseColor } from "../renderer/color/parse.js";
+import { clamp01 } from "../shared/math.js";
+import { LruCache } from "../shared/lru-cache.js";
 
 export type VignetteMode = "radial" | "directional" | "asymmetric";
 export type VignetteDirection = "top" | "bottom" | "left" | "right" | "top-bottom" | "all";
@@ -23,13 +26,25 @@ export interface VignetteParams {
   falloff?: VignetteFalloff;
 }
 
-const vignetteMaskCache = new Map<string, Float32Array>();
-const vignetteCanvasCache = new Map<string, Canvas>();
 const MASK_CACHE_MAX = 32;
+const fallbackMaskCache = new LruCache<string, Float32Array>({ maxEntries: MASK_CACHE_MAX });
+const fallbackCanvasCache = new LruCache<string, Canvas>({ maxEntries: MASK_CACHE_MAX });
 
-export function clearVignetteCache(): void {
-  vignetteMaskCache.clear();
-  vignetteCanvasCache.clear();
+function maskCache(session?: RenderSession): LruCache<string, Float32Array> {
+  return session
+    ? getSessionEffectCache(session, "vignette-mask", () => new LruCache<string, Float32Array>({ maxEntries: MASK_CACHE_MAX }))
+    : fallbackMaskCache;
+}
+
+function maskCanvasCache(session?: RenderSession): LruCache<string, Canvas> {
+  return session
+    ? getSessionEffectCache(session, "vignette-canvas", () => new LruCache<string, Canvas>({ maxEntries: MASK_CACHE_MAX }))
+    : fallbackCanvasCache;
+}
+
+export function clearVignetteCache(session?: RenderSession): void {
+  maskCache(session).clear();
+  maskCanvasCache(session).clear();
 }
 
 interface MaskConfig {
@@ -119,27 +134,21 @@ function maskCacheKey(config: MaskConfig): string {
   ].join(":");
 }
 
-function getVignetteMask(config: MaskConfig): Float32Array {
+function getVignetteMask(config: MaskConfig, session?: RenderSession): Float32Array {
   const key = maskCacheKey(config);
-  const cached = vignetteMaskCache.get(key);
+  const cache = maskCache(session);
+  const cached = cache.get(key);
   if (cached) return cached;
   const mask = buildVignetteMask(config);
-  if (vignetteMaskCache.size >= MASK_CACHE_MAX) {
-    const oldest = vignetteMaskCache.keys().next().value;
-    if (oldest !== undefined) vignetteMaskCache.delete(oldest);
-  }
-  vignetteMaskCache.set(key, mask);
+  cache.set(key, mask);
   return mask;
 }
 
-function getVignetteMaskCanvas(config: MaskConfig): Canvas {
+function getVignetteMaskCanvas(config: MaskConfig, session?: RenderSession): Canvas {
   const key = maskCacheKey(config);
-  const cached = vignetteCanvasCache.get(key);
-  if (cached) {
-    vignetteCanvasCache.delete(key);
-    vignetteCanvasCache.set(key, cached);
-    return cached;
-  }
+  const cache = maskCanvasCache(session);
+  const cached = cache.get(key);
+  if (cached) return cached;
   const mask = buildVignetteMask(config);
   const canvas = new Canvas(config.width, config.height);
   recordEffectAllocation("canvas");
@@ -153,11 +162,7 @@ function getVignetteMaskCanvas(config: MaskConfig): Canvas {
     dst[i + 3] = Math.round(mask[i + 3]! * 255);
   }
   ctx.putImageData(imageData, 0, 0);
-  if (vignetteCanvasCache.size >= MASK_CACHE_MAX) {
-    const oldest = vignetteCanvasCache.keys().next().value;
-    if (oldest !== undefined) vignetteCanvasCache.delete(oldest);
-  }
-  vignetteCanvasCache.set(key, canvas);
+  cache.set(key, canvas);
   return canvas;
 }
 
@@ -196,7 +201,7 @@ export function vignette(input: EffectInput, params: VignetteParams = {}): void 
   };
   if (getEffectsEngine() === "legacy") {
     const data = getData(input);
-    const mask = getVignetteMask(config);
+    const mask = getVignetteMask(config, input.session);
     for (let i = 0; i < data.length; i += 4) {
       const alpha = mask[i + 3]!;
       if (alpha <= 0) continue;
@@ -208,16 +213,12 @@ export function vignette(input: EffectInput, params: VignetteParams = {}): void 
     putData(input, data);
     return;
   }
-  const maskCanvas = getVignetteMaskCanvas(config);
+  const maskCanvas = getVignetteMaskCanvas(config, input.session);
   input.ctx.save();
   input.ctx.globalCompositeOperation = "source-over";
   input.ctx.globalAlpha = 1;
   input.ctx.drawImage(maskCanvas, 0, 0);
   input.ctx.restore();
-}
-
-function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
 }
 
 export const vignetteEffect: EffectProcessor = defineEffect({

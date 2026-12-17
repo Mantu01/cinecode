@@ -4,7 +4,6 @@ import {
   canvasClip,
   celClip,
   chromaKeyClip,
-  dataVizClip,
   gradientMeshClip,
   meshWarpClip,
   model3d,
@@ -12,16 +11,14 @@ import {
   noiseClip,
   particleClip,
   sound,
-  stickerClip,
   subtitleClip,
   svgClip,
   text3dClip,
   ttsClip,
 } from "../core/index.js";
-import type { CanvasDrawContext, Clip, ComponentClip, EffectRef, Timeline, TransitionRef, VisualClip, VisualProps } from "../core/types/index.js";
+import { cameraPositionForAngle } from "../core/define/angles.js";
+import type { CanvasDrawContext, Clip, EffectRef, TransitionRef, VisualClip, VisualProps } from "../core/types/index.js";
 import type { ComponentRegistry } from "../core/define/component-registry.js";
-import { expandComponentClip, listComponentDefs } from "../core/define/component-expand.js";
-import { createError, ErrorCode } from "../errors/index.js";
 import type { AirLeafNode, AirNode } from "./schema.js";
 export {
   lowerAirMarkers,
@@ -73,7 +70,7 @@ export function lowerAdvancedLeaf(
   common: LeafCommon,
   timing: { readonly start: number; readonly duration: number },
   compileOptions?: { readonly componentRegistry?: ComponentRegistry },
-  fps = 30,
+  _fps = 30,
   totalDuration?: number,
   lowerItem?: (child: AirNode) => VisualClip | null,
 ): Clip | null {
@@ -90,25 +87,39 @@ export function lowerAdvancedLeaf(
         ...(node.exportName ? { exportName: node.exportName } : {}),
         ...(node.params ? { params: node.params } : {}),
       });
-    case "model3d":
+    case "model3d": {
+      const camAngle = node.camera?.angle ?? node.angle;
+      const resolvedCamera =
+        node.camera || camAngle
+          ? {
+              ...(node.camera ?? {}),
+              ...(camAngle && !node.camera?.position
+                ? cameraPositionForAngle(camAngle, { distance: node.camera?.radius })
+                : {}),
+            }
+          : undefined;
       return model3d(node.src, {
         ...common,
         ...(node.scene3d !== undefined ? { scene3d: node.scene3d } : {}),
         ...(node.backend !== undefined ? { backend: node.backend } : {}),
         ...(typeof node.width === "number" ? { width: node.width } : {}),
         ...(typeof node.height === "number" ? { height: node.height } : {}),
-        ...(node.camera ? { camera: node.camera } : {}),
+        ...(resolvedCamera ? { camera: resolvedCamera } : {}),
         ...(node.lighting ? { lighting: node.lighting } : {}),
         ...(node.materialOverrides ? { materialOverrides: node.materialOverrides } : {}),
         ...(node.animation ? { animation: node.animation } : {}),
       });
-    case "multiCamera":
+    }
+    case "multiCamera": {
+      const defaultCam =
+        node.defaultCameraId ??
+        (node.angle && node.cameras && node.angle in node.cameras ? node.angle : undefined);
       return multiCameraClip({
         ...common,
         src: node.src,
         cameras: node.cameras as never,
         ...(node.switches ? { switches: node.switches } : {}),
-        ...(node.defaultCameraId ? { defaultCameraId: node.defaultCameraId } : {}),
+        ...(defaultCam ? { defaultCameraId: defaultCam } : {}),
         ...(typeof node.width === "number" ? { width: node.width } : {}),
         ...(typeof node.height === "number" ? { height: node.height } : {}),
         ...(node.background ? { background: node.background } : {}),
@@ -117,6 +128,7 @@ export function lowerAdvancedLeaf(
         ...(node.animation ? { animation: node.animation } : {}),
         ...(node.wipeDirection ? { wipeDirection: node.wipeDirection } : {}),
       });
+    }
     case "text3d":
       return text3dClip({
         ...common,
@@ -133,6 +145,7 @@ export function lowerAdvancedLeaf(
         ...(node.backColor ? { backColor: node.backColor } : {}),
         ...(node.rotationY !== undefined ? { rotationY: node.rotationY } : {}),
         ...(node.rotationX !== undefined ? { rotationX: node.rotationX } : {}),
+        ...(node.rotationZ !== undefined ? { rotationZ: node.rotationZ } : {}),
         ...(typeof node.width === "number" ? { width: node.width } : {}),
         ...(typeof node.height === "number" ? { height: node.height } : {}),
       });
@@ -172,17 +185,6 @@ export function lowerAdvancedLeaf(
         ...(typeof node.width === "number" ? { width: node.width } : {}),
         ...(typeof node.height === "number" ? { height: node.height } : {}),
       });
-    case "dataViz":
-      return dataVizClip({
-        ...common,
-        data: node.data as never,
-        chartType: node.chartType,
-        ...(node.xAxisLabel ? { xAxisLabel: node.xAxisLabel } : {}),
-        ...(node.yAxisLabel ? { yAxisLabel: node.yAxisLabel } : {}),
-        ...(node.colors ? { colors: node.colors } : {}),
-        ...(node.showValues !== undefined ? { showValues: node.showValues } : {}),
-        ...(node.animDuration !== undefined ? { animDuration: node.animDuration } : {}),
-      });
     case "gradient-mesh":
       return gradientMeshClip(
         { gridCols: node.gridCols, gridRows: node.gridRows, anchors: node.anchors },
@@ -204,11 +206,6 @@ export function lowerAdvancedLeaf(
           ...(typeof node.height === "number" ? { height: node.height } : {}),
         },
       );
-    case "sticker":
-      return stickerClip(node.emoji, node.size, {
-        ...common,
-        ...(node.font ? { font: node.font } : {}),
-      });
     case "chromakey":
       return chromaKeyClip(node.src, {
         ...common,
@@ -258,20 +255,6 @@ export function lowerAdvancedLeaf(
         ...(node.customY !== undefined ? { customY: node.customY } : {}),
         ...(node.charReveal !== undefined ? { charReveal: node.charReveal } : {}),
       });
-    case "component": {
-      const compClip: ComponentClip = {
-        ...common,
-        type: "component",
-        ref: node.ref,
-        ...(node.props ? { props: node.props } : {}),
-        ...(node.timeline ? { timeline: node.timeline as Timeline } : {}),
-      };
-      const expanded = expandComponentClip(compClip, 0, { registry: compileOptions?.componentRegistry, fps, totalDuration });
-      if (!expanded) {
-        throw createError(ErrorCode.CC3007, { kind: "component", id: node.ref, available: listComponentDefs(compileOptions?.componentRegistry).join(", ") || "none" });
-      }
-      return expanded.group;
-    }
     case "cel":
       return celClip({
         ...common,

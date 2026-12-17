@@ -1,5 +1,5 @@
 import { readFile, readdir, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { writeFileAtomic } from "../shared/atomic-fs.js";
 import type { FrameCacheIndex } from "./cache.js";
 import { objectPath } from "./cache.js";
@@ -138,17 +138,20 @@ export async function collectFrameCacheGarbage(options: CacheGcOptions): Promise
   const dryRun = options.dryRun === true;
   const states = await loadIndexFiles(options.cacheDir);
 
+  const objects = await listObjectFiles(options.cacheDir);
   const accessByHash = new Map<string, number>();
   const sizeByHash = new Map<string, number>();
   for (const state of states) {
     for (const entry of Object.values(state.index.frames)) {
       accessByHash.set(entry.hash, Math.max(accessByHash.get(entry.hash) ?? 0, entry.access));
-      sizeByHash.set(entry.hash, entry.size);
+      if (!sizeByHash.has(entry.hash)) {
+        sizeByHash.set(entry.hash, objects.get(entry.hash)?.size ?? entry.size);
+      }
     }
     for (const chunk of Object.values(state.index.chunks)) {
       if (!chunk.payloadHash) continue;
       accessByHash.set(chunk.payloadHash, Math.max(accessByHash.get(chunk.payloadHash) ?? 0, chunk.timestamp));
-      sizeByHash.set(chunk.payloadHash, chunk.payloadSize ?? 0);
+      sizeByHash.set(chunk.payloadHash, objects.get(chunk.payloadHash)?.size ?? chunk.payloadSize ?? 0);
     }
   }
 
@@ -159,14 +162,24 @@ export async function collectFrameCacheGarbage(options: CacheGcOptions): Promise
     const cutoff = now - maxAgeDays * DAY_MS;
     for (const state of states) {
       const referenced = Object.values(state.index.frames);
-      const stale = referenced.length === 0 || referenced.every((entry) => entry.access < cutoff);
-      if (!stale) continue;
+      const chunks = Object.values(state.index.chunks);
+      const framesStale = referenced.length === 0 || referenced.every((entry) => entry.access < cutoff);
+      const chunksStale = chunks.length === 0 || chunks.every((chunk) => chunk.timestamp < cutoff);
+      if (!framesStale || !chunksStale) continue;
       for (const entry of referenced) {
         const lastAccess = accessByHash.get(entry.hash) ?? 0;
         if (lastAccess < cutoff) evicted.add(entry.hash);
       }
+      for (const chunk of chunks) {
+        if (!chunk.payloadHash) continue;
+        const lastAccess = accessByHash.get(chunk.payloadHash) ?? 0;
+        if (lastAccess < cutoff) evicted.add(chunk.payloadHash);
+      }
       removedIndexes += 1;
-      if (!dryRun) await rm(state.path, { force: true });
+      if (!dryRun) {
+        await rm(state.path, { force: true });
+        await rm(join(options.cacheDir, "shards", state.hash), { recursive: true, force: true }).catch(() => undefined);
+      }
       state.index.frames = {};
       state.index.chunks = {};
     }
@@ -190,7 +203,6 @@ export async function collectFrameCacheGarbage(options: CacheGcOptions): Promise
 
   let removedObjects = 0;
   let removedBytes = 0;
-  const objects = await listObjectFiles(options.cacheDir);
   for (const hash of evicted) {
     const entry = objects.get(hash);
     if (!entry) continue;
@@ -302,4 +314,37 @@ export function formatCacheGcResult(result: CacheGcResult): string {
 
 export function objectFilePath(cacheDir: string, hash: string): string {
   return objectPath(cacheDir, hash);
+}
+
+export const DEFAULT_CACHE_DIR_LIMIT_BYTES = DEFAULT_CACHE_MAX_BYTES;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+export interface RenderCacheGcOptions {
+  readonly maxSizeBytes?: number;
+  readonly maxAgeMs?: number;
+}
+
+export interface RenderCacheGcResult {
+  readonly bytesReclaimed: number;
+  readonly filesDeleted: number;
+}
+
+export async function runCacheGarbageCollection(context: {
+  readonly objectsDir: string;
+  readonly options?: RenderCacheGcOptions;
+}): Promise<RenderCacheGcResult> {
+  const cacheDir = dirname(context.objectsDir);
+  const maxAgeDays = context.options?.maxAgeMs !== undefined && context.options.maxAgeMs > 0
+    ? context.options.maxAgeMs / MS_PER_DAY
+    : undefined;
+  const result = await collectFrameCacheGarbage({
+    cacheDir,
+    maxSizeBytes: context.options?.maxSizeBytes ?? DEFAULT_CACHE_DIR_LIMIT_BYTES,
+    maxAgeDays,
+    deleteOrphans: true,
+  });
+  return {
+    bytesReclaimed: result.removedBytes + result.orphanBytes,
+    filesDeleted: result.removedObjects + result.removedIndexes + result.removedOrphans,
+  };
 }

@@ -1,3 +1,4 @@
+import { createError, ErrorCode } from "../errors/index.js";
 import { Canvas } from "@napi-rs/canvas";
 import type { SKRSContext2D } from "@napi-rs/canvas";
 
@@ -54,20 +55,20 @@ export function resolveTransitionParams(
       continue;
     }
     if (spec.type === "number" && typeof value !== "number") {
-      throw new Error(`Transition parameter "${name}" must be a number`);
+      throw createError(ErrorCode.CC1012, { reason: `Transition parameter "${name}" must be a number` });
     }
     if (spec.type === "string" && typeof value !== "string") {
-      throw new Error(`Transition parameter "${name}" must be a string`);
+      throw createError(ErrorCode.CC1012, { reason: `Transition parameter "${name}" must be a string` });
     }
     if (spec.type === "boolean" && typeof value !== "boolean") {
-      throw new Error(`Transition parameter "${name}" must be a boolean`);
+      throw createError(ErrorCode.CC1012, { reason: `Transition parameter "${name}" must be a boolean` });
     }
     if (spec.type === "number" && typeof value === "number") {
-      if (spec.min !== undefined && value < spec.min) throw new Error(`Transition parameter "${name}" must be >= ${spec.min}`);
-      if (spec.max !== undefined && value > spec.max) throw new Error(`Transition parameter "${name}" must be <= ${spec.max}`);
+      if (spec.min !== undefined && value < spec.min) throw createError(ErrorCode.CC1012, { reason: `Transition parameter "${name}" must be >= ${spec.min}` });
+      if (spec.max !== undefined && value > spec.max) throw createError(ErrorCode.CC1012, { reason: `Transition parameter "${name}" must be <= ${spec.max}` });
     }
     if (spec.choices && typeof value === "string" && !spec.choices.includes(value)) {
-      throw new Error(`Transition parameter "${name}" must be one of: ${spec.choices.join(", ")}`);
+      throw createError(ErrorCode.CC1012, { reason: `Transition parameter "${name}" must be one of: ${spec.choices.join(", ")}` });
     }
     result[name] = value;
   }
@@ -76,7 +77,7 @@ export function resolveTransitionParams(
 
 export function defineTransition(def: TransitionDefinition): TransitionProcessor {
   if (!def.process && !def.apply) {
-    throw new Error(`Transition "${def.name}" must implement process() or apply()`);
+    throw createError(ErrorCode.CC3008, { path: def.name, expected: "process() or apply()" });
   }
   return {
     name: def.name,

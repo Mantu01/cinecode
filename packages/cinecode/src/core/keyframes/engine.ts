@@ -1,12 +1,11 @@
-import { authoringIssue, AUTHORING_CODES } from "../validation/errors.js";
+import { authoringIssue, AUTHORING_CODES, CinecodeError } from "../validation/errors.js";
 import type { AnimatableValue } from "../types/animatable.js";
 import type { EasingDescriptor } from "../types/easing.js";
 import { type FrameConversion, timeInputToFrames, createConversion } from "../time/convert.js";
 import { type FramesMarker } from "../time/values.js";
-import { mixColors, parseColor } from "../easing/colors.js";
-import { interpolateKeyframeValue, keyframeProgress } from "./interpolate.js";
+import { interpKeyframe, keyframeProgress } from "./interpolate.js";
 import { namedEasingDescriptor } from "../easing/curve.js";
-import { quantizeFrame, timeQuantizeOptionsOf } from "../time-quantize.js";
+import { quantizeFrame, quantizeOpts } from "../time-quantize.js";
 import { resolveMorphKeyframes, type MorphKeyframe } from "../geometry/path-morph.js";
 import type { KeyframeInterpolationInput } from "./types.js";
 
@@ -38,16 +37,6 @@ export function createEngineKeyframe(
 
 export type AnimatablePropertyMap = Readonly<Record<string, readonly EngineKeyframe[]>>;
 
-export function buildPropertyMap(
-  entries: readonly (readonly [property: string, keyframes: readonly EngineKeyframe[]])[],
-): AnimatablePropertyMap {
-  const map: Record<string, readonly EngineKeyframe[]> = {};
-  for (const [property, list] of entries) {
-    map[property] = list;
-  }
-  return map;
-}
-
 export function validateKeyframes(
   property: string,
   keyframes: readonly EngineKeyframe[],
@@ -57,17 +46,21 @@ export function validateKeyframes(
     const previous = keyframes[i - 1]!;
     const current = keyframes[i]!;
     if (current.atFrames < previous.atFrames) {
-      throw authoringIssue(
-        AUTHORING_CODES.invalidKeyframes,
-        `Keyframes for "${property}" are not sorted by time`,
-        { position },
+      throw new CinecodeError(
+        authoringIssue(
+          AUTHORING_CODES.invalidKeyframes,
+          `Keyframes for "${property}" are not sorted by time`,
+          { position },
+        ),
       );
     }
     if (current.atFrames === previous.atFrames) {
-      throw authoringIssue(
-        AUTHORING_CODES.invalidKeyframes,
-        `Keyframes for "${property}" have a duplicate time at ${current.atFrames} frames`,
-        { position },
+      throw new CinecodeError(
+        authoringIssue(
+          AUTHORING_CODES.invalidKeyframes,
+          `Keyframes for "${property}" have a duplicate time at ${current.atFrames} frames`,
+          { position },
+        ),
       );
     }
   }
@@ -122,16 +115,7 @@ function evaluationSafe(progress: number): number {
 }
 
 export function interpolateValues(from: AnimatableValue, to: AnimatableValue, t: number): AnimatableValue {
-  return interpolateKeyframeValue(from, to, t) as AnimatableValue;
-}
-
-export function colorAt(from: string, to: string, t: number): string {
-  return mixColors(from, to, t);
-}
-
-export function sampleHexString(hex: string): { r: number; g: number; b: number } {
-  const rgba = parseColor(hex);
-  return { r: rgba.r, g: rgba.g, b: rgba.b };
+  return interpKeyframe(from, to, t) as AnimatableValue;
 }
 
 export { timeInputToFrames };
@@ -272,7 +256,7 @@ export function resolveClipKeyframes<T extends object>(
   const qLocal = quantizeFrame(
     rawLocal,
     {
-      ...timeQuantizeOptionsOf(clipRecord as {
+      ...quantizeOpts(clipRecord as {
         readonly timeStep?: number;
         readonly holdFrames?: number;
         readonly timeScale?: number;
@@ -297,7 +281,10 @@ export function resolveClipKeyframes<T extends object>(
     if (
       clipRecord.type !== "camera2d" &&
       !prop.includes(".") &&
-      (prop === "x" || prop === "y" || prop === "rotation" || prop === "skewX" || prop === "skewY" || prop === "pivotUnit")
+      (prop === "x" || prop === "y" || prop === "z" || prop === "rotation" ||
+        prop === "rotateX" || prop === "rotateY" || prop === "rotateZ" ||
+        prop === "scaleZ" || prop === "perspective" ||
+        prop === "skewX" || prop === "skewY" || prop === "pivotUnit")
     ) {
       result.transform = { ...(result.transform as Record<string, unknown> | undefined), [prop]: value };
     } else if (prop === "pivot.x" || prop === "pivot.y") {

@@ -1,10 +1,10 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { BUILTIN_EFFECT_NAMES, BUILTIN_TRANSITION_NAMES, createBuiltinRegistry } from "../../../dist/esm/extensions/bootstrap.js";
-import { createRenderRuntime } from "../../../dist/esm/renderer/runtime.js";
+import { renderRuntime } from "../../../dist/esm/renderer/runtime.js";
 import { renderFrame } from "../../../dist/esm/renderer/engine.js";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
 
-const runtime = createRenderRuntime(createBuiltinRegistry(), "worker");
+const runtime = renderRuntime(createBuiltinRegistry(), "worker");
 const input = workerData as {
   mode: "inventory" | "render";
   composition?: Composition;

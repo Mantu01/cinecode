@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { Canvas, loadImage } from "@napi-rs/canvas";
 import type { Clip, Composition, VisualClip } from "../core/types/index.js";
 import type { SharedDecodeService } from "../media/decode-service.js";
+import { resolveProjectReadPath } from "../media/paths.js";
 import { preloadLut, getPreloadedLut, storePreloadedLut } from "../effects/lut.js";
 import { rememberImageRgba, hasImageCached } from "../renderer/video-cache.js";
 import { hasSvgCached, storePreloadedSvg } from "../renderer/clip-visual.js";
@@ -92,7 +93,10 @@ export function applySharedAssetResponse(key: string, response: CacheResponse, s
 }
 
 /** Creates a deduplicated coordinator-side cache provider shared across all render workers. */
-export function createCoordinatorAssetProvider(decodeService: SharedDecodeService): {
+export function createCoordinatorAssetProvider(
+  decodeService: SharedDecodeService,
+  roots?: { readonly rootDir?: string; readonly mediaDir?: string },
+): {
   single: (request: { key: string }) => Promise<CacheItem | undefined>;
   batch: (keys: readonly string[]) => Promise<Map<string, CacheItem>>;
 } {
@@ -102,11 +106,16 @@ export function createCoordinatorAssetProvider(decodeService: SharedDecodeServic
     const cached = inflightAssets.get(key);
     if (cached) return cached;
 
+    const safePath = (src: string): string => {
+      if (!roots?.rootDir || /^https?:\/\/|^data:/i.test(src)) return src;
+      return resolveProjectReadPath(src, roots.rootDir, { mediaDir: roots.mediaDir });
+    };
+
     let promise: Promise<CacheItem | undefined>;
     if (key.startsWith("image:")) {
       const src = key.slice("image:".length);
       promise = (async (): Promise<CacheItem | undefined> => {
-        const img = await loadImage(src);
+        const img = await loadImage(safePath(src));
         const canvas = new Canvas(img.width, img.height);
         const ctx = canvas.getContext("2d");
         ctx.drawImage(img, 0, 0);
@@ -119,16 +128,18 @@ export function createCoordinatorAssetProvider(decodeService: SharedDecodeServic
       });
     } else if (key.startsWith("svg:")) {
       const src = key.slice("svg:".length);
-      promise = readFile(src, "utf8")
-        .then((text): CacheItem => ({ data: Buffer.from(text, "utf8") }))
-        .catch(() => {
-          inflightAssets.delete(key);
-          return undefined;
-        });
+      promise = (async (): Promise<CacheItem | undefined> => {
+        const text = await readFile(safePath(src), "utf8");
+        return { data: Buffer.from(text, "utf8") };
+      })().catch(() => {
+        inflightAssets.delete(key);
+        return undefined;
+      });
     } else if (key.startsWith("lut:")) {
       const src = key.slice("lut:".length);
-      promise = preloadLut(src)
-        .then((lut): CacheItem => ({
+      promise = (async (): Promise<CacheItem | undefined> => {
+        const lut = await preloadLut(safePath(src));
+        return {
           data: Buffer.from(lut.data.buffer, lut.data.byteOffset, lut.data.byteLength),
           meta: JSON.stringify({
             title: lut.title,
@@ -137,11 +148,11 @@ export function createCoordinatorAssetProvider(decodeService: SharedDecodeServic
             domainMin: lut.domainMin,
             domainMax: lut.domainMax,
           }),
-        }))
-        .catch(() => {
-          inflightAssets.delete(key);
-          return undefined;
-        });
+        };
+      })().catch(() => {
+        inflightAssets.delete(key);
+        return undefined;
+      });
     } else {
       return Promise.resolve(undefined);
     }

@@ -43,7 +43,7 @@ export class ComponentRegistry {
   }
 }
 
-export function createComponentRegistry(
+export function componentSet(
   initialDefs: readonly ComponentDef<Record<string, unknown>>[] = [],
 ): ComponentRegistry {
   return new ComponentRegistry(initialDefs);

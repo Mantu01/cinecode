@@ -2,7 +2,7 @@ import type { CinecodeConfig, Composition } from "../../core/types/index.js";
 import type { AirDocument } from "../../ir/schema.js";
 import type { ManifestProject } from "../../manifest/index.js";
 import type { EffectsPreviewMode, PreviewCameraState, PreviewLayerState } from "../../renderer/preview-engine.js";
-import type { ResolutionScale } from "../../renderer/scale.js";
+import type { ResolutionScale } from "../../renderer/engine-types.js";
 import type { StudioCapabilities } from "../capabilities.js";
 import type { PreviewImageFormat } from "../server-render.js";
 import type { DevNode, PreviewFrame } from "../types.js";

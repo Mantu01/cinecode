@@ -1,6 +1,6 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
 import type { CelClip, Clip, SequenceItem, VisualClip } from "../core/types/index.js";
-import { quantizeFrame, timeQuantizeOptionsOf } from "../core/time-quantize.js";
+import { quantizeFrame, quantizeOpts } from "../core/time-quantize.js";
 import { computeClipSpan } from "../core/validation/timeline.js";
 import { resolveClipKeyframes } from "../core/keyframes/engine.js";
 import { applyEffects, evaluateClipVisual, isEffectActive } from "./clip-effects.js";
@@ -20,7 +20,7 @@ function itemHold(item: SequenceItem): number {
 /** Resolves the active drawing-swap cel item at `localFrame` for stepped, cue, loop, pingpong, or manual modes. */
 export function resolveCelSequenceItem(clip: CelClip, localFrame: number): SequenceItem | null {
   if (clip.muted === true) return null;
-  const qOpts = timeQuantizeOptionsOf(clip);
+  const qOpts = quantizeOpts(clip);
   const qFrame = quantizeFrame(localFrame, qOpts);
   if (qFrame === null) return null;
 

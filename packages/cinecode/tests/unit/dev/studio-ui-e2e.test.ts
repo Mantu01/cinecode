@@ -9,7 +9,7 @@ import type { ManifestProject } from "../../../dist/esm/manifest/index.js";
 import { PreviewHost } from "../../../dist/esm/dev/server.js";
 
 function makeStudioFixture() {
-  const dir = mkdtempSync(join(tmpdir(), "cinecode-8t3-"));
+  const dir = mkdtempSync(join(tmpdir(), "cinecode-ui-"));
   mkdirSync(join(dir, "src"), { recursive: true });
   mkdirSync(join(dir, "media"), { recursive: true });
   writeFileSync(join(dir, "src", "main.ts"), "export default {};\n");

@@ -1,13 +1,14 @@
+import { createError, ErrorCode } from "../../errors/index.js";
 import type { OscillatorOptions } from "../types.js";
 import type { SeededRandom } from "../../core/random/index.js";
 
 const TWO_PI = 2 * Math.PI;
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
-export function noteToFrequency(note: string): number {
+export function noteFreq(note: string): number {
   const match = note.match(/^([A-Ga-g])([#b]?)(-?\d+)$/);
   if (!match) {
-    throw new Error(`Invalid note name: ${note}`);
+    throw createError(ErrorCode.CC1012, { reason: `Invalid note name: ${note}` });
   }
   const letter = match[1]!;
   const accidental = match[2]!;
@@ -15,11 +16,11 @@ export function noteToFrequency(note: string): number {
   const octave = parseInt(octaveStr, 10);
   const naturalIndex = NOTE_NAMES.indexOf(letter.toUpperCase());
   if (naturalIndex === -1) {
-    throw new Error(`Invalid note name: ${note}`);
+    throw createError(ErrorCode.CC1012, { reason: `Invalid note name: ${note}` });
   }
   const baseIndex = naturalIndex + (accidental === "#" ? 1 : accidental === "b" ? -1 : 0);
   if (baseIndex < 0 || baseIndex >= NOTE_NAMES.length) {
-    throw new Error(`Invalid note name: ${note}`);
+    throw createError(ErrorCode.CC1012, { reason: `Invalid note name: ${note}` });
   }
   const semitone = baseIndex + (octave + 1) * 12;
   const a4Index = 9 + 5 * 12;
@@ -29,7 +30,7 @@ export function noteToFrequency(note: string): number {
 
 export function parseFrequency(value: number | string): number {
   if (typeof value === "number") return value;
-  return noteToFrequency(value);
+  return noteFreq(value);
 }
 
 function generateSine(phase: number): number {
@@ -84,7 +85,7 @@ export function createOscillator(
     voicePan.push(unison.stereoWidth * (v / Math.max(1, voices - 1) - 0.5) * 2);
   }
 
-  let phaseAcc = phaseOffset;
+  const phaseAccs = new Float64Array(voices).fill(phaseOffset);
 
   return (samples: number, sampleRate: number, output: Float32Array, offset: number): void => {
     for (let i = 0; i < samples; i++) {
@@ -92,20 +93,21 @@ export function createOscillator(
       for (let v = 0; v < voices; v++) {
         const freq = voiceFreqs[v]!;
         const phaseInc = (freq / sampleRate) * TWO_PI;
+        const p = phaseAccs[v]!;
         let value = 0;
 
         switch (type) {
           case "sine":
-            value = generateSine(phaseAcc);
+            value = generateSine(p);
             break;
           case "square":
-            value = generateSquare(phaseAcc);
+            value = generateSquare(p);
             break;
           case "sawtooth":
-            value = generateSawtooth(phaseAcc);
+            value = generateSawtooth(p);
             break;
           case "triangle":
-            value = generateTriangle(phaseAcc);
+            value = generateTriangle(p);
             break;
           case "white-noise":
             value = generateWhiteNoise(rng);
@@ -116,8 +118,8 @@ export function createOscillator(
         }
 
         sum += value;
-        phaseAcc += phaseInc;
-        if (phaseAcc >= TWO_PI) phaseAcc -= TWO_PI;
+        const next = p + phaseInc;
+        phaseAccs[v] = next >= TWO_PI ? next - TWO_PI : next;
       }
 
       output[offset + i] = sum / Math.max(1, voices);

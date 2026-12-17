@@ -6,9 +6,8 @@ import {
   track as makeTrack,
 } from "../core/clips/builders.js";
 import { createError, ErrorCode } from "../errors/index.js";
-import { loadModuleFile } from "./loader.js";
 import { resolveCompositionGeometry } from "./target.js";
-import { findEntry, type ManifestProject } from "./index.js";
+import { findEntry, loadModuleFile, type ManifestProject } from "./index.js";
 
 interface ImageDef {
   readonly kind: "image";

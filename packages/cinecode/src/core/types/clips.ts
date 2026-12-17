@@ -20,14 +20,12 @@ import type {
   CanvasClip,
   CelClip,
   ChromaKeyClip,
-  DataVizClip,
   GradientMeshClip,
   MeshWarpClip,
   Model3dClip,
   MultiCameraClip,
   NoiseClip,
   ParticleClip,
-  StickerClip,
   SvgClip,
   Text3dClip,
 } from "./clips-advanced.js";
@@ -40,7 +38,7 @@ export type Clip =
   | VideoClip | ImageClip | TextClip | ShapeClip | SolidClip | GroupClip
   | SceneClip | ComponentClip | AudioClip | SoundClip | TtsClip | Model3dClip
   | SvgClip | ParticleClip | NoiseClip | AudioVisualizerClip | ChromaKeyClip
-  | SubtitleClip | DataVizClip | StickerClip | GradientMeshClip | MeshWarpClip
+  | SubtitleClip | GradientMeshClip | MeshWarpClip
   | Text3dClip | MultiCameraClip | AdjustmentClip | CanvasClip | CelClip | Camera2DClip;
 
 export type VisualClip = Exclude<Clip, AudioClip | SoundClip | TtsClip>;
@@ -80,10 +78,6 @@ export function clipName(clip: Clip): string {
       return clip.src;
     case "subtitle":
       return clip.src ?? clip.text ?? "subtitle";
-    case "dataViz":
-      return `chart(${clip.chartType})`;
-    case "sticker":
-      return clip.emoji;
     case "gradient-mesh":
       return `mesh(${clip.gridCols}x${clip.gridRows})`;
     case "meshwarp":

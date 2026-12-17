@@ -1,18 +1,27 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ErrorCode } from "../../../dist/esm/errors/index.js";
-import { exitCodeForError } from "../../../dist/esm/cli/shared/exit-codes.js";
+import { exitCodeForError } from "../../../dist/esm/errors/exit-codes.js";
 import { loadConfig } from "../../../dist/esm/config/schema.js";
 import { validateManifestDocument } from "../../../dist/esm/manifest/validation.js";
 import { normalizeConfig } from "../../../dist/esm/config/schema.js";
 import { validateManifestShape } from "../../../dist/esm/config/zod-schema.js";
 
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
+
 function root(): string {
-  return mkdtempSync(join(tmpdir(), "cinecode-removed-"));
+  return trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-removed-")));
 }
 
 test("a removed config key fails with its replacement and the validation exit code", async () => {

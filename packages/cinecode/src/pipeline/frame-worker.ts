@@ -1,24 +1,24 @@
-import { initCanvasBackend } from "../renderer/canvas-init.js";
+import { initCanvasBackend } from "../renderer/text/bundled-fonts.js";
 import { join, resolve } from "node:path";
 import { parentPort } from "node:worker_threads";
 import { ensureUnifiedModuleHook, setHookProjectContext } from "../loader/ts-hook.js";
 import type { Composition } from "../core/types/index.js";
 import {
   primeVideoFramesForRange,
-  createRenderSession,
+  createSession,
 } from "../renderer/engine.js";
 import { createMediaCache } from "../media/cache.js";
 import { registerProjectFonts } from "../renderer/text/fonts.js";
-import { setUseSystemFonts } from "../renderer/text/font-fallback.js";
+import { setSystemFonts } from "../renderer/text/font-fallback.js";
 import { setExtensions } from "../extensions/index.js";
 import { installExtensionDescriptor } from "../plugin/descriptor.js";
 import { loadPlugin } from "../plugin/loader.js";
 import { assertFrameCapability, registerPluginExtensions } from "../plugin/registry.js";
-import { createRenderRuntime, type RenderRuntime } from "../renderer/runtime.js";
+import { renderRuntime, type RenderRuntime } from "../renderer/runtime.js";
 import { SharedSlotPool, type WorkerSlotView } from "./slot-pool.js";
 import { createError, ErrorCode } from "../errors/index.js";
-import { setBinaryConfig } from "../binary/resolver.js";
-import { setInvocationState } from "../observability/invocation-context.js";
+import { setBinaries } from "../binary/resolver.js";
+import { setInvocationState } from "../observability/index.js";
 import {
   disableWorkerLocalDecode,
   resetWorkerLocalDecode,
@@ -138,10 +138,10 @@ async function initialize(startup: WorkerStartup): Promise<void> {
   const mediaDir = startup.mediaDir ? resolve(rootDir, startup.mediaDir) : resolve(rootDir, "media");
   ensureUnifiedModuleHook({ rootDir, mediaDir });
   setHookProjectContext({ rootDir, mediaDir });
-  if (startup.deterministic) setUseSystemFonts(false);
+  if (startup.deterministic) setSystemFonts(false);
   if (startup.verbose !== undefined) setInvocationState({ verbose: startup.verbose });
   if (startup.binaries) {
-    setBinaryConfig({
+    setBinaries({
       ffmpegPath: startup.binaries.ffmpegPath,
       ffprobePath: startup.binaries.ffprobePath,
       root: startup.projectRoot,
@@ -174,7 +174,7 @@ async function initialize(startup: WorkerStartup): Promise<void> {
   }
   releaseWorkerSession();
   const workerMediaCache = createMediaCache(join(startup.cacheDir, "media"));
-  workerSession = createRenderSession({
+  workerSession = createSession({
     mediaCache: workerMediaCache,
     disableLocalVideoDecode: true,
     rootDir,
@@ -205,7 +205,7 @@ async function initialize(startup: WorkerStartup): Promise<void> {
     maxConsecutiveFailures: startup.maxConsecutiveFailures ?? DEFAULT_MAX_CONSECUTIVE_FAILURES,
     frameWidth: startup.frameWidth ?? composition.width,
     frameHeight: startup.frameHeight ?? composition.height,
-    runtime: createRenderRuntime(workerRegistry, "worker"),
+    runtime: renderRuntime(workerRegistry, "worker"),
     alpha: startup.alpha === true,
     motionBlur: startup.motionBlur,
     precision: startup.precision,

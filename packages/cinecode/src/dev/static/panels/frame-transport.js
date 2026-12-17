@@ -35,11 +35,7 @@ export function createFrameTransport({ sendWs, nextSeq, limit = 24 }) {
         return msg;
       }
     }
-    const fallbackKey = pending.keys().next().value;
-    if (fallbackKey === undefined) return null;
-    const fallback = pending.get(fallbackKey) ?? null;
-    pending.delete(fallbackKey);
-    return fallback;
+    return null;
   }
 
   function clear() {

@@ -3,16 +3,16 @@ import test from "node:test";
 import type { AudioBuffer } from "../../../dist/esm/audio/types.js";
 import type { TtsEngine } from "../../../dist/esm/tts/engine.js";
 import {
-  alignBoundariesWithAudioEnvelope,
-  analyzeAudioEnvelope,
-  buildPhonemeBoundaries,
+  alignSpeech,
+  audioEnvelope,
+  phonemeCues,
   buildWordBoundaries,
-  sampleLipSyncCurve,
+  sampleViseme,
   synthesizeSsml,
   tokenizeGraphemes,
   visemeForWord,
   visemeIndex,
-  VISEME_CODES,
+  visemeCodes,
 } from "../../../dist/esm/tts/index.js";
 
 function makeSpeechLikeBuffer(
@@ -43,10 +43,10 @@ test("G2P tokenizes multi-phoneme phrases into Preston Blair visemes without sin
   assert.equal(visemeForWord("Whoa"), "O");
   assert.equal(visemeForWord("that"), "AI");
   assert.equal(tokenizeGraphemes("that")[0]?.viseme, "TH");
-  assert.ok(VISEME_CODES.includes(visemeForWord("Philosophy") as (typeof VISEME_CODES)[number]));
+  assert.ok(visemeCodes.includes(visemeForWord("Philosophy") as (typeof visemeCodes)[number]));
 
-  const phrase1 = buildPhonemeBoundaries("Philosophy beats pressure!", 0, 2.4, { fps: 24, minDwellFrames: 2 });
-  const phrase2 = buildPhonemeBoundaries("Whoa, look at that!", 0, 2.0, { fps: 24, minDwellFrames: 2 });
+  const phrase1 = phonemeCues("Philosophy beats pressure!", 0, 2.4, { fps: 24, minDwellFrames: 2 });
+  const phrase2 = phonemeCues("Whoa, look at that!", 0, 2.0, { fps: 24, minDwellFrames: 2 });
 
   assert.ok(phrase1.length >= 4, "multi-phoneme track generated for spoken phrase");
   assert.ok(phrase2.some((c) => c.viseme === "O"));
@@ -71,25 +71,25 @@ test("audio envelope analyzer locks silence to rest and opens voiced peaks in sy
     { durationSeconds: 0.6, amplitude: 0.5, freqHz: 180 },
     { durationSeconds: 0.4, amplitude: 0 },
   ]);
-  const windows = analyzeAudioEnvelope(buf, { fps: 24 });
+  const windows = audioEnvelope(buf, { fps: 24 });
   assert.ok(windows.length > 10);
   assert.equal(windows[1]?.isSilent, true);
   assert.equal(windows[Math.floor(windows.length / 2)]?.isSilent, false);
 
-  const rawCues = buildPhonemeBoundaries("Ah", 0, 1.4, { fps: 24, minDwellFrames: 2 });
+  const rawCues = phonemeCues("Ah", 0, 1.4, { fps: 24, minDwellFrames: 2 });
   const explicitCues = [
     { ...rawCues[0]!, text: "a", startSeconds: 0, endSeconds: 0.4, viseme: "AI" as const },
     { ...rawCues[0]!, text: "h", startSeconds: 0.4, endSeconds: 1.0, viseme: "E" as const },
     { ...rawCues[0]!, text: ".", startSeconds: 1.0, endSeconds: 1.4, viseme: "AI" as const },
   ];
-  const aligned = alignBoundariesWithAudioEnvelope(explicitCues, buf, { fps: 24, minDwellFrames: 2 });
+  const aligned = alignSpeech(explicitCues, buf, { fps: 24, minDwellFrames: 2 });
 
-  assert.equal(sampleLipSyncCurve(aligned, 0.15).viseme, "rest");
-  const voiced = sampleLipSyncCurve(aligned, 0.65);
+  assert.equal(sampleViseme(aligned, 0.15).viseme, "rest");
+  const voiced = sampleViseme(aligned, 0.65);
   assert.ok(voiced.openAmount > 0.3);
   assert.equal(voiced.viseme, "AI");
   assert.equal(voiced.index, visemeIndex(voiced.viseme));
-  assert.equal(sampleLipSyncCurve(aligned, 1.2).viseme, "rest");
+  assert.equal(sampleViseme(aligned, 1.2).viseme, "rest");
 });
 
 test("synthesizeSsml integrates G2P cues, SSML break pauses, and waveform RMS gating", async () => {
@@ -110,6 +110,6 @@ test("synthesizeSsml integrates G2P cues, SSML break pauses, and waveform RMS ga
 
   assert.ok(result.boundaries.some((b) => b.viseme === "rest"), "break pause emits rest boundary");
   assert.ok(result.boundaries.some((b) => b.viseme !== "rest"));
-  assert.equal(sampleLipSyncCurve(result, 0.5).viseme, "rest");
-  assert.ok(sampleLipSyncCurve(result, 0.1).openAmount > 0);
+  assert.equal(sampleViseme(result, 0.5).viseme, "rest");
+  assert.ok(sampleViseme(result, 0.1).openAmount > 0);
 });

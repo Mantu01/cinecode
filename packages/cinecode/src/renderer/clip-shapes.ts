@@ -1,5 +1,6 @@
+import { createError, ErrorCode } from "../errors/index.js";
 import type { SKRSContext2D } from "@napi-rs/canvas";
-import { resolveSvgPathToSegments } from "../core/geometry/path-morph.js";
+import { svgSegments } from "../core/geometry/path-morph.js";
 import type { VisualClip } from "../core/types/index.js";
 import type { Rect, ShapeDrawParams } from "./shapes/index.js";
 import {
@@ -36,7 +37,7 @@ export async function drawSolidOrShapeClip(
     }
     if (!src) return;
     if (!session) {
-      throw new Error("RenderSession is required to load image fills");
+      throw createError(ErrorCode.CC4010, { frame: 0, reason: "RenderSession is required to load image fills" });
     }
     const imgCanvas = await loadCachedImage(src, session);
     ctx.drawImage(imgCanvas, 0, 0, bounds.width, bounds.height);
@@ -93,7 +94,7 @@ export async function drawSolidOrShapeClip(
         params,
       );
     } else if (clip.shapeType === "path" && (clip.path || clip.d)) {
-      const resolvedPath = clip.path ?? resolveSvgPathToSegments(clip.d!);
+      const resolvedPath = clip.path ?? svgSegments(clip.d!);
       drawPath(
         { canvas: ctx.canvas, ctx, transform: createDefaultTransform(), opacity: 1, blendMode: "source-over", clipPath: null },
         resolvedPath,

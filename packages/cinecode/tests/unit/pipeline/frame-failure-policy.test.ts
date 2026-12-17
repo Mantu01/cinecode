@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
-import { exitCodeForError } from "../../../dist/esm/cli/shared/exit-codes.js";
+import { exitCodeForError } from "../../../dist/esm/errors/exit-codes.js";
 import { frameAbortError, resolveFrameErrorPolicy } from "../../../dist/esm/pipeline/frame-policy.js";
+import { createFallbackFrameBuffer } from "../../../dist/esm/pipeline/recovery.js";
 import { renderFrameBatch } from "../../../dist/esm/pipeline/frame-batch.js";
-import { createRenderSession } from "../../../dist/esm/renderer/engine.js";
-import { getDefaultRenderRuntime } from "../../../dist/esm/renderer/runtime.js";
+import { createSession } from "../../../dist/esm/renderer/engine.js";
+import { activeRuntime } from "../../../dist/esm/renderer/runtime.js";
 
 function composition(): Composition {
   return {
@@ -53,7 +54,7 @@ test("frame failure abort carries CC4013, the frame index and exit code 1", () =
 });
 
 test("abort policy stops the batch with the failed frame index", async () => {
-  const session = createRenderSession();
+  const session = createSession();
   try {
     const result = await renderFrameBatch({
       composition: composition(),
@@ -63,7 +64,7 @@ test("abort policy stops the batch with the failed frame index", async () => {
       maxConsecutiveFailures: 5,
       frameWidth: 32,
       frameHeight: 18,
-      runtime: getDefaultRenderRuntime(),
+      runtime: activeRuntime(),
       session,
     });
     assert.equal(result.aborted, true);
@@ -72,4 +73,14 @@ test("abort policy stops the batch with the failed frame index", async () => {
   } finally {
     session.dispose();
   }
+});
+
+test("createFallbackFrameBuffer returns non-empty opaque black 8-bit and 10-bit RGBA buffers", () => {
+  const b8 = createFallbackFrameBuffer({ width: 4, height: 3, bitDepth: 8 });
+  assert.equal(b8.length, 4 * 3 * 4);
+  assert.deepEqual([...b8.subarray(0, 4)], [0, 0, 0, 255]);
+
+  const b10 = createFallbackFrameBuffer({ width: 4, height: 3, bitDepth: 10 });
+  assert.equal(b10.length, 4 * 3 * 8);
+  assert.equal(b10.readUInt16LE(6), 65535);
 });

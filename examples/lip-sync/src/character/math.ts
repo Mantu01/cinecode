@@ -1,4 +1,4 @@
-import { noise1d } from "cinecode/random";
+import { noise1d } from "cinecode/core";
 import type { CanvasDrawContext } from "cinecode";
 
 export type CanvasCtx = CanvasDrawContext["ctx"];

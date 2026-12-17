@@ -1,21 +1,16 @@
 import type { Canvas, SKRSContext2D } from "@napi-rs/canvas";
-import type { VisualClip, Clip, ParticleClip, NoiseClip, GradientMeshClip } from "../core/types/index.js";
+import type { ParticleClip, NoiseClip, GradientMeshClip } from "../core/types/index.js";
 import type { Rect, ShapeDrawParams } from "./shapes/index.js";
 import { createDefaultTransform, applyTransform } from "./shapes/index.js";
 import { createContext, clearCanvas } from "./composite/engine.js";
 import { resolveEmitterConfig } from "../particles/types.js";
-import { getParticleContext, updateParticleContext } from "../particles/context.js";
+import { getParticleContext, updateParticleContext } from "../particles/emitter.js";
 import { renderParticles } from "../particles/render.js";
-import { layoutChart, interpolateChartData, drawChart, drawNoData } from "../dataviz/index.js";
-import { drawSticker } from "../stickers/index.js";
-import { drawMeshGradient, generateRegularAnchors } from "../gradients/index.js";
+import { drawMeshGradient, generateRegularAnchors } from "./gradients.js";
 import { computeClipSpan } from "../core/validation/timeline.js";
 import { getFallbackSession } from "./session.js";
 import type { RenderContext } from "./engine-types.js";
-import { makeNoiseFill } from "../noise/index.js";
-
-const STATIC_NOISE_CACHE = new Map<string, Canvas>();
-const MAX_STATIC_NOISE_CACHE = 16;
+import { makeNoiseFill } from "./noise.js";
 
 function getNoiseTextureCanvas(
   clip: NoiseClip,
@@ -41,14 +36,11 @@ function getNoiseTextureCanvas(
     seed,
     clip.params.outputType ?? "luminance",
   ].join("|");
-  let cached = STATIC_NOISE_CACHE.get(key);
+  const cache = (context.session ?? getFallbackSession()).noiseTextureCache;
+  let cached = cache.get(key);
   if (!cached) {
     cached = makeNoiseFill(params, width, height, 0);
-    if (STATIC_NOISE_CACHE.size >= MAX_STATIC_NOISE_CACHE) {
-      const oldest = STATIC_NOISE_CACHE.keys().next().value;
-      if (oldest !== undefined) STATIC_NOISE_CACHE.delete(oldest);
-    }
-    STATIC_NOISE_CACHE.set(key, cached);
+    cache.set(key, cached);
   }
   return cached;
 }
@@ -99,64 +91,6 @@ export function drawNoiseClip(
   applyTransform(ctx, { ...createDefaultTransform(), ...params.transform }, width, height);
   if ((params.opacity ?? 1) < 1) ctx.globalAlpha *= params.opacity ?? 1;
   ctx.drawImage(texture, 0, 0, width, height);
-  ctx.restore();
-}
-
-export function drawDataVizClip(
-  ctx: SKRSContext2D,
-  clip: VisualClip & {
-    data: readonly number[] | ReadonlyArray<{ label: string; value: number }>;
-    chartType: "bar" | "line" | "scatter";
-    colors?: readonly string[];
-    showValues?: boolean;
-    animDuration?: number;
-  },
-  bounds: Rect,
-  params: ShapeDrawParams,
-  context: RenderContext,
-): void {
-  const span = computeClipSpan(clip as unknown as Clip, context.conversion);
-  const animDuration = clip.animDuration ?? 1;
-  const progress =
-    animDuration <= 0
-      ? 1
-      : Math.min(1, (context.time - span.startFrames / context.conversion.fpsFloat) / animDuration);
-  const layout = layoutChart(clip.data, clip.chartType, bounds.width, bounds.height, {
-    showValues: clip.showValues,
-  });
-  const animated = interpolateChartData(layout, progress);
-
-  ctx.save();
-  applyTransform(
-    ctx,
-    { ...createDefaultTransform(), ...params.transform },
-    bounds.width,
-    bounds.height,
-  );
-  if (clip.data.length === 0) {
-    drawNoData(ctx, bounds.width, bounds.height);
-    ctx.restore();
-    return;
-  }
-  drawChart(ctx, animated, { colors: clip.colors, showValues: clip.showValues });
-  ctx.restore();
-}
-
-export function drawStickerClip(
-  ctx: SKRSContext2D,
-  clip: VisualClip & { emoji: string; size: number; font?: string },
-  bounds: Rect,
-  params: ShapeDrawParams,
-): void {
-  const size = Math.min(clip.size, bounds.width, bounds.height);
-  ctx.save();
-  applyTransform(
-    ctx,
-    { ...createDefaultTransform(), ...params.transform },
-    bounds.width,
-    bounds.height,
-  );
-  drawSticker(ctx, clip.emoji, bounds.x, bounds.y, size, clip.font, params.opacity);
   ctx.restore();
 }
 

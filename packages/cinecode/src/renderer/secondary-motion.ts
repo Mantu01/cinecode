@@ -35,7 +35,7 @@ export interface PendulumChainParams {
 }
 
 /** Creates a uniform spring chain specification of `count` links. */
-export function createSpringChain(count: number, options: SpringChainOptions = {}): SpringChainLink[] {
+export function springChain(count: number, options: SpringChainOptions = {}): SpringChainLink[] {
   const safeCount = Math.max(1, Math.floor(count));
   const length = Math.max(1, options.linkLength ?? 24);
   return Array.from({ length: safeCount }, () => ({
@@ -51,7 +51,7 @@ export function createSpringChain(count: number, options: SpringChainOptions = {
  * by integrating over a fixed lookback window from `anchorAtTime`, guaranteeing exact parity
  * regardless of frame seek or worker execution order.
  */
-export function evaluatePendulumChain(params: PendulumChainParams): readonly Point[] {
+export function pendulumChain(params: PendulumChainParams): readonly Point[] {
   const { links, anchorAtTime, time } = params;
   const startRoot = anchorAtTime(Math.max(0, time - (params.windowSec ?? 1.0)));
   if (links.length === 0) return [anchorAtTime(time)];
@@ -148,7 +148,7 @@ export function squashStretch(
 }
 
 /** Samples a deterministic math motion function across `[from, to]` into keyframe tuples `[timeSec, value]`. */
-export function sampleMotionDriver<T>(
+export function motionDriver<T>(
   fn: (time: number, progress: number) => T,
   options: { readonly from?: number; readonly to: number; readonly fps?: number; readonly samplesPerSec?: number },
 ): ReadonlyArray<readonly [number, T]> {

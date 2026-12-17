@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { composition, shape, timeline, track } from "../../../dist/esm/core/index.js";
-import { buildHdrColorArgs, buildVideoEncoderArgs, resolveBitDepthPixFmt } from "../../../dist/esm/encoder/index.js";
+import { buildHdrColorArgs, videoArgs, bitDepthFmt } from "../../../dist/esm/formats/index.js";
 import {
   float16ToFloat,
   floatToFloat16,
-  kernelDitherToRgba64Le,
-  kernelDitherToUint8,
+  ditherRgba64,
+  ditherUint8,
   resolveDitherMode,
 } from "../../../dist/esm/effects/kernels/dither.js";
 import { frameBytes, frameToRgba64Le } from "../../../dist/esm/pipeline/frame-format.js";
-import { createRenderSession, renderFrame } from "../../../dist/esm/renderer/engine.js";
+import { createSession, renderFrame } from "../../../dist/esm/renderer/engine.js";
 
 function longestFlatRun(data: Uint8ClampedArray, width: number, y: number): { readonly longest: number; readonly distinct: number } {
   let longest = 0;
@@ -55,17 +55,17 @@ test("dither kernels are deterministic across runs and support tpdf and blue-noi
     }
   }
 
-  const a1 = kernelDitherToUint8(src, w, h, { mode: "tpdf", seed: 42, frame: 3 });
-  const a2 = kernelDitherToUint8(src, w, h, { mode: "tpdf", seed: 42, frame: 3 });
+  const a1 = ditherUint8(src, w, h, { mode: "tpdf", seed: 42, frame: 3 });
+  const a2 = ditherUint8(src, w, h, { mode: "tpdf", seed: 42, frame: 3 });
   assert.equal(Buffer.compare(Buffer.from(a1), Buffer.from(a2)), 0);
 
-  const b1 = kernelDitherToUint8(src, w, h, { mode: "blue-noise", seed: 42, frame: 3 });
-  const b2 = kernelDitherToUint8(src, w, h, { mode: "blue-noise", seed: 42, frame: 3 });
+  const b1 = ditherUint8(src, w, h, { mode: "blue-noise", seed: 42, frame: 3 });
+  const b2 = ditherUint8(src, w, h, { mode: "blue-noise", seed: 42, frame: 3 });
   assert.equal(Buffer.compare(Buffer.from(b1), Buffer.from(b2)), 0);
   assert.notEqual(Buffer.compare(Buffer.from(a1), Buffer.from(b1)), 0);
 
-  const r64a = kernelDitherToRgba64Le(src, w, h, { mode: "tpdf", targetBits: 10, seed: 7, frame: 1 });
-  const r64b = kernelDitherToRgba64Le(src, w, h, { mode: "tpdf", targetBits: 10, seed: 7, frame: 1 });
+  const r64a = ditherRgba64(src, w, h, { mode: "tpdf", targetBits: 10, seed: 7, frame: 1 });
+  const r64b = ditherRgba64(src, w, h, { mode: "tpdf", targetBits: 10, seed: 7, frame: 1 });
   assert.equal(r64a.length, w * h * 8);
   assert.equal(Buffer.compare(r64a, r64b), 0);
 
@@ -104,8 +104,8 @@ test("high precision reduces banding on dark gradient + effect stack", async () 
     ),
   });
 
-  const std = await renderFrame(comp, 0, 1, { precision: "standard", dither: "off", session: createRenderSession() });
-  const high = await renderFrame(comp, 0, 1, { precision: "high", dither: "tpdf", session: createRenderSession() });
+  const std = await renderFrame(comp, 0, 1, { precision: "standard", dither: "off", session: createSession() });
+  const high = await renderFrame(comp, 0, 1, { precision: "high", dither: "tpdf", session: createSession() });
 
   const stdData = std.canvas.getContext("2d").getImageData(0, 0, 640, 64).data;
   const highData = high.canvas.getContext("2d").getImageData(0, 0, 640, 64).data;
@@ -117,19 +117,19 @@ test("high precision reduces banding on dark gradient + effect stack", async () 
 });
 
 test("10-bit delivery resolves pixel formats, ffmpeg args, frame slot sizing, and preserves HDR args", async () => {
-  assert.equal(resolveBitDepthPixFmt("h265", "yuv420p", 10), "yuv420p10le");
-  assert.equal(resolveBitDepthPixFmt("av1", "yuv420p", 10), "yuv420p10le");
-  assert.equal(resolveBitDepthPixFmt("prores", "yuv422p10le", 10), "yuv422p10le");
-  assert.equal(resolveBitDepthPixFmt("h264", "yuv420p", 10), "yuv420p10le");
-  assert.throws(() => resolveBitDepthPixFmt("ffv1", "yuv420p", 10), /10-bit delivery is not supported/);
+  assert.equal(bitDepthFmt("h265", "yuv420p", 10), "yuv420p10le");
+  assert.equal(bitDepthFmt("av1", "yuv420p", 10), "yuv420p10le");
+  assert.equal(bitDepthFmt("prores", "yuv422p10le", 10), "yuv422p10le");
+  assert.equal(bitDepthFmt("h264", "yuv420p", 10), "yuv420p10le");
+  assert.throws(() => bitDepthFmt("ffv1", "yuv420p", 10), /10-bit delivery is not supported/);
 
-  const hevcArgs = buildVideoEncoderArgs({
+  const hevcArgs = videoArgs({
     fps: 30,
     width: 320,
     height: 180,
     crf: 18,
     preset: "medium",
-    pixFmt: resolveBitDepthPixFmt("h265", "yuv420p", 10),
+    pixFmt: bitDepthFmt("h265", "yuv420p", 10),
     codec: "h265",
     format: "mp4",
     outputPath: "out.mp4",
@@ -155,7 +155,7 @@ test("10-bit delivery resolves pixel formats, ffmpeg args, frame slot sizing, an
     background: "#102030",
     rootTimeline: timeline(track("s", [shape("rectangle", { width: 64, height: 32, fill: "#203040", start: 0, duration: 1 })])),
   });
-  const res = await renderFrame(comp, 0, 1, { precision: "high", bitDepth: 10, session: createRenderSession() });
+  const res = await renderFrame(comp, 0, 1, { precision: "high", bitDepth: 10, session: createSession() });
   const rgba64 = frameToRgba64Le(res.canvas, { dither: "tpdf", seed: 1, frame: 0 });
   assert.equal(rgba64.length, 64 * 32 * 8);
 });

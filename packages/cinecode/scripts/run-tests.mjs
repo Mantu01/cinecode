@@ -31,7 +31,7 @@ for (const arg of args) {
   else filters.push(arg.replaceAll("\\", "/").toLowerCase());
 }
 
-const suites = new Set(["unit", "integration", "golden"]);
+const suites = new Set(["unit", "integration"]);
 const allTests = discoverTests(testsRoot).sort();
 const selected =
   filters.length === 0

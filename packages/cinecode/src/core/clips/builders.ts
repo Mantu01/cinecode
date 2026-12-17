@@ -13,17 +13,16 @@ import type { Composition, CompositionProps } from "../types/composition.js";
 import type { BlendMode } from "../types/visual.js";
 import { type FrameConversion, createConversion, timeInputToFrames } from "../time/convert.js";
 import { computeClipSpan } from "../validation/timeline.js";
+import { parseDurationInput, parseTimeInput } from "../time-input.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import {
-  dataVizClip,
   gradientMeshClip,
   meshWarpClip,
-  stickerClip,
   text3dClip,
-  validateBuilderOptions,
 } from "./builder-clips.js";
+import { assertKnownKeys } from "./validate.js";
 
-export { dataVizClip, gradientMeshClip, meshWarpClip, stickerClip, text3dClip };
+export { gradientMeshClip, meshWarpClip, text3dClip };
 
 const TRACK_OPTION_KEYS: readonly string[] = [
   "id", "parentTrackId", "compositing", "blendMode", "muted", "visible", "solo", "locked", "opacity", "blend", "trackMatte", "kind", "timeStep", "holdFrames", "timeScale", "loop", "depth", "parallax",
@@ -52,7 +51,7 @@ export function track(
   clips: readonly VisualClip[],
   options: VisualTrackOptions = {},
 ): VisualTrack {
-  validateBuilderOptions(options as Record<string, unknown>, TRACK_OPTION_KEYS, "track");
+  assertKnownKeys(options as Record<string, unknown>, TRACK_OPTION_KEYS, "track");
   if (options.muted !== undefined && typeof options.muted !== "boolean") {
     throw createError(ErrorCode.CC1012, { reason: `Track muted must be a boolean, got ${typeof options.muted}` });
   }
@@ -67,8 +66,8 @@ export function track(
   const sorted = [...normalized]
     .map((c, idx) => ({ c, idx }))
     .sort((a, b) => {
-      const startA = a.c.start !== undefined ? (typeof a.c.start === "number" ? a.c.start : parseFloat(String(a.c.start)) || 0) : 0;
-      const startB = b.c.start !== undefined ? (typeof b.c.start === "number" ? b.c.start : parseFloat(String(b.c.start)) || 0) : 0;
+      const startA = parseStartSeconds(a.c.start);
+      const startB = parseStartSeconds(b.c.start);
       return startA - startB || a.idx - b.idx;
     })
     .map((item) => item.c);
@@ -84,7 +83,7 @@ export function folderTrack(
   idOrName: string,
   options: Omit<VisualTrackOptions, "kind"> & { readonly name?: string; readonly busId?: string } = {},
 ): FolderTrack {
-  validateBuilderOptions(options as Record<string, unknown>, FOLDER_TRACK_OPTION_KEYS, "folderTrack");
+  assertKnownKeys(options as Record<string, unknown>, FOLDER_TRACK_OPTION_KEYS, "folderTrack");
   return {
     id: options.id ?? idOrName,
     name: options.name ?? idOrName,
@@ -108,7 +107,7 @@ export function audioTrack(
     readonly busId?: string;
   } = {},
 ): AudioTrack {
-  validateBuilderOptions(options as Record<string, unknown>, AUDIO_TRACK_OPTION_KEYS, "audioTrack");
+  assertKnownKeys(options as Record<string, unknown>, AUDIO_TRACK_OPTION_KEYS, "audioTrack");
   return { name, kind: "audio", clips, ...options };
 }
 
@@ -124,7 +123,7 @@ export function subtitleTrack(
     readonly locked?: boolean;
   } = {},
 ): SubtitleTrack {
-  validateBuilderOptions(options as Record<string, unknown>, SUBTITLE_TRACK_OPTION_KEYS, "subtitleTrack");
+  assertKnownKeys(options as Record<string, unknown>, SUBTITLE_TRACK_OPTION_KEYS, "subtitleTrack");
   return { name, kind: "subtitle", clips, ...options };
 }
 
@@ -137,7 +136,7 @@ export interface SequenceOptions {
 }
 
 export function sequence(clips: readonly VisualClip[], options: SequenceOptions = {}): VisualTrack {
-  validateBuilderOptions(options as Record<string, unknown>, SEQUENCE_OPTION_KEYS, "sequence");
+  assertKnownKeys(options as Record<string, unknown>, SEQUENCE_OPTION_KEYS, "sequence");
   let startSeconds = 0;
   if (options.start !== undefined) {
     if (typeof options.start === "number") {
@@ -146,11 +145,11 @@ export function sequence(clips: readonly VisualClip[], options: SequenceOptions 
       }
       startSeconds = options.start;
     } else if (typeof options.start === "string") {
-      const parsed = parseFloat(options.start);
-      if (Number.isNaN(parsed) || parsed < 0) {
+      const parsed = parseTimeInput(options.start, 30);
+      if (!parsed.ok || parsed.time.seconds < 0) {
         throw createError(ErrorCode.CC1012, { reason: `Sequence start must be non-negative, got "${options.start}"` });
       }
-      startSeconds = parsed;
+      startSeconds = parsed.time.seconds;
     } else {
       throw createError(ErrorCode.CC1012, { reason: `Sequence start must be a number or string, got ${typeof options.start}` });
     }
@@ -191,29 +190,35 @@ export function sequence(clips: readonly VisualClip[], options: SequenceOptions 
 
 const DEFAULT_TRANSITION_SECONDS = 0.5;
 
+function parseStartSeconds(value: number | string | undefined): number {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (typeof value === "string") {
+    const parsed = parseTimeInput(value, 30);
+    if (parsed.ok) return parsed.time.seconds;
+  }
+  return 0;
+}
+
 function transitionDuration(transitionIn: TransitionRef | undefined): number {
-  if (transitionIn === undefined) {
-    return 0;
-  }
+  if (transitionIn === undefined) return 0;
   if (typeof transitionIn.duration === "string") {
-    return Number.parseFloat(transitionIn.duration) || DEFAULT_TRANSITION_SECONDS;
+    const parsed = parseDurationInput(transitionIn.duration, 30);
+    return parsed.ok ? parsed.seconds : DEFAULT_TRANSITION_SECONDS;
   }
-  if (typeof transitionIn.duration === "number") {
-    return transitionIn.duration;
-  }
+  if (typeof transitionIn.duration === "number") return transitionIn.duration;
   return DEFAULT_TRANSITION_SECONDS;
 }
 
 function restOf(clip: VisualClip): number {
-  if (typeof clip.duration === "number") {
-    return clip.duration;
-  }
+  if (typeof clip.duration === "number") return clip.duration;
   if (typeof clip.duration === "string") {
-    const parsed = Number.parseFloat(clip.duration);
-    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    const parsed = parseDurationInput(clip.duration, 30);
+    if (parsed.ok && parsed.seconds > 0) return parsed.seconds;
   }
-  if (typeof clip.start === "number" && typeof clip.end === "number") {
-    return Math.max(0, clip.end - clip.start);
+  const s = parseStartSeconds(clip.start);
+  if (clip.end !== undefined) {
+    const e = parseStartSeconds(clip.end);
+    return Math.max(0, e - s);
   }
   return 1;
 }
@@ -257,7 +262,7 @@ export function timeline(...inputs: Array<readonly AnyTrack[] | AnyTrack | Timel
         continue;
       }
       // Otherwise it's TimelineOptions
-      validateBuilderOptions(input as Record<string, unknown>, TIMELINE_OPTION_KEYS, "timeline");
+      assertKnownKeys(input as Record<string, unknown>, TIMELINE_OPTION_KEYS, "timeline");
       const opts = input as TimelineOptions;
       if (opts.speed !== undefined) {
         if (typeof opts.speed !== "number" || !Number.isFinite(opts.speed) || opts.speed <= 0) {

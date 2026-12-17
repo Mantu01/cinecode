@@ -1,7 +1,7 @@
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Composition } from "../core/types/index.js";
 import type { PreviewEngine } from "../renderer/preview-engine.js";
-import type { CheckReport } from "../cli/gate/check.js";
+import type { CheckReport } from "../project/check.js";
 import { ModuleGraph } from "./module-graph.js";
 import type { StudioCapabilities } from "./capabilities.js";
 import { HmrEngine } from "./hmr/engine.js";
@@ -9,17 +9,17 @@ import type { toErrorOverlay } from "./hmr/overlay.js";
 import { setHookProjectContext } from "../loader/index.js";
 import { WebSocketHub, type WsClient } from "./transport.js";
 import type { ProjectWatcher } from "./watcher.js";
-import { createMemoryCacheBackend, DEFAULT_DEV_MEMORY_BUDGET_MB, type MemoryCacheBackend } from "./memory-cache-backend.js";
+import { createMemoryCacheBackend, DEFAULT_DEV_MEMORY_BUDGET_MB, type MemoryCacheBackend } from "./memory-cache.js";
 import { resolveDevReadOnly, type DevNode, type DevServerOptions, type PreviewFrame } from "./types.js";
 import type { EffectsPreviewMode, PreviewCameraState } from "../renderer/preview-engine.js";
-import { clampResolutionScale, type ResolutionScale } from "../renderer/scale.js";
+import { clampResolutionScale, type ResolutionScale } from "../renderer/engine-types.js";
 import { runReport } from "../cli/output/run-report.js";
 import type { ServerStatusMessage } from "./protocol.js";
 import type { ManifestProject } from "../manifest/index.js";
 import type { ClientSession, FrameRequestOptions, PreviewServerContext } from "./server-types.js";
 import { bindServerWithRetry, handleServerRequest, failServerRequest } from "./server-routes.js";
 import { resolveServerComposition, type ServerPreviewOptions } from "./server-render.js";
-import { evictPreviewLru } from "./session-cache.js";
+import { clearSessionTimers, evictPreviewLru } from "./session-cache.js";
 import { checkValidServerMessage, processWsMessage, renderFrameForSession } from "./server-ws.js";
 import {
   assertServerNetworkPolicy,
@@ -52,7 +52,6 @@ export class PreviewHost {
   readonly sessions = new Map<number, ClientSession>();
   private readonly rejectedTypes = new Set<string>();
   readonly validationCache = new Map<string, CheckReport>();
-  private readonly registeredFontMtimes = new Map<string, number>();
   private server: Server | null = null;
   private watcher: ProjectWatcher | null = null;
   private actualPort = 0;
@@ -300,6 +299,7 @@ export class PreviewHost {
     requestOptions?: FrameRequestOptions,
   ): void {
     if (this.sessions.get(session.client.id) !== session) return;
+    clearSessionTimers(session);
     session.currentFrame = frame;
     session.generation += 1;
     const clientSeq = requestOptions?.requestSeq;
@@ -333,7 +333,6 @@ export class PreviewHost {
       previews: this.previews,
       previewLru: this.previewLru,
       validationCache: this.validationCache,
-      registeredFontMtimes: this.registeredFontMtimes,
       server: this.server,
     });
     this.server = null;

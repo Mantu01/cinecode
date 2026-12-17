@@ -1,5 +1,6 @@
 import type { Point } from "./shapes/index.js";
 import type { Pose } from "./skeleton.js";
+import { clamp } from "../shared/math.js";
 
 /** Target coordinate for inverse-kinematics solving. */
 export interface IKTarget {
@@ -37,10 +38,6 @@ export interface FabrikIKResult {
   readonly reached: boolean;
 }
 
-function clamp(v: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, v));
-}
-
 function clampAngle(angle: number, constraint?: BoneConstraint): number {
   if (!constraint) return angle;
   const min = constraint.minAngle ?? Number.NEGATIVE_INFINITY;
@@ -49,7 +46,7 @@ function clampAngle(angle: number, constraint?: BoneConstraint): number {
 }
 
 /** Wraps an angle difference cleanly into `[-Math.PI, Math.PI]`. */
-export function normalizeAngleDelta(delta: number): number {
+export function wrapAngle(delta: number): number {
   let d = ((delta + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
   if (d <= -Math.PI) d += Math.PI * 2;
   return d;
@@ -59,7 +56,7 @@ export function normalizeAngleDelta(delta: number): number {
  * Solves analytical 2-bone inverse kinematics with reach clamping (zero NaN/singularities)
  * and optional per-bone angle limits.
  */
-export function solveTwoBoneIK(
+export function limbIk(
   rootPos: Point,
   l1Raw: number,
   l2Raw: number,
@@ -114,7 +111,7 @@ function projectDir(from: Point, to: Point, length: number): Point {
  * Iterative deterministic FABRIK solver for N-bone chains (arms, tails, capes, tentacles)
  * with optional joint angle limits and straight-reach fallback when target exceeds chain length.
  */
-export function solveFabrikIK(
+export function fabrikIk(
   chain: readonly FabrikChainLink[],
   targetPos: Point,
   constraintsOrIterations?: readonly BoneConstraint[] | number,
@@ -162,7 +159,7 @@ export function solveFabrikIK(
         if (lim && (lim.minAngle !== undefined || lim.maxAngle !== undefined)) {
           const parentAng = i > 0 ? Math.atan2(pts[i]!.y - pts[i - 1]!.y, pts[i]!.x - pts[i - 1]!.x) : 0;
           const worldAng = Math.atan2(nextPt.y - pts[i]!.y, nextPt.x - pts[i]!.x);
-          const rel = clampAngle(normalizeAngleDelta(worldAng - parentAng), lim);
+          const rel = clampAngle(wrapAngle(worldAng - parentAng), lim);
           const clampedWorld = parentAng + rel;
           pts[i + 1] = {
             x: pts[i]!.x + Math.cos(clampedWorld) * lengths[i]!,
@@ -202,7 +199,7 @@ export function interpolatePose(
   for (const key of keys) {
     const a = poseA[key] ?? poseB[key] ?? 0;
     const b = poseB[key] ?? poseA[key] ?? 0;
-    out[key] = a + normalizeAngleDelta(b - a) * t;
+    out[key] = a + wrapAngle(b - a) * t;
   }
   return out;
 }

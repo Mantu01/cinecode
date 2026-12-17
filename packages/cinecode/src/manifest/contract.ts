@@ -1,6 +1,7 @@
 import type { MainManifest } from "../core/types/index.js";
 import { createError, ErrorCode, type CinecodeError } from "../errors/index.js";
 import { validateManifestShape } from "../config/zod-schema.js";
+import { deepFreeze } from "../shared/math.js";
 
 export const MANIFEST_COLLECTIONS = ["images", "audio", "scenes", "timelines", "characters", "motions"] as const;
 
@@ -9,18 +10,6 @@ let shapeValidations = 0;
 
 export function manifestShapeValidationCount(): number {
   return shapeValidations;
-}
-
-function deepFreeze<T>(obj: T): Readonly<T> {
-  if (obj === null || typeof obj !== "object") return obj;
-  if (Object.isFrozen(obj)) return obj;
-  Object.freeze(obj);
-  for (const value of Object.values(obj)) {
-    if (value !== null && typeof value === "object") {
-      deepFreeze(value);
-    }
-  }
-  return obj;
 }
 
 export function deepFreezeManifest<T extends MainManifest>(manifest: T): Readonly<T> {

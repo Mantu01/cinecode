@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createConversion } from "../../../dist/esm/core/time/index.js";
-import { mixAudioTracks } from "../../../dist/esm/audio/mixer.js";
-import { prepareAudioTracks } from "../../../dist/esm/audio/prepare.js";
+import { mixTracks } from "../../../dist/esm/audio/mixer.js";
+import { prepareTracks } from "../../../dist/esm/audio/prepare.js";
 import type { AudioBuffer } from "../../../dist/esm/audio/types.js";
 import { resolveSystemTtsCommand } from "../../../dist/esm/tts/system.js";
-import { synthesizeTts } from "../../../dist/esm/tts/produce.js";
+import { synthesizeTts } from "../../../dist/esm/tts/engine.js";
 import { createVoiceCache } from "../../../dist/esm/tts/voice-cache.js";
 
 function tone(seconds: number, sampleRate = 1000, amp = 0.5): AudioBuffer {
@@ -19,7 +19,7 @@ function tone(seconds: number, sampleRate = 1000, amp = 0.5): AudioBuffer {
 }
 
 test("streaming prepareAudioTracks + 4096-sample mixer match materialized samples for 60s loops", async () => {
-  const tracks = await prepareAudioTracks(
+  const tracks = await prepareTracks(
     [
       {
         type: "sound",
@@ -64,7 +64,7 @@ test("streaming prepareAudioTracks + 4096-sample mixer match materialized sample
     assert.ok(Math.abs(scratch[i]! - full.data[i]!) < 1e-6);
   }
 
-  const mix = mixAudioTracks(tracks, {
+  const mix = mixTracks(tracks, {
     sampleRate: 48000,
     channels: 2,
     masterVolume: 1,
@@ -72,6 +72,16 @@ test("streaming prepareAudioTracks + 4096-sample mixer match materialized sample
     blockSize: 4096,
   });
   assert.ok(mix.report.allocation.scratchBytes < mix.report.allocation.outputBytes / 100);
+  assert.equal(mix.report.silent, false);
+
+  // Late-starting >30s streaming track (silent in block 0, audible at t=40s) uses blockSource.hasSignal()
+  const lateTracks = await prepareTracks(
+    [{ type: "sound", name: "late", buffer: tone(1, 48000, 0.5), start: 40, duration: 2 } as never],
+    { cache: {} as never, sampleRate: 48000, channels: 2, duration: 60, conversion: createConversion(30), trackNames: ["late"] },
+  );
+  const lateMix = mixTracks(lateTracks, { sampleRate: 48000, channels: 2, masterVolume: 1, duration: 60, blockSize: 4096 });
+  assert.equal(lateMix.report.silent, false, "late >30s track with signal must not be reported silent");
+  assert.ok(lateMix.peakLevel > 0);
 });
 
 test("Windows TTS encodes arbitrary quotes, newlines, variables and unicode cleanly", () => {

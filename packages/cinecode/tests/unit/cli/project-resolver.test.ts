@@ -1,15 +1,24 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
-import { createProjectResolver, describeResolution } from "../../../dist/esm/cli/resolve/project-resolver.js";
+import { test, after } from "node:test";
+import { createProjectResolver, describeResolution } from "../../../dist/esm/project/resolver.js";
 import { ErrorCode } from "../../../dist/esm/errors/index.js";
+
+const trackedTempDirs: string[] = [];
+function trackTempDir(dir: string): string {
+  trackedTempDirs.push(dir);
+  return dir;
+}
+after(() => {
+  while (trackedTempDirs.length > 0) rmSync(trackedTempDirs.pop()!, { recursive: true, force: true });
+});
 
 const TIMELINE = "export default { tracks: [] };\n";
 
 function project(files: Record<string, string> = {}): string {
-  const root = mkdtempSync(join(tmpdir(), "cinecode-resolver-"));
+  const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-resolver-")));
   writeFileSync(
     join(root, "cinecode.json"),
     JSON.stringify({

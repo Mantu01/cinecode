@@ -1,5 +1,5 @@
 import { basename, join, resolve } from "node:path";
-import { createProjectResolver, type ProjectResolution } from "../../cli/resolve/project-resolver.js";
+import { createProjectResolver, type ProjectResolution } from "../../project/resolver.js";
 import { getDefaultConfig } from "../../config/schema.js";
 import type { CinecodeConfig, Composition } from "../../core/types/index.js";
 import type { AirDocument } from "../../ir/schema.js";
@@ -22,7 +22,7 @@ import { clearCanvasModuleCache } from "../../renderer/clip-canvas.js";
 import { setMediaCacheForRenderer } from "../../renderer/engine.js";
 import type { PreviewEngine } from "../../renderer/preview-engine.js";
 import { evictRenderedMediaForFile } from "../../renderer/video-cache.js";
-import { createMemoryCacheBackend, type MemoryCacheBackend } from "../memory-cache-backend.js";
+import { createMemoryCacheBackend, type MemoryCacheBackend } from "../memory-cache.js";
 import { buildStudioCapabilitiesFromCounts } from "../capabilities.js";
 import { ModuleGraph } from "../module-graph.js";
 import { toErrorOverlay } from "./overlay.js";

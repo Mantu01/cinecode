@@ -24,7 +24,7 @@ function makeComp(name: string, clips: readonly Record<string, unknown>[]): Comp
   };
 }
 
-test("ModuleGraph & StudioCapabilities classify 3d, vector, dataViz, audio, canvas & pdf", () => {
+test("ModuleGraph & StudioCapabilities classify 3d, vector, audio, canvas, cel & pdf", () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "cinecode-caps-")));
   mkdirSync(join(dir, "src"), { recursive: true });
   mkdirSync(join(dir, "media"), { recursive: true });
@@ -32,7 +32,7 @@ test("ModuleGraph & StudioCapabilities classify 3d, vector, dataViz, audio, canv
   try {
     writeFileSync(join(dir, "src", "scene3d.ts"), 'export default { model3d: () => {} };\n');
     writeFileSync(join(dir, "src", "vector.ts"), 'export default { svg: () => {} };\n');
-    writeFileSync(join(dir, "src", "chart.ts"), 'export default { dataViz: () => {} };\n');
+    writeFileSync(join(dir, "src", "cel.ts"), 'export default { cel: () => {} };\n');
     writeFileSync(join(dir, "src", "procedural.ts"), 'export default { canvas: () => {} };\n');
     writeFileSync(join(dir, "src", "soundtrack.ts"), 'export default { audio: () => {} };\n');
 
@@ -47,7 +47,7 @@ test("ModuleGraph & StudioCapabilities classify 3d, vector, dataViz, audio, canv
         scenes: [
           { id: "hero3d", name: "Hero 3D", file: "./src/scene3d.ts" },
           { id: "logoSvg", name: "Logo Vector", file: "./src/vector.ts" },
-          { id: "metrics", name: "Metrics Chart", file: "./src/chart.ts" },
+          { id: "celAnim", name: "Cel Anim", file: "./src/cel.ts" },
           { id: "procCanvas", name: "Procedural", file: "./src/procedural.ts" },
         ],
         timelines: [
@@ -59,14 +59,14 @@ test("ModuleGraph & StudioCapabilities classify 3d, vector, dataViz, audio, canv
     const comps = new Map<string, Composition>([
       ["hero3d", makeComp("hero3d", [{ type: "model3d", src: "hero.glb", start: 0, duration: 2 }])],
       ["logoSvg", makeComp("logoSvg", [{ type: "svg", content: "<svg/>", start: 0, duration: 2 }])],
-      ["metrics", makeComp("metrics", [{ type: "dataViz", chartType: "bar", data: [1, 2, 3], start: 0, duration: 2 }])],
+      ["celAnim", makeComp("celAnim", [{ type: "cel", frames: [{ type: "shape", shape: "ellipse", width: 20, height: 20, fill: "#fff" }], start: 0, duration: 2 }])],
       ["procCanvas", makeComp("procCanvas", [{ type: "canvas", id: "gen", start: 0, duration: 2 }])],
       [
         "deck",
         makeComp("deck", [
           { type: "model3d", src: "hero.glb", start: 0, duration: 1 },
           { type: "svg", content: "<svg/>", start: 1, duration: 1 },
-          { type: "dataViz", chartType: "bar", data: [4, 5], start: 0, duration: 1 },
+          { type: "cel", frames: [{ type: "shape", shape: "ellipse", width: 20, height: 20, fill: "#fff" }], start: 0, duration: 1 },
           { type: "canvas", id: "gen", start: 0, duration: 1 },
         ]),
       ],
@@ -76,7 +76,8 @@ test("ModuleGraph & StudioCapabilities classify 3d, vector, dataViz, audio, canv
     assert.equal(graph.get("hero3d")?.kind, "3d");
     assert.equal(graph.get("hero3d")?.manifestKind, "scene");
     assert.equal(graph.get("logoSvg")?.kind, "vector");
-    assert.equal(graph.get("metrics")?.kind, "data");
+    assert.equal(graph.get("celAnim")?.kind, "scene");
+    assert.equal(graph.get("celAnim")?.primaryMode, "anime-2d");
     assert.equal(graph.get("procCanvas")?.kind, "scene");
     assert.equal(graph.get("deck")?.kind, "document");
     assert.equal(graph.get("deck")?.manifestKind, "timeline");
@@ -90,19 +91,19 @@ test("ModuleGraph & StudioCapabilities classify 3d, vector, dataViz, audio, canv
     const caps = computeStudioCapabilities(project, comps);
     assert.equal(caps.has3d, true);
     assert.equal(caps.hasVector, true);
-    assert.equal(caps.hasDataViz, true);
+    assert.equal(caps.hasAnime2d, true);
     assert.equal(caps.hasAudio, true);
     assert.equal(caps.hasCanvas, true);
     assert.equal(caps.hasPdf, true);
     assert.ok(caps.workspaces.includes("3d"));
     assert.ok(caps.workspaces.includes("graphic"));
-    assert.ok(caps.workspaces.includes("dataviz"));
+    assert.ok(caps.workspaces.includes("anime-2d"));
     assert.ok(caps.workspaces.includes("audio"));
     assert.ok(caps.workspaces.includes("document"));
     assert.ok(caps.outputFormats.includes("pdf"));
     assert.ok((caps.clipCountsByType.model3d ?? 0) >= 1);
     assert.ok((caps.clipCountsByType.svg ?? 0) >= 1);
-    assert.ok((caps.clipCountsByType.dataViz ?? 0) >= 1);
+    assert.ok((caps.clipCountsByType.cel ?? 0) >= 1);
     assert.ok((caps.clipCountsByType.canvas ?? 0) >= 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -110,7 +111,7 @@ test("ModuleGraph & StudioCapabilities classify 3d, vector, dataViz, audio, canv
 });
 
 test("StudioCapabilities detects singleStill, outputs, chapters, subtitles, text3d & multiCamera", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "cinecode-caps-p7-")));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "cinecode-caps-")));
   mkdirSync(join(dir, "src"), { recursive: true });
   try {
     writeFileSync(join(dir, "src", "still.ts"), "export default {};\n");

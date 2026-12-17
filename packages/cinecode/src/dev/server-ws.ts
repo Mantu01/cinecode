@@ -1,7 +1,7 @@
 import { runReport } from "../cli/output/run-report.js";
 import { compileAir, irHash, parseAir } from "../ir/index.js";
 import type { EffectsPreviewMode } from "../renderer/preview-engine.js";
-import { clampResolutionScale } from "../renderer/scale.js";
+import { clampResolutionScale } from "../renderer/engine-types.js";
 import { applyJsonPatch, computeAffectedFrameRanges, invalidateFrameRanges, type JsonPatchOp } from "./ir-session.js";
 import {
   MODE_ALLOWLISTS,
