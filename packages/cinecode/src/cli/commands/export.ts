@@ -1,18 +1,16 @@
 import { existsSync, statSync } from "node:fs";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import type { Composition } from "../../core/types/index.js";
 import { allClips } from "../../core/types/tracks.js";
 import { createError, ErrorCode } from "../../errors/index.js";
-import { extractCompositionScene3d } from "../../model-3d/export-scene-extract.js";
-import { buildGltfDocument, exportSceneToGlb } from "../../model-3d/exporters/glb.js";
-import { exportSceneToGltf } from "../../model-3d/exporters/gltf.js";
-import { exportSceneToObj } from "../../model-3d/exporters/obj.js";
+import { extractScene, exportObj } from "../../3d/export-obj.js";
+import { buildGltf, exportGlb, exportGltf } from "../../3d/export-glb.js";
 import type { PreflightContext } from "../gate/preflight.js";
-import { runReport } from "../output/run-report.js";
-import { createProjectResolver, reportResolution, type ProjectResolution } from "../resolve/project-resolver.js";
-import { resolveOutputPath } from "../shared/shared.js";
-import { registerMediaExportTargets } from "./export-targets.js";
+import {runReport, reportResolution } from "../output/run-report.js";
+import { createProjectResolver, type ProjectResolution } from "../../project/resolver.js";
+import { resolveOutputPath } from "../../project/render.js";
+import { writeFileAtomic } from "../../shared/atomic-fs.js";
+import { registerMediaExportTargets } from "./export-media.js";
 
 export const EXPORT_TARGET_FORMATS = [
   "glb",
@@ -57,7 +55,9 @@ export interface ExportTargetContext {
   readonly writeExtraArtifact?: (targetPath: string, data: string | Buffer, unitLabel?: string) => Promise<void>;
 }
 
-export type ExportTargetHandler = (ctx: ExportTargetContext) => Promise<string | Buffer>;
+export type ExportTargetResult = string | Buffer | { readonly alreadyWritten: true; readonly bytes: number };
+
+export type ExportTargetHandler = (ctx: ExportTargetContext) => Promise<ExportTargetResult>;
 
 const TARGET_HANDLERS = new Map<ExportTargetFormat, ExportTargetHandler>();
 
@@ -97,30 +97,40 @@ function serializeCompositionJson(ctx: ExportTargetContext): string {
 registerExportTargetHandler("json", async (ctx) => serializeCompositionJson(ctx));
 registerMediaExportTargets(registerExportTargetHandler);
 registerExportTargetHandler("glb", async (ctx) => {
-  const scene = await extractCompositionScene3d(ctx.composition, ctx.resolution.root, ctx.resolution.context.roots.media);
-  const { stats } = buildGltfDocument(scene);
+  const scene = await extractScene(ctx.composition, ctx.resolution.root, ctx.resolution.context.roots.media);
+  const { stats } = buildGltf(scene);
   ctx.reportStats?.({ nodes: stats.nodes, materials: stats.materials, vertices: stats.vertices, triangles: stats.triangles });
-  return exportSceneToGlb(scene);
+  return exportGlb(scene);
 });
 registerExportTargetHandler("gltf", async (ctx) => {
-  const scene = await extractCompositionScene3d(ctx.composition, ctx.resolution.root, ctx.resolution.context.roots.media);
+  const scene = await extractScene(ctx.composition, ctx.resolution.root, ctx.resolution.context.roots.media);
   const binName = `${basename(ctx.outputPath, extname(ctx.outputPath))}.bin`;
-  const result = exportSceneToGltf(scene, {
-    embedAssets: ctx.options.embedAssets !== false,
+  const result = exportGltf(scene, {
+    embedAssets: ctx.options.embedAssets === true,
     optimize: ctx.options.optimize === true,
     binUri: binName,
   });
   if (result.binBuffer) {
-    await writeAtomicExport(join(dirname(ctx.outputPath), binName), result.binBuffer);
+    const binPath = join(dirname(ctx.outputPath), binName);
+    if (ctx.writeExtraArtifact) {
+      await ctx.writeExtraArtifact(binPath, result.binBuffer, "buffer");
+    } else {
+      await writeAtomicExport(binPath, result.binBuffer);
+    }
   }
   ctx.reportStats?.({ nodes: result.stats.nodes, materials: result.stats.materials, vertices: result.stats.vertices, triangles: result.stats.triangles });
   return result.gltfJson;
 });
 registerExportTargetHandler("obj", async (ctx) => {
-  const scene = await extractCompositionScene3d(ctx.composition, ctx.resolution.root, ctx.resolution.context.roots.media);
+  const scene = await extractScene(ctx.composition, ctx.resolution.root, ctx.resolution.context.roots.media);
   const mtlName = `${basename(ctx.outputPath, extname(ctx.outputPath))}.mtl`;
-  const result = exportSceneToObj(scene, { mtlFilename: mtlName });
-  await writeAtomicExport(join(dirname(ctx.outputPath), mtlName), result.mtl);
+  const result = exportObj(scene, { mtlFilename: mtlName });
+  const mtlPath = join(dirname(ctx.outputPath), mtlName);
+  if (ctx.writeExtraArtifact) {
+    await ctx.writeExtraArtifact(mtlPath, result.mtl, "material");
+  } else {
+    await writeAtomicExport(mtlPath, result.mtl);
+  }
   ctx.reportStats?.({ nodes: result.stats.objects, materials: result.stats.materials, vertices: result.stats.vertices, triangles: result.stats.triangles });
   return result.obj;
 });
@@ -135,17 +145,9 @@ function inferTarget(options: ExportCliOptions): ExportTargetFormat {
 }
 
 async function writeAtomicExport(targetPath: string, data: string | Buffer): Promise<number> {
-  await mkdir(dirname(targetPath), { recursive: true });
-  const tempPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
   const buf = typeof data === "string" ? Buffer.from(data, "utf8") : data;
-  try {
-    await writeFile(tempPath, buf);
-    await rename(tempPath, targetPath);
-    return buf.byteLength;
-  } catch (err) {
-    await rm(tempPath, { force: true }).catch(() => undefined);
-    throw err;
-  }
+  await writeFileAtomic(targetPath, buf);
+  return buf.byteLength;
 }
 
 export async function exportCommand(options: ExportCliOptions = {}, context?: PreflightContext): Promise<void> {
@@ -220,7 +222,7 @@ export async function exportCommand(options: ExportCliOptions = {}, context?: Pr
         supported: [...TARGET_HANDLERS.keys()].join(", "),
       },
       {
-        fixHint: `Export target '${target}' requires Phase 9/10 exporter wiring. Currently ready targets: ${[...TARGET_HANDLERS.keys()].join(", ")}.`,
+        fixHint: `Choose one of the ready export targets: ${[...TARGET_HANDLERS.keys()].join(", ")}. Run 'cinecode export --help' for the full flag list.`,
       },
     );
   }
@@ -242,7 +244,10 @@ export async function exportCommand(options: ExportCliOptions = {}, context?: Pr
       runReport.artifact({ kind: "export", path: resolvedExtra, units: 1, unit: unitLabel });
     },
   });
-  const bytes = await writeAtomicExport(outputPath, payload);
+  const bytes =
+    payload !== null && typeof payload === "object" && !Buffer.isBuffer(payload) && "alreadyWritten" in payload
+      ? payload.bytes
+      : await writeAtomicExport(outputPath, payload);
   runReport.artifact({ kind: "export", path: outputPath, units: 1, unit: "file" });
   runReport.result({ ...planSummary, bytes, ...(extraPaths.length > 0 ? { extraOutputs: extraPaths } : {}), ...(assetStats ? { assetStats } : {}) });
   if (!runReport.isMachine()) {

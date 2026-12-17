@@ -1,14 +1,15 @@
 import { resolve } from "node:path";
-import type { AudioClip, SoundClip, TtsClip } from "../core/types/index.js";
-import { synthesizeTts } from "../tts/produce.js";
+import type { AudioClip, KeyframeTrack, SoundClip, TtsClip } from "../core/types/index.js";
+import { synthesizeTts } from "../tts/engine.js";
 import type { MediaCache } from "../media/cache.js";
 import type { AudioBuffer, AudioTrackState } from "./types.js";
-import { decodeAudioFile } from "./decode.js";
+import { decodeAudio } from "./decode.js";
 import { separateStems, type StemName } from "./stem-separation.js";
-import type { SpatialPosition } from "./spatial/attenuation.js";
+import type { SpatialPosition } from "./spatial.js";
 import { createStreamingTrackEvaluator } from "./streaming-blocks.js";
 import { recordDegradation } from "../errors/degradations.js";
 import { createError, ErrorCode } from "../errors/codes.js";
+import { durationToSeconds } from "../core/time-input.js";
 import { frameToSeconds, timeInputToFrames, type FrameConversion } from "../core/time/index.js";
 
 interface AuthoredAudioClip {
@@ -31,6 +32,8 @@ interface AuthoredAudioClip {
     readonly velocity?: { readonly x?: number; readonly y?: number; readonly z?: number };
   };
   readonly sidechainFrom?: string;
+  readonly busId?: string;
+  readonly timeRemap?: KeyframeTrack<number>;
   readonly stem?: StemName;
   readonly stemModel?: string;
 }
@@ -41,9 +44,13 @@ export interface AudioPrepareOptions {
   readonly channels: number;
   readonly duration: number;
   readonly trackMuted?: boolean;
+  readonly trackSolo?: boolean;
+  readonly trackVolume?: number;
+  readonly trackBusId?: string;
   readonly stemCacheDir?: string;
   readonly conversion: FrameConversion;
   readonly trackNames: readonly string[];
+  readonly deterministic?: boolean;
 }
 
 function toSeconds(
@@ -51,11 +58,10 @@ function toSeconds(
   fallback: number,
   conversion: FrameConversion,
 ): number {
-  if (value === undefined) return fallback;
-  if (typeof value === "number") return Number.isFinite(value) ? value : fallback;
-  if (value.includes(":")) return frameToSeconds(timeInputToFrames(value, conversion), conversion);
-  const parsed = Number.parseFloat(value);
-  return Number.isFinite(parsed) ? parsed : fallback;
+  if (typeof value === "string" && value.includes(":")) {
+    return frameToSeconds(timeInputToFrames(value, conversion), conversion);
+  }
+  return durationToSeconds(value, conversion.fpsFloat, fallback);
 }
 
 async function sourceBuffer(
@@ -84,7 +90,7 @@ async function sourceBuffer(
       });
     }
   }
-  const decoded = await decodeAudioFile(resolve(src), {
+  const decoded = await decodeAudio(resolve(src), {
     cache: options.cache,
     targetSampleRate: options.sampleRate,
     targetChannels: options.channels,
@@ -146,7 +152,7 @@ function conformSampleRate(source: AudioBuffer, targetRate: number): AudioBuffer
  * Turns authored audio clips into streaming-capable mixer tracks without allocating
  * full-duration intermediate PCM arrays. `.buffer` materializes lazily if read directly.
  */
-export async function prepareAudioTracks(
+export async function prepareTracks(
   clips: readonly (AudioClip | SoundClip | TtsClip)[],
   options: AudioPrepareOptions,
 ): Promise<AudioTrackState[]> {
@@ -157,7 +163,13 @@ export async function prepareAudioTracks(
     const clip = clips[clipIndex]!;
     const synthesized = clip.type === "tts";
     const authored: AuthoredAudioClip = synthesized
-      ? { ...(clip as TtsClip), buffer: await synthesizeTts(clip as TtsClip, { cacheDir: options.stemCacheDir }) }
+      ? {
+          ...(clip as TtsClip),
+          buffer: await synthesizeTts(clip as TtsClip, {
+            cacheDir: options.stemCacheDir,
+            deterministic: options.deterministic,
+          }),
+        }
       : (clip as AuthoredAudioClip);
     const clipId = authored.name ?? authored.src ?? `audio clip ${clipIndex}`;
     const speed = synthesized ? 1 : (authored.speed ?? 1);
@@ -245,11 +257,16 @@ export async function prepareAudioTracks(
       fadeInFrames: Math.round(Math.max(0, toSeconds(authored.fadeIn, 0, options.conversion)) * sampleRate),
       fadeOutFrames: Math.round(Math.max(0, toSeconds(authored.fadeOut, 0, options.conversion)) * sampleRate),
       position3d: authored.position3d,
+      timeRemap: authored.timeRemap,
+      videoFps: options.conversion.fpsFloat,
     });
 
+    const busId = authored.busId ?? options.trackBusId;
+    const trackVol = options.trackVolume ?? 1;
     tracks.push({
       id: authored.name ? `${authored.name}-${clipIndex}` : `audio-${clipIndex}`,
       name: authored.name,
+      ...(busId ? { busId } : {}),
       sidechainFrom: authored.sidechainFrom,
       blockSource: streaming,
       get buffer(): AudioBuffer {
@@ -257,9 +274,10 @@ export async function prepareAudioTracks(
       },
       startSample,
       endSample: startSample + streaming.length,
-      volume: authored.volume ?? 1,
+      volume: (authored.volume ?? 1) * trackVol,
       pan: authored.position3d ? 0 : (authored.pan ?? 0),
       muted: (options.trackMuted ?? false) || (authored.muted ?? false),
+      ...(options.trackSolo ? { solo: true } : {}),
     });
   }
 

@@ -107,11 +107,11 @@ export const HARDWARE_QUALITY_PROFILES: Readonly<
   },
 };
 
-export function isHardwareEncoderName(value: string): boolean {
+export function isHwEncoder(value: string): boolean {
   return HARDWARE_ENCODER_SPECS.some((spec) => spec.encoder === value);
 }
 
-export function vendorForEncoderName(encoder: string): HardwareVendor | null {
+export function encoderVendor(encoder: string): HardwareVendor | null {
   return HARDWARE_ENCODER_SPECS.find((spec) => spec.encoder === encoder)?.vendor ?? null;
 }
 
@@ -125,7 +125,7 @@ export function pickHardwareBackend(profile: HwProfile, codec: ProbeVideoCodec =
   return null;
 }
 
-export function isEncoderProbedAvailable(
+export function hasEncoder(
   profile: HwProfile,
   vendor: HardwareVendor,
   codec: ProbeVideoCodec,

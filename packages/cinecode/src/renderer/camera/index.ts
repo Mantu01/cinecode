@@ -1,6 +1,7 @@
+import { createError, ErrorCode } from "../../errors/index.js";
 import { Camera, slerpQuaternion, type CameraPose, type CameraProjection, type Quat, type Vec3 } from "./rig.js";
-import { createOrbitCamera, OrbitCamera, type OrbitCameraOptions } from "./orbit.js";
-import { createFollowCamera, FollowCamera, type FollowCameraOptions } from "./follow.js";
+import { orbitCamera, OrbitCamera, type OrbitCameraOptions } from "./orbit.js";
+import { followCamera, FollowCamera, type FollowCameraOptions } from "./follow.js";
 
 export * from "./rig.js";
 export * from "./orbit.js";
@@ -71,8 +72,8 @@ export function applyCameraPose(camera: Camera, pose: CameraPose): void {
 }
 
 export function createCameraRig(kind: CameraRigKind, options: CameraRigOptions = {}): Camera {
-  if (kind === "orbit") return createOrbitCamera(options.orbit ?? {});
-  if (kind === "follow") return createFollowCamera(options.follow ?? {});
+  if (kind === "orbit") return orbitCamera(options.orbit ?? {});
+  if (kind === "follow") return followCamera(options.follow ?? {});
   return new Camera(options.static ?? {});
 }
 
@@ -95,7 +96,7 @@ export class CameraRigRegistry {
 
   create(kind: CameraRigKind, options: CameraRigOptions = {}): Camera {
     const factory = this.factories.get(kind);
-    if (!factory) throw new Error(`Unknown camera rig kind: ${kind}`);
+    if (!factory) throw createError(ErrorCode.CC3007, { kind: "camera rig", id: kind, available: this.kinds().join(", ") });
     return factory(options);
   }
 

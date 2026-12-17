@@ -1,4 +1,5 @@
 import type { EasingDescriptor, EaseFamily, EaseMode, StepsPosition } from "../types/easing.js";
+import { clamp01 } from "../../shared/math.js";
 
 export type Progress = (t: number) => number;
 
@@ -77,6 +78,8 @@ export function easeProgress(family: EaseFamily, mode: EaseMode): Progress {
 }
 
 export function cubicBezier(x1: number, y1: number, x2: number, y2: number): Progress {
+  const cx1 = clamp01(x1);
+  const cx2 = clamp01(x2);
   const bez = (v: number, a: number, b: number) =>
     (1 - 3 * b + 3 * a) * v ** 3 + (3 * b - 6 * a) * v ** 2 + 3 * a * v;
   const bezDeriv = (v: number, a: number, b: number) =>
@@ -84,18 +87,29 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): Pro
   const solveX = (t: number) => {
     let guess = t;
     for (let i = 0; i < 8; i += 1) {
-      const err = bez(guess, x1, x2) - t;
-      const d = bezDeriv(guess, x1, x2);
-      if (Math.abs(d) < 1e-6) break;
+      const err = bez(guess, cx1, cx2) - t;
+      if (Math.abs(err) < 1e-7) return clamp01(guess);
+      const d = bezDeriv(guess, cx1, cx2);
+      if (Math.abs(d) < 1e-7) break;
       guess -= err / d;
+      if (!Number.isFinite(guess)) break;
     }
-    return guess;
+    let lo = 0;
+    let hi = 1;
+    let mid = clamp01(t);
+    for (let i = 0; i < 32; i += 1) {
+      const v = bez(mid, cx1, cx2);
+      if (Math.abs(v - t) < 1e-7) break;
+      if (v < t) lo = mid;
+      else hi = mid;
+      mid = (lo + hi) * 0.5;
+    }
+    return mid;
   };
   return (t) => {
     if (t <= 0) return 0;
     if (t >= 1) return 1;
-    const x = solveX(t);
-    return bez(x, y1, y2);
+    return bez(solveX(clamp01(t)), y1, y2);
   };
 }
 
@@ -169,10 +183,6 @@ export function stepsProgress(count: number, position: StepsPosition): Progress 
         return clamp01(Math.round((clamped - 0.5) * count) / count + 0.5);
     }
   };
-}
-
-function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
 }
 
 const NAMED_EASING = /^ease(In|Out|InOut)(Sine|Quad|Cubic|Quart|Expo|Back|Elastic|Bounce)$/;

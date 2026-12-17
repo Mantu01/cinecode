@@ -161,7 +161,15 @@ async function verifyScaffold(targetDir: string, language: Language, verbose: bo
   if (!readFileSync(manifestPath, "utf-8").includes("compose")) {
     throw new Error(`Scaffold verification failed: entry at ${manifestPath} does not use compose()`);
   }
-  const expectedFiles = ["src/.gitkeep", "media/.gitkeep", "output/.gitkeep", "AGENTS.md", "README.md", ".gitignore"];
+  const expectedFiles = [
+    `cinecode.config.${ext}`,
+    "src/.gitkeep",
+    "media/.gitkeep",
+    "output/.gitkeep",
+    "AGENTS.md",
+    "README.md",
+    ".gitignore",
+  ];
   for (const rel of expectedFiles) {
     const full = resolve(targetDir, rel);
     if (!existsSync(full)) throw new Error(`Scaffold verification failed: expected file missing at ${full}`);
@@ -281,7 +289,7 @@ export function createScaffoldCommand(): Command {
 
       const requestedPm = opts.pm as string | undefined;
       if (requestedPm !== undefined && !(VALID_PMS as readonly string[]).includes(requestedPm)) {
-        console.error(`Unknown package manager "${requestedPm}". Expected: pnpm, npm, bun.`);
+        console.error(`Unknown package manager "${requestedPm}". Expected: pnpm, npm, yarn, bun.`);
         process.exitCode = 2;
         return;
       }

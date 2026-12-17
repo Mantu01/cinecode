@@ -1,6 +1,7 @@
 import type { Canvas } from "@napi-rs/canvas";
 import type { Composition, DitherMode, MotionBlurSetting, RenderBitDepth, RenderPrecision, VisualClip } from "../core/types/index.js";
-import type { Rgba, Gradient } from "./color/types.js";
+import type { ComponentRegistry } from "../core/define/component-registry.js";
+import type { Rgba, Gradient } from "./color/index.js";
 import type { FrameConversion } from "../core/time/index.js";
 import type { RenderRuntime } from "./runtime.js";
 import type { RenderSession } from "./session.js";
@@ -35,6 +36,10 @@ export interface RenderContext {
   readonly dither?: DitherMode;
   readonly bitDepth?: RenderBitDepth;
   readonly profiler?: FrameProfilerCollector;
+  readonly componentRegistry?: ComponentRegistry;
+  readonly rootDir?: string;
+  readonly mediaDir?: string;
+  readonly skipValidation?: boolean;
 }
 
 export interface RenderResult {
@@ -60,6 +65,10 @@ export interface RenderFrameOptions {
   readonly dither?: DitherMode;
   readonly bitDepth?: RenderBitDepth;
   readonly profiler?: FrameProfilerCollector;
+  readonly componentRegistry?: ComponentRegistry;
+  readonly rootDir?: string;
+  readonly mediaDir?: string;
+  readonly skipValidation?: boolean;
 }
 
 export interface VideoFrameRef {
@@ -74,10 +83,26 @@ export interface ClipVisualInput {
   readonly underlying: Canvas | null;
 }
 
+export interface ClipSpanInterval {
+  readonly clip: VisualClip;
+  readonly startFrames: number;
+  readonly endFrames: number;
+}
+
+export interface TrackSpanIndex {
+  readonly trackIndex: number;
+  readonly spans: readonly ClipSpanInterval[];
+  readonly cap: number;
+  readonly treeMaxEnd: Float64Array;
+}
+
 export interface CompositionIndex {
   readonly totalFrames: number;
-  readonly activeByFrame: Map<number, VisualClip[]>;
   readonly trackByClip: Map<VisualClip, number>;
+  readonly trackSpans: readonly TrackSpanIndex[];
+  readonly allVisualClips: readonly VisualClip[];
+  lastFrame?: number;
+  lastClips?: VisualClip[];
 }
 
 export const EMPTY_CLIPS: VisualClip[] = [];
@@ -90,14 +115,13 @@ export const UNBOUNDED_CLIP_TYPES = new Set([
   "multiCamera",
   "meshwarp",
   "text3d",
-  "dataViz",
   "gradient-mesh",
-  "sticker",
   "svg",
   "group",
   "scene",
   "component",
   "canvas",
+  "camera2d",
 ]);
 
 export const REJECTED_CLIP_TYPES = [] as const;
@@ -119,11 +143,39 @@ export const SUPPORTED_VISUAL_CLIP_TYPES = [
   "audioVisualizer",
   "chromakey",
   "subtitle",
-  "dataViz",
-  "sticker",
   "gradient-mesh",
   "meshwarp",
   "text3d",
   "adjustment",
   "canvas",
+  "cel",
+  "camera2d",
 ] as const;
+
+export type ResolutionScale = 1 | 0.5 | 0.25 | 0.1;
+
+export type QualityLevel = "full" | "half" | "quarter" | "thumbnail";
+
+/** Supported preview scales. Rendering always happens at full layout size. */
+export const QUALITY_SCALES: Readonly<Record<QualityLevel, ResolutionScale>> = {
+  full: 1,
+  half: 0.5,
+  quarter: 0.25,
+  thumbnail: 0.1,
+};
+
+export function qualityFromScale(scale: number): QualityLevel {
+  if (scale >= 0.9) return "full";
+  if (scale >= 0.45) return "half";
+  if (scale >= 0.2) return "quarter";
+  return "thumbnail";
+}
+
+/** Snaps to one of the documented scales; all layout stays resolution-independent. */
+export function clampResolutionScale(scale: number): ResolutionScale {
+  if (!Number.isFinite(scale) || scale <= 0) return 1;
+  if (scale >= 0.9) return 1;
+  if (scale >= 0.45) return 0.5;
+  if (scale >= 0.2) return 0.25;
+  return 0.1;
+}

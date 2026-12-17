@@ -1,6 +1,26 @@
 import { btn, clear, el, kvRow, triggerDownload } from "./dom.js";
 
-// Graphic pixel loupe, eyedropper cursor, painted-rect guides, SVG inspector & seed explorer
+export function clampLoupeZoom(value) {
+  if (!Number.isFinite(value)) return 1;
+  return Math.max(0.25, Math.min(16, Number(value)));
+}
+
+export function applyPanDelta(pan, dx, dy) {
+  return {
+    x: Number(((pan?.x || 0) + (dx || 0)).toFixed(2)),
+    y: Number(((pan?.y || 0) + (dy || 0)).toFixed(2)),
+  };
+}
+
+export function computePanAfterWheelZoom({ zoom, nextZoom, panX, panY, cursorOffsetX, cursorOffsetY }) {
+  const ratio = nextZoom / Math.max(0.001, zoom);
+  return {
+    panX: Number((cursorOffsetX - (cursorOffsetX - panX) * ratio).toFixed(2)),
+    panY: Number((cursorOffsetY - (cursorOffsetY - panY) * ratio).toFixed(2)),
+  };
+}
+
+// Graphic pixel loupe, pan/zoom transform, eyedropper cursor, painted-rect guides, SVG inspector & seed explorer
 export function createGraphicLoupeController({
   stageEl,
   frameEl,
@@ -11,7 +31,13 @@ export function createGraphicLoupeController({
   onStepSeed,
 }) {
   let active = false;
+  let allowOverlay = true;
   let zoom = 1;
+  let panX = 0;
+  let panY = 0;
+  let dragging = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
   let checker = false;
   let guides = false;
   let seedValue = 0;
@@ -47,6 +73,7 @@ export function createGraphicLoupeController({
   }
 
   function drawOverlay() {
+    if (!allowOverlay) return;
     const showOverlay = active && (guides || zoom >= 4 || Boolean(highlightedSvgEl));
     loupeCanvasEl.hidden = !showOverlay;
     if (!showOverlay) return;
@@ -102,9 +129,17 @@ export function createGraphicLoupeController({
   }
 
   function applyZoomCss() {
-    frameEl.style.transform = `scale(${zoom})`;
+    frameEl.style.transform = panX === 0 && panY === 0 ? `scale(${zoom})` : `translate(${panX}px, ${panY}px) scale(${zoom})`;
     frameEl.style.imageRendering = zoom >= 2 ? "pixelated" : "auto";
+    stageEl.style.cursor = zoom > 1 ? (dragging ? "grabbing" : "grab") : "default";
     drawOverlay();
+  }
+
+  function resetView() {
+    zoom = 1;
+    panX = 0;
+    panY = 0;
+    applyZoomCss();
   }
 
   function syncLazySampler() {
@@ -140,8 +175,51 @@ export function createGraphicLoupeController({
     hudEl.textContent = `${x},${y} rgba(${px[0]},${px[1]},${px[2]},${px[3]}) ${hex}`;
     onSamplePixel({ x, y, r: px[0], g: px[1], b: px[2], a: px[3], hex });
   };
+  const onPointerDown = (ev) => {
+    if (!active || (zoom <= 1 && !ev.altKey && ev.button !== 1)) return;
+    dragging = true;
+    dragStartX = ev.clientX;
+    dragStartY = ev.clientY;
+    stageEl.style.cursor = "grabbing";
+  };
+  const onStagePointerMove = (ev) => {
+    if (!active || !dragging) return;
+    const dx = ev.clientX - dragStartX;
+    const dy = ev.clientY - dragStartY;
+    dragStartX = ev.clientX;
+    dragStartY = ev.clientY;
+    const nextPan = applyPanDelta({ x: panX, y: panY }, dx, dy);
+    panX = nextPan.x;
+    panY = nextPan.y;
+    applyZoomCss();
+  };
+  const onStagePointerUp = () => {
+    if (!dragging) return;
+    dragging = false;
+    stageEl.style.cursor = zoom > 1 ? "grab" : "default";
+  };
+  const onWheel = (ev) => {
+    if (!active) return;
+    ev.preventDefault();
+    const factor = ev.deltaY < 0 ? 1.25 : 0.8;
+    const nextZoom = clampLoupeZoom(zoom * factor);
+    const rect = stageEl.getBoundingClientRect();
+    const cx = ev.clientX - (rect.left + rect.width / 2);
+    const cy = ev.clientY - (rect.top + rect.height / 2);
+    const adjusted = computePanAfterWheelZoom({ zoom, nextZoom, panX, panY, cursorOffsetX: cx, cursorOffsetY: cy });
+    zoom = nextZoom;
+    panX = zoom <= 1 ? 0 : adjusted.panX;
+    panY = zoom <= 1 ? 0 : adjusted.panY;
+    applyZoomCss();
+  };
   frameEl.addEventListener("load", onFrameLoad);
   frameEl.addEventListener("pointermove", onPointerMove);
+  stageEl.addEventListener("pointerdown", onPointerDown);
+  stageEl.addEventListener("wheel", onWheel, { passive: false });
+  if (typeof window !== "undefined") {
+    window.addEventListener("pointermove", onStagePointerMove);
+    window.addEventListener("pointerup", onStagePointerUp);
+  }
 
   function parseSvgElementBounds(svgEl) {
     const tag = svgEl.tagName.toLowerCase();
@@ -218,8 +296,9 @@ export function createGraphicLoupeController({
     }
   }
 
-  async function activate(state, vectorFocused) {
+  async function activate(state, vectorFocused, enableOverlay = true) {
     active = true;
+    allowOverlay = enableOverlay !== false;
     currentNodeId = state.selected ? state.selected.id : null;
     lastFrame = state.frame || 0;
     highlightedSvgEl = null;
@@ -232,10 +311,14 @@ export function createGraphicLoupeController({
 
   function deactivate() {
     active = false;
+    dragging = false;
+    panX = 0;
+    panY = 0;
     highlightedSvgEl = null;
     hudEl.hidden = true;
     loupeCanvasEl.hidden = true;
     stageEl.classList.remove("checker");
+    stageEl.style.cursor = "default";
     frameEl.style.transform = "";
     frameEl.style.imageRendering = "auto";
   }
@@ -243,8 +326,9 @@ export function createGraphicLoupeController({
   function renderToolbar(toolbarEl, state) {
     clear(toolbarEl);
     const left = el("div", "toolbar-group");
-    for (const [label, val] of [["Fit", 1], ["100%", 1], ["200%", 2], ["400%", 4], ["800%", 8], ["1600%", 16]]) {
-      left.appendChild(btn(label, `Zoom ${label}`, () => { zoom = val; applyZoomCss(); renderToolbar(toolbarEl, state); }, zoom === val && label !== "Fit" ? "active" : ""));
+    left.appendChild(btn("Reset 1:1", "Reset zoom and pan to center", () => { resetView(); renderToolbar(toolbarEl, state); }, zoom === 1 && panX === 0 && panY === 0 ? "active" : ""));
+    for (const [label, val] of [["100%", 1], ["200%", 2], ["400%", 4], ["800%", 8], ["1600%", 16]]) {
+      left.appendChild(btn(label, `Zoom ${label}`, () => { zoom = val; if (val <= 1) { panX = 0; panY = 0; } applyZoomCss(); renderToolbar(toolbarEl, state); }, zoom === val ? "active" : ""));
     }
     left.appendChild(btn("Checker", "Toggle transparency checkerboard", () => {
       checker = !checker;
@@ -263,6 +347,12 @@ export function createGraphicLoupeController({
   function dispose() {
     frameEl.removeEventListener("load", onFrameLoad);
     frameEl.removeEventListener("pointermove", onPointerMove);
+    stageEl.removeEventListener("pointerdown", onPointerDown);
+    stageEl.removeEventListener("wheel", onWheel);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("pointermove", onStagePointerMove);
+      window.removeEventListener("pointerup", onStagePointerUp);
+    }
     samplerCanvas = null;
   }
 

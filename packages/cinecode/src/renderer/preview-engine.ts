@@ -2,17 +2,15 @@ import type { Canvas } from "@napi-rs/canvas";
 import type { Composition, VisualClip } from "../core/types/index.js";
 import type { MediaCache } from "../media/cache.js";
 import { createFrameProfilerCollector, type FrameRenderProfile } from "./profiler.js";
-import { createRenderSession, renderFrame, type RenderSessionState } from "./engine.js";
-import { createRenderRuntime, getDefaultRenderRuntime, type RenderRuntime } from "./runtime.js";
-import { clampResolutionScale, qualityFromScale, type QualityLevel, type ResolutionScale } from "./scale.js";
+import { createSession, renderFrame, type RenderSessionState } from "./engine.js";
+import { renderRuntime, activeRuntime, type RenderRuntime } from "./runtime.js";
+import { clampResolutionScale, qualityFromScale, type QualityLevel, type ResolutionScale } from "./engine-types.js";
 
 // Built-in effects with no cheaper preview variant when effectsMode === "fast"
 export const EXPENSIVE_EFFECTS: readonly string[] = [
   "optical-flow",
   "volumetric-lighting",
   "volumetric",
-  "raymarch",
-  "raytrace",
 ];
 
 export type EffectsPreviewMode = "auto" | "full" | "fast" | "off";
@@ -82,7 +80,7 @@ export function resolveEffectsMode(options: { readonly effectsMode?: EffectsPrev
 export function shouldSkipPreviewEffect(
   name: string,
   mode: EffectsPreviewMode,
-  runtime: RenderRuntime = getDefaultRenderRuntime(),
+  runtime: RenderRuntime = activeRuntime(),
 ): boolean {
   if (mode === "off") return true;
   if (mode === "full" || mode === "auto") return false;
@@ -145,7 +143,7 @@ export function buildFastPreviewComposition(
     ? { bypassEffects: bypassOrOptions, camera: legacyCamera }
     : bypassOrOptions;
   const mode = resolveEffectsMode(opts);
-  const runtime = opts.runtime ?? getDefaultRenderRuntime();
+  const runtime = opts.runtime ?? activeRuntime();
   const camera = opts.camera ?? legacyCamera;
   const hiddenTracks = toIdSet(opts.layerState?.hiddenTrackIds);
   const soloTracks = toIdSet(opts.layerState?.soloTrackIds);
@@ -207,9 +205,9 @@ export class PreviewEngine {
     this.effectsMode = resolveEffectsMode(options);
     this.camera = options.camera;
     this.layerState = options.layerState;
-    this.runtime = options.runtime ?? createRenderRuntime(undefined, "preview");
+    this.runtime = options.runtime ?? renderRuntime(undefined, "preview");
     this.ownsSession = options.session === undefined;
-    this.session = options.session ?? createRenderSession({ mediaCache: options.mediaCache ?? null });
+    this.session = options.session ?? createSession({ mediaCache: options.mediaCache ?? null });
     this.profileEnabled = options.profile !== false;
   }
 
@@ -240,8 +238,11 @@ export class PreviewEngine {
     // Note: nondeterminism-allowed: preview frame timing telemetry only
     const started = Date.now();
     const key = this.cacheKey();
-    if (!this.cachedFast || this.cachedFast.key !== key) {
-      this.cachedFast = {
+    let cachedFast = this.cachedFast;
+    let firstForKey = false;
+    if (!cachedFast || cachedFast.key !== key) {
+      firstForKey = true;
+      cachedFast = {
         key,
         comp: buildFastPreviewComposition(this.composition, this.scale, {
           effectsMode: this.effectsMode,
@@ -250,13 +251,15 @@ export class PreviewEngine {
           runtime: this.runtime,
         }),
       };
+      this.cachedFast = cachedFast;
     }
     const profiler = this.profileEnabled ? createFrameProfilerCollector() : undefined;
-    const result = await renderFrame(this.cachedFast.comp, frame, this.seed, {
+    const result = await renderFrame(cachedFast.comp, frame, this.seed, {
       runtime: this.runtime,
       resolutionScale: this.scale,
       session: this.session,
       previewMode: true,
+      skipValidation: !firstForKey,
       ...(profiler ? { profiler } : {}),
     });
     return {
@@ -275,28 +278,4 @@ export class PreviewEngine {
 
 export function createPreviewEngine(composition: Composition, options: FastPreviewOptions = {}): PreviewEngine {
   return new PreviewEngine(composition, options);
-}
-
-export function downscaleNearest(
-  pixels: Uint8ClampedArray,
-  width: number,
-  height: number,
-  scale: number,
-): { data: Uint8ClampedArray; width: number; height: number } {
-  const targetWidth = Math.max(1, Math.round(width * scale));
-  const targetHeight = Math.max(1, Math.round(height * scale));
-  const output = new Uint8ClampedArray(targetWidth * targetHeight * 4);
-  for (let y = 0; y < targetHeight; y += 1) {
-    const sourceY = Math.min(height - 1, Math.floor(y / scale));
-    for (let x = 0; x < targetWidth; x += 1) {
-      const sourceX = Math.min(width - 1, Math.floor(x / scale));
-      const sourceIndex = (sourceY * width + sourceX) * 4;
-      const targetIndex = (y * targetWidth + x) * 4;
-      output[targetIndex] = pixels[sourceIndex]!;
-      output[targetIndex + 1] = pixels[sourceIndex + 1]!;
-      output[targetIndex + 2] = pixels[sourceIndex + 2]!;
-      output[targetIndex + 3] = pixels[sourceIndex + 3]!;
-    }
-  }
-  return { data: output, width: targetWidth, height: targetHeight };
 }

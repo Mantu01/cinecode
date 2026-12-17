@@ -1,3 +1,5 @@
+import { createError, ErrorCode } from "../errors/index.js";
+import type { AudioBus } from "../core/types/index.js";
 import type {
   AudioBlockConsumer,
   AudioStreamSource,
@@ -7,10 +9,11 @@ import type {
   MixReport,
   MixResult,
 } from "./types.js";
+import { createBusMixEngine } from "./bus-mixer.js";
 import { createSilentBuffer } from "./synth/index.js";
 import { CHANNEL_LAYOUTS, type ChannelLayout } from "./channels.js";
 import { recordDegradation } from "../errors/degradations.js";
-import { createBlockLimiter } from "./mixer-limiter.js";
+import { createBlockLimiter } from "./limiter.js";
 import {
   trackKey,
   buildSidechainPairs,
@@ -19,7 +22,7 @@ import {
   mixTrackBlock,
 } from "./mixer-block.js";
 
-export { createBlockLimiter } from "./mixer-limiter.js";
+export { createBlockLimiter } from "./limiter.js";
 export { trackKey, mixTrackBlock } from "./mixer-block.js";
 
 export interface SidechainConfig {
@@ -38,6 +41,7 @@ export interface MixerOptions {
   readonly masterVolume: number;
   readonly duration: number;
   readonly sidechains?: readonly SidechainConfig[];
+  readonly buses?: readonly AudioBus[];
   readonly blockSize?: number;
 }
 
@@ -45,7 +49,7 @@ const DEFAULT_BLOCK_FRAMES = 4096;
 /** Peaks below -60 dBFS count as silence for the mux decision. */
 export const AUDIBLE_PEAK_THRESHOLD = 0.001;
 
-export function createAudioStreamMixer(
+export function streamMixer(
   tracks: readonly AudioTrackState[],
   options: MixerOptions,
 ): AudioStreamSource & {
@@ -107,9 +111,16 @@ export function createAudioStreamMixer(
   const pairLookup = new Map<string, number>();
   pairs.forEach((pair, index) => pairLookup.set(pair.targetId, index));
 
+  const busEngine =
+    (options.buses && options.buses.length > 0) ||
+    audible.some((t) => (t.busId !== undefined && t.busId !== "master") || t.solo === true)
+      ? createBusMixEngine(tracks, options.buses, sampleRate, channels, blockFrames)
+      : null;
+
   const trackScratch = new Float32Array(blockFrames * maxTrackChannels);
   let peakEstimate = 0;
   for (const track of audible) {
+    if (busEngine && !busEngine.isTrackActive(track)) continue;
     if (track.blockSource) {
       const sampleFrames = Math.min(track.blockSource.length, blockFrames);
       if (sampleFrames > 0) {
@@ -120,30 +131,71 @@ export function createAudioStreamMixer(
           if (v > peakEstimate) peakEstimate = v;
         }
       }
+      if (peakEstimate === 0 && Math.abs(track.volume) > 0 && track.blockSource.hasSignal()) {
+        peakEstimate = Math.max(peakEstimate, AUDIBLE_PEAK_THRESHOLD * 2 * Math.abs(track.volume));
+      }
       continue;
     }
-    const bLen = track.buffer.data.length;
-    for (let i = 0; i < Math.min(bLen, 50000); i += 100) {
-      const v = Math.abs(track.buffer.data[i]!);
+    const data = track.buffer.data;
+    const bLen = data.length;
+    const step = Math.max(1, Math.floor(bLen / 2048));
+    for (let i = 0; i < bLen; i += step) {
+      const v = Math.abs(data[i]!) * Math.abs(track.volume);
       if (v > peakEstimate) peakEstimate = v;
     }
   }
 
+  const activeTrackCount = busEngine ? audible.filter((t) => busEngine.isTrackActive(t)).length : audible.length;
   const report: MixReport = {
     durationSeconds: duration,
-    tracksMixed: audible.length,
+    tracksMixed: activeTrackCount,
     mutedTracks,
     excludedTracks,
     channelConversions,
     peakBeforeLimit: peakEstimate,
     peakAfterLimit: peakEstimate > 0.95 ? 0.95 : peakEstimate,
     limiterEngaged: peakEstimate > 0.95,
-    silent: audible.length === 0,
+    silent: activeTrackCount === 0,
     allocation: {
       blockFrames,
       scratchBytes: blockFrames * channels * 4 + pairGains.reduce((sum, curve) => sum + curve.byteLength, 0),
       outputBytes: totalFrames * channels * 4,
     },
+  };
+
+  const renderMixBlock = (
+    scratch: Float32Array,
+    blockStart: number,
+    frames: number,
+    limiter: ReturnType<typeof createBlockLimiter>,
+  ): void => {
+    const span = frames * channels;
+    scratch.fill(0, 0, span);
+    for (let index = 0; index < pairs.length; index += 1) {
+      fillSidechainGains(pairs[index]!, pairGains[index]!, blockStart, frames, trackScratch);
+    }
+    if (busEngine) {
+      busEngine.processBlock(scratch, blockStart, frames, channels, audible, pairs, pairGains, pairLookup, surroundLayout, trackScratch);
+    } else {
+      for (const track of audible) {
+        const curveIndex = pairLookup.get(track.id);
+        mixTrackBlock(
+          track,
+          scratch,
+          blockStart,
+          frames,
+          channels,
+          curveIndex === undefined ? undefined : pairGains[curveIndex],
+          surroundLayout,
+          trackScratch,
+        );
+      }
+    }
+    for (let i = 0; i < span; i += 1) {
+      const mixed = scratch[i]! * masterVolume;
+      scratch[i] = Number.isFinite(mixed) ? (Math.abs(mixed) < 1e-25 ? 0 : mixed) : 0;
+    }
+    limiter.processBlock(scratch, 0, frames);
   };
 
   return {
@@ -155,35 +207,9 @@ export function createAudioStreamMixer(
     streamBlocksSync(consumer: (block: Float32Array, frames: number) => void): { peak: number; limited: boolean } {
       const scratch = new Float32Array(blockFrames * channels);
       const limiter = createBlockLimiter(sampleRate, channels, totalFrames);
-      let localPeak = 0;
       for (let blockStart = 0; blockStart < totalFrames; blockStart += blockFrames) {
         const frames = Math.min(blockFrames, totalFrames - blockStart);
-        const span = frames * channels;
-        scratch.fill(0, 0, span);
-        for (let index = 0; index < pairs.length; index += 1) {
-          fillSidechainGains(pairs[index]!, pairGains[index]!, blockStart, frames, trackScratch);
-        }
-        for (const track of audible) {
-          const curveIndex = pairLookup.get(track.id);
-          mixTrackBlock(
-            track,
-            scratch,
-            blockStart,
-            frames,
-            channels,
-            curveIndex === undefined ? undefined : pairGains[curveIndex],
-            surroundLayout,
-            trackScratch,
-          );
-        }
-        for (let i = 0; i < span; i += 1) {
-          const mixed = scratch[i]! * masterVolume;
-          const value = Number.isFinite(mixed) ? (Math.abs(mixed) < 1e-25 ? 0 : mixed) : 0;
-          scratch[i] = value;
-          const abs = Math.abs(value);
-          if (abs > localPeak) localPeak = abs;
-        }
-        limiter.processBlock(scratch, 0, frames);
+        renderMixBlock(scratch, blockStart, frames, limiter);
         consumer(scratch, frames);
       }
       return { peak: limiter.peakAfter, limited: limiter.engaged };
@@ -191,42 +217,12 @@ export function createAudioStreamMixer(
     async streamBlocks(consumer: AudioBlockConsumer, signal?: AbortSignal): Promise<{ peak: number; limited: boolean }> {
       const scratch = new Float32Array(blockFrames * channels);
       const limiter = createBlockLimiter(sampleRate, channels, totalFrames);
-      let localPeak = 0;
-
       for (let blockStart = 0; blockStart < totalFrames; blockStart += blockFrames) {
-        if (signal?.aborted) throw new Error("Audio mixing cancelled");
+        if (signal?.aborted) throw createError(ErrorCode.CC4003);
         const frames = Math.min(blockFrames, totalFrames - blockStart);
-        const span = frames * channels;
-        scratch.fill(0, 0, span);
-
-        for (let index = 0; index < pairs.length; index += 1) {
-          fillSidechainGains(pairs[index]!, pairGains[index]!, blockStart, frames, trackScratch);
-        }
-        for (const track of audible) {
-          const curveIndex = pairLookup.get(track.id);
-          mixTrackBlock(
-            track,
-            scratch,
-            blockStart,
-            frames,
-            channels,
-            curveIndex === undefined ? undefined : pairGains[curveIndex],
-            surroundLayout,
-            trackScratch,
-          );
-        }
-        for (let i = 0; i < span; i += 1) {
-          const mixed = scratch[i]! * masterVolume;
-          const value = Number.isFinite(mixed) ? (Math.abs(mixed) < 1e-25 ? 0 : mixed) : 0;
-          scratch[i] = value;
-          const abs = Math.abs(value);
-          if (abs > localPeak) localPeak = abs;
-        }
-
-        limiter.processBlock(scratch, 0, frames);
+        renderMixBlock(scratch, blockStart, frames, limiter);
         await consumer(scratch, frames);
       }
-
       return { peak: limiter.peakAfter, limited: limiter.engaged };
     },
   };
@@ -234,7 +230,7 @@ export function createAudioStreamMixer(
 
 function runMix(tracks: readonly AudioTrackState[], options: MixerOptions): MixResult {
   const { sampleRate, channels, duration } = options;
-  const streamSource = createAudioStreamMixer(tracks, options);
+  const streamSource = streamMixer(tracks, options);
   const totalFrames = streamSource.totalFrames;
   const isLongTimeline = duration > 30;
   const output = isLongTimeline
@@ -290,6 +286,6 @@ export function createMixer(options: MixerOptions): {
   };
 }
 
-export function mixAudioTracks(tracks: AudioTrackState[], options: MixerOptions): MixResult {
+export function mixTracks(tracks: AudioTrackState[], options: MixerOptions): MixResult {
   return runMix(tracks, options);
 }

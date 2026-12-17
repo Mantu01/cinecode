@@ -1,19 +1,19 @@
 import { defineAudio } from "cinecode";
 import {
   applyEq,
-  applyTruePeakLimiter,
-  compressAudio,
-  convolveOverlapAdd,
-  createBandPassFilter,
-  createHighPassFilter,
-  createLowPassFilter,
-  measureLoudness,
-  normalizeLoudness,
-  noteToFrequency,
-  synthesizeReverbIr,
+  peakLimiter,
+  compress,
+  convolve,
+  bandPass,
+  highPass,
+  lowPass,
+  measureLufs,
+  normalizeAudio,
+  noteFreq,
+  reverbIr,
   type AudioBuffer as CineAudioBuffer,
 } from "cinecode/audio";
-import { random } from "cinecode/random";
+import { random } from "cinecode/core";
 
 const SAMPLE_RATE = 48000;
 const CHANNELS = 2;
@@ -97,7 +97,7 @@ function addSnare(buf: Float32Array, timeSec: number, gain: number, rng: ReturnT
     const noise = rng.range(-1, 1) * Math.exp(-t / 0.09) * (1 - Math.exp(-t / 0.0015));
     mono[i] = tone + noise * 0.85;
   }
-  const bp = createBandPassFilter(2400, 0.9, SAMPLE_RATE);
+  const bp = bandPass(2400, 0.9, SAMPLE_RATE);
   const filtered = new Float32Array(len);
   bp.process(mono, filtered, 0, len);
   const haas = Math.floor(0.0065 * SAMPLE_RATE);
@@ -131,7 +131,7 @@ function addHat(
       Math.sin(TWO_PI * 10430 * t) * 0.16;
     raw[i] = (rng.range(-1, 1) * 0.8 + metal * 0.4) * env;
   }
-  const hp = createHighPassFilter(7200, 0.75, SAMPLE_RATE);
+  const hp = highPass(7200, 0.75, SAMPLE_RATE);
   const out = new Float32Array(len);
   hp.process(raw, out, 0, len);
   const [gL, gR] = panGains(pan);
@@ -151,7 +151,7 @@ function addBassNote(
 ): void {
   const start = Math.floor(timeSec * SAMPLE_RATE);
   const len = Math.floor((durSec + 0.08) * SAMPLE_RATE);
-  const freq = noteToFrequency(note);
+  const freq = noteFreq(note);
   const dt = freq / SAMPLE_RATE;
   const dt2 = (freq * 1.003) / SAMPLE_RATE;
   const raw = new Float32Array(len);
@@ -171,8 +171,8 @@ function addBassNote(
     const sub = Math.sin(TWO_PI * subP) * 0.65;
     raw[i] = (sawMix * 0.6 * bright + sub) * env;
   }
-  const lp1 = createLowPassFilter(520 * bright + 180, 1.15, SAMPLE_RATE);
-  const lp2 = createLowPassFilter(720 * bright + 220, 0.9, SAMPLE_RATE);
+  const lp1 = lowPass(520 * bright + 180, 1.15, SAMPLE_RATE);
+  const lp2 = lowPass(720 * bright + 220, 0.9, SAMPLE_RATE);
   const tmp = new Float32Array(len);
   lp1.process(raw, tmp, 0, len);
   lp2.process(tmp, filtered, 0, len);
@@ -202,7 +202,7 @@ function addPadChord(
   const pans = [-0.72, -0.25, 0.25, 0.72];
 
   for (let nIdx = 0; nIdx < notes.length; nIdx += 1) {
-    const baseFreq = noteToFrequency(notes[nIdx]!);
+    const baseFreq = noteFreq(notes[nIdx]!);
     for (let v = 0; v < detunes.length; v += 1) {
       const freq = baseFreq * Math.pow(2, detunes[v]! / 1200);
       const dt = freq / SAMPLE_RATE;
@@ -222,8 +222,8 @@ function addPadChord(
     }
   }
 
-  const lpL = createLowPassFilter(cutoffStart, 0.85, SAMPLE_RATE);
-  const lpR = createLowPassFilter(cutoffStart, 0.85, SAMPLE_RATE);
+  const lpL = lowPass(cutoffStart, 0.85, SAMPLE_RATE);
+  const lpR = lowPass(cutoffStart, 0.85, SAMPLE_RATE);
   const block = 512;
   const outL = new Float32Array(len);
   const outR = new Float32Array(len);
@@ -254,7 +254,7 @@ function addPluck(
 ): void {
   const start = Math.floor(timeSec * SAMPLE_RATE);
   const len = Math.floor((durSec + 0.35) * SAMPLE_RATE);
-  const freq = noteToFrequency(note);
+  const freq = noteFreq(note);
   const dt = freq / SAMPLE_RATE;
   const raw = new Float32Array(len);
   const out = new Float32Array(len);
@@ -270,7 +270,7 @@ function addPluck(
     const tone = (softSaw(p1, dt) * 0.55 + warmTriangle(p2) * 0.45 + fm * 0.25) * attack * decay;
     raw[i] = tone;
   }
-  const lp = createLowPassFilter(4200 * brightness, 0.9, SAMPLE_RATE);
+  const lp = lowPass(4200 * brightness, 0.9, SAMPLE_RATE);
   const block = 256;
   for (let offset = 0; offset < len; offset += block) {
     const count = Math.min(block, len - offset);
@@ -296,7 +296,7 @@ function addLeadNote(
 ): void {
   const start = Math.floor(timeSec * SAMPLE_RATE);
   const len = Math.floor((durSec + 0.45) * SAMPLE_RATE);
-  const freq = noteToFrequency(note);
+  const freq = noteFreq(note);
   const rawL = new Float32Array(len);
   const rawR = new Float32Array(len);
   let p1 = 0;
@@ -321,8 +321,8 @@ function addLeadNote(
     rawL[i] = (s1 * 0.5 + s2 * 0.35 + s3 * 0.15) * env;
     rawR[i] = (s1 * 0.5 + s3 * 0.35 + s2 * 0.15) * env;
   }
-  const lpL = createLowPassFilter(3200, 1.0, SAMPLE_RATE);
-  const lpR = createLowPassFilter(3200, 1.0, SAMPLE_RATE);
+  const lpL = lowPass(3200, 1.0, SAMPLE_RATE);
+  const lpR = lowPass(3200, 1.0, SAMPLE_RATE);
   const outL = new Float32Array(len);
   const outR = new Float32Array(len);
   lpL.process(rawL, outL, 0, len);
@@ -337,8 +337,8 @@ function addStereoDelay(buf: Float32Array, delayLSec: number, delayRSec: number,
   const dL = Math.floor(delayLSec * SAMPLE_RATE);
   const dR = Math.floor(delayRSec * SAMPLE_RATE);
   const copy = new Float32Array(buf);
-  const dampL = createLowPassFilter(2800, 0.707, SAMPLE_RATE);
-  const dampR = createLowPassFilter(2800, 0.707, SAMPLE_RATE);
+  const dampL = lowPass(2800, 0.707, SAMPLE_RATE);
+  const dampR = lowPass(2800, 0.707, SAMPLE_RATE);
   const inL = new Float32Array(TOTAL_FRAMES);
   const inR = new Float32Array(TOTAL_FRAMES);
   for (let i = 0; i < TOTAL_FRAMES; i += 1) {
@@ -428,8 +428,8 @@ function addNoiseRiser(
     rawL[i] = (b0 + b2 * 0.4 + whiteL * 0.35) * env;
     rawR[i] = (b1 + b2 * 0.4 + whiteR * 0.35) * env;
   }
-  const bpL = createBandPassFilter(300, 1.8, SAMPLE_RATE);
-  const bpR = createBandPassFilter(300, 1.8, SAMPLE_RATE);
+  const bpL = bandPass(300, 1.8, SAMPLE_RATE);
+  const bpR = bandPass(300, 1.8, SAMPLE_RATE);
   const outL = new Float32Array(len);
   const outR = new Float32Array(len);
   const block = 512;
@@ -463,7 +463,7 @@ function addWhoosh(
     const env = Math.sin(Math.PI * p) ** 1.8;
     raw[i] = rng.range(-1, 1) * env;
   }
-  const bp = createBandPassFilter(600, 1.1, SAMPLE_RATE);
+  const bp = bandPass(600, 1.1, SAMPLE_RATE);
   const out = new Float32Array(len);
   const block = 256;
   for (let offset = 0; offset < len; offset += block) {
@@ -498,7 +498,7 @@ function addKeystroke(buf: Float32Array, timeSec: number, gain: number, pitchJit
 function addGlassChime(buf: Float32Array, note: string, timeSec: number, gain: number, pan: number): void {
   const start = Math.floor(timeSec * SAMPLE_RATE);
   const len = Math.floor(1.4 * SAMPLE_RATE);
-  const freq = noteToFrequency(note);
+  const freq = noteFreq(note);
   const [gL, gR] = panGains(pan);
   for (let i = 0; i < len; i += 1) {
     const t = i / SAMPLE_RATE;
@@ -518,14 +518,14 @@ function mixWetReverb(dryBuf: Float32Array, wetAmount: number, irDuration = 2.0,
     left[i] = dryBuf[i * 2]!;
     right[i] = dryBuf[i * 2 + 1]!;
   }
-  const ir = synthesizeReverbIr("hall", {
+  const ir = reverbIr("hall", {
     duration: irDuration,
     decayTime,
     sampleRate: SAMPLE_RATE,
     seed: 77,
   });
-  const wetLeft = convolveOverlapAdd(left, ir, 65536);
-  const wetRight = convolveOverlapAdd(right, ir, 65536);
+  const wetLeft = convolve(left, ir, 65536);
+  const wetRight = convolve(right, ir, 65536);
   const out = new Float32Array(TOTAL_FRAMES * 2);
   for (let i = 0; i < TOTAL_FRAMES; i += 1) {
     out[i * 2] = left[i]! + wetLeft[i]! * wetAmount;
@@ -716,7 +716,7 @@ function buildMusicBed(): CineAudioBuffer {
     { type: "high-shelf", frequency: 10500, gainDb: 1.6, slope: 1 },
   ]);
 
-  const compressed = compressAudio(eqed, {
+  const compressed = compress(eqed, {
     thresholdDb: -16,
     ratio: 2.2,
     attackTime: 0.014,
@@ -725,7 +725,7 @@ function buildMusicBed(): CineAudioBuffer {
     kneeDb: 8,
   });
 
-  const normalized = normalizeLoudness(compressed.buffer, {
+  const normalized = normalizeAudio(compressed.buffer, {
     targetLufs: -15.2,
     maxTruePeakDb: -2.0,
     limit: true,
@@ -797,7 +797,7 @@ function buildSfxLayer(): CineAudioBuffer {
     length: TOTAL_FRAMES,
     data: reverbed,
   };
-  const limited = applyTruePeakLimiter(sfxBuffer, { ceilingDb: -4.5 });
+  const limited = peakLimiter(sfxBuffer, { ceilingDb: -4.5 });
   return limited.buffer;
 }
 
@@ -806,7 +806,7 @@ function balanceAndLimitPair(music: CineAudioBuffer, sfx: CineAudioBuffer): Cine
   for (let i = 0; i < preSum.data.length; i += 1) {
     preSum.data[i] = music.data[i]! + sfx.data[i]!;
   }
-  const preStats = measureLoudness(preSum);
+  const preStats = measureLufs(preSum);
   const targetLufs = -14.0;
   const gainScale = Math.min(1.15, Math.pow(10, (targetLufs - preStats.integratedLufs) / 20));
   for (let i = 0; i < preSum.data.length; i += 1) {

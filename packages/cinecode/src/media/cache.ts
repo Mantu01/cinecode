@@ -1,9 +1,71 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rm, stat, readdir } from "node:fs/promises";
+import { readFile, rm, stat, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { writeFileAtomic } from "../pipeline/atomic-write.js";
-import { MediaFrameLru } from "./media-lru.js";
+import { promisify } from "node:util";
+import zlib from "node:zlib";
+import { writeFileAtomic } from "../shared/atomic-fs.js";
+import { getGlobalCacheService } from "../pipeline/global-cache.js";
+import { MediaFrameLru, mediaFrameLegacyPath, mediaFrameShardedPath } from "./lru.js";
 import { canonicalPathIdentity } from "./paths.js";
+
+const deflateRawAsync = promisify(zlib.deflateRaw);
+const inflateRawAsync = promisify(zlib.inflateRaw);
+const CCMC_MAGIC = Buffer.from("CCMC", "ascii");
+const CCMC_VERSION = 2;
+const CCMC_HEADER_BYTES = 10;
+const CCMC_CODEC_RAW = 0;
+const CCMC_CODEC_DEFLATE = 1;
+const MIN_MEDIA_FRAME_COMPRESS_BYTES = 1024;
+
+async function encodeMediaFrameBlob(raw: Buffer): Promise<Buffer> {
+  if (raw.length < MIN_MEDIA_FRAME_COMPRESS_BYTES) return raw;
+  try {
+    const deflated = await deflateRawAsync(raw, { level: 3 });
+    if (deflated.length + CCMC_HEADER_BYTES >= raw.length) return raw;
+    const out = Buffer.allocUnsafe(CCMC_HEADER_BYTES + deflated.length);
+    CCMC_MAGIC.copy(out, 0);
+    out.writeUInt8(CCMC_VERSION, 4);
+    out.writeUInt8(CCMC_CODEC_DEFLATE, 5);
+    out.writeUInt32BE(raw.length, 6);
+    deflated.copy(out, CCMC_HEADER_BYTES);
+    return out;
+  } catch {
+    // Note: handled: compression failure keeps raw frame buffer usable
+    return raw;
+  }
+}
+
+async function decodeMediaFrameBlob(stored: Buffer): Promise<Buffer | null> {
+  if (stored.length >= CCMC_HEADER_BYTES && stored.subarray(0, 4).equals(CCMC_MAGIC)) {
+    const version = stored.readUInt8(4);
+    const codec = stored.readUInt8(5);
+    const rawLength = stored.readUInt32BE(6);
+    if (version !== CCMC_VERSION) return null;
+    const body = stored.subarray(CCMC_HEADER_BYTES);
+    try {
+      const raw = codec === CCMC_CODEC_DEFLATE
+        ? await inflateRawAsync(body)
+        : codec === CCMC_CODEC_RAW
+          ? body
+          : null;
+      return raw && raw.length === rawLength ? raw : null;
+    } catch {
+      // Note: handled: corrupt compressed media frame treated as cache miss
+      return null;
+    }
+  }
+  return stored;
+}
+import {
+  computeRemoteFilePath,
+  getCachedAudioBuffer,
+  getCachedRemoteBuffer,
+  safeMkdir,
+  setCachedAudioBuffer,
+  setCachedRemoteBuffer,
+  type CachedAudioResult,
+} from "./cache-helpers.js";
+export type { CachedAudioResult };
 
 export interface MediaMetadata {
   readonly duration: number;
@@ -36,30 +98,8 @@ export interface FrameCacheKeyOptions {
   readonly size?: number;
 }
 
-export interface CachedAudioResult {
-  readonly buffer: Buffer;
-  readonly duration: number;
-  readonly originalSampleRate: number;
-  readonly originalChannels: number;
-}
-
 const DEFAULT_MAX_FRAMES = 2048;
-const DEFAULT_MAX_FRAME_BYTES = 1024 * 1024 * 1024;
-
-async function safeMkdir(dir: string): Promise<void> {
-  for (let i = 0; i < 5; i++) {
-    try {
-      await mkdir(dir, { recursive: true });
-      return;
-    } catch (err: unknown) {
-      if ((err as { code?: string })?.code === "EPERM" && i < 4) {
-        await new Promise((r) => setTimeout(r, 25 * (i + 1)));
-        continue;
-      }
-      throw err;
-    }
-  }
-}
+const DEFAULT_MAX_FRAME_BYTES = 512 * 1024 * 1024;
 
 export class MediaCache {
   private readonly cacheDir: string;
@@ -88,6 +128,12 @@ export class MediaCache {
     await safeMkdir(this.audioDir);
     await safeMkdir(this.remoteDir);
     await this.frameLru.load();
+    getGlobalCacheService().registerDiskCache({
+      name: `media-cache:${this.cacheDir}`,
+      cacheDir: this.cacheDir,
+      measureBytes: () => this.frameLru.bytes,
+      evictToBytes: (targetBytes) => this.frameLru.evictToBytes(targetBytes),
+    });
   }
 
   private getCacheKey(filePath: string, extra: string = ""): string {
@@ -149,22 +195,39 @@ export class MediaCache {
     await writeFileAtomic(cachePath, JSON.stringify(entry));
   }
 
+  private async readCachedFrameByKey(key: string, sourceId: string): Promise<Buffer | null> {
+    const shardedPath = mediaFrameShardedPath(this.frameDir, key);
+    const legacyPath = mediaFrameLegacyPath(this.frameDir, key);
+    for (const candidate of [shardedPath, legacyPath]) {
+      try {
+        const stored = await readFile(candidate);
+        const decoded = await decodeMediaFrameBlob(stored);
+        if (!decoded) {
+          await rm(candidate, { force: true }).catch(() => undefined);
+          return null;
+        }
+        this.frameLru.touch(key, stored.length, sourceId);
+        return decoded;
+      } catch {
+        // Note: handled: try fallback legacy frame path before treating as miss
+      }
+    }
+    return null;
+  }
+
   async getFrame(filePath: string, frameIndex: number, options?: FrameCacheKeyOptions): Promise<Buffer | null> {
     const fileStat = await stat(filePath).catch(() => null);
     if (!fileStat) return null;
 
     const sourceId = canonicalPathIdentity(filePath);
     const key = this.frameVariantKey(filePath, frameIndex, fileStat, options);
-    const cachePath = join(this.frameDir, `${key}.bin`);
-    try {
-      const buffer = await readFile(cachePath);
-      this.frameLru.touch(key, buffer.length, sourceId);
+    const frame = await this.readCachedFrameByKey(key, sourceId);
+    if (frame) {
       this.hits += 1;
-      return buffer;
-    } catch { // Note: handled: optional value absent; caller handles the fallback
-      this.misses += 1;
-      return null;
+      return frame;
     }
+    this.misses += 1;
+    return null;
   }
 
   async getBatchFrames(
@@ -180,13 +243,9 @@ export class MediaCache {
     for (let i = 0; i < count; i++) {
       const frameIndex = startFrame + i;
       const key = this.frameVariantKey(filePath, frameIndex, fileStat, options);
-      try {
-        const buffer = await readFile(join(this.frameDir, `${key}.bin`));
-        this.frameLru.touch(key, buffer.length, sourceId);
-        buffers.push(buffer);
-      } catch {
-        return null;
-      }
+      const frame = await this.readCachedFrameByKey(key, sourceId);
+      if (!frame) return null;
+      buffers.push(frame);
     }
     return buffers;
   }
@@ -200,70 +259,23 @@ export class MediaCache {
     const fileStat = await stat(filePath);
     const sourceId = canonicalPathIdentity(filePath);
     const key = this.frameVariantKey(filePath, frameIndex, fileStat, options);
-    await writeFileAtomic(join(this.frameDir, `${key}.bin`), buffer);
-    this.frameLru.touch(key, buffer.length, sourceId);
+    const encoded = await encodeMediaFrameBlob(buffer);
+    await writeFileAtomic(mediaFrameShardedPath(this.frameDir, key), encoded);
+    this.frameLru.touch(key, encoded.length, sourceId);
     await this.frameLru.evictIfNeeded();
   }
 
-  async getAudioBuffer(
-    filePath: string,
-    sampleRate: number,
-    channels: number,
-  ): Promise<CachedAudioResult | null> {
-    const fileStat = await stat(filePath).catch(() => null);
-    if (!fileStat) return null;
+  async getAudioBuffer(filePath: string, sampleRate: number, channels: number): Promise<CachedAudioResult | null> {
     const key = this.getCacheKey(filePath, `|audio|sr=${sampleRate}|ch=${channels}`);
-    const metaPath = join(this.audioDir, `${key}.json`);
-    const dataPath = join(this.audioDir, `${key}.f32`);
-    try {
-      const rawMeta = await readFile(metaPath, "utf8");
-      const meta = JSON.parse(rawMeta) as {
-        readonly fileMtime: number;
-        readonly fileSize: number;
-        readonly duration: number;
-        readonly originalSampleRate: number;
-        readonly originalChannels: number;
-      };
-      if (meta.fileMtime !== fileStat.mtimeMs || meta.fileSize !== fileStat.size) {
-        this.misses += 1;
-        return null;
-      }
-      const buffer = await readFile(dataPath);
-      this.hits += 1;
-      return {
-        buffer,
-        duration: meta.duration,
-        originalSampleRate: meta.originalSampleRate,
-        originalChannels: meta.originalChannels,
-      };
-    } catch {
-      this.misses += 1;
-      return null;
-    }
+    const out = await getCachedAudioBuffer(this.audioDir, key, filePath);
+    if (out.hit) this.hits += 1;
+    else this.misses += 1;
+    return out.result;
   }
 
-  async setAudioBuffer(
-    filePath: string,
-    sampleRate: number,
-    channels: number,
-    entry: CachedAudioResult,
-  ): Promise<void> {
-    const fileStat = await stat(filePath);
-    await safeMkdir(this.audioDir);
+  async setAudioBuffer(filePath: string, sampleRate: number, channels: number, entry: CachedAudioResult): Promise<void> {
     const key = this.getCacheKey(filePath, `|audio|sr=${sampleRate}|ch=${channels}`);
-    const metaPath = join(this.audioDir, `${key}.json`);
-    const dataPath = join(this.audioDir, `${key}.f32`);
-    await writeFileAtomic(dataPath, entry.buffer);
-    await writeFileAtomic(
-      metaPath,
-      JSON.stringify({
-        fileMtime: fileStat.mtimeMs,
-        fileSize: fileStat.size,
-        duration: entry.duration,
-        originalSampleRate: entry.originalSampleRate,
-        originalChannels: entry.originalChannels,
-      }),
-    );
+    await setCachedAudioBuffer(this.audioDir, key, filePath, entry);
   }
 
   async evictSource(filePath: string): Promise<void> {
@@ -271,7 +283,10 @@ export class MediaCache {
     const sourceId = canonicalPathIdentity(filePath);
     for (const key of this.frameLru.getSourceKeys(sourceId)) {
       this.frameLru.deleteKey(key);
-      await rm(join(this.frameDir, `${key}.bin`), { force: true });
+      await Promise.all([
+        rm(mediaFrameShardedPath(this.frameDir, key), { force: true }),
+        rm(mediaFrameLegacyPath(this.frameDir, key), { force: true }),
+      ]);
     }
     await this.frameLru.flush();
   }
@@ -318,29 +333,23 @@ export class MediaCache {
     return removed;
   }
 
+  private getRemoteKey(uri: string): string {
+    return createHash("sha256").update(uri).digest("hex");
+  }
+
   remoteFilePath(uri: string): string {
-    const key = this.getCacheKey(uri);
-    const match = /\.([A-Za-z0-9]{1,8})(?:[?#].*)?$/.exec(uri);
-    const extension = match ? match[1]!.toLowerCase() : "bin";
-    return join(this.remoteDir, `${key}.${extension}`);
+    return computeRemoteFilePath(this.remoteDir, this.getRemoteKey(uri), uri);
   }
 
   async getRemote(uri: string): Promise<Buffer | null> {
-    try {
-      const buffer = await readFile(this.remoteFilePath(uri));
-      this.hits += 1;
-      return buffer;
-    } catch { // Note: handled: optional value absent; caller handles the fallback
-      this.misses += 1;
-      return null;
-    }
+    const buffer = await getCachedRemoteBuffer(this.remoteDir, this.getRemoteKey(uri), uri);
+    if (buffer) this.hits += 1;
+    else this.misses += 1;
+    return buffer;
   }
 
   async setRemote(uri: string, buffer: Buffer): Promise<string> {
-    const path = this.remoteFilePath(uri);
-    await safeMkdir(this.remoteDir);
-    await writeFileAtomic(path, buffer);
-    return path;
+    return setCachedRemoteBuffer(this.remoteDir, this.getRemoteKey(uri), uri, buffer);
   }
 
   getStats(): { hits: number; misses: number; hitRate: number; frameCount: number; frameBytes: number } {
@@ -352,6 +361,10 @@ export class MediaCache {
       frameCount: this.frameLru.size,
       frameBytes: this.frameLru.bytes,
     };
+  }
+
+  close(): void {
+    getGlobalCacheService().unregisterDiskCache(`media-cache:${this.cacheDir}`);
   }
 }
 

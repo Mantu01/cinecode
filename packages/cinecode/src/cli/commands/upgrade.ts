@@ -2,7 +2,7 @@ import { get } from "node:https";
 import { dirname } from "node:path";
 import { upsertAgentBootloader } from "../../agent/bootloader.js";
 import { findConfigUpward, resolveProjectLocation } from "../../config/project.js";
-import { ConfigMigrationEngine, type ConfigDiffEntry } from "../../config/migration/engine.js";
+import { ConfigMigrator, type ConfigDiffEntry } from "../../config/migration/engine.js";
 import { SCHEMA_VERSION } from "../../config/zod-schema.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { CINECODE_VERSION } from "../../version.js";
@@ -117,7 +117,7 @@ export async function upgradeCommand(options: UpgradeCommandOptions = {}): Promi
 
   if (configPath) {
     const shouldWrite = options.write === true && options.dryRun !== true;
-    const engine = new ConfigMigrationEngine();
+    const engine = new ConfigMigrator();
     const migration = engine.migrate(configPath, { dryRun: !shouldWrite });
     if (fromVer !== undefined && fromVer !== migration.originalVersion) {
       throw createError(ErrorCode.CC1004, { version: String(migration.originalVersion), expected: String(fromVer) });

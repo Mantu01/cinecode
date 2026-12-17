@@ -4,13 +4,13 @@ import { extname, isAbsolute, resolve } from "node:path";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { isSupportedVideoExtension, probeMediaFile } from "../../media/inspector.js";
 import type { VisualClip } from "../../core/types/index.js";
-import { parseTimeArgument } from "../shared/shared.js";
+import { parseTimeArgument } from "../../project/render.js";
 import { compositionTotalFrames } from "../../core/time/index.js";
 import { allClips } from "../../core/types/tracks.js";
-import { runReport } from "../output/run-report.js";
-import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
-import { resolveRenderParameters } from "../resolve/precedence.js";
-import { describeExplainReport } from "../resolve/explain.js";
+import {runReport, reportResolution } from "../output/run-report.js";
+import { createProjectResolver } from "../../project/resolver.js";
+import { resolveRenderParameters } from "../../project/precedence.js";
+import { describeExplainReport } from "../../project/explain.js";
 import { referenceWarnings } from "../../manifest/references.js";
 import type { PreflightContext } from "../gate/preflight.js";
 import { generateDeepGraph } from "./inspect-graph.js";
@@ -111,6 +111,8 @@ export async function inspectCommand(
 
   const references = resolution.manifest ? referenceWarnings(resolution.manifest.manifest) : [];
   for (const warning of references) runReport.warn(warning.code, warning.message, resolution.manifestPath);
+  const manifestChars = resolution.manifest?.manifest.characters ?? [];
+  const manifestMotions = resolution.manifest?.manifest.motions ?? [];
 
   if (options.artifact) {
     const artPath = isAbsolute(options.artifact) ? options.artifact : resolve(resolution.root, options.artifact);
@@ -167,6 +169,8 @@ export async function inspectCommand(
     totalFrames,
     background: composition.background,
     references: references.map((warning) => ({ code: warning.code, severity: warning.severity, message: warning.message })),
+    ...(manifestChars.length > 0 ? { characters: manifestChars } : {}),
+    ...(manifestMotions.length > 0 ? { motions: manifestMotions } : {}),
     validation: timelineValidation
       ? {
           valid: timelineValidation.valid,
@@ -190,6 +194,12 @@ export async function inspectCommand(
   const bus = inventory.audioBuses;
   if (bus.trackCount + bus.audioClipCount + bus.soundClipCount + bus.ttsClipCount > 0) {
     runReport.diagnostic(`Audio Buses: ${bus.trackCount} track(s), ${bus.audioClipCount} audio, ${bus.soundClipCount} sound, ${bus.ttsClipCount} tts (${bus.sampleRate}Hz, ${bus.channels}ch)`);
+  }
+  if (manifestChars.length > 0) {
+    runReport.diagnostic(`Characters (${manifestChars.length}): ${manifestChars.map((c) => c.componentId ? `${c.id} -> ${c.componentId}` : c.id).join(", ")}`);
+  }
+  if (manifestMotions.length > 0) {
+    runReport.diagnostic(`Motions (${manifestMotions.length}): ${manifestMotions.map((m) => m.preset ? `${m.id} (${m.preset})` : m.id).join(", ")}`);
   }
   if (timelineValidation) {
     runReport.diagnostic(

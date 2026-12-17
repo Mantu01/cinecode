@@ -1,4 +1,4 @@
-import { buildMesh, type MeshGeometry } from "cinecode/model-3d";
+import { buildMesh, type MeshGeometry } from "cinecode/3d";
 import type { Vec2, Vec3 } from "./types.ts";
 
 export function makeTranslationMatrix(x: number, y: number, z: number): Float32Array {

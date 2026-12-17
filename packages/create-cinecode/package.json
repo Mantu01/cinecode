@@ -57,6 +57,7 @@
     "lint": "eslint src"
   },
   "dependencies": {
+    "cinecode": "workspace:*",
     "commander": "^15.0.0"
   },
   "devDependencies": {

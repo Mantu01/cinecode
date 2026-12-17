@@ -1,7 +1,8 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
 import { defineEffect, getTempCanvas, type EffectProcessor, type EffectInput } from "./engine.js";
 import { parseColor } from "../renderer/color/parse.js";
-import { ZERO_MARGIN } from "../renderer/bounds/margins.js";
+import { ZERO_MARGIN } from "../renderer/bounds/types.js";
+import { clamp01 } from "../shared/math.js";
 
 export interface FilmBorderParams {
   mode?: "letterbox" | "pillarbox" | "cinema" | "vhs";
@@ -15,10 +16,6 @@ export interface FlareParams {
   direction?: "horizontal" | "vertical" | "both";
   flareColor?: string;
   starPoints?: number;
-}
-
-function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
 }
 
 function filmBars(input: EffectInput, mode: string, barWidth: number, barColor: string, borderRadius: number): void {
@@ -135,7 +132,7 @@ function findBrightSpots(input: EffectInput): readonly BrightSpot[] {
   const step = 16;
   const smallW = Math.max(1, Math.round(input.width / step));
   const smallH = Math.max(1, Math.round(input.height / step));
-  const tmp = getTempCanvas(smallW, smallH, "flare-probe");
+  const tmp = getTempCanvas(smallW, smallH, "flare-probe", input.session);
   const tmpCtx = tmp.getContext("2d");
   tmpCtx.clearRect(0, 0, smallW, smallH);
   tmpCtx.drawImage(input.canvas, 0, 0, smallW, smallH);

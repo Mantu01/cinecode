@@ -234,52 +234,26 @@ export function anchorPosition(
   }
   return { x, y };
 }
-export function rectArea(rect: Rect): number {
-  return Math.max(0, rect.width) * Math.max(0, rect.height);
-}
-
-export function rectsOverlap(left: Rect, right: Rect): boolean {
-  return (
-    left.x < right.x + right.width &&
-    right.x < left.x + left.width &&
-    left.y < right.y + right.height &&
-    right.y < left.y + left.height
-  );
-}
-
-export function unionRects(rects: readonly Rect[]): Rect | null {
-  if (rects.length === 0) return null;
-  let minX = Number.POSITIVE_INFINITY;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-  for (const rect of rects) {
-    if (rect.width <= 0 || rect.height <= 0) continue;
-    minX = Math.min(minX, rect.x);
-    minY = Math.min(minY, rect.y);
-    maxX = Math.max(maxX, rect.x + rect.width);
-    maxY = Math.max(maxY, rect.y + rect.height);
-  }
-  if (!Number.isFinite(minX)) return null;
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-}
-
-export function intersectRects(left: Rect, right: Rect): Rect | null {
-  const x = Math.max(left.x, right.x);
-  const y = Math.max(left.y, right.y);
-  const maxX = Math.min(left.x + left.width, right.x + right.width);
-  const maxY = Math.min(left.y + left.height, right.y + right.height);
-  if (maxX <= x || maxY <= y) return null;
-  return { x, y, width: maxX - x, height: maxY - y };
-}
-
-export function expandRect(rect: Rect, padding: number): Rect {
-  return { x: rect.x - padding, y: rect.y - padding, width: rect.width + padding * 2, height: rect.height + padding * 2 };
-}
-
-export function clipRectToBounds(rect: Rect, width: number, height: number): Rect | null {
-  return intersectRects(rect, { x: 0, y: 0, width, height });
-}
+import {
+  rectArea,
+  rectsOverlap,
+  unionRects,
+  intersectRects,
+  expandRect,
+  clipRectToBounds,
+  computeDirtyRect,
+  isFullFrameRect,
+} from "../../shared/math2d.js";
+export {
+  rectArea,
+  rectsOverlap,
+  unionRects,
+  intersectRects,
+  expandRect,
+  clipRectToBounds,
+  computeDirtyRect,
+  isFullFrameRect,
+};
 
 export function transformedAabb(bounds: Rect, transform: Transform): Rect {
   const anchorX = transform.anchorX * bounds.width;
@@ -310,22 +284,6 @@ export function transformedAabb(bounds: Rect, transform: Transform): Rect {
     maxY = Math.max(maxY, y);
   }
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-}
-
-export function computeDirtyRect(
-  previous: readonly Rect[],
-  current: readonly Rect[],
-  width: number,
-  height: number,
-  padding = 0,
-): Rect | null {
-  const union = unionRects([...previous, ...current]);
-  if (!union) return null;
-  return clipRectToBounds(expandRect(union, padding), width, height);
-}
-
-export function isFullFrameRect(rect: Rect, width: number, height: number): boolean {
-  return rect.x <= 0 && rect.y <= 0 && rect.width >= width && rect.height >= height;
 }
 
 export {

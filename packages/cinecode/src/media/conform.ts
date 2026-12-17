@@ -1,4 +1,5 @@
-import type { FitMode, CropProps } from "../core/types/index.js";
+import type { FitMode, CropProps, KeyframeTrack } from "../core/types/index.js";
+import { resolveAnimatedProp } from "../core/keyframes/engine.js";
 
 export interface ConformedFrame {
   readonly sourceFrame: number;
@@ -27,6 +28,11 @@ export interface ConformParams {
   readonly trim?: TrimParams;
   readonly speed?: SpeedParams;
   readonly framing?: FramingParams;
+  readonly timeRemap?: KeyframeTrack<number>;
+  readonly timeStep?: number;
+  readonly holdFrames?: number;
+  readonly timeScale?: number;
+  readonly loop?: boolean | "pingpong";
 }
 
 export interface MediaSourceInfo {
@@ -53,31 +59,33 @@ export function calculateSourceFrame(
   compositionInfo: CompositionInfo,
   params: ConformParams
 ): number {
+  if (params.timeRemap && params.timeRemap.length > 0) {
+    const sourceSeconds = resolveAnimatedProp<number>(params.timeRemap, compositionFrame, compositionInfo.fps);
+    if (typeof sourceSeconds === "number" && Number.isFinite(sourceSeconds)) {
+      return Math.max(0, roundToNearestFrame(sourceSeconds * sourceInfo.fps));
+    }
+  }
+
+  const trimStartFrames = params.trim ? roundToNearestFrame(params.trim.trimStart * sourceInfo.fps) : 0;
+  const trimEndFrames = params.trim ? roundToNearestFrame(params.trim.trimEnd * sourceInfo.fps) : 0;
+  const rawTotalFrames = Math.floor(sourceInfo.duration * sourceInfo.fps);
+  const trimmedSpan = Math.max(1, rawTotalFrames - trimStartFrames - trimEndFrames);
+
   let frame = compositionFrame;
-
-  if (params.trim) {
-    const trimStartFrames = roundToNearestFrame(params.trim.trimStart * sourceInfo.fps);
-    frame += trimStartFrames;
-  }
-
   if (params.speed) {
-    if (params.speed.speed === 0) {
-      return 0;
-    }
-    if (params.speed.reverse) {
-      const totalFrames = getEffectiveSourceFrames(sourceInfo, params);
-      frame = totalFrames - 1 - frame;
-    }
-    frame = Math.floor(frame * params.speed.speed);
+    if (params.speed.speed === 0) return trimStartFrames;
+    frame = Math.floor(frame * Math.abs(params.speed.speed));
   }
-
   const sourceFps = sourceInfo.fps;
   const compFps = compositionInfo.fps;
   if (sourceFps !== compFps) {
-    frame = roundToNearestFrame(frame * sourceFps / compFps);
+    frame = roundToNearestFrame((frame * sourceFps) / compFps);
+  }
+  if (params.speed?.reverse) {
+    frame = trimmedSpan - 1 - frame;
   }
 
-  return Math.max(0, roundToNearestFrame(frame));
+  return Math.max(0, trimStartFrames + roundToNearestFrame(frame));
 }
 
 export function getEffectiveSourceFrames(
@@ -124,8 +132,11 @@ export function mapCompositionFrameToSource(
   params: ConformParams
 ): ConformedFrame {
   const sourceFrame = calculateSourceFrame(compositionFrame, sourceInfo, compositionInfo, params);
-  const maxFrame = getEffectiveSourceFrames(sourceInfo, params) - 1;
-  const clampedFrame = Math.min(Math.max(0, sourceFrame), maxFrame);
+  const trimStartFrames = params.trim ? roundToNearestFrame(params.trim.trimStart * sourceInfo.fps) : 0;
+  const trimEndFrames = params.trim ? roundToNearestFrame(params.trim.trimEnd * sourceInfo.fps) : 0;
+  const minFrame = trimStartFrames;
+  const maxFrame = Math.max(minFrame, Math.floor(sourceInfo.duration * sourceInfo.fps) - trimEndFrames - 1);
+  const clampedFrame = Math.min(Math.max(minFrame, sourceFrame), maxFrame);
 
   return {
     sourceFrame: clampedFrame,

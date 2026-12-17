@@ -126,6 +126,6 @@ export class FollowCamera extends Camera {
   }
 }
 
-export function createFollowCamera(options: FollowCameraOptions = {}): FollowCamera {
+export function followCamera(options: FollowCameraOptions = {}): FollowCamera {
   return new FollowCamera(options);
 }

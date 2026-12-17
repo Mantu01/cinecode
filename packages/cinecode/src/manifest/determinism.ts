@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { MainManifest } from "../core/types/index.js";
 import { createError, ErrorCode, type CinecodeError } from "../errors/index.js";
-import { scanSourceForNonDeterminism } from "../core/validation/index.js";
+import { scanDeterminism } from "../core/validation/index.js";
 import { resolveUserModule } from "../loader/index.js";
 
 const IMPORT_SPECIFIER_RE =
@@ -84,7 +84,7 @@ export function scanAuthoredModule(file: string, rootDir: string): readonly Cine
   } catch {
     return [];
   }
-  const errors = scanSourceForNonDeterminism(source, resolved).map((issue) =>
+  const errors = scanDeterminism(source, resolved).map((issue) =>
     createError(
       ErrorCode.CC3005,
       { context: resolved, function: /"([^"]+)"/.exec(issue.message)?.[1] ?? "unknown" },

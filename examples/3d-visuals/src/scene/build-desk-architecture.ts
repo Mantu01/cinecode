@@ -1,4 +1,4 @@
-import { createTessellatedGrid } from "cinecode/model-3d";
+import { gridMesh } from "cinecode/3d";
 import {
   computeGeometryBounds,
   createBeveledBox,
@@ -37,7 +37,7 @@ function makeNode(
 export function buildDeskArchitectureNodes(): SceneMeshNode[] {
   const nodes: SceneMeshNode[] = [];
 
-  const floorGeo = createTessellatedGrid({ width: 24, depth: 24, segmentsX: 32, segmentsZ: 32 });
+  const floorGeo = gridMesh({ width: 24, depth: 24, segmentsX: 32, segmentsZ: 32 });
   nodes.push(makeNode("studio_floor", "Studio Floor", "Environment", "Environment", floorGeo, "studio_floor", false, true));
 
   const deskContour: readonly Vec2[] = [

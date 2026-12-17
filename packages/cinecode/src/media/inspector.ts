@@ -2,12 +2,11 @@ import { spawn } from "node:child_process";
 import { extname } from "node:path";
 import { resolveBinary } from "../binary/resolver.js";
 import { createError, ErrorCode } from "../errors/index.js";
-import { recordProcessSpawn } from "./instrumentation.js";
-import { assertNonEmptyMediaFile, assertSafeMediaDimensions } from "./limits.js";
+import { assertNonEmptyMediaFile, assertSafeMediaDimensions, recordProcessSpawn } from "./cache-helpers.js";
 import type { MediaMetadata, MediaCache } from "./cache.js";
 
 export interface InspectorOptions {
-  cache: MediaCache;
+  cache?: MediaCache | null;
   sourceDir: string;
 }
 
@@ -80,7 +79,7 @@ export async function inspectMedia(
   filePath: string,
   options: InspectorOptions
 ): Promise<MediaMetadata> {
-  const cached = await options.cache.getMetadata(filePath);
+  const cached = options.cache ? await options.cache.getMetadata(filePath) : null;
   if (cached) return cached;
 
   const result = await probeMediaFile(filePath);
@@ -96,7 +95,9 @@ export async function inspectMedia(
     pixelFormat: result.pixelFormat,
   };
 
-  await options.cache.setMetadata(filePath, metadata);
+  if (options.cache) {
+    await options.cache.setMetadata(filePath, metadata);
+  }
   return metadata;
 }
 

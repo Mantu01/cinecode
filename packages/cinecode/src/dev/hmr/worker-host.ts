@@ -1,26 +1,45 @@
 import { freemem } from "node:os";
 import { Worker } from "node:worker_threads";
+import type { Composition } from "../../core/types/index.js";
+import { createError, ErrorCode } from "../../errors/index.js";
 import type { PreviewImageFormat } from "../server-render.js";
 import type { PreviewFrame } from "../types.js";
 import type { EffectsPreviewMode, PreviewCameraState, PreviewLayerState } from "../../renderer/preview-engine.js";
-import type { ResolutionScale } from "../../renderer/scale.js";
-import type { WorkerRpcRequest, WorkerRpcResponse, WorkerSnapshotPayload } from "./worker-types.js";
+import type { ResolutionScale } from "../../renderer/engine-types.js";
+import type { PreviewOnionSkinConfig, WorkerRpcRequest, WorkerRpcResponse, WorkerSnapshotPayload } from "./worker-types.js";
 
 export interface WorkerHostInitOptions {
   readonly rootDir: string;
   readonly configPath: string;
   readonly readOnly: boolean;
   readonly memoryBudgetMb: number;
+  readonly mediaDir?: string;
+  readonly sourceDir?: string;
   readonly effectsMode?: EffectsPreviewMode;
+  readonly entryFile?: string;
   readonly prewarmStandby?: boolean;
+}
+
+interface PendingRpcEntry {
+  readonly resolve: (res: WorkerRpcResponse) => void;
+  readonly timer: ReturnType<typeof setTimeout>;
 }
 
 interface WorkerInstance {
   readonly worker: Worker;
-  readonly pending: Map<number, (res: WorkerRpcResponse) => void>;
+  readonly pending: Map<number, PendingRpcEntry>;
 }
 
 const STANDBY_FREE_MEM_THRESHOLD_BYTES = 512 * 1024 * 1024;
+const DEFAULT_RPC_TIMEOUT_MS = 30_000;
+
+export interface WorkerAssetResult {
+  readonly contentType?: string;
+  readonly buffer?: Buffer;
+  readonly text?: string;
+  readonly json?: unknown;
+  readonly headers?: Readonly<Record<string, string>>;
+}
 
 /** Manages an isolated HMR Worker thread with atomic swap + terminate heap reclamation. */
 export class HmrWorkerHost {
@@ -30,37 +49,50 @@ export class HmrWorkerHost {
   private reqCounter = 0;
   private disposed = false;
 
-  private spawnInstance(): WorkerInstance {
-    const workerUrl = new URL("./hmr-worker.js", import.meta.url);
-    const worker = new Worker(workerUrl);
-    const pending = new Map<number, (res: WorkerRpcResponse) => void>();
+  private spawnInstance(opts?: Partial<WorkerHostInitOptions>): WorkerInstance {
+    const workerUrl = new URL("./worker.js", import.meta.url);
+    const workerData = opts?.rootDir
+      ? { rootDir: opts.rootDir, mediaDir: opts.mediaDir, sourceDir: opts.sourceDir, readOnly: opts.readOnly }
+      : undefined;
+    const worker = new Worker(workerUrl, workerData ? { workerData } : undefined);
+    const pending = new Map<number, PendingRpcEntry>();
+    const inst: WorkerInstance = { worker, pending };
+    const settleAllPending = (reason: string): void => {
+      if (this.active === inst) this.active = null;
+      if (this.standby === inst) this.standby = null;
+      for (const entry of pending.values()) {
+        clearTimeout(entry.timer);
+        entry.resolve({ id: -1, kind: "ack", ok: false, error: reason });
+      }
+      pending.clear();
+    };
     worker.on("message", (res: WorkerRpcResponse) => {
-      const resolve = pending.get(res.id);
-      if (resolve) {
+      const entry = pending.get(res.id);
+      if (entry) {
         pending.delete(res.id);
-        resolve(res);
+        clearTimeout(entry.timer);
+        entry.resolve(res);
       }
     });
-    worker.on("error", () => {
-      for (const resolve of pending.values()) {
-        resolve({ id: -1, kind: "ack", ok: false });
-      }
-      pending.clear();
+    worker.on("error", (err) => {
+      settleAllPending(`HMR worker error: ${err instanceof Error ? err.message : String(err)}`);
     });
-    worker.on("exit", () => {
-      for (const resolve of pending.values()) {
-        resolve({ id: -1, kind: "ack", ok: false });
-      }
-      pending.clear();
+    worker.on("exit", (code) => {
+      settleAllPending(`HMR worker exited with code ${code}`);
     });
-    return { worker, pending };
+    return inst;
   }
 
-  private rpc(instance: WorkerInstance, payload: Record<string, unknown>): Promise<WorkerRpcResponse> {
-    if (this.disposed) return Promise.resolve({ id: -1, kind: "ack", ok: false });
+  private rpc(instance: WorkerInstance, payload: Record<string, unknown>, timeoutMs = DEFAULT_RPC_TIMEOUT_MS): Promise<WorkerRpcResponse> {
+    if (this.disposed) return Promise.resolve({ id: -1, kind: "ack", ok: false, error: "HMR worker host disposed" });
     const id = ++this.reqCounter;
     return new Promise((resolve) => {
-      instance.pending.set(id, resolve);
+      const timer = setTimeout(() => {
+        if (instance.pending.delete(id)) {
+          resolve({ id, kind: "ack", ok: false, error: `HMR worker RPC '${String(payload.kind ?? "unknown")}' timed out after ${timeoutMs}ms` });
+        }
+      }, timeoutMs);
+      instance.pending.set(id, { resolve, timer });
       instance.worker.postMessage({ ...payload, id } as WorkerRpcRequest);
     });
   }
@@ -68,7 +100,7 @@ export class HmrWorkerHost {
   private async maybePrewarmStandby(opts: WorkerHostInitOptions): Promise<void> {
     if (this.disposed || this.standby || opts.prewarmStandby === false) return;
     if (freemem() < STANDBY_FREE_MEM_THRESHOLD_BYTES) return;
-    const candidate = this.spawnInstance();
+    const candidate = this.spawnInstance(opts);
     candidate.worker.unref();
     this.standby = candidate;
     await this.rpc(candidate, {
@@ -77,27 +109,37 @@ export class HmrWorkerHost {
       configPath: opts.configPath,
       readOnly: opts.readOnly,
       memoryBudgetMb: opts.memoryBudgetMb,
+      mediaDir: opts.mediaDir,
+      sourceDir: opts.sourceDir,
       prewarm: true,
     });
   }
 
   async init(opts: WorkerHostInitOptions): Promise<WorkerSnapshotPayload> {
     this.initOpts = opts;
-    const inst = this.standby ?? this.spawnInstance();
+    const inst = this.standby ?? this.spawnInstance(opts);
     this.standby = null;
     inst.worker.ref();
     this.active = inst;
-    const res = await this.rpc(inst, {
-      kind: "init",
-      rootDir: opts.rootDir,
-      configPath: opts.configPath,
-      readOnly: opts.readOnly,
-      memoryBudgetMb: opts.memoryBudgetMb,
-      effectsMode: opts.effectsMode,
-    });
+    const res = await this.rpc(
+      inst,
+      {
+        kind: "init",
+        rootDir: opts.rootDir,
+        configPath: opts.configPath,
+        readOnly: opts.readOnly,
+        memoryBudgetMb: opts.memoryBudgetMb,
+        mediaDir: opts.mediaDir,
+        sourceDir: opts.sourceDir,
+        effectsMode: opts.effectsMode,
+        entryFile: opts.entryFile,
+      },
+      90_000,
+    );
     void this.maybePrewarmStandby(opts);
     if (res.kind !== "init") {
-      throw new Error("HMR worker failed to initialize.");
+      const detail = res.kind === "ack" && res.error ? `: ${res.error}` : "";
+      throw createError(ErrorCode.CC4010, { frame: 0, reason: `HMR worker failed to initialize${detail}` });
     }
     return res.snapshot;
   }
@@ -110,11 +152,11 @@ export class HmrWorkerHost {
     readonly configFiles?: readonly string[];
   }): Promise<WorkerSnapshotPayload> {
     if (!this.active) {
-      throw new Error("HMR worker is not running.");
+      throw createError(ErrorCode.CC4010, { frame: 0, reason: "HMR worker is not running." });
     }
     const res = await this.rpc(this.active, { kind: "changes", ...params });
     if (res.kind !== "changes") {
-      throw new Error("HMR worker dropped change request.");
+      throw createError(ErrorCode.CC4010, { frame: 0, reason: "HMR worker dropped change request." });
     }
     return res.snapshot;
   }
@@ -126,7 +168,7 @@ export class HmrWorkerHost {
     };
     this.initOpts = merged;
     const oldActive = this.active;
-    const nextInst = this.standby ?? this.spawnInstance();
+    const nextInst = this.standby ?? this.spawnInstance(merged);
     this.standby = null;
     nextInst.worker.ref();
 
@@ -136,11 +178,13 @@ export class HmrWorkerHost {
       configPath: merged.configPath,
       readOnly: merged.readOnly,
       memoryBudgetMb: merged.memoryBudgetMb,
+      mediaDir: merged.mediaDir,
+      sourceDir: merged.sourceDir,
       effectsMode: merged.effectsMode,
     });
     if (initRes.kind !== "init") {
       await nextInst.worker.terminate().catch(() => 0);
-      throw new Error("Replacement HMR worker failed to boot.");
+      throw createError(ErrorCode.CC4010, { frame: 0, reason: "Replacement HMR worker failed to boot." });
     }
 
     this.active = nextInst;
@@ -163,10 +207,15 @@ export class HmrWorkerHost {
     readonly quality: number;
     readonly seed: number;
     readonly requestSeq?: number;
+    readonly onionSkin?: PreviewOnionSkinConfig;
   }): Promise<PreviewFrame> {
-    if (!this.active) throw new Error("HMR worker is not initialized.");
+    if (!this.active) {
+      throw createError(ErrorCode.CC7103, { details: "HMR worker is not initialized." });
+    }
     const res = await this.rpc(this.active, { kind: "render", ...params });
-    if (res.kind !== "render") throw new Error("Render canceled or worker recycled.");
+    if (res.kind !== "render") {
+      throw createError(ErrorCode.CC7103, { details: res.kind === "ack" && res.error ? res.error : "Render canceled or worker recycled." });
+    }
     if (!res.ok || !res.frame) {
       const err = new Error(res.error?.message ?? "Preview render failed") as Error & { code?: string; overlay?: unknown };
       if (res.error?.code) err.code = res.error.code;
@@ -175,6 +224,59 @@ export class HmrWorkerHost {
     }
     const buf = res.arrayBuffer ? Buffer.from(res.arrayBuffer) : res.frame.buffer;
     return { ...res.frame, buffer: buf };
+  }
+
+  async getCompositionMeta(nodeId: string): Promise<Composition | null> {
+    if (!this.active || this.disposed) {
+      throw createError(ErrorCode.CC7103, { details: "HMR worker is not running for compositionMeta." });
+    }
+    const res = await this.rpc(this.active, { kind: "compositionMeta", nodeId });
+    if (res.kind !== "compositionMeta") {
+      throw createError(ErrorCode.CC7103, { details: res.kind === "ack" && res.error ? res.error : "Failed to fetch composition metadata from worker." });
+    }
+    return res.composition;
+  }
+
+  async getNodeMeta(nodeId: string, frame?: number): Promise<Record<string, unknown>> {
+    if (!this.active || this.disposed) {
+      throw createError(ErrorCode.CC7103, { details: "HMR worker is not running for nodeMeta." });
+    }
+    const res = await this.rpc(this.active, { kind: "nodeMeta", nodeId, ...(frame !== undefined ? { frame } : {}) });
+    if (res.kind !== "nodeMeta") {
+      throw createError(ErrorCode.CC7103, { details: res.kind === "ack" && res.error ? res.error : "Failed to fetch node metadata from worker." });
+    }
+    if (!res.ok || !res.meta) {
+      throw createError(ErrorCode.CC7103, { details: res.error ?? "Worker failed to evaluate node metadata." });
+    }
+    return res.meta;
+  }
+
+  async requestAsset(params: {
+    readonly nodeId: string;
+    readonly asset: "audio" | "svg" | "pdf" | "pdf-page" | "glb" | "waveform" | "scene-state";
+    readonly frame?: number;
+    readonly startSec?: number;
+    readonly durSec?: number;
+    readonly pageIndex?: number;
+    readonly buckets?: number;
+  }): Promise<WorkerAssetResult> {
+    if (!this.active || this.disposed) {
+      throw createError(ErrorCode.CC7103, { details: `HMR worker is not running for asset '${params.asset}'.` });
+    }
+    const res = await this.rpc(this.active, { kind: "asset", frame: params.frame ?? 0, ...params });
+    if (res.kind !== "asset") {
+      throw createError(ErrorCode.CC7103, { details: res.kind === "ack" && res.error ? res.error : `Worker dropped asset '${params.asset}'.` });
+    }
+    if (!res.ok) {
+      throw createError(ErrorCode.CC7103, { details: res.error ?? `Worker failed to generate asset '${params.asset}'.` });
+    }
+    return {
+      ...(res.contentType ? { contentType: res.contentType } : {}),
+      ...(res.data ? { buffer: Buffer.from(res.data) } : {}),
+      ...(res.text !== undefined ? { text: res.text } : {}),
+      ...(res.json !== undefined ? { json: res.json } : {}),
+      ...(res.headers ? { headers: res.headers } : {}),
+    };
   }
 
   abortRender(requestSeq: number): void {

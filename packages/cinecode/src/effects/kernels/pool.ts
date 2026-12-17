@@ -4,7 +4,7 @@ const bytePools = new Map<string, Uint8ClampedArray>();
 const floatPools = new Map<string, Float32Array>();
 const intPools = new Map<string, Int32Array>();
 
-export function getPooledByteBuffer(length: number, slot = "default"): Uint8ClampedArray {
+export function pooledBytes(length: number, slot = "default"): Uint8ClampedArray {
   const key = `${slot}:${length}`;
   let buf = bytePools.get(key);
   if (!buf) {
@@ -15,7 +15,7 @@ export function getPooledByteBuffer(length: number, slot = "default"): Uint8Clam
   return buf;
 }
 
-export function getPooledFloat32Buffer(length: number, slot = "default"): Float32Array {
+export function pooledFloat32(length: number, slot = "default"): Float32Array {
   const key = `${slot}:${length}`;
   let buf = floatPools.get(key);
   if (!buf) {
@@ -26,7 +26,7 @@ export function getPooledFloat32Buffer(length: number, slot = "default"): Float3
   return buf;
 }
 
-export function getPooledInt32Buffer(length: number, slot = "default"): Int32Array {
+export function pooledInt32(length: number, slot = "default"): Int32Array {
   const key = `${slot}:${length}`;
   let buf = intPools.get(key);
   if (!buf) {
@@ -37,7 +37,7 @@ export function getPooledInt32Buffer(length: number, slot = "default"): Int32Arr
   return buf;
 }
 
-export function clearKernelBufferPools(): void {
+export function clearKernelPools(): void {
   bytePools.clear();
   floatPools.clear();
   intPools.clear();

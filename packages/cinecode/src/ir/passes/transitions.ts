@@ -1,18 +1,10 @@
-import { parseDurationInput } from "../../core/time-input.js";
 import { resolveFps } from "../../core/time/rational.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { listTransitions } from "../../extensions/index.js";
-import type { AirContainerNode, AirDocument, AirNode, AirTimeValue, AirTransitionNode } from "../schema.js";
+import type { AirContainerNode, AirDocument, AirNode, AirTransitionNode } from "../schema.js";
+import { parseAirSec } from "../lower-shared.js";
 
-function parseSec(val: AirTimeValue | undefined, fps: number, pointer: string): number | undefined {
-  if (val === undefined) return undefined;
-  if (typeof val === "number") return val;
-  const parsed = parseDurationInput(val, fps);
-  if (!parsed.ok) {
-    throw createError(ErrorCode.CC1305, { pointer, reason: `invalid duration "${val}"` });
-  }
-  return parsed.seconds;
-}
+const parseSec = parseAirSec;
 
 function assertKnownTransition(name: string, pointer: string): void {
   const available = listTransitions();
@@ -61,14 +53,29 @@ function flattenSequence(seq: AirContainerNode, fps: number, pointer: string): A
       continue;
     }
 
-    const childAt = (parseSec(child.at ?? child.start, fps, childPtr) ?? 0) + seqStart;
-    const childDur = parseSec(child.for ?? child.duration, fps, childPtr) ?? 5;
-    let updated: AirNode = {
-      ...child,
+    const childClip = child as Exclude<AirNode, { type: "transition" }>;
+    const childAt = (parseSec(childClip.at ?? childClip.start, fps, childPtr) ?? 0) + seqStart;
+    const childDur = parseSec(childClip.for ?? childClip.duration, fps, childPtr) ?? 5;
+    const seqRec = seq as unknown as Record<string, unknown>;
+    const childRec = childClip as unknown as Record<string, unknown>;
+    const inheritedEffects = Array.isArray(seqRec.effects)
+      ? [...(seqRec.effects as unknown[]), ...(Array.isArray(childRec.effects) ? (childRec.effects as unknown[]) : [])]
+      : childRec.effects;
+    const inheritedBlend = childRec.blend ?? seqRec.blend;
+    const inheritedBlendMode = childRec.blendMode ?? seqRec.blendMode;
+    let updated: Exclude<AirNode, { type: "transition" }> = {
+      ...childClip,
       at: childAt,
       for: childDur,
-      ...(seq.opacity !== undefined ? { opacity: (child.opacity ?? 1) * seq.opacity } : {}),
-    };
+      ...(seq.opacity !== undefined ? { opacity: (childClip.opacity ?? 1) * seq.opacity } : {}),
+      ...(inheritedEffects !== undefined ? { effects: inheritedEffects } : {}),
+      ...(inheritedBlend !== undefined ? { blend: inheritedBlend } : {}),
+      ...(inheritedBlendMode !== undefined ? { blendMode: inheritedBlendMode } : {}),
+      ...(childRec.mask === undefined && seqRec.mask !== undefined ? { mask: seqRec.mask } : {}),
+      ...(childRec.matte === undefined && seqRec.matte !== undefined ? { matte: seqRec.matte } : {}),
+      ...(childRec.parentId === undefined && seqRec.parentId !== undefined ? { parentId: seqRec.parentId } : {}),
+      ...(childRec.zIndex === undefined && seqRec.zIndex !== undefined ? { zIndex: seqRec.zIndex } : {}),
+    } as Exclude<AirNode, { type: "transition" }>;
 
     if (pending) {
       const rawOverlap = prevEnd !== null && prevEnd > childAt ? prevEnd - childAt : undefined;

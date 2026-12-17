@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, join, resolve } from "node:path";
 import { homedir } from "node:os";
-import { decodeAudioFile } from "./decode.js";
-import { encodeWavBuffer } from "./muxer.js";
+import { decodeAudio } from "./decode.js";
+import { encodeWav } from "./muxer.js";
 import type { AudioBuffer } from "./types.js";
 import { createError, ErrorCode } from "../errors/index.js";
 
@@ -268,7 +268,7 @@ async function channelSplitFallback(
   cacheDirectory: string,
   stems: readonly StemName[],
 ): Promise<Partial<Record<StemName, string>>> {
-  const decoded = await decodeAudioFile(audioPath, { targetSampleRate: 48000, targetChannels: 2 });
+  const decoded = await decodeAudio(audioPath, { targetSampleRate: 48000, targetChannels: 2 });
   const buffer = decoded.buffer;
   const mid = stereoToMid(buffer);
   const side = stereoToSide(buffer);
@@ -281,7 +281,7 @@ async function channelSplitFallback(
     const data = writable[stem];
     if (!data) continue;
     const target = join(cacheDirectory, `${stem}.wav`);
-    await writeFile(target, encodeWavBuffer(data));
+    await writeFile(target, encodeWav(data));
     exported[stem] = target;
   }
   if (Object.keys(exported).length === 0) {

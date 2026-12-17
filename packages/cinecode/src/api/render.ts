@@ -8,12 +8,12 @@ import type {
 } from "../core/types/index.js";
 import type { AirDocument } from "../ir/index.js";
 import { createError, ErrorCode } from "../errors/index.js";
-import { resolveRenderParameters } from "../cli/resolve/precedence.js";
-import { assertRenderableFormat } from "../cli/gate/format-preflight.js";
-import { resolveOutputPath, startCompositionRender } from "../cli/shared/shared.js";
-import { outputPlanFor } from "../core/output-plan.js";
-import { resolveVideoEncoding } from "../core/quality.js";
-import type { RenderJob, RenderResult } from "../pipeline/pipeline-types.js";
+import { resolveRenderParameters } from "../project/precedence.js";
+import { assertRenderableFormat } from "../project/format-preflight.js";
+import { resolveOutputPath, startCompositionRender } from "../project/render.js";
+import { artifactDescriptor, outputPlanFor } from "../core/output-plan.js";
+import { stillScore, resolveVideoEncoding } from "../core/quality.js";
+import type { RenderJob, RenderResult } from "../pipeline/types.js";
 import { resolveRenderApiTarget } from "./render-input.js";
 
 const VALID_QUALITIES = new Set<string>([
@@ -59,6 +59,7 @@ export interface RenderApiOptions {
   readonly maxPages?: number;
   readonly format?: RenderFormat;
   readonly codec?: VideoCodec;
+  readonly alpha?: boolean;
   /** Chunk size in frames for worker parallelism. */
   readonly chunkSize?: number;
   /** Render memory budget in MiB (frames queued + chunks in flight). */
@@ -136,6 +137,7 @@ export async function render(options: RenderApiOptions): Promise<TypedRenderJob>
       quality: options.quality ?? primaryOutput?.quality,
       format: options.format ?? primaryOutput?.format,
       codec: options.codec,
+      alpha: options.alpha,
       crf: primaryOutput?.crf,
       overwrite: options.overwrite,
     },
@@ -145,6 +147,7 @@ export async function render(options: RenderApiOptions): Promise<TypedRenderJob>
       height: target.height,
       fps: target.fps,
       duration: target.duration,
+      workArea: target.workArea,
     },
     project: {
       root,
@@ -163,6 +166,7 @@ export async function render(options: RenderApiOptions): Promise<TypedRenderJob>
     format: parameters.format.value,
     fromFrame: parameters.frameWindow.value.from,
     toFrame: parameters.frameWindow.value.to,
+    totalFrames: parameters.frameWindow.value.totalFrames,
     preset: preset?.id,
   });
 
@@ -192,7 +196,11 @@ export async function render(options: RenderApiOptions): Promise<TypedRenderJob>
     overwrite: options.overwrite ?? false,
     fresh: options.fresh ?? false,
     noCache: options.noCache ?? false,
-    stillQuality: options.stillQuality,
+    stillQuality: stillScore({
+      stillQuality: options.stillQuality,
+      quality: options.quality ?? primaryOutput?.quality,
+      configImagesQuality: config.images?.quality,
+    }),
     maxPages: options.maxPages,
     encoding: {
       ...resolveVideoEncoding({
@@ -217,19 +225,21 @@ export async function render(options: RenderApiOptions): Promise<TypedRenderJob>
     allowInvalidTimeline: options.allowInvalid === true,
     fonts: options.fonts ?? config.fonts,
     projectRoot: root,
-    mediaDir: options.mediaDir ?? config.mediaDir ?? "media",
+    sourceDir: roots.source,
+    mediaDir: options.mediaDir ?? roots.media,
     strictFonts: options.strict === true,
     strict: options.strict === true,
   });
 
+  const descriptor = artifactDescriptor(parameters.format.value);
   const enhancedPromise: Promise<RenderApiResult> = job.promise.then((res) => {
     return {
       ...res,
       artifact: {
-        kind: plan.strategy === "sequence" ? "sequence" : "video",
+        kind: descriptor.kind,
         path: res.outputPath,
-        units: Math.max(1, Math.round(res.duration * parameters.fps.value)),
-        unit: "frames",
+        units: res.frames ?? Math.max(1, Math.round(res.duration * parameters.fps.value)),
+        unit: plan.strategy === "document" ? "pages" : "frames",
       },
       selection: {
         id: target.name,
@@ -243,18 +253,4 @@ export async function render(options: RenderApiOptions): Promise<TypedRenderJob>
     ...job,
     promise: enhancedPromise,
   };
-}
-
-/**
- * Convenience wrapper around {@link render} that awaits completion directly.
- *
- * @example
- * ```ts
- * import { renderSync } from "cinecode/api";
- * const result = await renderSync({ input: composition, output: "out.mp4" });
- * ```
- */
-export async function renderSync(options: RenderApiOptions): Promise<RenderApiResult> {
-  const job = await render(options);
-  return job.promise;
 }

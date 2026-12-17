@@ -171,6 +171,18 @@ export const MAINTENANCE_COMMANDS: readonly CommandSpec[] = [
       },
     },
     options: [],
-    loadAction: async () => (await import("../commands/license.js")).licenseCommand as CommandActionFunction,
+    loadAction: async () => async () => {
+      const { CINECODE_VERSION } = await import("../../version.js");
+      const { runReport } = await import("../output/run-report.js");
+      runReport.result({
+        license: "MIT",
+        spdx: "MIT",
+        version: CINECODE_VERSION,
+        summary: "Cinecode is MIT licensed.",
+      });
+      if (!runReport.isMachine()) {
+        runReport.diagnostic("Cinecode is MIT licensed (SPDX: MIT).");
+      }
+    },
   },
 ];

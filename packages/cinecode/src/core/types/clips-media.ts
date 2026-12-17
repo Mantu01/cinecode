@@ -10,12 +10,13 @@ import type {
   VideoEditOptions,
   VisualProps,
 } from "./clips-base.js";
-import type { Clip } from "./clips.js";
+import type { Clip, VisualClip } from "./clips.js";
 
 export interface AdjustmentClip extends VisualProps {
   readonly type: "adjustment";
   readonly width?: number;
   readonly height?: number;
+  readonly scope?: "below" | "folder";
 }
 
 export interface VideoClip extends VisualProps, MediaProps {
@@ -62,6 +63,14 @@ export interface TextClip extends VisualProps {
   readonly lineAccess?: boolean;
 }
 
+export interface ShapeMorphKeyframe {
+  readonly at: number | string;
+  readonly d?: string;
+  readonly path?: readonly PathSegment[];
+  readonly points?: readonly Point[];
+  readonly easing?: import("./easing.js").EasingDescriptor | string;
+}
+
 export interface ShapeClip extends VisualProps {
   readonly type: "shape";
   readonly shapeType: ShapeType;
@@ -70,6 +79,8 @@ export interface ShapeClip extends VisualProps {
   readonly radius?: number;
   readonly points?: readonly Point[];
   readonly path?: readonly PathSegment[];
+  readonly d?: string;
+  readonly morphKeyframes?: readonly ShapeMorphKeyframe[];
   readonly fill?: ColorValue;
   readonly stroke?: Stroke;
   readonly shadow?: Shadow;
@@ -85,9 +96,23 @@ export interface SolidClip extends VisualProps {
   readonly height?: number;
 }
 
+export interface GroupBoneSpec {
+  readonly name: string;
+  readonly parent: string | null;
+  readonly length: number;
+  readonly angle: number;
+  readonly minAngle?: number;
+  readonly maxAngle?: number;
+  readonly offset?: Point;
+  readonly zIndex?: number;
+}
+
 export interface GroupClip extends VisualProps {
   readonly type: "group";
   readonly children: readonly Clip[];
+  readonly compositing?: "passthrough" | "isolated";
+  readonly skeleton?: readonly GroupBoneSpec[];
+  readonly pose?: Readonly<Record<string, number>>;
 }
 
 export interface SceneClip extends VisualProps {
@@ -104,6 +129,9 @@ export interface ComponentClip extends VisualProps {
   readonly ref: string;
   readonly props?: Record<string, unknown>;
   readonly timeline?: Timeline;
+  readonly views?: Readonly<Record<string, Timeline | VisualClip | readonly VisualClip[]>>;
+  readonly mirrorX?: boolean;
+  readonly compositing?: "passthrough" | "isolated";
 }
 
 export type AudioStemName = "vocals" | "drums" | "bass" | "other";

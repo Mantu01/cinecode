@@ -1,11 +1,12 @@
 import { Canvas } from "@napi-rs/canvas";
 import type { CanvasRenderingContext2D } from "@napi-rs/canvas";
-import type { Rgba, Gradient } from "../color/types.js";
+import type { Rgba, Gradient } from "../color/index.js";
 import { createGradient } from "../shapes/primitives.js";
-import { getDefaultFontFallbackResolver, getUseSystemFonts } from "./font-fallback.js";
+import { fontResolver, systemFonts } from "./font-fallback.js";
 import { getFontRegistryVersion } from "./fonts.js";
-import { resolveTextLang } from "./lang.js";
-import { graphemes } from "./segment.js";
+import { resolveTextLang } from "./utils.js";
+import { graphemes } from "./utils.js";
+import { LruCache } from "../../shared/lru-cache.js";
 
 export interface FontFace {
   readonly family: string;
@@ -88,15 +89,15 @@ interface LayoutCacheEntry {
 }
 
 const TEXT_LAYOUT_CACHE_MAX = 500;
-const textLayoutCache = new Map<string, LayoutCacheEntry>();
+const textLayoutCache = new LruCache<string, LayoutCacheEntry>({ maxEntries: TEXT_LAYOUT_CACHE_MAX });
 let textLayoutCacheHits = 0;
 let textLayoutCacheMisses = 0;
 
-export function clearTextLayoutCache(): void {
+export function clearTextCache(): void {
   textLayoutCache.clear();
 }
 
-export function getTextLayoutCacheStats(): { size: number; hits: number; misses: number } {
+export function textCacheStats(): { size: number; hits: number; misses: number } {
   return { size: textLayoutCache.size, hits: textLayoutCacheHits, misses: textLayoutCacheMisses };
 }
 
@@ -112,7 +113,7 @@ function _measureCtx(): CanvasRenderingContext2D {
 export function registerFont(face: FontFace): void {
   const key = `${face.family}-${face.weight ?? "normal"}-${face.style ?? "normal"}`;
   fontCache.set(key, face);
-  clearTextLayoutCache();
+  clearTextCache();
 }
 
 export function getFontKey(style: TextStyle): string {
@@ -128,7 +129,7 @@ export function measureText(ctx: CanvasRenderingContext2D, text: string, style: 
   let maxWidth = 0;
   let totalHeight = 0;
   const lineMetrics: LineMetrics[] = [];
-  const resolver = getDefaultFontFallbackResolver();
+  const resolver = fontResolver();
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     const width = resolver.measure(style, line);
@@ -182,7 +183,7 @@ function getAlignOffset(width: number, align: TextStyle["align"], maxWidth: numb
 export function prepareText(options: TextLayoutOptions): PreparedText {
   const { style, text, characterAccess, wordAccess, lineAccess } = options;
   const lang = resolveTextLang(text, style.lang);
-  const cacheKey = `${text}::${lang}::${style.fontFamily}::${style.fontSize}::${style.fontWeight}::${style.fontStyle}::${style.letterSpacing ?? 0}::${style.lineHeight ?? 1.2}::${style.maxWidth ?? 0}::${style.align ?? "left"}::${style.autoFit ? 1 : 0}::${characterAccess ? 1 : 0}::${wordAccess ? 1 : 0}::${lineAccess ? 1 : 0}::v${getFontRegistryVersion()}::sys${getUseSystemFonts() ? 1 : 0}`;
+  const cacheKey = `${text}::${lang}::${style.fontFamily}::${style.fontSize}::${style.fontWeight}::${style.fontStyle}::${style.letterSpacing ?? 0}::${style.lineHeight ?? 1.2}::${style.maxWidth ?? 0}::${style.align ?? "left"}::${style.autoFit ? 1 : 0}::${characterAccess ? 1 : 0}::${wordAccess ? 1 : 0}::${lineAccess ? 1 : 0}::v${getFontRegistryVersion()}::sys${systemFonts() ? 1 : 0}`;
 
   let entry = textLayoutCache.get(cacheKey);
   if (entry) {
@@ -200,7 +201,7 @@ export function prepareText(options: TextLayoutOptions): PreparedText {
     const glyphs: GlyphPosition[] = [];
     const words: { text: string; x: number; y: number; width: number; height: number }[] = [];
     let charIndex = 0;
-    const resolver = getDefaultFontFallbackResolver();
+    const resolver = fontResolver();
     const lineRuns: TextRun[][] = [];
 
     for (const line of metrics.lines) {
@@ -236,10 +237,6 @@ export function prepareText(options: TextLayoutOptions): PreparedText {
     }
 
     entry = { metrics, glyphs, words, lineRuns };
-    if (textLayoutCache.size >= TEXT_LAYOUT_CACHE_MAX) {
-      const first = textLayoutCache.keys().next().value;
-      if (first !== undefined) textLayoutCache.delete(first);
-    }
     textLayoutCache.set(cacheKey, entry);
   }
 
@@ -299,7 +296,7 @@ export function prepareText(options: TextLayoutOptions): PreparedText {
 }
 
 export function checkMissingGlyphs(text: string, style: TextStyle): string[] {
-  const missing = getDefaultFontFallbackResolver().missingGlyphs(style, text);
+  const missing = fontResolver().missingGlyphs(style, text);
   const ctx = _measureCtx();
   ctx.lang = resolveTextLang(text, style.lang);
   ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize}px "${style.fontFamily}"`;
@@ -309,5 +306,5 @@ export function checkMissingGlyphs(text: string, style: TextStyle): string[] {
   return missing;
 }
 
-export { getDefaultFontFallbackResolver, flushFontFallbackWarnings, FontFallbackResolver } from "./font-fallback.js";
+export { fontResolver, flushFontWarnings, FontFallbackResolver } from "./font-fallback.js";
 export type { FontRun, FontFallbackEvent } from "./font-fallback.js";

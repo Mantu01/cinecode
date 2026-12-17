@@ -1,7 +1,5 @@
-import { isAbsolute, resolve } from "node:path";
 import type { Clip, Composition } from "../core/types/index.js";
 import { createError, ErrorCode } from "../errors/index.js";
-import { assertPathInsideRoot } from "../media/paths.js";
 import type { ClientSession } from "./server-types.js";
 
 export interface JsonPatchOp {
@@ -191,16 +189,3 @@ export function invalidateFrameRanges(
   }
 }
 
-export function resolveSafeSourcePath(rootDir: string, sourceDir: string, requestedPath?: string): string {
-  const base = resolve(sourceDir);
-  const target = requestedPath
-    ? (isAbsolute(requestedPath) ? resolve(requestedPath) : resolve(base, requestedPath))
-    : resolve(base, "main.air.json");
-  void rootDir;
-  try {
-    return assertPathInsideRoot(base, target, "ir/save");
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    throw createError(ErrorCode.CC1012, { reason }, { cause: err });
-  }
-}

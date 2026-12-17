@@ -4,10 +4,11 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { readPackageMarker } from "../../plugin/discover.js";
 import { isPathInside, resolveRealPathOrAncestor } from "../../media/paths.js";
-import { scaffoldPlugin, type TemplateType } from "../../plugin/scaffold/index.js";
-import { loadProjectContext } from "../resolve/project-context.js";
+import { scaffoldPlugin, type TemplateType } from "../../plugin/scaffold/templates.js";
+import { loadProjectContext } from "../../project/context.js";
 import { runReport } from "../output/run-report.js";
-import { UsageError } from "../shared/usage-error.js";
+import { renderTable } from "../output/table.js";
+import { UsageError } from "../../errors/usage-error.js";
 
 const SUPPORTED_API_MAJOR = 1;
 const LOCAL_PLUGIN_EXTS = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
@@ -268,17 +269,13 @@ export async function pluginCommand(
     }
     if (!runReport.isMachine()) {
       if (plugins.length > 0) {
-        const header = options.verify
-          ? "NAME".padEnd(35) + "VERSION".padEnd(12) + "STATUS".padEnd(12) + "SHA-256"
-          : "NAME".padEnd(35) + "VERSION".padEnd(12) + "SOURCE".padEnd(16) + "STATUS".padEnd(12) + "PERMISSIONS";
-        runReport.diagnostic(header);
-        runReport.diagnostic("-".repeat(95));
-        for (const plugin of plugins) {
-          const line = options.verify
-            ? plugin.name.padEnd(35) + plugin.version.padEnd(12) + (plugin.compatible ? "active" : "incompatible").padEnd(12) + (plugin.hash ?? "unverified")
-            : plugin.name.padEnd(35) + plugin.version.padEnd(12) + plugin.source.padEnd(16) + (plugin.compatible ? "active" : "incompatible").padEnd(12) + plugin.permissions.join(", ");
-          runReport.diagnostic(line);
-        }
+        const headers = options.verify
+          ? ["NAME", "VERSION", "STATUS", "SHA-256"]
+          : ["NAME", "VERSION", "SOURCE", "STATUS", "PERMISSIONS"];
+        const rows = plugins.map((plugin) => options.verify
+          ? [plugin.name, plugin.version, plugin.compatible ? "active" : "incompatible", plugin.hash ?? "unverified"]
+          : [plugin.name, plugin.version, plugin.source, plugin.compatible ? "active" : "incompatible", plugin.permissions.join(", ")]);
+        runReport.diagnostic(renderTable(rows, { headers, separator: true }));
       }
       if (inspection.blockedParentLeaks.length > 0) {
         runReport.diagnostic(`Blocked parent leaks (${inspection.blockedParentLeaks.length}): ${inspection.blockedParentLeaks.join(", ")}`);

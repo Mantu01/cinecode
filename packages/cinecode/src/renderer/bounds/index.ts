@@ -1,28 +1,27 @@
 import type { ComponentClip, EffectRef, GroupClip, VisualClip } from "../../core/types/index.js";
 import { expandComponentClip } from "../../core/define/component-expand.js";
-import { compositionConversion } from "../../core/time/index.js";
-import { resolveClipKeyframes } from "../../core/keyframes/engine.js";
+import { compositionConversion, quantizeFrame, quantizeOpts } from "../../core/time/index.js";
+import { resolveClipKeyframes, resolveEffectParams } from "../../core/keyframes/engine.js";
 import { computeClipSpan } from "../../core/validation/timeline.js";
 import { resolveEffectMargin } from "../../effects/engine.js";
 import {
   measureAudioVisualizerClip,
   measureCanvasClip,
-  measureDataVizClip,
+  measureCelClip,
   measureGradientMeshClip,
   measureNoiseClip,
   measureSceneClip,
-  measureStickerClip as measureSticker,
   measureSubtitleClip,
-} from "./misc.js";
+} from "./clips.js";
 import {
   measureChromaKeyClip,
   measureImageClip,
   measureSvgClip,
   measureVideoClip,
-} from "./media.js";
-import { combineMargins, clipShadowMargin, dropShadowMargin, ZERO_MARGIN } from "./margins.js";
-import { measureShapeClip } from "./shape.js";
-import { measureTextClip } from "./text.js";
+} from "./layers.js";
+import { combineMargins, clipShadowMargin, dropShadowMargin, ZERO_MARGIN } from "./types.js";
+import { measureShapeClip } from "./layers.js";
+import { measureTextClip } from "./layers.js";
 import {
   clipTransform,
   expandBounds,
@@ -31,11 +30,19 @@ import {
   transformBox,
   unionBounds,
 } from "./transform.js";
-import { recordBoundsMiss } from "./diagnostics.js";
+import {
+  buildClipRigResolution,
+  type RigResolution,
+} from "../rig-hierarchy.js";
+import { getCompositionVisualClips } from "../composition-index.js";
+import { composeTransformMatrix, multiplyMatrices, projectBoundsWithMatrix, transformCornersWithMatrix, type Matrix2D } from "../transform-matrix.js";
+import { poseTransforms } from "../skeleton.js";
+import { recordBoundsMiss } from "./types.js";
 import type { Bounds, BoundsContext, BoundsResult, ContentBox, Margin } from "./types.js";
+import { projectPlane3dCorners } from "../plane3d.js";
 
 export * from "./types.js";
-export { getBoundsMissCounts, resetBoundsMissCounts } from "./diagnostics.js";
+export { missCounts, resetMisses } from "./types.js";
 export { clipTransform, transformBox, intersectBounds, unionBounds } from "./transform.js";
 
 function effectIsActive(effect: EffectRef, context: BoundsContext): boolean {
@@ -52,12 +59,20 @@ function effectIsActive(effect: EffectRef, context: BoundsContext): boolean {
 
 function activeEffectMargin(clip: VisualClip, context: BoundsContext): Margin | null {
   if (!clip.effects || clip.effects.length === 0) return ZERO_MARGIN;
+  const conversion = context.composition ? compositionConversion(context.composition) : null;
+  const span = conversion ? computeClipSpan(clip, conversion) : null;
+  const rawLocal = context.frame !== undefined && span ? context.frame - span.startFrames : 0;
+  const localFrame = quantizeFrame(rawLocal, quantizeOpts(clip)) ?? rawLocal;
+  const fps = context.composition?.fps ?? 30;
   let margin = ZERO_MARGIN;
   let any = false;
   for (const effect of clip.effects) {
     if (!effectIsActive(effect, context)) continue;
     any = true;
-    const next = resolveEffectMargin(effect.name, effect.params ?? {});
+    const resolvedParams = effect.keyframes && context.composition && context.frame !== undefined
+      ? resolveEffectParams(effect.params, effect.keyframes, localFrame, fps)
+      : (effect.params ?? {});
+    const next = resolveEffectMargin(effect.name, resolvedParams);
     if (next === null) return null;
     margin = combineMargins(margin, next);
   }
@@ -69,10 +84,22 @@ function measureGroup(
   context: BoundsContext,
   measure: (clip: VisualClip, context: BoundsContext) => BoundsResult,
 ): ContentBox | null {
+  if (clip.muted === true) return null;
   const composition = context.composition;
   const conversion = composition ? compositionConversion(composition) : null;
-  const groupStart = conversion ? computeClipSpan(clip, conversion).startFrames : 0;
-  const relativeFrame = context.frame === undefined ? undefined : context.frame - groupStart;
+  const groupSpan = conversion ? computeClipSpan(clip, conversion) : null;
+  const groupStart = groupSpan ? groupSpan.startFrames : 0;
+  const rawRelative = context.frame === undefined ? undefined : context.frame - groupStart;
+  const qOpts = quantizeOpts(clip);
+  const groupDuration = groupSpan ? Math.max(1, groupSpan.endFrames - groupSpan.startFrames) : undefined;
+  const relativeFrame =
+    rawRelative === undefined
+      ? undefined
+      : (quantizeFrame(rawRelative, {
+          ...qOpts,
+          ...(clip.loop && groupDuration !== undefined ? { durationFrames: groupDuration } : {}),
+        }) ?? undefined);
+  if (rawRelative !== undefined && relativeFrame === undefined) return null;
   const childContext: BoundsContext =
     relativeFrame === undefined
       ? context
@@ -82,20 +109,28 @@ function measureGroup(
           time: conversion ? relativeFrame / conversion.fpsFloat : context.time,
         };
 
+  const solvedSkeleton = clip.skeleton && clip.skeleton.length > 0
+    ? poseTransforms(clip.skeleton, clip.pose ?? {}, { x: 0, y: 0 })
+    : null;
   const boxes: Bounds[] = [];
   for (const child of clip.children) {
-    if (child.type === "audio" || child.type === "sound" || child.type === "tts") continue;
+    if (child.type === "audio" || child.type === "sound" || child.type === "tts" || (child as VisualClip).muted === true) continue;
     if (composition && conversion && context.frame !== undefined) {
       const span = computeClipSpan(child, conversion);
       if (relativeFrame! < span.startFrames || relativeFrame! >= span.endFrames) continue;
     }
-    const active =
-      composition && relativeFrame !== undefined
-        ? resolveClipKeyframes(child, relativeFrame, composition.fps)
-        : child;
-    const measured = measure(active as VisualClip, childContext);
+    const measured = measure(child as VisualClip, childContext);
     if (measured === null) return null;
-    boxes.push(measured);
+    const boneName = (child as VisualClip).attachBone;
+    const boneTr = boneName && solvedSkeleton ? solvedSkeleton.worldTransforms[boneName] : undefined;
+    if (boneTr) {
+      const cosB = Math.cos(boneTr.worldAngle);
+      const sinB = Math.sin(boneTr.worldAngle);
+      const boneMat: Matrix2D = [cosB, sinB, -sinB, cosB, boneTr.start.x, boneTr.start.y];
+      boxes.push(projectBoundsWithMatrix(measured, boneMat));
+    } else {
+      boxes.push(measured);
+    }
   }
   const union = unionBounds(boxes);
   if (!union) return null;
@@ -121,7 +156,8 @@ function measureLocal(
     case "adjustment": {
       const w = clip.width ?? context.width;
       const h = clip.height ?? context.height;
-      return { bounds: { x: 0, y: 0, width: w, height: h }, anchorWidth: w, anchorHeight: h, drawWidth: w, drawHeight: h, margin: ZERO_MARGIN };
+      const adj = clip as { x?: number; y?: number };
+      return { bounds: { x: adj.x ?? 0, y: adj.y ?? 0, width: w, height: h }, anchorWidth: w, anchorHeight: h, drawWidth: w, drawHeight: h, margin: ZERO_MARGIN };
     }
     case "text":
       return measureTextClip(clip, context);
@@ -141,18 +177,22 @@ function measureLocal(
       return measureGradientMeshClip(clip, context);
     case "canvas":
       return measureCanvasClip(clip, context);
-    case "dataViz":
-      return measureDataVizClip(clip, context);
-    case "sticker":
-      return measureSticker(clip, context);
     case "scene":
       return measureSceneClip(clip);
     case "subtitle":
       return measureSubtitleClip(context);
     case "group":
       return measureGroup(clip, context, measure);
+    case "cel":
+      return measureCelClip(clip, context, (inner, ctx) => measureLocal(inner, ctx, measure));
+    case "camera2d":
+      return null;
     case "component": {
-      const expanded = expandComponentClip(clip as ComponentClip);
+      const expanded = expandComponentClip(clip as ComponentClip, 0, {
+        registry: context.componentRegistry,
+        fps: context.composition?.fps,
+        totalDuration: context.composition?.duration,
+      });
       return expanded ? measureGroup(expanded.group, context, measure) : null;
     }
     default:
@@ -161,32 +201,105 @@ function measureLocal(
 }
 
 const cache = new WeakMap<object, Map<string, BoundsResult>>();
+const rigCache = new WeakMap<object, Map<string, RigResolution>>();
+
+function getBoundsRig(context: BoundsContext): RigResolution | null {
+  if (!context.composition) return null;
+  const f = context.frame ?? 0;
+  const key = `${context.width}x${context.height}@${f}`;
+  let perComp = rigCache.get(context.composition as unknown as object);
+  let rig = perComp?.get(key);
+  if (!rig) {
+    rig = buildClipRigResolution(
+      getCompositionVisualClips(context.composition, context.session),
+      f,
+      context.composition.fps,
+      compositionConversion(context.composition),
+      context.width,
+      context.height,
+    );
+    if (!perComp) {
+      perComp = new Map();
+      rigCache.set(context.composition as unknown as object, perComp);
+    }
+    perComp.set(key, rig);
+  }
+  return rig;
+}
 
 function cacheKey(context: BoundsContext): string {
-  return `${context.width}x${context.height}@${context.frame ?? "static"}`;
+  const m = context.extraMatrix ? `@m=${context.extraMatrix.map((v) => v.toFixed(4)).join(",")}` : "";
+  return `${context.width}x${context.height}@${context.frame ?? "static"}${m}`;
+}
+
+function measureUnclampedDeviceBounds(clip: VisualClip, context: BoundsContext): BoundsResult {
+  if (clip.muted === true) return null;
+  const rig = clip.parentId !== undefined ? getBoundsRig(context) : null;
+  const baseFrame =
+    rig && context.frame !== undefined
+      ? rig.getBaseFrame(clip, context.frame)
+      : context.frame;
+  if (baseFrame === null) return null;
+
+  const active =
+    baseFrame !== undefined && context.composition
+      ? resolveClipKeyframes(clip, baseFrame, context.composition.fps)
+      : clip;
+  const local = measureLocal(active, context, (c, ctx) =>
+    measureUnclampedDeviceBounds(c, ctx.extraMatrix ? { ...ctx, extraMatrix: undefined } : ctx),
+  );
+  const effectMargin = activeEffectMargin(active, context);
+  if (local === null || effectMargin === null) return null;
+
+  // Note: stroke is painted in local space, so it scales with the clip transform
+  const localBox = { ...local, bounds: expandBounds(local.bounds, local.margin) };
+  const ancestorMatrix = rig?.getAncestorMatrix(clip);
+  const outerMatrix = context.extraMatrix
+    ? (ancestorMatrix ? multiplyMatrices(context.extraMatrix, ancestorMatrix) : context.extraMatrix)
+    : ancestorMatrix;
+  const shadow = combineMargins(clipShadowMargin(active), dropShadowMargin(active));
+  const outerMargin = combineMargins(effectMargin, shadow);
+  const planeCorners = projectPlane3dCorners(active, local, outerMargin, outerMatrix);
+  if (planeCorners) {
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    for (const pt of planeCorners) {
+      if (pt.x < minX) minX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y > maxY) maxY = pt.y;
+    }
+    return { x: minX, y: minY, width: Math.max(0, maxX - minX), height: Math.max(0, maxY - minY) };
+  }
+  const transformed = outerMatrix
+    ? projectBoundsWithMatrix(
+        localBox.bounds,
+        multiplyMatrices(outerMatrix, composeTransformMatrix(clipTransform(active), localBox.anchorWidth, localBox.anchorHeight)),
+      )
+    : transformBox(localBox, clipTransform(active));
+  return expandBounds(transformed, outerMargin);
 }
 
 /** Device-space superset of every pixel the clip can change, or `null` when unknown. */
 export function measureClipBounds(clip: VisualClip, context: BoundsContext): BoundsResult {
+  if (clip.muted === true) return { x: 0, y: 0, width: 0, height: 0 };
   const key = cacheKey(context);
   const perClip = cache.get(clip);
   const hit = perClip?.get(key);
   if (hit !== undefined) return hit;
 
-  const active =
-    context.frame !== undefined && context.composition
-      ? resolveClipKeyframes(clip, context.frame, context.composition.fps)
-      : clip;
-  const local = measureLocal(active, context, measureClipBounds);
+  const rig = clip.parentId !== undefined ? getBoundsRig(context) : null;
+  const baseFrame =
+    rig && context.frame !== undefined
+      ? rig.getBaseFrame(clip, context.frame)
+      : context.frame;
+  if (baseFrame === null) return { x: 0, y: 0, width: 0, height: 0 };
 
+  const device = measureUnclampedDeviceBounds(clip, context);
   let result: BoundsResult = null;
-  const effectMargin = activeEffectMargin(active, context);
-  if (local !== null && effectMargin !== null) {
-    // Note: stroke is painted in local space, so it scales with the clip transform
-    const localBox = { ...local, bounds: expandBounds(local.bounds, local.margin) };
-    const transformed = transformBox(localBox, clipTransform(active));
-    const shadow = combineMargins(clipShadowMargin(active), dropShadowMargin(active));
-    const device = expandBounds(transformed, combineMargins(effectMargin, shadow));
+  if (device !== null) {
     const viewport = { x: 0, y: 0, width: context.width, height: context.height };
     const clamped = intersectBounds(device, viewport);
     result = clamped
@@ -205,8 +318,17 @@ export function measureClipBounds(clip: VisualClip, context: BoundsContext): Bou
 }
 
 /** Local box the draw path must use; unknown types fall back to the full frame. */
-export function measureClipDrawBounds(clip: VisualClip, context: BoundsContext): Bounds {
-  const local = measureLocal(clip, context, measureClipBounds);
+export function clipSurfaceBox(clip: VisualClip, context: BoundsContext): ContentBox {
+  const local = measureLocal(clip, context, measureUnclampedDeviceBounds);
+  if (local !== null) return local;
+  const declared = clip as VisualClip & { width?: number; height?: number };
+  const width = declared.width ?? context.width;
+  const height = declared.height ?? context.height;
+  return { bounds: { x: 0, y: 0, width, height }, anchorWidth: width, anchorHeight: height, drawWidth: width, drawHeight: height, margin: ZERO_MARGIN };
+}
+
+export function clipDrawBounds(clip: VisualClip, context: BoundsContext): Bounds {
+  const local = measureLocal(clip, context, measureUnclampedDeviceBounds);
   if (local !== null) return { x: 0, y: 0, width: local.drawWidth, height: local.drawHeight };
   // Note: asset size may be unknown before decode; the declared size must still size the draw
   const declared = clip as VisualClip & { width?: number; height?: number };
@@ -214,8 +336,8 @@ export function measureClipDrawBounds(clip: VisualClip, context: BoundsContext):
 }
 
 /** Local content union of a group, without the group's own transform. */
-export function measureGroupLocalBounds(clip: GroupClip, context: BoundsContext): BoundsResult {
-  const box = measureGroup(clip, context, measureClipBounds);
+export function groupBounds(clip: GroupClip, context: BoundsContext): BoundsResult {
+  const box = measureGroup(clip, context, measureUnclampedDeviceBounds);
   return box?.bounds ?? null;
 }
 
@@ -229,32 +351,28 @@ export function measureClipCorners(
   clip: VisualClip,
   context: BoundsContext,
 ): readonly { readonly x: number; readonly y: number }[] | null {
+  if (clip.muted === true) return null;
+  const rig = clip.parentId !== undefined ? getBoundsRig(context) : null;
+  const baseFrame =
+    rig && context.frame !== undefined
+      ? rig.getBaseFrame(clip, context.frame)
+      : context.frame;
+  if (baseFrame === null) return null;
   const active =
-    context.frame !== undefined && context.composition
-      ? resolveClipKeyframes(clip, context.frame, context.composition.fps)
+    baseFrame !== undefined && context.composition
+      ? resolveClipKeyframes(clip, baseFrame, context.composition.fps)
       : clip;
   const local = measureLocal(active, context, measureClipBounds);
   if (!local) return null;
+  const ancestorMatrix = rig?.getAncestorMatrix(clip);
+  const outerMatrix = context.extraMatrix
+    ? (ancestorMatrix ? multiplyMatrices(context.extraMatrix, ancestorMatrix) : context.extraMatrix)
+    : ancestorMatrix;
+  const planeCorners = projectPlane3dCorners(active, local, ZERO_MARGIN, outerMatrix);
+  if (planeCorners) return planeCorners;
   const t = clipTransform(active);
-  const cx = t.anchorX * local.anchorWidth;
-  const cy = t.anchorY * local.anchorHeight;
-  const rad = (t.rotate * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  const b = local.bounds;
-  const raw = [
-    { x: b.x, y: b.y },
-    { x: b.x + b.width, y: b.y },
-    { x: b.x + b.width, y: b.y + b.height },
-    { x: b.x, y: b.y + b.height },
-  ];
-  return raw.map((c) => {
-    const sx = (c.x - cx) * t.scaleX;
-    const sy = (c.y - cy) * t.scaleY;
-    return {
-      x: t.translateX + cx + sx * cos - sy * sin,
-      y: t.translateY + cy + sx * sin + sy * cos,
-    };
-  });
+  const localMatrix = composeTransformMatrix(t, local.anchorWidth, local.anchorHeight);
+  const matrix = outerMatrix ? multiplyMatrices(outerMatrix, localMatrix) : localMatrix;
+  return transformCornersWithMatrix(local.bounds, matrix);
 }
 

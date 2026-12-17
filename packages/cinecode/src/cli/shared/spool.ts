@@ -24,7 +24,12 @@ export function sweepSpools(cacheDir?: string): SpoolSweepResult {
       const entries = readdirSync(dir, { withFileTypes: true });
       for (const entry of entries) {
         if (!entry.isFile()) continue;
-        if (entry.name.startsWith("machine-stdout-") || entry.name.startsWith("spool-") || entry.name.endsWith(".spool.log")) {
+        if (
+          entry.name.startsWith("machine-stdout-") ||
+          entry.name.startsWith("spool-") ||
+          entry.name.startsWith("two-pass-frames-") ||
+          entry.name.endsWith(".spool.log")
+        ) {
           const filePath = join(dir, entry.name);
           try {
             const stat = statSync(filePath);

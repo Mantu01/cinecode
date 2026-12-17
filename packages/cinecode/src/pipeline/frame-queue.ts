@@ -1,8 +1,8 @@
 import type { ByteBudget } from "./memory.js";
 import { formatBytes } from "./memory.js";
 import { createError, ErrorCode } from "../errors/codes.js";
-import type { FrameSink } from "./strategy-sinks.js";
-import type { EncoderResult } from "../encoder/index.js";
+import type { FrameSink } from "./sinks.js";
+import type { EncoderResult } from "../formats/index.js";
 
 /**
  * Byte-budgeted queue between rendered frames and the encoder. Reservations and

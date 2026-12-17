@@ -1,12 +1,12 @@
 import {
-  convolveOverlapAdd,
-  createBandPassFilter,
-  createHighPassFilter,
-  createLowPassFilter,
-  noteToFrequency,
-  synthesizeReverbIr,
+  convolve,
+  bandPass,
+  highPass,
+  lowPass,
+  noteFreq,
+  reverbIr,
 } from "cinecode/audio";
-import { random } from "cinecode/random";
+import { random } from "cinecode/core";
 
 export const SAMPLE_RATE = 48000;
 export const CHANNELS = 2;
@@ -75,7 +75,7 @@ export function addSoftBrush(
     const t = i / SAMPLE_RATE;
     mono[i] = rng.range(-1, 1) * Math.exp(-t / 0.055) * (1 - Math.exp(-t / 0.002));
   }
-  const bp = createBandPassFilter(3200, 0.85, SAMPLE_RATE);
+  const bp = bandPass(3200, 0.85, SAMPLE_RATE);
   const out = new Float32Array(len);
   bp.process(mono, out, 0, len);
   for (let i = 0; i < len; i += 1) {
@@ -98,7 +98,7 @@ export function addHat(
     const t = i / SAMPLE_RATE;
     raw[i] = rng.range(-1, 1) * Math.exp(-t / 0.024) * (1 - Math.exp(-t / 0.001));
   }
-  const hp = createHighPassFilter(7800, 0.75, SAMPLE_RATE);
+  const hp = highPass(7800, 0.75, SAMPLE_RATE);
   const out = new Float32Array(len);
   hp.process(raw, out, 0, len);
   const [gL, gR] = panGains(pan);
@@ -117,7 +117,7 @@ export function addWarmBass(
 ): void {
   const start = Math.floor(timeSec * SAMPLE_RATE);
   const len = Math.floor((durSec + 0.08) * SAMPLE_RATE);
-  const freq = noteToFrequency(note);
+  const freq = noteFreq(note);
   const dt = freq / SAMPLE_RATE;
   const raw = new Float32Array(len);
   const out = new Float32Array(len);
@@ -128,7 +128,7 @@ export function addWarmBass(
     phase = (phase + dt) % 1;
     raw[i] = (warmTriangle(phase) * 0.65 + Math.sin(TWO_PI * phase) * 0.45) * env;
   }
-  const lp = createLowPassFilter(520, 0.9, SAMPLE_RATE);
+  const lp = lowPass(520, 0.9, SAMPLE_RATE);
   lp.process(raw, out, 0, len);
   for (let i = 0; i < len; i += 1) {
     const s = out[i]! * gain;
@@ -150,7 +150,7 @@ export function addPadChord(
   const detunes = [-7, 0, 7];
   const pans = [-0.55, 0, 0.55];
   for (let n = 0; n < notes.length; n += 1) {
-    const base = noteToFrequency(notes[n]!);
+    const base = noteFreq(notes[n]!);
     for (let v = 0; v < detunes.length; v += 1) {
       const freq = base * Math.pow(2, detunes[v]! / 1200);
       const dt = freq / SAMPLE_RATE;
@@ -167,8 +167,8 @@ export function addPadChord(
       }
     }
   }
-  const lpL = createLowPassFilter(1450, 0.8, SAMPLE_RATE);
-  const lpR = createLowPassFilter(1450, 0.8, SAMPLE_RATE);
+  const lpL = lowPass(1450, 0.8, SAMPLE_RATE);
+  const lpR = lowPass(1450, 0.8, SAMPLE_RATE);
   const outL = new Float32Array(len);
   const outR = new Float32Array(len);
   lpL.process(rawL, outL, 0, len);
@@ -189,7 +189,7 @@ export function addBellPluck(
 ): void {
   const start = Math.floor(timeSec * SAMPLE_RATE);
   const len = Math.floor((durSec + 0.3) * SAMPLE_RATE);
-  const freq = noteToFrequency(note);
+  const freq = noteFreq(note);
   const [gL, gR] = panGains(pan);
   for (let i = 0; i < len; i += 1) {
     const t = i / SAMPLE_RATE;
@@ -220,7 +220,7 @@ export function addPuppyYip(
     const harm = Math.sin(phase) * 0.65 + Math.sin(phase * 2) * 0.25 + Math.sin(phase * 3) * 0.1;
     raw[i] = harm * env;
   }
-  const bp = createBandPassFilter(1150 * pitchScale, 1.3, SAMPLE_RATE);
+  const bp = bandPass(1150 * pitchScale, 1.3, SAMPLE_RATE);
   const out = new Float32Array(len);
   bp.process(raw, out, 0, len);
   const [gL, gR] = panGains(pan);
@@ -246,7 +246,7 @@ export function addRocketWhoosh(
     const env = Math.sin(Math.PI * u) * Math.pow(1 - u * 0.35, 0.6);
     raw[i] = rng.range(-1, 1) * env;
   }
-  const bp = createBandPassFilter(420, 1.1, SAMPLE_RATE);
+  const bp = bandPass(420, 1.1, SAMPLE_RATE);
   const out = new Float32Array(len);
   const block = 256;
   for (let off = 0; off < len; off += block) {
@@ -279,20 +279,20 @@ export function addUfoBeamHum(buf: Float32Array, timeSec: number, durSec: number
 }
 
 export function mixWetReverb(buf: Float32Array, wet: number, decaySec: number): Float32Array {
-  const irL = synthesizeReverbIr("hall", {
+  const irL = reverbIr("hall", {
     duration: decaySec,
     decayTime: decaySec * 0.85,
     sampleRate: SAMPLE_RATE,
     seed: 202607,
   });
-  const irR = synthesizeReverbIr("hall", {
+  const irR = reverbIr("hall", {
     duration: decaySec,
     decayTime: decaySec * 0.85,
     sampleRate: SAMPLE_RATE,
     seed: 202609,
   });
-  const wetL = convolveOverlapAdd(extractChannel(buf, 0), irL, 65536);
-  const wetR = convolveOverlapAdd(extractChannel(buf, 1), irR, 65536);
+  const wetL = convolve(extractChannel(buf, 0), irL, 65536);
+  const wetR = convolve(extractChannel(buf, 1), irR, 65536);
   const out = new Float32Array(buf.length);
   for (let i = 0; i < TOTAL_FRAMES; i += 1) {
     out[i * 2] = buf[i * 2]! * (1 - wet * 0.25) + (wetL[i] ?? 0) * wet;

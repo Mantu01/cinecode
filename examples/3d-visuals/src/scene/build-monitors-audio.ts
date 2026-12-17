@@ -1,4 +1,4 @@
-import { createIcosahedron } from "cinecode/model-3d";
+import { icosahedron } from "cinecode/3d";
 import {
   computeGeometryBounds,
   createBeveledBox,
@@ -153,7 +153,7 @@ function buildSpeaker(side: "left" | "right", pos: Vec3, yawDeg: number): SceneM
   const wooferGeo = transformGeometry(createLathe(wooferConeProfile, 32), makeTransformMatrix(0, 0.088, 0.068, 86, 0, 0));
   const wooferTrim = transformGeometry(createHollowRing(0.044, 0.05, 0.006, 36), makeTransformMatrix(0, 0.088, 0.072, 86, 0, 0));
 
-  const tweeterDome = transformGeometry(createIcosahedron({ radius: 0.013, subdivisions: 2 }), makeTransformMatrix(0, 0.165, 0.071, 0, 0, 0, 1, 1, 0.65));
+  const tweeterDome = transformGeometry(icosahedron({ radius: 0.013, subdivisions: 2 }), makeTransformMatrix(0, 0.165, 0.071, 0, 0, 0, 1, 1, 0.65));
   const tweeterWaveguide = transformGeometry(createHollowRing(0.015, 0.028, 0.007, 32), makeTransformMatrix(0, 0.165, 0.074, 86, 0, 0));
 
   const volKnob = transformGeometry(createCylinder(0.011, 0.011, 0.012, 24, 0.002), makeTransformMatrix(0.036, 0.035, 0.075, 86, 0, 0));

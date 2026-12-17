@@ -1,8 +1,8 @@
-import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { resolveBinary } from "../binary/resolver.js";
+import { execFfmpeg, execManagedBinary } from "../binary/ffmpeg.js";
+import { createError, ErrorCode } from "../errors/index.js";
 import type { VideoEditOptions } from "../core/types/clips.js";
 
 export type { VideoEditOptions };
@@ -15,10 +15,10 @@ export async function preprocessVideo(
   const filters: string[] = [];
 
   if (options.trimStart !== undefined || options.trimEnd !== undefined) {
-    const start = options.trimStart ?? 0;
-    const end = options.trimEnd ?? Infinity;
-    filters.push(`trim=start=${start}:end=${end}`);
-    filters.push("setpts=PTS/STARTPTS");
+    const trimArgs = [`start=${options.trimStart ?? 0}`];
+    if (options.trimEnd !== undefined) trimArgs.push(`end=${options.trimEnd}`);
+    filters.push(`trim=${trimArgs.join(":")}`);
+    filters.push("setpts=PTS-STARTPTS");
   }
 
   if (options.speed && options.speed !== 1) {
@@ -37,8 +37,26 @@ export async function preprocessVideo(
   }
 
   if (options.fadeDuration && options.fadeDuration > 0) {
+    let sourceDuration: number | undefined;
+    if (options.trimEnd !== undefined) {
+      sourceDuration = Math.max(0, options.trimEnd - (options.trimStart ?? 0));
+    } else {
+      const probe = await execManagedBinary(
+        "ffprobe",
+        ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src],
+        { collectStdout: true },
+      );
+      const parsed = Number.parseFloat(probe.stdout.toString("utf8").trim());
+      if (probe.code === 0 && Number.isFinite(parsed) && parsed > 0) {
+        sourceDuration = Math.max(0, parsed - (options.trimStart ?? 0));
+      }
+    }
+    const speed = options.speed && options.speed > 0 ? options.speed : 1;
+    const effectiveDuration = sourceDuration !== undefined ? sourceDuration / speed : undefined;
     filters.push(`fade=t=in:st=0:d=${options.fadeDuration}`);
-    filters.push(`fade=t=out:st=END-${options.fadeDuration}:d=${options.fadeDuration}`);
+    if (effectiveDuration !== undefined && effectiveDuration > options.fadeDuration) {
+      filters.push(`fade=t=out:st=${Math.max(0, effectiveDuration - options.fadeDuration)}:d=${options.fadeDuration}`);
+    }
   }
 
   const srcStat = await stat(src).catch(() => null);
@@ -59,40 +77,35 @@ export async function preprocessVideo(
     await mkdir(preprocessedDir, { recursive: true });
     const tempPath = `${cachePath}.${randomUUID()}.tmp.mp4`;
 
-    return new Promise((resolvePromise, reject) => {
-      const args = [
-        "-v", "error",
-        "-y",
-        "-i", src,
-        ...(filtergraph ? ["-vf", filtergraph] : []),
-        "-c:v", "libx264",
-        "-crf", "18",
-        "-preset", "fast",
-        "-pix_fmt", "yuv420p",
-        "-movflags", "+faststart",
-        "-an",
-        tempPath,
-      ];
+    const args = [
+      "-v", "error",
+      "-y",
+      "-i", src,
+      ...(filtergraph ? ["-vf", filtergraph] : []),
+      "-c:v", "libx264",
+      "-crf", "18",
+      "-preset", "fast",
+      "-pix_fmt", "yuv420p",
+      "-movflags", "+faststart",
+      "-an",
+      tempPath,
+    ];
 
-      const child = spawn(resolveBinary("ffmpeg").path, args, { windowsHide: true });
-      child.on("close", async (code) => {
-        if (code !== 0) {
-          await rm(tempPath, { force: true }).catch(() => undefined);
-          reject(new Error(`FFmpeg preprocess failed: ${code}`));
-          return;
-        }
-        try {
-          await rename(tempPath, cachePath);
-          resolvePromise(cachePath);
-        } catch (err) {
-          await rm(tempPath, { force: true }).catch(() => undefined);
-          reject(err);
-        }
-      });
-      child.on("error", async (err) => {
-        await rm(tempPath, { force: true }).catch(() => undefined);
-        reject(err);
-      });
-    });
+    const res = await execFfmpeg(args);
+    if (res.error || res.code !== 0) {
+      await rm(tempPath, { force: true }).catch(() => undefined);
+      throw createError(
+        ErrorCode.CC4002,
+        { details: res.error?.message ?? (res.stderr.trim() || `FFmpeg preprocess failed with exit code ${res.code}`) },
+        { location: { file: src }, cause: res.error },
+      );
+    }
+    try {
+      await rename(tempPath, cachePath);
+      return cachePath;
+    } catch (err) {
+      await rm(tempPath, { force: true }).catch(() => undefined);
+      throw err;
+    }
   }
 }

@@ -5,7 +5,7 @@ const CINECODE_BLOCK_START = "# Cinecode";
 const CINECODE_BLOCK_END = "# End Cinecode";
 
 function normalizeEntry(entry: string): string {
-  return entry.replace(/^\/+/, "").replace(/\/+$/, "").replace(/\\/g, "/");
+  return entry.replace(/\\/g, "/").replace(/^(?:\.\/)+/, "").replace(/^\/+/, "").replace(/\/+$/, "");
 }
 
 function entriesMatch(a: string, b: string): boolean {

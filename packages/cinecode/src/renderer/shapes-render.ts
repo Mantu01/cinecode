@@ -1,6 +1,6 @@
 import { Canvas } from "@napi-rs/canvas";
 import type { Composition, VisualClip } from "../core/types/index.js";
-import type { Rgba, Gradient } from "./color/types.js";
+import type { Rgba, Gradient } from "./color/index.js";
 import { parseColor } from "./color/index.js";
 import type { BlendMode, ShapeDrawParams } from "./shapes/index.js";
 import { Path2D } from "@napi-rs/canvas";

@@ -2,21 +2,31 @@ import { createHash } from "node:crypto";
 import { recordDegradation } from "../errors/degradations.js";
 import { CINECODE_VERSION } from "../version.js";
 import { CACHE_FORMAT_VERSION } from "../contracts.js";
+import { normalizeTextLineEndings } from "../shared/path-guard.js";
 import {
   fingerprintFonts,
   fingerprintMediaFile,
   type FontIdentitySource,
   type MediaFingerprint,
-} from "./dependency-fingerprint.js";
+} from "./fingerprint.js";
+
+import {
+  canonicalize,
+  canonicalJsonString,
+  digestOf,
+  findFunctionValuedProperty,
+  summarizeForHash,
+  type CanonicalState,
+} from "./cache-index.js";
 
 export {
+  canonicalJsonString,
+  findFunctionValuedProperty,
   fingerprintFonts,
   fingerprintMediaFile,
   type FontIdentitySource,
   type MediaFingerprint,
 };
-
-export const CACHE_FORMAT = CACHE_FORMAT_VERSION;
 
 export function deriveCacheKey(value: unknown): string {
   const payload = typeof value === "string" ? value : canonicalJsonString(value);
@@ -82,6 +92,7 @@ export interface CacheIdentityInputs {
 
 export interface CacheIdentityResult {
   readonly identityHash: string;
+  readonly frameIdentityHash: string;
   readonly bypassCache: boolean;
   readonly diskChunkCacheAllowed: boolean;
   readonly bypassReason?: string;
@@ -90,52 +101,41 @@ export interface CacheIdentityResult {
   readonly identityInputs: Record<string, unknown>;
 }
 
-export function findFunctionValuedProperty(value: unknown, path: string = ""): string | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === "function") return path || "anonymous";
-  if (typeof value !== "object") return null;
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) {
-      const match = findFunctionValuedProperty(value[i], `${path}[${i}]`);
-      if (match) return match;
-    }
-    return null;
-  }
-  for (const [key, val] of Object.entries(value)) {
-    const currentPath = path ? `${path}.${key}` : key;
-    const match = findFunctionValuedProperty(val, currentPath);
-    if (match) return match;
-  }
-  return null;
-}
-
 export function computeCanonicalCacheIdentity(inputs: CacheIdentityInputs): CacheIdentityResult {
   const frameworkVersion = inputs.frameworkVersion ?? CINECODE_VERSION;
-  const state: CanonicalState = { opaque: [] };
+  const compObj = inputs.composition as { readonly rootTimeline?: unknown } | undefined;
+  const hasStructuralComposition = Boolean(compObj && compObj.rootTimeline !== undefined);
+  const hasModuleIdentity = Boolean(
+    inputs.entryPath || (inputs.dependencyHash && inputs.dependencyHash.length > 0) || hasStructuralComposition,
+  );
+  const state: CanonicalState = { opaque: [], ephemeral: [], moduleBacked: hasModuleIdentity };
   const composition = canonicalize(summarizeForHash(inputs.composition), "composition", state);
 
   const hasOpaque = state.opaque.length > 0;
-  const diskChunkCacheAllowed = !hasOpaque || inputs.forceCache === true;
+  const hasEphemeral = state.ephemeral.length > 0;
+  const diskChunkCacheAllowed = !hasEphemeral || inputs.forceCache === true;
   const bypassCache = !diskChunkCacheAllowed;
-  const bypassReason = hasOpaque
-    ? `composition contains opaque function-valued property at ${state.opaque.join(", ")}`
+  const bypassReason = hasEphemeral
+    ? `composition contains opaque function-valued property at ${state.ephemeral.join(", ")}`
     : undefined;
   if (bypassCache && bypassReason) {
     recordDegradation({
       code: "CC4008",
       what: "render cache bypassed",
       reason: bypassReason,
-      input: state.opaque[0],
+      input: state.ephemeral[0],
       instead: "cross-run disk frame reuse disabled; structural identity kept for in-run resume",
     });
   }
 
   const entryDigest = inputs.entryContent !== undefined
-    ? createHash("sha256").update(inputs.entryContent).digest("hex")
+    ? createHash("sha256")
+        .update(normalizeTextLineEndings(Buffer.isBuffer(inputs.entryContent) ? inputs.entryContent.toString("utf8") : inputs.entryContent), "utf8")
+        .digest("hex")
     : "";
 
   const identityPayload = {
-    cacheFormat: CACHE_FORMAT,
+    cacheFormat: CACHE_FORMAT_VERSION,
     composition,
     seed: inputs.seed ?? 0,
     encoding: inputs.encoding ?? null,
@@ -169,6 +169,38 @@ export function computeCanonicalCacheIdentity(inputs: CacheIdentityInputs): Cach
     entryDigest,
   };
 
+    const framePayload = {
+    cacheFormat: CACHE_FORMAT_VERSION,
+    composition,
+    seed: inputs.seed ?? 0,
+    tempo: inputs.tempo ?? null,
+    colorSpace: inputs.colorSpace ?? "srgb",
+    colorManagement: inputs.colorManagement ?? null,
+    pixelRatio: inputs.pixelRatio ?? 1,
+    alpha: inputs.alpha ?? false,
+    plugins: inputs.plugins ?? inputs.registry ?? null,
+    fonts: inputs.fonts ?? null,
+    frameworkVersion,
+    canvasVersion: inputs.canvasVersion ?? null,
+    textRendererMode: inputs.textRendererMode ?? null,
+    plannerFlags: inputs.plannerFlags ?? null,
+    assetsHash: inputs.assetsHash ?? null,
+    dependencyHash: inputs.dependencyHash ?? null,
+    precision: inputs.precision ?? null,
+    dither: inputs.dither ?? null,
+    motionBlur: inputs.motionBlur ?? null,
+    bitDepth: inputs.bitDepth ?? null,
+    useSystemFonts: inputs.useSystemFonts ?? null,
+    burnSubtitles: inputs.burnSubtitles ?? null,
+    frameErrorPolicy: inputs.frameErrorPolicy ?? null,
+    content: inputs.content ?? null,
+  };
+
+  const frameIdentityHash = createHash("sha256")
+    .update(canonicalJsonString(framePayload))
+    .digest("hex")
+    .slice(0, 32);
+
   const identityHash = createHash("sha256")
     .update(canonicalJsonString(identityPayload))
     .digest("hex")
@@ -176,13 +208,14 @@ export function computeCanonicalCacheIdentity(inputs: CacheIdentityInputs): Cach
 
   return {
     identityHash,
+    frameIdentityHash,
     bypassCache,
     diskChunkCacheAllowed,
     ...(bypassReason ? { bypassReason } : {}),
-    cacheFormat: CACHE_FORMAT,
+    cacheFormat: CACHE_FORMAT_VERSION,
     frameworkVersion,
     identityInputs: {
-      cacheFormat: CACHE_FORMAT,
+      cacheFormat: CACHE_FORMAT_VERSION,
       frameworkVersion,
       entryDigest: entryDigest === "" ? "none" : digestOf(entryDigest),
       dependencyHash: inputs.dependencyHash ? digestOf(inputs.dependencyHash) : "none",
@@ -201,100 +234,6 @@ export function computeCanonicalCacheIdentity(inputs: CacheIdentityInputs): Cach
       ...(hasOpaque ? { opaque: state.opaque } : {}),
     },
   };
-}
-
-export function canonicalJsonString(value: unknown): string {
-  return JSON.stringify(canonicalize(value, "", { opaque: [] }));
-}
-
-interface CanonicalState {
-  opaque: string[];
-}
-
-function hashText(text: string): string {
-  return createHash("sha256").update(text).digest("hex").slice(0, 16);
-}
-
-function digestOf(value: unknown): string {
-  return hashText(canonicalJsonString(value));
-}
-
-function compareKeys(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
-}
-
-function functionIdentity(
-  fn: (...args: never[]) => unknown,
-  path: string,
-  state: CanonicalState,
-): unknown {
-  let source: string;
-  try {
-    source = Function.prototype.toString.call(fn).trim();
-  } catch {
-    source = "";
-    recordDegradation({
-      code: "CC7108",
-      what: "function source unavailable",
-      reason: "Function.toString failed",
-      input: path,
-      instead: "resolved function output is used when available",
-    });
-  }
-  if (source !== "" && !source.includes("[native code]")) {
-    if (!state.opaque.includes(path || "anonymous")) state.opaque.push(path || "anonymous");
-    return { $function: hashText(source) };
-  }
-  try {
-    const output = (fn as () => unknown)();
-    if (output !== undefined && typeof output !== "function") {
-      return { $function: hashText(canonicalJsonString(output)) };
-    }
-  } catch {
-    state.opaque.push(path || "anonymous");
-  }
-  if (!state.opaque.includes(path || "anonymous")) state.opaque.push(path || "anonymous");
-  return { $opaque: true };
-}
-
-function canonicalize(value: unknown, path: string, state: CanonicalState): unknown {
-  if (typeof value === "function") {
-    return functionIdentity(value as (...args: never[]) => unknown, path, state);
-  }
-  if (value === null || typeof value !== "object") {
-    if (typeof value === "number") return Number.isFinite(value) ? value : null;
-    if (typeof value === "bigint") return value.toString();
-    return value;
-  }
-  if (ArrayBuffer.isView(value)) {
-    const view = value as ArrayBufferView;
-    return createHash("sha256")
-      .update(Buffer.from(view.buffer, view.byteOffset, view.byteLength))
-      .digest("hex");
-  }
-  if (value instanceof Map) {
-    return Object.fromEntries(
-      [...value.entries()]
-        .map(([key, entry]) => [String(key), canonicalize(entry, `${path}.${String(key)}`, state)] as const)
-        .sort((left, right) => compareKeys(left[0], right[0])),
-    );
-  }
-  if (value instanceof Set) {
-    return [...value]
-      .map((entry, index) => canonicalize(entry, `${path}[${index}]`, state))
-      .map((entry) => canonicalJsonString(entry))
-      .sort();
-  }
-  if (Array.isArray(value)) {
-    return value.map((entry, index) => canonicalize(entry, `${path}[${index}]`, state));
-  }
-  const record = value as Record<string, unknown>;
-  const sorted: Record<string, unknown> = {};
-  for (const key of Object.keys(record).sort()) {
-    if (record[key] === undefined) continue;
-    sorted[key] = canonicalize(record[key], path ? `${path}.${key}` : key, state);
-  }
-  return sorted;
 }
 
 export function computeDescriptorHash(descriptor: FrameCacheDescriptor): string {
@@ -334,33 +273,4 @@ export function computeCompositionHash(composition: object, extra: string = ""):
   hash.update(canonicalJsonString(summarizeForHash(composition)));
   hash.update(extra);
   return hash.digest("hex").slice(0, 32);
-}
-
-function summarizeForHash(composition: unknown): unknown {
-  const comp = composition as { rootTimeline?: { tracks?: unknown[] } };
-  const tracks = comp?.rootTimeline?.tracks;
-  if (!Array.isArray(tracks)) return composition;
-
-  const summarizedTracks = tracks.map((track) => {
-    const t = track as { kind?: string; clips?: unknown[] };
-    if (t.kind !== "audio" || !Array.isArray(t.clips)) return track;
-    return {
-      ...t,
-      clips: t.clips.map((clip) => {
-        const c = clip as { buffer?: { data?: unknown; sampleRate?: number; channels?: number; length?: number } };
-        if (!c.buffer) return clip;
-        return { ...c, buffer: digestAudioBuffer(c.buffer) };
-      }),
-    };
-  });
-
-  return { ...comp, rootTimeline: { ...(comp.rootTimeline as object), tracks: summarizedTracks } };
-}
-
-function digestAudioBuffer(buffer: { data?: unknown; sampleRate?: number; channels?: number; length?: number }): string {
-  const { data, sampleRate, channels, length } = buffer;
-  const bytes = ArrayBuffer.isView(data as ArrayBufferView)
-    ? Buffer.from((data as ArrayBufferView).buffer, (data as ArrayBufferView).byteOffset, (data as ArrayBufferView).byteLength)
-    : Buffer.alloc(0);
-  return `sr=${sampleRate},ch=${channels},len=${length},sha=${createHash("sha256").update(bytes).digest("hex").slice(0, 16)}`;
 }

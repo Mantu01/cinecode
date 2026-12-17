@@ -4,6 +4,8 @@ export {
   AGENT_BOOTLOADER_END,
   AGENT_BOOTLOADER_MAX_TOKENS,
   estimateTokens,
+  extractManagedBlock,
+  mergeManagedBlock,
   isAgentRulesOptedOut,
   renderBootloaderDocument,
   stripLegacyAgentTemplate,

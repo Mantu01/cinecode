@@ -1,8 +1,9 @@
 import { readFile, readdir, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
-import { writeFileAtomic } from "./atomic-write.js";
+import { dirname, join } from "node:path";
+import { writeFileAtomic } from "../shared/atomic-fs.js";
 import type { FrameCacheIndex } from "./cache.js";
 import { objectPath } from "./cache.js";
+import { listShardBuckets, loadShardFrames, writeShardFrames } from "./cache-shards.js";
 
 export interface CacheGcOptions {
   readonly cacheDir: string;
@@ -26,11 +27,12 @@ export interface CacheGcResult {
 
 export const DEFAULT_CACHE_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const SIBLING_CACHE_DIRS = ["preprocessed", "chunks", "checkpoints", "tts", "tmp"] as const;
+const SIBLING_CACHE_DIRS = ["preprocessed", "chunks", "checkpoints", "tts", "tmp", "media"] as const;
 
 interface IndexFileState {
   readonly path: string;
   readonly hash: string;
+  readonly shards: Map<number, Record<string, FrameCacheIndex["frames"][string]>>;
   index: FrameCacheIndex;
   modified: number;
 }
@@ -45,11 +47,18 @@ async function loadIndexFiles(cacheDir: string): Promise<IndexFileState[]> {
   const states: IndexFileState[] = [];
   for (const file of files) {
     const path = join(indexDir, file);
+    const hash = file.slice(0, -5);
     try {
       const [raw, info] = await Promise.all([readFile(path, "utf-8"), stat(path)]);
       const index = JSON.parse(raw) as FrameCacheIndex;
       if (index.version !== 2 || typeof index.frames !== "object") continue;
-      states.push({ path, hash: file.slice(0, -5), index, modified: info.mtimeMs });
+      const shards = new Map<number, Record<string, FrameCacheIndex["frames"][string]>>();
+      for (const bucket of await listShardBuckets(cacheDir, hash)) {
+        const frames = await loadShardFrames(cacheDir, hash, bucket);
+        shards.set(bucket, frames);
+        Object.assign(index.frames, frames);
+      }
+      states.push({ path, hash, shards, index, modified: info.mtimeMs });
     // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: skip unreadable or corrupt cache index entry
@@ -129,17 +138,20 @@ export async function collectFrameCacheGarbage(options: CacheGcOptions): Promise
   const dryRun = options.dryRun === true;
   const states = await loadIndexFiles(options.cacheDir);
 
+  const objects = await listObjectFiles(options.cacheDir);
   const accessByHash = new Map<string, number>();
   const sizeByHash = new Map<string, number>();
   for (const state of states) {
     for (const entry of Object.values(state.index.frames)) {
       accessByHash.set(entry.hash, Math.max(accessByHash.get(entry.hash) ?? 0, entry.access));
-      sizeByHash.set(entry.hash, entry.size);
+      if (!sizeByHash.has(entry.hash)) {
+        sizeByHash.set(entry.hash, objects.get(entry.hash)?.size ?? entry.size);
+      }
     }
     for (const chunk of Object.values(state.index.chunks)) {
       if (!chunk.payloadHash) continue;
       accessByHash.set(chunk.payloadHash, Math.max(accessByHash.get(chunk.payloadHash) ?? 0, chunk.timestamp));
-      sizeByHash.set(chunk.payloadHash, chunk.payloadSize ?? 0);
+      sizeByHash.set(chunk.payloadHash, objects.get(chunk.payloadHash)?.size ?? chunk.payloadSize ?? 0);
     }
   }
 
@@ -150,14 +162,24 @@ export async function collectFrameCacheGarbage(options: CacheGcOptions): Promise
     const cutoff = now - maxAgeDays * DAY_MS;
     for (const state of states) {
       const referenced = Object.values(state.index.frames);
-      const stale = referenced.length === 0 || referenced.every((entry) => entry.access < cutoff);
-      if (!stale) continue;
+      const chunks = Object.values(state.index.chunks);
+      const framesStale = referenced.length === 0 || referenced.every((entry) => entry.access < cutoff);
+      const chunksStale = chunks.length === 0 || chunks.every((chunk) => chunk.timestamp < cutoff);
+      if (!framesStale || !chunksStale) continue;
       for (const entry of referenced) {
         const lastAccess = accessByHash.get(entry.hash) ?? 0;
         if (lastAccess < cutoff) evicted.add(entry.hash);
       }
+      for (const chunk of chunks) {
+        if (!chunk.payloadHash) continue;
+        const lastAccess = accessByHash.get(chunk.payloadHash) ?? 0;
+        if (lastAccess < cutoff) evicted.add(chunk.payloadHash);
+      }
       removedIndexes += 1;
-      if (!dryRun) await rm(state.path, { force: true });
+      if (!dryRun) {
+        await rm(state.path, { force: true });
+        await rm(join(options.cacheDir, "shards", state.hash), { recursive: true, force: true }).catch(() => undefined);
+      }
       state.index.frames = {};
       state.index.chunks = {};
     }
@@ -181,7 +203,6 @@ export async function collectFrameCacheGarbage(options: CacheGcOptions): Promise
 
   let removedObjects = 0;
   let removedBytes = 0;
-  const objects = await listObjectFiles(options.cacheDir);
   for (const hash of evicted) {
     const entry = objects.get(hash);
     if (!entry) continue;
@@ -210,8 +231,25 @@ export async function collectFrameCacheGarbage(options: CacheGcOptions): Promise
   if (evicted.size > 0) {
     const reloaded = await loadIndexFiles(options.cacheDir);
     for (const state of reloaded) {
+      let shardChanged = false;
+      for (const [bucket, bucketFrames] of state.shards) {
+        let bucketDirty = false;
+        for (const [fk, entry] of Object.entries(bucketFrames)) {
+          if (evicted.has(entry.hash)) {
+            delete bucketFrames[fk];
+            bucketDirty = true;
+            shardChanged = true;
+          }
+        }
+        if (bucketDirty && !dryRun) {
+          await writeShardFrames(options.cacheDir, state.hash, bucket, bucketFrames);
+        }
+      }
       const changed = pruneIndexReferences(state.index, (hash) => evicted.has(hash));
-      if (changed && !dryRun) await writeIndexAtomically(state.path, state.index);
+      if ((changed || shardChanged) && !dryRun) {
+        const cleanManifest: FrameCacheIndex = { ...state.index, frames: {} };
+        await writeIndexAtomically(state.path, state.shards.size > 0 ? cleanManifest : state.index);
+      }
     }
   }
 
@@ -224,6 +262,7 @@ export async function collectFrameCacheGarbage(options: CacheGcOptions): Promise
     void hash;
   }
 
+  const removedSiblingPaths = new Set<string>();
   const siblingFiles = await listSiblingFiles(options.cacheDir);
   if (maxAgeDays !== undefined) {
     const cutoff = now - maxAgeDays * DAY_MS;
@@ -231,20 +270,22 @@ export async function collectFrameCacheGarbage(options: CacheGcOptions): Promise
       if (file.mtimeMs >= cutoff) continue;
       removedObjects += 1;
       removedBytes += file.size;
+      removedSiblingPaths.add(file.path);
       if (!dryRun) await rm(file.path, { force: true }).catch(() => undefined);
     }
   }
-  let totalRetained = retainedBytes + siblingFiles.reduce((sum, f) => sum + f.size, 0);
+  const activeSiblings = siblingFiles.filter((file) => !removedSiblingPaths.has(file.path));
+  let totalRetained = retainedBytes + activeSiblings.reduce((sum, f) => sum + f.size, 0);
   if (totalRetained > maxSizeBytes) {
-    for (const file of [...siblingFiles].sort((a, b) => a.mtimeMs - b.mtimeMs)) {
+    for (const file of [...activeSiblings].sort((a, b) => a.mtimeMs - b.mtimeMs)) {
       if (totalRetained <= maxSizeBytes) break;
       totalRetained -= file.size;
       removedObjects += 1;
       removedBytes += file.size;
       if (!dryRun) await rm(file.path, { force: true }).catch(() => undefined);
     }
-    retainedBytes = Math.max(0, totalRetained);
   }
+  retainedBytes = Math.max(0, totalRetained);
 
   return { removedObjects, removedBytes, removedIndexes, removedOrphans, orphanBytes, retainedBytes, scannedObjects, dryRun };
 }
@@ -273,4 +314,37 @@ export function formatCacheGcResult(result: CacheGcResult): string {
 
 export function objectFilePath(cacheDir: string, hash: string): string {
   return objectPath(cacheDir, hash);
+}
+
+export const DEFAULT_CACHE_DIR_LIMIT_BYTES = DEFAULT_CACHE_MAX_BYTES;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+export interface RenderCacheGcOptions {
+  readonly maxSizeBytes?: number;
+  readonly maxAgeMs?: number;
+}
+
+export interface RenderCacheGcResult {
+  readonly bytesReclaimed: number;
+  readonly filesDeleted: number;
+}
+
+export async function runCacheGarbageCollection(context: {
+  readonly objectsDir: string;
+  readonly options?: RenderCacheGcOptions;
+}): Promise<RenderCacheGcResult> {
+  const cacheDir = dirname(context.objectsDir);
+  const maxAgeDays = context.options?.maxAgeMs !== undefined && context.options.maxAgeMs > 0
+    ? context.options.maxAgeMs / MS_PER_DAY
+    : undefined;
+  const result = await collectFrameCacheGarbage({
+    cacheDir,
+    maxSizeBytes: context.options?.maxSizeBytes ?? DEFAULT_CACHE_DIR_LIMIT_BYTES,
+    maxAgeDays,
+    deleteOrphans: true,
+  });
+  return {
+    bytesReclaimed: result.removedBytes + result.orphanBytes,
+    filesDeleted: result.removedObjects + result.removedIndexes + result.removedOrphans,
+  };
 }

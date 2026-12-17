@@ -1,3 +1,5 @@
+import { LruCache } from "../shared/lru-cache.js";
+
 export interface FrameCacheOptions {
   readonly maxEntries?: number;
   readonly maxBytes?: number;
@@ -28,54 +30,36 @@ export function frameCacheKey(parts: FrameCacheKeyParts): string {
 }
 
 export class FrameCache {
-  private readonly maxEntries: number;
+  private readonly lru: LruCache<string, { value: Buffer; accessed: number }>;
   private readonly maxBytes: number;
-  private readonly entries = new Map<string, { value: Buffer; accessed: number }>();
   private readonly inFlight = new Map<string, Promise<Buffer>>();
-  private bytes = 0;
   private hits = 0;
   private misses = 0;
-  private evictions = 0;
 
   constructor(options: FrameCacheOptions = {}) {
-    this.maxEntries = Math.max(1, options.maxEntries ?? DEFAULT_MAX_ENTRIES);
+    const maxEntries = Math.max(1, options.maxEntries ?? DEFAULT_MAX_ENTRIES);
     this.maxBytes = Math.max(1, options.maxBytes ?? DEFAULT_MAX_BYTES);
+    this.lru = new LruCache({
+      maxEntries,
+      maxBytes: this.maxBytes,
+      sizeOf: (entry) => entry.value.length,
+    });
   }
 
   get(key: string): Buffer | undefined {
-    const entry = this.entries.get(key);
+    const entry = this.lru.get(key);
     if (!entry) {
       this.misses += 1;
       return undefined;
     }
-    this.entries.delete(key);
     entry.accessed = Date.now();
-    this.entries.set(key, entry);
     this.hits += 1;
     return entry.value;
   }
 
   set(key: string, value: Buffer): void {
-    const existing = this.entries.get(key);
-    if (existing) {
-      this.bytes -= existing.value.length;
-      this.entries.delete(key);
-    }
     if (value.length > this.maxBytes) return;
-    this.entries.set(key, { value, accessed: Date.now() });
-    this.bytes += value.length;
-    this.evict();
-  }
-
-  private evict(): void {
-    while (this.entries.size > this.maxEntries || this.bytes > this.maxBytes) {
-      const oldest = this.entries.keys().next().value;
-      if (oldest === undefined) break;
-      const entry = this.entries.get(oldest);
-      if (entry) this.bytes -= entry.value.length;
-      this.entries.delete(oldest);
-      this.evictions += 1;
-    }
+    this.lru.set(key, { value, accessed: Date.now() });
   }
 
   async getOrLoad(key: string, loader: () => Promise<Buffer>): Promise<Buffer> {
@@ -94,40 +78,36 @@ export class FrameCache {
   }
 
   delete(key: string): void {
-    const entry = this.entries.get(key);
-    if (!entry) return;
-    this.bytes -= entry.value.length;
-    this.entries.delete(key);
+    this.lru.delete(key);
   }
 
   clear(): void {
-    this.entries.clear();
+    this.lru.clear();
     this.inFlight.clear();
-    this.bytes = 0;
   }
 
   getStats(): FrameCacheStats {
     return {
-      entries: this.entries.size,
-      bytes: this.bytes,
+      entries: this.lru.size,
+      bytes: this.lru.byteSize,
       hits: this.hits,
       misses: this.misses,
-      evictions: this.evictions,
+      evictions: this.lru.evictionCount,
     };
   }
 }
 
-let defaultFrameCache: FrameCache | null = null;
+let activeDefaultFrameCache: FrameCache | null = null;
 
-export function createFrameCache(options: FrameCacheOptions = {}): FrameCache {
+export function frameCache(options: FrameCacheOptions = {}): FrameCache {
   return new FrameCache(options);
 }
 
-export function getDefaultFrameCache(): FrameCache {
-  if (!defaultFrameCache) defaultFrameCache = new FrameCache();
-  return defaultFrameCache;
+export function defaultFrameCache(): FrameCache {
+  if (!activeDefaultFrameCache) activeDefaultFrameCache = new FrameCache();
+  return activeDefaultFrameCache;
 }
 
-export function resetDefaultFrameCache(): void {
-  defaultFrameCache = null;
+export function resetFrameCache(): void {
+  activeDefaultFrameCache = null;
 }

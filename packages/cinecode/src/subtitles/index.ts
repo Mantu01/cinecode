@@ -3,15 +3,14 @@ export {
   loadSubtitles,
   detectSubtitleFormat,
   parseSubtitleText,
-  type SubtitleFormat,
-} from "./load.js";
-export {
   getSubtitleEntries,
   getSubtitleData,
-  resolveSubtitleFilePath,
-  resolveClipSubtitleData,
+  subtitlePath,
+  clipSubtitles,
+  preloadSubtitles,
   clearSubtitleCache,
   isSubtitleCached,
+  type SubtitleFormat,
   type SubtitleCacheData,
 } from "./cache.js";
 export {

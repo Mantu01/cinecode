@@ -1,13 +1,18 @@
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { Canvas, ImageData } from "@napi-rs/canvas";
 import type { Composition } from "../../core/types/index.js";
 import { createError, ErrorCode } from "../../errors/index.js";
-import { UsageError } from "../shared/usage-error.js";
+import { registerProjectFonts } from "../../renderer/text/fonts.js";
+import { assertWriteBoundary, type PreflightContext } from "../gate/preflight-types.js";
+import { colorEnabled } from "../../observability/index.js";
+import { UsageError } from "../../errors/usage-error.js";
 import { runReport } from "../output/run-report.js";
-import { selectComposition } from "../resolve/composition-loader.js";
-import { createProjectResolver } from "../resolve/project-resolver.js";
+import { renderTable, sectionHeader, statusPill } from "../output/table.js";
+import { selectComposition } from "../../project/composition-loader.js";
+import { createProjectResolver } from "../../project/resolver.js";
 import { createChunks, createWorkerManager, type WorkerResult } from "../../pipeline/workers.js";
+import { comparePixels } from "../../shared/pixel-compare.js";
 
 export interface FrameComparison {
   readonly frame: number;
@@ -33,12 +38,16 @@ async function renderFrames(
   seed: number,
   cacheDir: string,
   concurrency: number,
+  projectRoot: string,
+  mediaDir: string,
 ): Promise<RenderedComposition> {
   const manager = createWorkerManager({
     concurrency: Math.max(1, Math.min(concurrency, frameCount)),
     composition,
     seed,
     cacheDir,
+    projectRoot,
+    mediaDir,
   });
   try {
     const chunks = createChunks(frameCount, Math.max(1, Math.ceil(frameCount / Math.max(1, concurrency))));
@@ -51,24 +60,6 @@ async function renderFrames(
   } finally {
     await manager.terminate();
   }
-}
-
-function pixelStats(leftBuffer: Buffer, rightBuffer: Buffer, width: number, height: number): { differing: number; average: number } {
-  const left = new Uint8ClampedArray(leftBuffer.buffer, leftBuffer.byteOffset, leftBuffer.byteLength);
-  const right = new Uint8ClampedArray(rightBuffer.buffer, rightBuffer.byteOffset, rightBuffer.byteLength);
-  let differing = 0;
-  let total = 0;
-  for (let index = 0; index < left.length; index += 4) {
-    const delta = (
-      Math.abs(left[index]! - right[index]!)
-      + Math.abs(left[index + 1]! - right[index + 1]!)
-      + Math.abs(left[index + 2]! - right[index + 2]!)
-      + Math.abs(left[index + 3]! - right[index + 3]!)
-    ) / 4;
-    total += delta;
-    if (delta > 3) differing += 1;
-  }
-  return { differing, average: total / ((width * height) || 1) };
 }
 
 function frameCanvas(buffer: Buffer, width: number, height: number): Canvas {
@@ -89,10 +80,40 @@ export async function compareCompositions(
     compositionA?: string;
     compositionB?: string;
     concurrency?: number;
+    context?: PreflightContext;
   },
 ): Promise<ComparisonResult> {
   const resA = await createProjectResolver({ root: options.root, config: options.config, file: pathA }).resolve();
   const resB = await createProjectResolver({ root: options.root, config: options.config, file: pathB }).resolve();
+
+  let resolvedDiff: string | undefined;
+  if (options.diffOutput) {
+    resolvedDiff = resolve(options.context?.root ?? resA.root, options.diffOutput);
+    if (options.context) {
+      options.context.checkWriteBoundary(resolvedDiff);
+    } else {
+      assertWriteBoundary(resolvedDiff, resA.context.roots.output, resA.context.roots.cache, [], resA.context.roots.source);
+    }
+  }
+
+  for (const res of [resA, resB]) {
+    const fontResult = registerProjectFonts(res.config.fonts, {
+      projectRoot: res.root,
+      mediaDir: res.config.mediaDir ?? "media",
+    });
+    if (fontResult.errors.length > 0) {
+      const font = fontResult.errors[0]!;
+      throw createError(
+        ErrorCode.CC3006,
+        { family: font.family, missing: font.message || "font file unavailable" },
+        { location: { file: font.path }, fixHint: "Fix the font entry path or place a supported font inside the media root." },
+      );
+    }
+    for (const warn of fontResult.warnings) {
+      runReport.warn(ErrorCode.CC3006, warn.message ?? `Font warning for '${warn.family}'`, warn.path);
+    }
+  }
+
   const compositionA = selectComposition([...resA.compositions], options.compositionA);
   const compositionB = selectComposition([...resB.compositions], options.compositionB);
   if (compositionA.width !== compositionB.width || compositionA.height !== compositionB.height) {
@@ -105,8 +126,8 @@ export async function compareCompositions(
   const concurrency = options.concurrency ?? 4;
 
   const [left, right] = await Promise.all([
-    renderFrames(compositionA, frameCount, seed, resA.context.roots.cache, concurrency),
-    renderFrames(compositionB, frameCount, seed, resB.context.roots.cache, concurrency),
+    renderFrames(compositionA, frameCount, seed, resA.context.roots.cache, concurrency, resA.root, resA.config.mediaDir ?? "media"),
+    renderFrames(compositionB, frameCount, seed, resB.context.roots.cache, concurrency, resB.root, resB.config.mediaDir ?? "media"),
   ]);
 
   const frames: FrameComparison[] = [];
@@ -114,11 +135,11 @@ export async function compareCompositions(
     const leftBuffer = left.frames.get(frame);
     const rightBuffer = right.frames.get(frame);
     if (!leftBuffer || !rightBuffer) throw new UsageError(`Frame ${frame} was not produced by both compositions.`);
-    const stats = pixelStats(leftBuffer, rightBuffer, compositionA.width, compositionA.height);
-    frames.push({ frame, differingPixels: stats.differing, averageDifference: stats.average });
+    const stats = comparePixels(leftBuffer, rightBuffer, { width: compositionA.width, height: compositionA.height }, { threshold: 3, thresholdMetric: "mean" });
+    frames.push({ frame, differingPixels: stats.differingPixels, averageDifference: stats.meanDelta });
   }
 
-  if (options.diffOutput) {
+  if (resolvedDiff) {
     const worst = frames.reduce((max, entry) => (entry.averageDifference > max.averageDifference ? entry : max));
     const leftBuffer = left.frames.get(worst.frame)!;
     const rightBuffer = right.frames.get(worst.frame)!;
@@ -128,8 +149,8 @@ export async function compareCompositions(
     const ctx = canvas.getContext("2d");
     ctx.drawImage(leftCanvas, 0, 0);
     ctx.drawImage(rightCanvas, leftCanvas.width, 0);
-    await mkdir(dirname(options.diffOutput), { recursive: true });
-    await writeFile(options.diffOutput, await canvas.encode("png"));
+    await mkdir(dirname(resolvedDiff), { recursive: true });
+    await writeFile(resolvedDiff, await canvas.encode("png"));
   }
 
   const average = frames.reduce((sum, entry) => sum + entry.averageDifference, 0) / frames.length;
@@ -142,6 +163,7 @@ export async function compareCommand(
   a: string,
   b: string,
   options: { frames?: number; seed?: number; diff?: string; compositionA?: string; compositionB?: string; root?: string; config?: string; failOnDifference?: boolean; concurrency?: number } = {},
+  context?: PreflightContext,
 ): Promise<void> {
   const result = await compareCompositions(a, b, {
     frames: options.frames ?? 10,
@@ -152,12 +174,23 @@ export async function compareCommand(
     compositionA: options.compositionA,
     compositionB: options.compositionB,
     concurrency: options.concurrency,
+    context,
   });
   if (!runReport.isMachine()) {
-    runReport.diagnostic(`Frames compared: ${result.frames.length}`);
-    runReport.diagnostic(`Average diff:    ${result.averageDifference.toFixed(4)} (0-255)`);
-    runReport.diagnostic(`Max diff:        ${result.maxDifference.toFixed(4)}`);
-    runReport.diagnostic(`Worst frames:    ${result.worstFrames.join(", ")}`);
+    const useColor = colorEnabled() && Boolean(process.stderr?.isTTY);
+    const pill = statusPill(result.maxDifference === 0 ? "PASS" : "WARN", { color: useColor });
+    runReport.diagnostic(`${pill} ${sectionHeader("Comparison Summary:")}`);
+    runReport.diagnostic(
+      renderTable(
+        [
+          ["Frames compared", String(result.frames.length)],
+          ["Average diff (0-255)", result.averageDifference.toFixed(4)],
+          ["Max diff", result.maxDifference.toFixed(4)],
+          ["Worst frames", result.worstFrames.join(", ") || "none"],
+        ],
+        { headers: ["METRIC", "VALUE"], separator: true, indent: 2 },
+      ),
+    );
   }
   runReport.result({
     frames: result.frames,

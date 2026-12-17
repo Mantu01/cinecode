@@ -1,8 +1,9 @@
 import { Canvas, GlobalFonts } from "@napi-rs/canvas";
-import { BUNDLED_FONT_FAMILIES, getRegisteredBundledFonts, registerBundledFonts } from "./bundled-fonts.js";
+import { BUNDLED_FONT_FAMILIES, bundledFonts, registerBundledFonts } from "./bundled-fonts.js";
 import type { TextStyle } from "./engine.js";
 import { getRegisteredProjectFonts } from "./fonts.js";
-import { graphemes } from "./segment.js";
+import { graphemes } from "./utils.js";
+import { LruCache } from "../../shared/lru-cache.js";
 
 export interface FontRun {
   readonly text: string;
@@ -93,14 +94,14 @@ let measureCanvas: Canvas | null = null;
 let measureCtx: ReturnType<Canvas["getContext"]> | null = null;
 let systemFontsEnabled = false;
 
-export function setUseSystemFonts(enabled: boolean): void {
+export function setSystemFonts(enabled: boolean): void {
   if (systemFontsEnabled !== enabled) {
     systemFontsEnabled = enabled;
     defaultResolver = null;
   }
 }
 
-export function getUseSystemFonts(): boolean {
+export function systemFonts(): boolean {
   return systemFontsEnabled;
 }
 
@@ -118,7 +119,7 @@ function availableFamilySet(useSystemFonts: boolean): Set<string> {
     }
     return available;
   }
-  for (const rec of getRegisteredBundledFonts()) available.add(rec.family.toLowerCase());
+  for (const rec of bundledFonts()) available.add(rec.family.toLowerCase());
   for (const name of BUNDLED_FONT_FAMILIES) available.add(name.toLowerCase());
   for (const rec of getRegisteredProjectFonts()) available.add(rec.family.toLowerCase());
   return available;
@@ -135,22 +136,12 @@ function isPlainSpace(cluster: string): boolean {
 const MAX_GLYPH_CACHE_ENTRIES = 4096;
 const MAX_FAMILY_CACHE_ENTRIES = 4096;
 
-function setBoundedLru<V>(map: Map<string, V>, key: string, value: V, limit: number): void {
-  map.delete(key);
-  map.set(key, value);
-  while (map.size > limit) {
-    const oldest = map.keys().next().value;
-    if (oldest === undefined) break;
-    map.delete(oldest);
-  }
-}
-
 export class FontFallbackResolver {
   private readonly fallbackFamilies: readonly string[];
   private readonly emojiFamilies: readonly string[];
   private readonly availability: Set<string>;
-  private readonly glyphCache = new Map<string, boolean>();
-  private readonly familyCache = new Map<string, string>();
+  private readonly glyphCache = new LruCache<string, boolean>({ maxEntries: MAX_GLYPH_CACHE_ENTRIES });
+  private readonly familyCache = new LruCache<string, string>({ maxEntries: MAX_FAMILY_CACHE_ENTRIES });
   private readonly events: FontFallbackEvent[] = [];
   private readonly warnOnFallback: boolean;
   private readonly useSystemFonts: boolean;
@@ -195,15 +186,12 @@ export class FontFallbackResolver {
     const measureFamily = !this.useSystemFonts && GENERIC_CSS_ALIASES[normalized] ? GENERIC_CSS_ALIASES[normalized]! : family;
     const key = `${normalized}|${style.fontWeight}|${style.fontStyle}|${cluster}`;
     const cached = this.glyphCache.get(key);
-    if (cached !== undefined) {
-      setBoundedLru(this.glyphCache, key, cached, MAX_GLYPH_CACHE_ENTRIES);
-      return cached;
-    }
+    if (cached !== undefined) return cached;
     const ctx = getMeasureContext();
     ctx.font = fontSpec(style, measureFamily);
     const width = ctx.measureText(cluster).width;
     const result = Number.isFinite(width) && width > 0;
-    setBoundedLru(this.glyphCache, key, result, MAX_GLYPH_CACHE_ENTRIES);
+    this.glyphCache.set(key, result);
     return result;
   }
 
@@ -230,10 +218,7 @@ export class FontFallbackResolver {
     if (isPlainSpace(cluster) || cluster === "\n") return primary;
     const cacheKey = `${primary}|${style.fontWeight}|${style.fontStyle}|${cluster}`;
     const cached = this.familyCache.get(cacheKey);
-    if (cached !== undefined) {
-      setBoundedLru(this.familyCache, cacheKey, cached, MAX_FAMILY_CACHE_ENTRIES);
-      return cached;
-    }
+    if (cached !== undefined) return cached;
 
     let resolved = primary;
     if (!this.isAvailable(primary) || !this.hasGlyph(primary, cluster, style)) {
@@ -249,7 +234,7 @@ export class FontFallbackResolver {
       this.events.push({ char: cluster, codePoint, primaryFamily: primary, resolvedFamily: resolved });
       if (this.warnOnFallback) this.warnedFamilies.add(primary);
     }
-    setBoundedLru(this.familyCache, cacheKey, resolved, MAX_FAMILY_CACHE_ENTRIES);
+    this.familyCache.set(cacheKey, resolved);
     return resolved;
   }
 
@@ -322,12 +307,12 @@ export class FontFallbackResolver {
 
 let defaultResolver: FontFallbackResolver | null = null;
 
-export function getDefaultFontFallbackResolver(): FontFallbackResolver {
+export function fontResolver(): FontFallbackResolver {
   if (!defaultResolver) defaultResolver = new FontFallbackResolver();
   return defaultResolver;
 }
 
-export function flushFontFallbackWarnings(): string | null {
+export function flushFontWarnings(): string | null {
   return defaultResolver ? defaultResolver.flushWarnings() : null;
 }
 

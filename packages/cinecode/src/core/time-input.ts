@@ -1,3 +1,5 @@
+import { createError, ErrorCode } from "../errors/index.js";
+
 /**
  * The one time grammar. Every option and manifest field that accepts a time or
  * frame position parses here.
@@ -71,10 +73,10 @@ export function parseTimeInput(input: string, fps: number): TimeParseResult {
   return fail(input, "the value matches no accepted form");
 }
 
-/** Frame index for the caller's frame rate; throws no error, never returns NaN. */
+/** Frame index for the caller's frame rate; throws CC1012 on malformed time input. */
 export function parseTimeFrame(input: string, fps: number): number {
   const result = parseTimeInput(input, fps);
-  if (!result.ok) throw new Error(result.error);
+  if (!result.ok) throw createError(ErrorCode.CC1012, { reason: result.error });
   return result.time.frame;
 }
 
@@ -91,4 +93,13 @@ export function parseDurationInput(
   if (!parsed.ok) return { ok: false, error: parsed.error };
   if (parsed.time.seconds <= 0) return { ok: false, error: `Duration must be positive, got ${parsed.time.seconds}s` };
   return { ok: true, seconds: parsed.time.seconds };
+}
+
+export function durationToSeconds(value: number | string | undefined, fps: number, fallback: number): number {
+  if (typeof value === "number") return Number.isFinite(value) ? value : fallback;
+  if (typeof value === "string") {
+    const parsed = parseDurationInput(value, fps);
+    if (parsed.ok) return parsed.seconds;
+  }
+  return fallback;
 }

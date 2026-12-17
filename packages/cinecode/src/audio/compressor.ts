@@ -42,7 +42,7 @@ function smoothCoefficient(timeSeconds: number, sampleRate: number): number {
  * Compress an AudioBuffer in place-safe fashion (returns a new buffer). Uses a
  * feed-forward design with a smoothed gain envelope and optional soft knee.
  */
-export function compressAudio(buffer: AudioBuffer, options: CompressorOptions = {}): CompressorResult {
+export function compress(buffer: AudioBuffer, options: CompressorOptions = {}): CompressorResult {
   const thresholdDb = options.thresholdDb ?? -18;
   const ratio = Math.max(1, options.ratio ?? 4);
   const attackTime = options.attackTime ?? 0.01;

@@ -1,5 +1,4 @@
 import type { Clip, Composition } from "../../core/types/index.js";
-import { allClips } from "../../core/types/tracks.js";
 
 type GraphNodeKind = "media" | "audio" | "shader" | "scene3d" | "output";
 
@@ -36,18 +35,41 @@ function dotFillForKind(kind: GraphNodeKind): string {
   }
 }
 
+function collectClipsWithinDepth(
+  clips: readonly Clip[],
+  currentDepth: number,
+  maxDepth: number,
+  out: Array<{ clip: Clip; depth: number; parentId?: string }>,
+  parentId?: string,
+): void {
+  for (const clip of clips) {
+    out.push({ clip, depth: currentDepth, parentId });
+    if (currentDepth >= maxDepth) continue;
+    const nodeId = `clip_${out.length - 1}`;
+    if (clip.type === "group") {
+      collectClipsWithinDepth(clip.children, currentDepth + 1, maxDepth, out, nodeId);
+    } else if (clip.type === "scene" && clip.timeline) {
+      for (const track of clip.timeline.tracks) {
+        collectClipsWithinDepth(track.clips as readonly Clip[], currentDepth + 1, maxDepth, out, nodeId);
+      }
+    }
+  }
+}
+
 export function generateDeepGraph(
   composition: Composition,
   format: "dot" | "mermaid" | "ascii" = "ascii",
-  maxDepth?: number,
+  maxDepth = 3,
 ): string {
-  const rawClips = allClips(composition.rootTimeline);
-  const limit = maxDepth !== undefined && maxDepth >= 1 ? Math.max(1, Math.floor(maxDepth) * 50) : rawClips.length;
-  const clips = rawClips.slice(0, limit);
+  const effectiveDepth = Number.isFinite(maxDepth) && maxDepth >= 1 ? Math.floor(maxDepth) : 3;
+  const entries: Array<{ clip: Clip; depth: number; parentId?: string }> = [];
+  for (const track of composition.rootTimeline.tracks) {
+    collectClipsWithinDepth(track.clips as readonly Clip[], 1, effectiveDepth, entries);
+  }
   const nodes: GraphNode[] = [{ id: "out_muxer", label: "Final Muxer / Output", type: "output" }];
   const edges: GraphEdge[] = [];
 
-  clips.forEach((c, idx) => {
+  entries.forEach(({ clip: c, depth, parentId }, idx) => {
     const cId = `clip_${idx}`;
     const cClip = c as Clip & {
       id?: string;
@@ -57,7 +79,7 @@ export function generateDeepGraph(
       duration?: number;
       effects?: Array<{ type?: string; name?: string }>;
     };
-    const clipLabel = cClip.id || cClip.name || cClip.track || String(idx);
+    const clipLabel = String(cClip.id || cClip.name || cClip.track || idx).replace(/"/g, "'");
     nodes.push({
       id: cId,
       label: `${(cClip.type || "clip").toUpperCase()}: ${clipLabel}`,
@@ -67,19 +89,21 @@ export function generateDeepGraph(
     const start = Number(cClip.start ?? 0);
     const dur = Number(cClip.duration ?? 5);
     const timeLabel = `[${start}s - ${start + dur}s]`;
+    const targetId = parentId ?? "out_muxer";
 
-    const showEffects = maxDepth === undefined || maxDepth >= 2;
+    const showEffects = depth < effectiveDepth && effectiveDepth >= 2;
     if (showEffects && cClip.effects && cClip.effects.length > 0) {
       let prevId = cId;
       cClip.effects.forEach((eff, eIdx) => {
         const effId = `${cId}_fx_${eIdx}`;
-        nodes.push({ id: effId, label: `FX: ${eff.type ?? eff.name ?? "effect"}`, type: "shader" });
+        const effLabel = String(eff.type ?? eff.name ?? "effect").replace(/"/g, "'");
+        nodes.push({ id: effId, label: `FX: ${effLabel}`, type: "shader" });
         edges.push({ from: prevId, to: effId, label: "RGBA" });
         prevId = effId;
       });
-      edges.push({ from: prevId, to: "out_muxer", label: timeLabel });
+      edges.push({ from: prevId, to: targetId, label: timeLabel });
     } else {
-      edges.push({ from: cId, to: "out_muxer", label: timeLabel });
+      edges.push({ from: cId, to: targetId, label: timeLabel });
     }
   });
 

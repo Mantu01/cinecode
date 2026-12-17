@@ -84,15 +84,15 @@ export interface ResolveBinaryOptions {
 
 let activeBinaryConfig: BinaryResolverConfig = {};
 
-export function setBinaryConfig(config: BinaryResolverConfig): void {
+export function setBinaries(config: BinaryResolverConfig): void {
   activeBinaryConfig = { ...config };
 }
 
-export function getBinaryConfig(): BinaryResolverConfig {
+export function getBinaries(): BinaryResolverConfig {
   return activeBinaryConfig;
 }
 
-export function resetBinaryConfig(): void {
+export function resetBinaries(): void {
   activeBinaryConfig = {};
 }
 
@@ -117,8 +117,8 @@ export function resolveBinary(
     project: { ...activeBinaryConfig.project, ...config.project },
   };
 
-  const projectRoot = resolve(merged.root ?? process.cwd());
-  const hasExplicitRoot = Boolean(merged.root);
+  const projectRoot = resolve(merged.root ?? process.env.CINECODE_PROJECT_ROOT ?? process.cwd());
+  const hasExplicitRoot = Boolean(merged.root ?? process.env.CINECODE_PROJECT_ROOT);
   const strictIsolation = options.strictIsolation ?? merged.binaries?.strictIsolation ?? merged.strictIsolation ?? false;
   const unsafeAllowExternal =
     options.unsafeAllowExternalPaths ?? merged.unsafeAllowExternalPaths ?? merged.project?.unsafeAllowExternalPaths ?? false;

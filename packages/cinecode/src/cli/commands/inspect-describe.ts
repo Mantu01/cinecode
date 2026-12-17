@@ -1,7 +1,7 @@
-import { createConversion, durationToFrames } from "../../core/time/index.js";
+import { createConversion, durationFrames } from "../../core/time/index.js";
 import type { AudioClip, Clip, SoundClip, TtsClip, VisualClip } from "../../core/types/index.js";
-import { parseDurationArgument, parseTimeArgument } from "../shared/shared.js";
-export { summarizeCompositionInventory, type CompositionInventorySummary } from "./inspect-inventory.js";
+import { parseDurationArgument, parseTimeArgument } from "../../project/render.js";
+export { summarizeCompositionInventory, type CompositionInventorySummary } from "./inventory.js";
 
 /** Converts a manifest clip duration value to frames. */
 export function manifestClipDurationFrames(value: unknown, fps: number): number {
@@ -31,7 +31,7 @@ export function getClipEndFrame(clip: Clip, fps: number, compositionDuration?: n
     return getClipStartFrame(clip, fps) + manifestClipDurationFrames(clip.duration, fps);
   }
   if (compositionDuration) {
-    return durationToFrames(parseDurationArgument(compositionDuration, fps), createConversion(fps));
+    return durationFrames(parseDurationArgument(compositionDuration, fps), createConversion(fps));
   }
   return getClipStartFrame(clip, fps) + 1;
 }
@@ -54,13 +54,13 @@ function visualSummaryLabel(clip: VisualClip): string {
     case "particle": return `particle (emit=${clip.params.emitRate}/s, life=${clip.params.lifetime}s)`;
     case "noise": return `noise (${clip.params.kind} ${clip.params.dimensions}D, scale=${clip.params.scale})`;
     case "audioVisualizer": return `audioVisualizer (${clip.vizType} -> ${clip.trackRef})`;
-    case "dataViz": return `dataViz (${clip.chartType}, ${clip.data.length} pts)`;
     case "gradient-mesh": return `gradient-mesh (${clip.gridCols}x${clip.gridRows}, ${clip.anchors.length} anchors)`;
     case "meshwarp": return `meshwarp "${clip.src}" (${clip.cols}x${clip.rows})`;
-    case "sticker": return `sticker ${clip.emoji} (${clip.size}px)`;
     case "chromakey": return `chromakey "${clip.src}" (key=${clip.keyColor ?? "auto"})`;
     case "multiCamera": return `multiCamera "${clip.src}" (${Object.keys(clip.cameras).length} cams, ${clip.switches?.length ?? 0} switches)`;
     case "canvas": return `canvas ${clip.id ?? clip.module ?? (clip.draw ? "inline" : "procedural")}`;
+    case "cel": return `cel (${clip.frames?.length ?? clip.cues?.length ?? 0} cels)`;
+    case "camera2d": return `camera2d (zoom=${clip.zoom ?? 1})`;
   }
 }
 
@@ -161,15 +161,15 @@ export function serializeClipMetadata(
       return { ...base, kind: clip.params.kind, dimensions: clip.params.dimensions, scale: clip.params.scale, outputType: clip.params.outputType };
     case "audioVisualizer":
       return { ...base, trackRef: clip.trackRef, vizType: clip.vizType, barCount: clip.barCount, frequencyScale: clip.frequencyScale };
-    case "dataViz":
-      return { ...base, chartType: clip.chartType, dataPoints: clip.data.length, xAxisLabel: clip.xAxisLabel, yAxisLabel: clip.yAxisLabel };
     case "gradient-mesh":
       return { ...base, gridCols: clip.gridCols, gridRows: clip.gridRows, anchors: clip.anchors.length };
     case "meshwarp":
       return { ...base, src: clip.src, cols: clip.cols, rows: clip.rows, warpPoints: clip.warpPoints?.length ?? 0, animated: clip.animated };
-    case "sticker":
-      return { ...base, emoji: clip.emoji, size: clip.size, font: clip.font };
     case "canvas":
       return { ...base, id: clip.id, module: clip.module, exportName: clip.exportName, hasDraw: typeof clip.draw === "function", width: clip.width, height: clip.height, seed: clip.seed };
+    case "cel":
+      return { ...base, playMode: clip.playMode, frames: clip.frames?.length ?? 0, cues: clip.cues?.length ?? 0, index: clip.index };
+    case "camera2d":
+      return { ...base, x: clip.x, y: clip.y, zoom: clip.zoom, rotation: clip.rotation, priority: clip.priority };
   }
 }

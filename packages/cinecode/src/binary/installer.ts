@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { writeFileAtomicSync } from "../shared/atomic-fs.js";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -136,14 +137,14 @@ async function resolveInstallSource(
           reason: `Remote binary download for ${kind} requires a 64-char hex expectedSha256 checksum`,
         });
       }
-      const response = await fetch(explicit);
+      const response = await fetch(explicit, { signal: AbortSignal.timeout(60_000) });
       if (!response.ok) {
         throw createError(ErrorCode.CC6002, { url: explicit, reason: `HTTP ${response.status}` });
       }
       const buf = Buffer.from(await response.arrayBuffer());
       const downloadTemp = `${destPath}.${process.pid}.download.tmp`;
       mkdirSync(dirname(destPath), { recursive: true });
-      writeFileSync(downloadTemp, buf);
+      writeFileAtomicSync(downloadTemp, buf);
       return { tempOrLocalPath: downloadTemp, expectedSha256, cleanupTemp: true };
     }
     const localSrc = resolve(options.projectRoot, explicit);
@@ -247,7 +248,7 @@ export async function installProjectBinaries(
     platform: `${process.platform}-${process.arch}`,
     checksums: nextChecksums,
   };
-  writeFileSync(checksumsPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+  writeFileAtomicSync(checksumsPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
   resetBinaryCache();
 
   return { ok: true, projectRoot, binDir, checksumsPath, binaries, issues };

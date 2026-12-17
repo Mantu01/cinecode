@@ -8,10 +8,10 @@
   },
   "scripts": {
     "build": "turbo run build",
-    "bench": "pnpm --filter @cinecode/bench run bench",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "node scripts/run-tests.mjs",
+    "test:typecheck": "tsc --noEmit -p tsconfig.test.json",
     "clean": "node scripts/clean.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -20,20 +20,14 @@
     "check:catches": "node scripts/gate/silent-catches.mjs",
     "check:templates": "npm --prefix packages/create-cinecode run check:templates",
     "check:docs": "node scripts/check-docs.mjs",
-    "generate:docs": "node scripts/generate-docs.mjs",
-    "generate:docs:check": "node scripts/generate-docs.mjs --check",
     "verify": "node scripts/verify.mjs",
     "verify:artifact": "node scripts/gate/install-gate.mjs",
     "verify:artifact:full": "node scripts/gate/install-gate.mjs --full"
   },
   "devDependencies": {
-    "dependency-cruiser": "^18.9.0",
     "eslint": "^10.9.1",
     "prettier": "3.9.9",
     "turbo": "^2.11.7",
     "typescript": "5.9.3"
-  },
-  "dependencies": {
-    "commander": "^15.0.0"
   }
 }

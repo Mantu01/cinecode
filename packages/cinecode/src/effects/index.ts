@@ -1,28 +1,40 @@
 export * from "./engine.js";
 export * from "./kernels/index.js";
-export { chromaKeyEffect, chromaKey, type ChromaKeyParams } from "./chroma-key.js";
+export {
+  chromaKeyEffect, chromaKey,
+  colorGradingEffect, colorGrade,
+  applyColorCurves, rgbCurvesEffect,
+  rgbToHsv, hsvToRgb, hueDifference, colorDistanceHsv,
+  type ChromaKeyParams, type ColorGradingParams, type RgbAdjustment, type CurvePoint, type ColorCurves, type Hsv,
+} from "./color-adjust.js";
 export { vignetteEffect, vignette, clearVignetteCache, type VignetteParams } from "./vignette.js";
-export { boxBlurEffect, gaussianBlurEffect, boxBlur, type BoxBlurParams } from "./blur.js";
-export { sharpenEffect, sharpen, type SharpenParams } from "./sharpen.js";
-export { denoiseEffect, denoise, type DenoiseParams } from "./denoise.js";
-export { colorGradingEffect, colorGrade, type ColorGradingParams, type RgbAdjustment } from "./color-grading.js";
+export {
+  boxBlurEffect, gaussianBlurEffect, boxBlur,
+  sharpenEffect, sharpen,
+  denoiseEffect, denoise,
+  type BoxBlurParams, type SharpenParams, type DenoiseParams,
+} from "./filters.js";
 export { filmBorderEffect, anamorphicFlareEffect, filmBorder, anamorphicFlare, type FilmBorderParams, type FlareParams } from "./film-border.js";
-export { glitchEffect, glitch, type GlitchParams } from "./glitch.js";
+export {
+  chromaticAberrationEffect, chromaticAberration,
+  glitchEffect, glitch,
+  type ChromaticAberrationCenter, type ChromaticAberrationParams, type GlitchParams,
+} from "./glitch.js";
 export { neonGlowEffect, neonGlow, detectEdges, traceGlow, type NeonGlowParams, type NeonGlowMode } from "./neon-glow.js";
-export { rgbToHsv, hsvToRgb, hueDifference, colorDistanceHsv, type Hsv } from "./hsv.js";
-export { depthOfFieldEffect } from "./depth-of-field.js";
-export { chromaticAberrationEffect } from "./chromatic-aberration.js";
-export { bloomEffect } from "./bloom.js";
+export { bloomEffect, bloom, depthOfFieldEffect, depthOfField, type BloomParams, type BokehShape, type DepthOfFieldParams } from "./optics.js";
 export {
   lutEffect, loadLut, applyLut3D, applyCubeLut, preloadLut, clearLutCache, getPreloadedLut, cubeLutTo3D, loadCubeLutSync,
   type Lut3D, type Lut1D, type LutParams, type LutApplyOptions, type LutInterpolation,
 } from "./lut.js";
 export {
-  parseCubeLut, loadCubeLut, loadCubeLutSync as parseCubeLutSync, serializeCubeLut, MAX_CUBE_LUT_SIZE,
+  parseCubeLut, loadCubeLut, serializeCubeLut, MAX_CUBE_LUT_SIZE,
   type CubeLut,
-} from "./lut-cube-parser.js";
-export { rgbCurvesEffect } from "./rgb-curves.js";
-export { filmGrainEffect, filmGrain, clearFilmGrainCache, type FilmGrainParams, type FilmGrainType } from "./film-grain.js";
+} from "./cube-lut.js";
+export {
+  filmGrainEffect, filmGrain, clearGrainCache,
+  filmScratchEffect, filmScratch, generateFilmScratch,
+  type FilmGrainParams, type FilmGrainType, type FilmScratchParams, type FilmAgingLevel,
+} from "./film-aging.js";
 export {
   overlayEffect, applyOverlay, blendOverlayCanvas, preloadOverlay, registerOverlayFrames, clearOverlayCache,
   type OverlayParams, type OverlayBlendMode,
@@ -32,14 +44,16 @@ export {
   type LightLeakParams, type LightLeakPreset,
 } from "./light-leak.js";
 export {
-  filmScratchEffect, filmScratch, generateFilmScratch,
-  type FilmScratchParams, type FilmAgingLevel,
-} from "./film-scratch.js";
-export {
   kenBurnsEffect, applyKenBurns, evaluateKenBurns, resolveKenBurns, kenBurnsViewport, KEN_BURNS_PRESETS,
   type KenBurnsParams, type KenBurnsState, type KenBurnsInterpolation, type KenBurnsViewport,
 } from "./ken-burns.js";
-export * from "./procedural-textures/index.js";
-export * from "./typography/index.js";
-export * from "./ui-overlays/index.js";
-
+export {
+  ANIME_EFFECTS,
+  cameraShakeEffect,
+  directionalBlurEffect,
+  invertEffect,
+  outlineEffect,
+  posterizeEffect,
+  radialBlurEffect,
+  thresholdEffect,
+} from "./anime.js";

@@ -1,13 +1,13 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
 import { parseColor } from "../renderer/color/parse.js";
-import type { Rgba } from "../renderer/color/types.js";
+import type { Rgba } from "../renderer/color/index.js";
 import { prepareText, type TextStyle } from "../renderer/text/engine.js";
-import { graphemes } from "../renderer/text/segment.js";
+import { graphemes } from "../renderer/text/utils.js";
 import { createConversion, timeInputToFrames } from "../core/time/convert.js";
 import { framesToSeconds } from "../core/time/timebase.js";
 import type { SubtitleClip } from "../core/types/clips.js";
 import type { SubtitleCueStyle, SubtitleEntry } from "./parser.js";
-import { resolveClipSubtitleData } from "./cache.js";
+import { clipSubtitles } from "./cache.js";
 
 export interface SubtitleDisplayState {
   readonly visible: boolean;
@@ -158,27 +158,28 @@ export async function renderSubtitles(
     if (time < spanStart || time >= spanEnd) continue;
     const currentTime = time - spanStart;
     const inlineDuration = hasExplicitEnd ? Math.max(1e-3, spanEnd - spanStart) : Number.POSITIVE_INFINITY;
-    const { entries, cueStyle } = await resolveClipSubtitleData(clip, inlineDuration);
+    const { entries, cueStyle } = await clipSubtitles(clip, inlineDuration);
     const style = subtitleRenderStyle(clip, cueStyle);
+    const stackDir = style.position === "top" ? 1 : -1;
     const pair = findCrossfadePair(entries, currentTime, style.crossfadeDuration);
     if (pair) {
       const { current, next, blend } = pair;
       let stackOffset = 0;
       if (currentTime < next.startTime) {
-        renderSubtitle(ctx, current, { width, height }, style, current.endTime - 1e-6, clip.charReveal === true, stackOffset, 1);
+        renderSubtitle(ctx, current, { width, height }, style, current.endTime - 1e-6, clip.charReveal === true, stackOffset * stackDir, 1);
       } else {
         if (blend < 1) {
-          renderSubtitle(ctx, current, { width, height }, style, current.endTime - 1e-6, clip.charReveal === true, stackOffset, 1 - blend);
+          renderSubtitle(ctx, current, { width, height }, style, current.endTime - 1e-6, clip.charReveal === true, stackOffset * stackDir, 1 - blend);
           stackOffset += style.fontSize * 1.4;
         }
-        renderSubtitle(ctx, next, { width, height }, style, currentTime, clip.charReveal === true, stackOffset, blend);
+        renderSubtitle(ctx, next, { width, height }, style, currentTime, clip.charReveal === true, stackOffset * stackDir, blend);
       }
       continue;
     }
     let stackOffset = 0;
     for (const entry of entries) {
       if (!computeSubtitleDisplay(entry, currentTime).visible) continue;
-      renderSubtitle(ctx, entry, { width, height }, style, currentTime, clip.charReveal === true, stackOffset);
+      renderSubtitle(ctx, entry, { width, height }, style, currentTime, clip.charReveal === true, stackOffset * stackDir);
       stackOffset += style.fontSize * 1.4;
     }
   }
@@ -210,7 +211,7 @@ function findCrossfadePair(
   );
   if (!next) return null;
   const gap = next.startTime - current.endTime;
-  if (gap <= 0 || gap >= crossfade) return null;
+  if (gap < 0 || gap >= crossfade) return null;
   if (currentTime < next.startTime) return { current, next, blend: 0 };
   const blend = Math.max(0, Math.min(1, (currentTime - next.startTime) / crossfade));
   if (blend >= 1) return null;

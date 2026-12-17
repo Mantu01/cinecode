@@ -1,6 +1,8 @@
-import { spawn } from "node:child_process";
-import { rm } from "node:fs/promises";
-import { resolveBinary } from "../binary/resolver.js";
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { spawnFfmpegProcess } from "../binary/ffmpeg.js";
 import type { AudioBuffer, AudioStreamSource } from "./types.js";
 import type { PcmBitDepth } from "./encode.js";
 import {
@@ -146,7 +148,7 @@ async function streamWavFromSource(
   }, signal);
 }
 
-export function encodeWavBuffer(
+export function encodeWav(
   audioBuffer: AudioBuffer,
   bitDepth: PcmBitDepth = 32,
   options: { readonly dither?: boolean; readonly ditherSeed?: number } = {},
@@ -176,6 +178,7 @@ function muxArgs(
   plan: MuxAudioPlan,
   videoSeconds: number | undefined,
   adjustment: AudioDurationAdjustment,
+  chapterMetadataPath?: string,
 ): string[] {
   const filters =
     adjustment === "trimmed" && videoSeconds !== undefined
@@ -195,10 +198,12 @@ function muxArgs(
     "wav",
     "-i",
     "pipe:0",
+    ...(chapterMetadataPath ? ["-f", "ffmetadata", "-i", chapterMetadataPath] : []),
     "-map",
     "0:v:0",
     "-map",
     "1:a:0",
+    ...(chapterMetadataPath ? ["-map_metadata", "2", "-map_chapters", "2"] : []),
     "-c:v",
     "copy",
     "-c:a",
@@ -221,10 +226,19 @@ export async function muxAudioVideo(options: MuxerOptions): Promise<MuxResult> {
     : options.audioBuffer ? options.audioBuffer.length / options.audioBuffer.sampleRate : 0;
   const videoSeconds = options.videoDuration;
   const adjustment = audioAdjustment(audioSeconds, videoSeconds);
-  const args = muxArgs(options, plan, videoSeconds, adjustment);
+  let chapterMetadataPath: string | undefined;
+  if (options.chapterMetadata && options.chapterMetadata.length > 0) {
+    const dir = options.metadataTempDir ?? dirname(options.outputPath);
+    await mkdir(dir, { recursive: true });
+    chapterMetadataPath = join(dir, `chapters-${randomUUID().slice(0, 8)}.txt`);
+    await writeFile(chapterMetadataPath, options.chapterMetadata, "utf8");
+  }
+  await mkdir(dirname(options.outputPath), { recursive: true });
+  const preExistingOutput = existsSync(options.outputPath);
+  const args = muxArgs(options, plan, videoSeconds, adjustment, chapterMetadataPath);
 
   return new Promise((resolve) => {
-    const child = spawn(resolveBinary("ffmpeg").path, args, { windowsHide: true, stdio: ["pipe", "ignore", "pipe"] });
+    const child = spawnFfmpegProcess(args);
     let stderr = "";
     let settled = false;
 
@@ -232,6 +246,9 @@ export async function muxAudioVideo(options: MuxerOptions): Promise<MuxResult> {
       if (settled) return;
       settled = true;
       options.signal?.removeEventListener("abort", abort);
+      if (chapterMetadataPath) {
+        void rm(chapterMetadataPath, { force: true }).catch(() => undefined);
+      }
       resolve(result);
     };
 
@@ -246,7 +263,7 @@ export async function muxAudioVideo(options: MuxerOptions): Promise<MuxResult> {
     });
 
     child.on("error", (error) => {
-      void rm(options.outputPath, { force: true }).catch(() => undefined);
+      if (!preExistingOutput) void rm(options.outputPath, { force: true }).catch(() => undefined);
       finish({
         success: false,
         outputPath: options.outputPath,
@@ -272,7 +289,7 @@ export async function muxAudioVideo(options: MuxerOptions): Promise<MuxResult> {
         });
         return;
       }
-      void rm(options.outputPath, { force: true }).catch(() => undefined);
+      if (!preExistingOutput) void rm(options.outputPath, { force: true }).catch(() => undefined);
       finish({
         success: false,
         outputPath: options.outputPath,
@@ -296,13 +313,4 @@ export async function muxAudioVideo(options: MuxerOptions): Promise<MuxResult> {
       .then(() => child.stdin.end())
       .catch(() => child.stdin.destroy());
   });
-}
-
-export async function muxAudioVideoWithFfmpeg(
-  videoPath: string,
-  audioBuffer: AudioBuffer,
-  outputPath: string,
-  overwrite = false,
-): Promise<MuxResult> {
-  return muxAudioVideo({ videoPath, audioBuffer, outputPath, overwrite });
 }

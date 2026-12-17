@@ -1,6 +1,5 @@
 import { createError, ErrorCode } from "../errors/codes.js";
 import { recordDegradation } from "../errors/degradations.js";
-import { logger } from "../observability/logger.js";
 import { getExtensions, ExtensionRegistry } from "../extensions/index.js";
 import type { EffectProcessor } from "../effects/engine.js";
 import type { TransitionProcessor } from "../transitions/engine.js";
@@ -16,8 +15,10 @@ import type {
 } from "./types.js";
 import {
   assertFrameCapability,
+  buildPluginContext,
   normalizeHandlers,
   registerPluginExtensions,
+  runWithHookTimeout,
   validatePluginManifest,
 } from "./registry-helpers.js";
 
@@ -297,48 +298,16 @@ export class PluginRegistry {
     pluginName: string,
     hook: HookName,
   ): Promise<void> {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const timeout = new Promise<void>((resolvePromise) => {
-      timer = setTimeout(() => {
-        recordDegradation({
-          code: "CC8003",
-          what: "plugin hook timeout",
-          reason: `${pluginName} hook ${hook} exceeded ${timeoutMs}ms; continuing`,
-          instead: "hook execution skipped",
-        });
-        resolvePromise();
-      }, timeoutMs);
-    });
-    try {
-      await Promise.race([promise, timeout]);
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
+    await runWithHookTimeout(promise, timeoutMs, pluginName, hook);
   }
 
   private contextFor(entry: RegisteredPlugin, extensionRegistry: ExtensionRegistry = getExtensions()): PluginContext {
-    return {
-      options: entry.options,
-      log: (message: string) => {
-        logger.debug("plugin", `[plugin:${entry.plugin.manifest.name}] ${message}`);
-      },
-      registerEffect: (effect: EffectProcessor) => {
-        this.registerFeature(effect.name, entry.plugin.manifest.name, effect);
-        if (this.getFeature(effect.name) === effect) {
-          extensionRegistry.slot<EffectProcessor>("effect").register(effect.name, effect);
-        }
-        extensionRegistry.slot<EffectProcessor>("effect").register(`${entry.plugin.manifest.name}/${effect.name}`, effect);
-        extensionRegistry.slot<EffectProcessor>("effect").register(`${entry.plugin.manifest.name}:${effect.name}`, effect);
-      },
-      registerTransition: (transition: TransitionProcessor) => {
-        this.registerFeature(transition.name, entry.plugin.manifest.name, transition);
-        if (this.getFeature(transition.name) === transition) {
-          extensionRegistry.slot<TransitionProcessor>("transition").register(transition.name, transition);
-        }
-        extensionRegistry.slot<TransitionProcessor>("transition").register(`${entry.plugin.manifest.name}/${transition.name}`, transition);
-        extensionRegistry.slot<TransitionProcessor>("transition").register(`${entry.plugin.manifest.name}:${transition.name}`, transition);
-      },
-    };
+    return buildPluginContext({
+      entry,
+      extensionRegistry,
+      registerFeature: (name, pluginName, handler) => this.registerFeature(name, pluginName, handler),
+      getFeature: (name) => this.getFeature(name),
+    });
   }
 }
 

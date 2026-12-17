@@ -1,7 +1,7 @@
 import type { Composition, DitherMode, MotionBlurSetting, RenderBitDepth, RenderPrecision } from "../core/types/index.js";
 import { renderFrame, type RenderSession } from "../renderer/engine.js";
 import type { RenderRuntime } from "../renderer/runtime.js";
-import { isVerbose } from "../observability/invocation-context.js";
+import { isVerbose } from "../observability/index.js";
 import { copySlotIntoSlot, frameToRgba64Le, readCanvasIntoSlot, writeRgba64LeIntoSlot } from "./frame-format.js";
 import { createColorTransform, type ColorSpace } from "../renderer/color/profiles.js";
 import type { SharedSlotPool, WorkerSlotView } from "./slot-pool.js";
@@ -102,7 +102,9 @@ export async function renderFrameBatch(input: FrameBatchInput): Promise<FrameBat
         const item = { index: frame, buffer: view, slotIndex, reusable: result.reused === true };
         if (onFrame) await onFrame(item);
         else results.push(item);
-        previousBuffer = view;
+        if (!result.reused || previousBuffer === null || previousBuffer.byteLength !== view.byteLength) {
+          previousBuffer = Buffer.from(view);
+        }
       } else {
         const buffer = bitDepth === 10
           ? frameToRgba64Le(result.canvas, {

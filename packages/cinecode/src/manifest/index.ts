@@ -9,8 +9,7 @@ import {
   timeline as makeTimeline,
   track as makeTrack,
 } from "../core/clips/builders.js";
-import { resolveEntryFile } from "./loader.js";
-import { loadUserModuleNamespace } from "../loader/index.js";
+import { loadUserModule, loadUserModuleNamespace, resolveUserModule, type LoadUserModuleOptions } from "../loader/index.js";
 import { assertMainContract, deepFreezeManifest } from "./contract.js";
 import { assertDeterministicAuthoredModules } from "./determinism.js";
 import { idRule, type ManifestId } from "./ids.js";
@@ -22,6 +21,20 @@ import {
   type ManifestValidationOptions,
   type ManifestValidationResult,
 } from "./validation.js";
+
+export type LoadModuleOptions = LoadUserModuleOptions;
+
+export function resolveEntryFile(file: string, rootDir: string): string {
+  return resolveUserModule(file, rootDir);
+}
+
+export async function loadModuleFile<T>(file: string, baseDir: string, options: LoadModuleOptions = {}): Promise<T> {
+  return loadUserModule<T>(file, baseDir, options);
+}
+
+export async function loadDefault(file: string, baseDir: string, options: LoadModuleOptions = {}): Promise<unknown> {
+  return loadUserModule<unknown>(file, baseDir, options);
+}
 
 export { deepFreezeManifest } from "./contract.js";
 export type { ManifestId } from "./ids.js";
@@ -45,6 +58,8 @@ export function normalizeManifest(raw: unknown, _manifestPath = "main.ts"): Main
     audio: manifest.audio ?? [],
     scenes: manifest.scenes ?? [],
     timelines: manifest.timelines ?? [],
+    characters: manifest.characters ?? [],
+    motions: manifest.motions ?? [],
   });
 }
 
@@ -140,5 +155,5 @@ export * from "./assembly.js";
 export * from "./audio-resolve.js";
 export * from "./duration.js";
 
-export { makeTrack, makeTimeline, resolveEntryFile, validateManifestDocument, parseAndValidateDuration };
+export { makeTrack, makeTimeline, validateManifestDocument, parseAndValidateDuration };
 export type { ManifestValidationResult, ManifestValidationOptions };

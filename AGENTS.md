@@ -39,7 +39,7 @@ Every agent modifying code or documentation in this repository must uphold these
 4. **Machine Mode & Stream Separation:** When `--json` is passed, `stdout` must output **exactly one** valid JSON envelope. All human progress, warnings, and diagnostic logs write strictly to `stderr`.
 5. **Coded Errors:** Every error carries a unique `CCxxxx` error code (from [`docs/messages/index.md`](docs/messages/index.md)), descriptive reason, and actionable `fixHint`. Never fabricate phantom files.
 6. **Zero Git Operations:** Do not run `git commit`, `git push`, `git checkout -b`, or `git tag` unless explicitly commanded by the user.
-7. **Testing & Deterministic Coverage:** Behaviour changes require tests. Tests live in `__tests__` or the golden corpus, are deterministic and offline, and clean up temporary directories.
+7. **Testing & Deterministic Coverage:** Behaviour changes require tests. Each package keeps its own suite in `packages/<name>/tests/` (`unit/`, `integration/`, `golden/`, `helpers/`, `fixtures/`), run deterministically and offline against the built `dist/esm` output, and clean up temporary directories.
 
 ---
 
@@ -48,8 +48,7 @@ Every agent modifying code or documentation in this repository must uphold these
 | Task | Command | Notes |
 | --- | --- | --- |
 | **Build Core Package** | `npm --prefix packages/cinecode run build` | Builds ESM scripts and type declarations in `dist/`. |
-| **Run Doc Drift Gate** | `node scripts/check-docs.mjs` | Verifies 6 doc gates across `docs/` and `dist/docs/` (zero-drift, coverage, links, budgets, snippets, format). |
-| **Regenerate Reference Docs** | `node scripts/generate-docs.mjs` | Regenerates contract-driven `docs/`, schemas/tables, `llms*.txt`, and `dist/docs/`. |
+| **Run Doc Parity Gate** | `node scripts/check-docs.mjs` | Verifies `docs/` <-> `dist/docs/` sync, links, contracts, token budgets, and TS snippets. |
 | **Run Full Verification** | `node scripts/verify.mjs` | Runs source bounds, builds, template parity, typechecks, lint, unit tests, gates, docs, and clean-room install. |
 | **Direct CLI Execution** | `node packages/cinecode/dist/esm/cli/main.js <cmd>` | Executes compiled Cinecode CLI with Node 22/24. |
 
@@ -62,17 +61,15 @@ Instead of reading entire documents, use this routing table to jump directly to 
 | If You Need to Know... | Consult This Document | Key Content |
 | --- | --- | --- |
 | **Master Doc Index** | [`docs/index.md`](docs/index.md) | 3-hop documentation router and agent lookup entry. |
-| **Agent Flat Catalog** | [`docs/llms.txt`](docs/llms.txt) | `llms.txt` index with shards [`llms-api.txt`](docs/llms-api.txt) & [`llms-messages.txt`](docs/llms-messages.txt). |
-| **Four Roots & Isolation** | [`docs/architecture/four-roots-and-isolation.md`](docs/architecture/four-roots-and-isolation.md) | Four roots, offline isolation, and read-only `cinecode preview` contracts. |
-| **CLI Commands, Flags & Options** | [`docs/reference/cli/index.md`](docs/reference/cli/index.md) | All 19 canonical verbs, flags, defaults, and [`docs/command-reference.md`](docs/command-reference.md). |
-| **Config Schema & Field Paths** | [`docs/reference/config/index.md`](docs/reference/config/index.md) | Sharded `cinecode.config.ts` schema and [`docs/config-reference.md`](docs/config-reference.md). |
-| **Config Normalized Consumers** | [`docs/config-inventory.md`](docs/config-inventory.md) | Maps authoring keys to AST runtime consumers and observable effects. |
-| **Asset Manifest Format** | [`docs/reference/schemas/manifest-reference.md`](docs/reference/schemas/manifest-reference.md) | Declaring scenes, timelines, images, and audio in `main.ts`. |
-| **Error Codes & Fix Hints** | [`docs/messages/index.md`](docs/messages/index.md) | Catalog of registered `CCxxxx` micro-pages and fix hints. |
-| **CLI Exit Codes & JSON Mode** | [`docs/reference/cli/exit-codes.md`](docs/reference/cli/exit-codes.md) | Deterministic exit code table and `--json` envelope rules. |
-| **Output Containers & Codecs** | [`docs/architecture/output-formats.md`](docs/architecture/output-formats.md) | Authoritative `OUTPUT_PLANS` rules for video, still, audio, SVG, and PDF. |
-| **Runtime & Platform Support** | [`docs/architecture/support-matrix.md`](docs/architecture/support-matrix.md) | Node runtime, OS, FFmpeg 6+, pixel formats, and hardware accelerators. |
-| **Determinism & Precedence** | [`docs/architecture/determinism-and-precedence.md`](docs/architecture/determinism-and-precedence.md) | Precedence hierarchy, cache keys, and zero-copy worker transport. |
-| **Verification & Test Loop** | [`docs/getting-started/verify-loop.md`](docs/getting-started/verify-loop.md) | Validate, inspect, render stills, preview, compare, and `cinecode test`. |
-| **Public API Exports** | [`docs/reference/api/index.md`](docs/reference/api/index.md) | Package export subpaths and generated `.d.ts` symbols. |
-| **Schema Migration (v1 to v2)** | [`docs/guides/upgrading/v1-to-v2.md`](docs/guides/upgrading/v1-to-v2.md) | Removed keys, automated migration engine, and replacements. |
+| **Agent Flat Catalog** | [`docs/llms.txt`](docs/llms.txt) | `llms.txt` flat semantic index across guides, CLI, API, and diagnostics. |
+| **Quickstart & Four Roots** | [`docs/getting-started.md`](docs/getting-started.md) | Node runtime, Four Roots isolation, project vs file mode, and verify loop. |
+| **Authoring & Clips** | [`docs/authoring.md`](docs/authoring.md) | `compose`, `track`, containers, clip primitives, keyframes, and `cinecode:media`. |
+| **3D, 3-Angle & Rigging** | [`docs/animation-and-3d.md`](docs/animation-and-3d.md) | Native 3-angle `views` & `cameraAngles`, 3D transforms, `model3d`, rigs/IK, `cel`, lip-sync. |
+| **Audio, Effects & Plugins** | [`docs/audio-and-effects.md`](docs/audio-and-effects.md) | Audio buses, EQ/ducking/LUFS, TTS, 35 effects, 14 transitions, and plugins. |
+| **Architecture & Outputs** | [`docs/architecture.md`](docs/architecture.md) | Isolation, 5-layer precedence, 20 `OUTPUT_PLANS`, 15 presets, limits, and `v1` -> `v2` upgrade. |
+| **Public API Exports** | [`docs/reference/api.md`](docs/reference/api.md) | All 14 package export subpaths and core TypeScript APIs. |
+| **CLI Commands & Flags** | [`docs/reference/cli/index.md`](docs/reference/cli/index.md) | All 19 canonical verbs, global flags, exit codes, JSON envelopes, and [`docs/command-reference.md`](docs/command-reference.md). |
+| **Config Schema & Defaults** | [`docs/config-reference.md`](docs/config-reference.md) | Full `cinecode.config.ts` schema table, defaults, and constraints. |
+| **Config Normalized Consumers** | [`docs/config-inventory.md`](docs/config-inventory.md) | Maps authoring keys to runtime source consumers and removed keys. |
+| **Asset Manifest & AIR** | [`docs/manifest-reference.md`](docs/manifest-reference.md) | Declaring scenes, timelines, images, and audio in `main.ts`, plus AIR v1. |
+| **Error Codes & Fix Hints** | [`docs/messages/index.md`](docs/messages/index.md) | Complete catalog of `CCxxxx` error codes, exit codes, and fix hints. |

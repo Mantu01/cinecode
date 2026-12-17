@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import type { Canvas } from "@napi-rs/canvas";
 import { createError, ErrorCode } from "../errors/index.js";
-import { kernelDitherToRgba64Le, kernelDitherToRgba64LeInto, readNormalizedPixels } from "../effects/kernels/dither.js";
+import { ditherRgba64, ditherRgba64Into, readNormalizedPixels } from "../effects/kernels/dither.js";
 
 /**
  * Canonical frame buffer, used by every producer and consumer of rendered
@@ -29,7 +29,7 @@ export function writeRgba64LeIntoSlot(
   options: { readonly dither?: "off" | "tpdf" | "blue-noise"; readonly seed?: number; readonly frame?: number; readonly pixelScratch?: Float32Array } = {},
 ): void {
   const pixels = readNormalizedPixels(canvas, options.pixelScratch);
-  kernelDitherToRgba64LeInto(pixels, canvas.width, canvas.height, dest, {
+  ditherRgba64Into(pixels, canvas.width, canvas.height, dest, {
     mode: options.dither ?? "tpdf",
     targetBits: 10,
     seed: options.seed ?? 0,
@@ -44,7 +44,7 @@ export function frameToRgba64Le(
   options: { readonly dither?: "off" | "tpdf" | "blue-noise"; readonly seed?: number; readonly frame?: number; readonly pixelScratch?: Float32Array } = {},
 ): Buffer {
   const pixels = readNormalizedPixels(canvas, options.pixelScratch);
-  const buf = kernelDitherToRgba64Le(pixels, canvas.width, canvas.height, {
+  const buf = ditherRgba64(pixels, canvas.width, canvas.height, {
     mode: options.dither ?? "tpdf",
     targetBits: 10,
     seed: options.seed ?? 0,

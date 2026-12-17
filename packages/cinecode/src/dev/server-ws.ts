@@ -1,11 +1,8 @@
-import { timingSafeEqual } from "node:crypto";
-import { writeFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { runReport } from "../cli/output/run-report.js";
 import { compileAir, irHash, parseAir } from "../ir/index.js";
 import type { EffectsPreviewMode } from "../renderer/preview-engine.js";
-import { clampResolutionScale } from "../renderer/scale.js";
-import { applyJsonPatch, computeAffectedFrameRanges, invalidateFrameRanges, resolveSafeSourcePath, type JsonPatchOp } from "./ir-session.js";
+import { clampResolutionScale } from "../renderer/engine-types.js";
+import { applyJsonPatch, computeAffectedFrameRanges, invalidateFrameRanges, type JsonPatchOp } from "./ir-session.js";
 import {
   MODE_ALLOWLISTS,
   parseClientMessage,
@@ -24,9 +21,7 @@ import {
   putSessionFrameCache,
   renderFrameForSession,
 } from "./server-session.js";
-import { resolveDevReadOnly } from "./types.js";
 import type { ClientSession, MutableLayerState, PreviewServerContext } from "./server-types.js";
-import { startStudioExportJob } from "./studio-export.js";
 import type { WsClient } from "./transport.js";
 
 export {
@@ -45,12 +40,6 @@ export function checkValidServerMessage(message: unknown): boolean {
   if (issues.length === 0) return true;
   runReport.debug(`[preview] invalid server message: ${issues.join("; ")}`);
   return false;
-}
-
-function isTokenAuthorized(provided: unknown, expected: string): boolean {
-  const providedBuf = typeof provided === "string" ? Buffer.from(provided) : null;
-  const expectedBuf = Buffer.from(expected);
-  return Boolean(providedBuf && providedBuf.length === expectedBuf.length && timingSafeEqual(providedBuf, expectedBuf));
 }
 
 function sendTransportState(context: PreviewServerContext, session: ClientSession): void {
@@ -96,7 +85,8 @@ export async function processWsMessage(
   data: unknown,
 ): Promise<void> {
   const mode = context.options.mode ?? "preview";
-  const effectiveMode = resolveDevReadOnly(context.options) || context.readOnly === true ? "preview" : mode;
+  // Note: dev keeps the in-memory IR patch frame; every disk write frame is gone from the protocol
+  const effectiveMode = mode === "dev" ? "dev" : "preview";
   const parsed = parseClientMessage(data, effectiveMode);
   if (!parsed.ok) {
     context.reject(client, parsed.code, parsed.type, parsed.message);
@@ -180,6 +170,7 @@ export async function processWsMessage(
       context.requestFrame(session, session.currentFrame, undefined, { interactive: false });
       return;
     case "play": {
+      clearSessionTimers(session);
       session.transport!.playing = true;
       if (typeof message.fps === "number" && message.fps > 0 && message.fps <= 120) session.transport!.fps = message.fps;
       if (typeof message.loop === "boolean") session.transport!.loop = message.loop;
@@ -294,6 +285,35 @@ export async function processWsMessage(
       context.send(client, { type: "view:ack", version: PROTOCOL_VERSION, state: { audioBus: { ...overrides.audioBus } } });
       return;
     }
+    case "cadence:set": {
+      const cadence = Math.round(message.cadence as number);
+      if (cadence !== 1 && cadence !== 2 && cadence !== 3) {
+        context.reject(client, "CC1014", "cadence:set", "Cadence hold must be 1, 2, or 3.");
+        return;
+      }
+      const overrides = (session.ephemeralOverrides ??= {});
+      overrides.cadenceHold = cadence;
+      invalidateSessionNode(session, session.selectedNodeId);
+      context.send(client, { type: "view:ack", version: PROTOCOL_VERSION, state: { cadenceHold: cadence } });
+      context.requestFrame(session, session.currentFrame, undefined, { interactive: false });
+      return;
+    }
+    case "onion:set": {
+      const overrides = (session.ephemeralOverrides ??= {});
+      const prevFrames = typeof message.prevFrames === "number" ? Math.max(0, Math.min(3, Math.round(message.prevFrames))) : 1;
+      const nextFrames = typeof message.nextFrames === "number" ? Math.max(0, Math.min(3, Math.round(message.nextFrames))) : 1;
+      const opacity = typeof message.opacity === "number" ? Math.max(0.05, Math.min(0.8, message.opacity)) : 0.32;
+      overrides.onionSkin = {
+        enabled: message.enabled === true,
+        prevFrames,
+        nextFrames,
+        opacity,
+      };
+      invalidateSessionNode(session, session.selectedNodeId);
+      context.send(client, { type: "view:ack", version: PROTOCOL_VERSION, state: { onionSkin: overrides.onionSkin } });
+      context.requestFrame(session, session.currentFrame, undefined, { interactive: false });
+      return;
+    }
     case "preview:frame":
     case "frame/request": {
       const reqFrame = Math.max(0, Math.round(message.frame as number));
@@ -337,45 +357,6 @@ export async function processWsMessage(
       } catch (err: unknown) {
         const e = err as { code?: string; message?: string; fixHint?: string } | null;
         context.send(client, { type: "error", code: e?.code ?? "CC1301", message: e?.message ?? String(err), fixHint: e?.fixHint });
-      }
-      return;
-    }
-    case "ir/save": {
-      if (!isTokenAuthorized(message.token, context.writeToken)) {
-        context.reject(client, "CC6001", "ir/save", "Write operation requires a valid dev server token.");
-        return;
-      }
-      if (!context.airDocument) {
-        context.reject(client, "CC1014", "ir/save", "No AIR document loaded in this session.");
-        return;
-      }
-      try {
-        const sourceDir = resolve(context.options.rootDir, context.options.config.sourceDir ?? "./src");
-        const targetPath = resolveSafeSourcePath(context.options.rootDir, sourceDir, message.path as string | undefined);
-        writeFileSync(targetPath, JSON.stringify(context.airDocument, null, 2) + "\n", "utf8");
-        context.send(client, { type: "ir:saved", version: PROTOCOL_VERSION, path: targetPath });
-      } catch (err: unknown) {
-        const e = err as { code?: string; message?: string } | null;
-        context.reject(client, e?.code ?? "CC1012", "ir/save", e?.message ?? String(err));
-      }
-      return;
-    }
-    case "export/start": {
-      if (!isTokenAuthorized(message.token, context.writeToken)) {
-        context.reject(client, "CC6001", "export/start", "Export operation requires a valid dev server token.");
-        return;
-      }
-      try {
-        const job = startStudioExportJob(context, {
-          node: typeof message.node === "string" ? message.node : undefined,
-          format: typeof message.format === "string" ? message.format : undefined,
-          out: typeof message.out === "string" ? message.out : undefined,
-          quality: typeof message.quality === "string" ? message.quality : undefined,
-        });
-        context.send(client, { type: "export:progress", version: PROTOCOL_VERSION, jobId: job.jobId, current: 0, total: 1 });
-      } catch (err: unknown) {
-        const e = err as { code?: string; message?: string } | null;
-        context.reject(client, e?.code ?? "CC1012", "export/start", e?.message ?? String(err));
       }
       return;
     }

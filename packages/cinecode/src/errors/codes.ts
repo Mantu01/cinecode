@@ -2,7 +2,7 @@ import { ErrorCode } from "./code-enum.js";
 export { ErrorCode } from "./code-enum.js";
 import { ErrorMessages, FIX_HINTS } from "./catalog.js";
 export { ErrorMessages, FIX_HINTS } from "./catalog.js";
-export { formatError, categorizeError, formatErrorReport } from "./format.js";
+export { formatError, categorizeError } from "./format.js";
 
 export interface ErrorLocation {
   file?: string;
@@ -44,13 +44,13 @@ export function createError(
     }
   } else {
     const consumed = new Set<string>();
-    for (const [key, value] of Object.entries(params)) {
-      const token = `{${key}}`;
-      if (message.includes(token)) {
-        consumed.add(key);
-        message = message.split(token).join(String(value).replace(/[{}]/g, "\\$&"));
+    message = message.replace(/\{([a-zA-Z0-9_]+)\}/g, (token, key: string) => {
+      if (!Object.prototype.hasOwnProperty.call(params, key) || params[key] === undefined) {
+        return token;
       }
-    }
+      consumed.add(key);
+      return String(params[key]);
+    });
     const detailRaw = !consumed.has("reason") && params.reason !== undefined
       ? String(params.reason)
       : !consumed.has("details") && params.details !== undefined
@@ -59,7 +59,7 @@ export function createError(
     if (
       detailRaw &&
       detailRaw.length > 0 &&
-      (code === ErrorCode.CC1008 || code === ErrorCode.CC1013 || code === ErrorCode.CC4003)
+      (code === ErrorCode.CC1008 || code === ErrorCode.CC1013 || code === ErrorCode.CC4003 || code === ErrorCode.CC4004)
     ) {
       message = `${message} (${detailRaw})`;
     }
@@ -72,20 +72,6 @@ export function createError(
   if (options.codeFrame !== undefined) error.codeFrame = options.codeFrame;
   error.severity = options.severity ?? "error";
   return error;
-}
-
-export function wrapError(
-  error: unknown,
-  code: ErrorCode,
-  params: Record<string, string | number> = {},
-  options: ErrorOptions = {},
-): CinecodeError {
-  if (isCinecodeError(error)) return error;
-  return createError(code, params, { ...options, cause: options.cause ?? error });
-}
-
-export function errorPath(error: CinecodeError): string | undefined {
-  return error.location?.file;
 }
 
 export function isCinecodeError(error: unknown): error is CinecodeError {

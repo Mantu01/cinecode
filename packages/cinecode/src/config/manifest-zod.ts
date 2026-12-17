@@ -136,7 +136,10 @@ const ManifestVisualEntrySchema = ManifestEntryBaseSchema.extend({
   background: HexColorSchema.describe("Painted behind all clips for formats without alpha; ignored when the output keeps alpha").optional(),
 }).strict();
 
-export const ManifestSceneEntrySchema = ManifestVisualEntrySchema.strict().superRefine((entry, ctx) => {
+export const ManifestSceneEntrySchema = ManifestVisualEntrySchema.extend({
+  characterRefs: z.array(z.string().min(1)).optional(),
+  motionRefs: z.array(z.string().min(1)).optional(),
+}).strict().superRefine((entry, ctx) => {
   if (!entry.file) {
     ctx.addIssue({
       code: "custom",
@@ -152,6 +155,8 @@ export const ManifestTimelineEntrySchema = ManifestVisualEntrySchema.extend({
   quality: QualitySettingSchema.optional(),
   sceneRefs: z.array(z.string().min(1)).optional(),
   audioRef: z.array(z.string().min(1)).optional(),
+  characterRefs: z.array(z.string().min(1)).optional(),
+  motionRefs: z.array(z.string().min(1)).optional(),
 })
   .strict()
   .superRefine((entry, ctx) => {
@@ -172,9 +177,29 @@ export const ManifestTimelineEntrySchema = ManifestVisualEntrySchema.extend({
     }
   });
 
-export const ManifestReservedEntrySchema = ManifestEntryBaseSchema.extend({
+export const ManifestCharacterEntrySchema = ManifestEntryBaseSchema.extend({
+  componentId: z.string().min(1).optional(),
+  rigRoot: z.string().min(1).optional(),
+  mouthVisemes: z.union([
+    z.array(z.string().min(1)),
+    z.record(z.string(), z.string().min(1)),
+  ]).optional(),
+  assetTags: z.array(z.string().min(1)).optional(),
+  motionRefs: z.array(z.string().min(1)).optional(),
   props: z.record(z.string(), z.unknown()).optional(),
 }).strict();
+
+export const ManifestMotionEntrySchema = ManifestEntryBaseSchema.extend({
+  preset: z.string().min(1).optional(),
+  transform: z.record(z.string(), z.unknown()).optional(),
+  effects: z.array(z.record(z.string(), z.unknown())).optional(),
+  keyframes: z.record(z.string(), z.unknown()).optional(),
+  duration: ManifestDurationSchema.optional(),
+  easing: z.string().min(1).optional(),
+  props: z.record(z.string(), z.unknown()).optional(),
+}).strict();
+
+export const ManifestReservedEntrySchema = ManifestCharacterEntrySchema;
 
 export const ManifestSchema = z
   .object({
@@ -183,27 +208,13 @@ export const ManifestSchema = z
     audio: z.array(ManifestAudioEntrySchema).optional(),
     scenes: z.array(ManifestSceneEntrySchema).optional(),
     timelines: z.array(ManifestTimelineEntrySchema).optional(),
-    characters: z.array(ManifestReservedEntrySchema).optional(),
-    motions: z.array(ManifestReservedEntrySchema).optional(),
+    characters: z.array(ManifestCharacterEntrySchema).optional(),
+    motions: z.array(ManifestMotionEntrySchema).optional(),
   })
   .strict()
   .superRefine((manifest, ctx) => {
-    if (Array.isArray(manifest.characters) && manifest.characters.length > 0) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["characters"],
-        message: 'collection "characters" is reserved and not supported in this release; remove "characters" from the manifest',
-      });
-    }
-    if (Array.isArray(manifest.motions) && manifest.motions.length > 0) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["motions"],
-        message: 'collection "motions" is reserved and not supported in this release; remove "motions" from the manifest',
-      });
-    }
     const seen = new Map<string, { collection: string; index: number; id: string }>();
-    for (const collection of ["images", "audio", "scenes", "timelines"] as const) {
+    for (const collection of ["images", "audio", "scenes", "timelines", "characters", "motions"] as const) {
       (manifest[collection] ?? []).forEach((entry, index) => {
         const rule = idRule(entry.id);
         if (rule) {

@@ -56,6 +56,26 @@ export function noise2d(seed: number, x: number, y: number): number {
   return v00 * (1 - sx) * (1 - sy) + v10 * sx * (1 - sy) + v01 * (1 - sx) * sy + v11 * sx * sy;
 }
 
+export function mix32(value: number): number {
+  let hash = value >>> 0;
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x7feb352d) >>> 0;
+  hash ^= hash >>> 15;
+  hash = Math.imul(hash, 0x846ca68b) >>> 0;
+  return (hash ^ (hash >>> 16)) >>> 0;
+}
+
+export function hashUnit(seed: number, index: number, salt = 0): number {
+  let value = (seed ^ Math.imul(index + 1, 0x9e3779b1) ^ Math.imul(salt + 1, 0x85ebca6b)) >>> 0;
+  value = Math.imul(value ^ (value >>> 15), 0x2c1b3c6d) >>> 0;
+  value = Math.imul(value ^ (value >>> 12), 0x297a2d39) >>> 0;
+  return ((value ^ (value >>> 15)) >>> 0) / 4294967296;
+}
+
+export function createRng(seed: number): () => number {
+  return random(seed >>> 0).next;
+}
+
 export function noise1d(seed: number, t: number): number {
   return noise2d(seed, t, seed);
 }

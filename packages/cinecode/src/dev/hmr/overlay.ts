@@ -4,8 +4,22 @@ import type { TypecheckDiagnosticItem } from "./typecheck-worker.js";
 
 export type OverlaySourceKind = "hmr" | "typecheck" | "startup" | "render" | "plugin";
 
+export type OverlayCategory = "Syntax" | "TypeScript" | "Runtime" | "Config" | "Media";
+
+/** Maps an error code family and overlay source to the Studio error category pill. */
+export function overlayCategoryFor(code: string, source: OverlaySourceKind): OverlayCategory {
+  if (source === "typecheck") return "TypeScript";
+  if (source === "hmr") return "Syntax";
+  if (source === "startup") return "Config";
+  const family = Number(code.slice(2, 3));
+  if (family === 1) return "Config";
+  if (family === 2) return "Media";
+  return "Runtime";
+}
+
 export interface OverlayDiagnosticEntry {
   readonly code: string;
+  readonly category: OverlayCategory;
   readonly severity: "error" | "warning";
   readonly message: string;
   readonly fixHint: string;
@@ -26,6 +40,7 @@ export interface ErrorOverlayPayload {
   readonly type: "error:overlay";
   readonly version: number;
   readonly code: string;
+  readonly category: OverlayCategory;
   readonly message: string;
   readonly file?: string;
   readonly line?: number;
@@ -79,6 +94,7 @@ export function toErrorOverlay(
 
   const entry: OverlayDiagnosticEntry = {
     code: mapped.code,
+    category: overlayCategoryFor(mapped.code, source),
     severity: "error",
     message,
     fixHint,
@@ -95,6 +111,7 @@ export function toErrorOverlay(
     type: "error:overlay",
     version: 1,
     code: mapped.code,
+    category: overlayCategoryFor(mapped.code, source),
     message,
     ...(location ? { location } : {}),
     ...(file ? { file } : {}),
@@ -117,6 +134,7 @@ export function diagnosticsToErrorOverlay(diagnostics: readonly TypecheckDiagnos
   if (!first) return null;
   const errors: OverlayDiagnosticEntry[] = diagnostics.map((d) => ({
     code: d.code,
+    category: "TypeScript" as const,
     severity: d.severity,
     message: d.message,
     fixHint: d.fixHint,
@@ -132,6 +150,7 @@ export function diagnosticsToErrorOverlay(diagnostics: readonly TypecheckDiagnos
     type: "error:overlay",
     version: 1,
     code: primary.code,
+    category: "TypeScript",
     message: primary.message,
     location: primary.location,
     file: primary.file,

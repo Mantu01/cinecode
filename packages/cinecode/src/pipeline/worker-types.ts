@@ -4,7 +4,9 @@ import type { ColorSpace } from "../renderer/color/profiles.js";
 import type { ByteBudget } from "./memory.js";
 import type { CacheProvider, BatchCacheProvider } from "./cache-channel.js";
 import type { FrameErrorPolicy, FrameFailure } from "./frame-worker.js";
-import type { ChunkIdentity, FrameChunk } from "./chunk-identity.js";
+import type { ChunkIdentity, FrameChunkShape } from "./chunk-plan.js";
+export type { ChunkIdentity };
+export type FrameChunk = FrameChunkShape;
 import type { ExtensionDescriptor } from "../plugin/descriptor.js";
 import type { SerializedWorkerError } from "./worker-errors.js";
 
@@ -54,6 +56,7 @@ export interface WorkerManagerOptions {
   readonly extensions?: ExtensionDescriptor;
   readonly binaries?: { readonly ffmpegPath?: string; readonly ffprobePath?: string };
   readonly verbose?: boolean;
+  readonly deterministic?: boolean;
 }
 
 export interface WorkerResult {

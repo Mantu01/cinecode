@@ -159,6 +159,48 @@ export function resolveAudioPlan(format: RenderFormat | undefined, codec?: Audio
   return plan.audio;
 }
 
+export interface OutputArtifactDescriptor {
+  readonly kind: string;
+  readonly container?: string;
+}
+
+/** Normalized artifact descriptor for CLI/SDK result envelopes across all 20 formats. */
+export function artifactDescriptor(format: RenderFormat): OutputArtifactDescriptor {
+  const plan = outputPlanFor(format);
+  let kind: string;
+  switch (plan.strategy) {
+    case "still":
+      kind = "image";
+      break;
+    case "sequence":
+      kind = "sequence";
+      break;
+    case "audio":
+      kind = "audio";
+      break;
+    case "document":
+      kind = format;
+      break;
+    case "svg-vector":
+      kind = "vector";
+      break;
+    case "story":
+      kind = "story";
+      break;
+    case "animation":
+      kind = "animation";
+      break;
+    case "stream":
+    default:
+      kind = "video";
+      break;
+  }
+  return {
+    kind,
+    ...(plan.container ? { container: plan.container } : {}),
+  };
+}
+
 /** Markdown table of the plan, generated into the docs so they cannot drift. */
 export function formatTableMarkdown(): string {
   const rows = OUTPUT_FORMATS.map((format) => {

@@ -1,7 +1,9 @@
 import { createError, ErrorCode } from "../../errors/index.js";
-import { fastTransformBuffer, getCachedColorLut } from "./lut-cache.js";
+import { decodeTransfer as decode, encodeTransfer as encode } from "../../shared/color.js";
+import { clamp01 } from "../../shared/math.js";
+import { fastTransformBuffer, getCachedColorLut } from "./icc-lut.js";
 
-export { inspectIccProfile, type IccProfileInfo } from "./icc.js";
+export { inspectIccProfile, type IccProfileInfo } from "./icc-lut.js";
 
 export type ColorSpace = "srgb" | "rec709" | "display-p3" | "rec2020" | "acescg";
 
@@ -160,60 +162,6 @@ function absDiff(left: ColorSpaceDefinition, right: ColorSpaceDefinition): boole
   return false;
 }
 
-function srgbToLinear(value: number): number {
-  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-}
-
-function linearToSrgb(value: number): number {
-  return value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
-}
-
-function bt709ToLinear(value: number): number {
-  return value < 0.081 ? value / 4.5 : ((value + 0.099) / 1.099) ** (1 / 0.45);
-}
-
-function linearToBt709(value: number): number {
-  return value < 0.018 ? value * 4.5 : 1.099 * value ** 0.45 - 0.099;
-}
-
-function bt2020ToLinear(value: number): number {
-  return value < 0.0181 ? value / 4.5 : ((value - 0.0181) / 1.0993) ** (1 / 0.45);
-}
-
-function linearToBt2020(value: number): number {
-  return value < 0.0181 ? value * 4.5 : 1.0993 * value ** 0.45 - 0.0181;
-}
-
-function encode(value: number, transfer: TransferFunction): number {
-  switch (transfer) {
-    case "srgb":
-      return linearToSrgb(value);
-    case "bt709":
-      return linearToBt709(value);
-    case "bt2020":
-      return linearToBt2020(value);
-    case "linear":
-      return value;
-  }
-}
-
-function decode(value: number, transfer: TransferFunction): number {
-  switch (transfer) {
-    case "srgb":
-      return srgbToLinear(value);
-    case "bt709":
-      return bt709ToLinear(value);
-    case "bt2020":
-      return bt2020ToLinear(value);
-    case "linear":
-      return value;
-  }
-}
-
-function clamp01(value: number): number {
-  return value < 0 ? 0 : value > 1 ? 1 : value;
-}
-
 export interface ColorTransform {
   readonly from: ColorSpace;
   readonly to: ColorSpace;
@@ -279,7 +227,7 @@ export interface ResolvedColorManagement {
   readonly workingSpaceName: ColorSpace;
 }
 
-export function resolveColorManagementConfig(config: ColorManagementConfig = {}): ResolvedColorManagement {
+export function colorConfig(config: ColorManagementConfig = {}): ResolvedColorManagement {
   const working = config.workingColorSpace ?? "linear-srgb";
   const output = config.outputColorSpace ?? "srgb";
   const workingSpaceName: ColorSpace = working === "linear-srgb" ? "srgb" : working;
@@ -304,7 +252,7 @@ export function convertPixelBuffer(
   createColorTransform(from, to).transformBuffer(data, { layout });
 }
 
-export function getReferenceProfileMetadata(space: ColorSpace): {
+export function profileMeta(space: ColorSpace): {
   readonly label: string;
   readonly whitePoint: string;
   readonly transfer: TransferFunction;

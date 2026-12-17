@@ -1,162 +1,82 @@
 import { btn, clear, el, triggerDownload } from "./dom.js";
+import { createPlaybackClock } from "./timeline-clock.js";
+import { activeSubtitleForClip, drawRuler, formatTimecode, subtitleLineFor } from "./timeline-draw.js";
 
-function formatTimecode(frame, fps) {
-  const safeFps = Math.max(1, fps || 30);
-  const totalSec = Math.floor(frame / safeFps);
-  const ff = Math.floor(frame % safeFps);
-  const ss = totalSec % 60;
-  const mm = Math.floor(totalSec / 60) % 60;
-  const hh = Math.floor(totalSec / 3600);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${pad(hh)}:${pad(mm)}:${pad(ss)}:${pad(ff)}`;
-}
-
-function activeSubtitleForClip(clip, sec) {
-  if (Array.isArray(clip.cues) && clip.cues.length > 0) {
-    const matches = clip.cues.filter((q) => sec >= q.startTime && sec <= q.endTime);
-    if (matches.length > 0) return matches.map((m) => m.text).join(" / ");
-    return clip.cues[0].text;
-  }
-  return clip.text || clip.name || "Subtitle";
-}
-
-function isAudioAudible(state) {
-  const tracks = (state.nodeMeta?.tracks || []).filter((t) => t.kind === "audio");
-  if (tracks.length === 0) return true;
-  const soloSet = new Set(state.layers?.soloTrackIds || []);
-  const mutedSet = new Set(state.layers?.mutedTrackIds || []);
-  const hiddenSet = new Set(state.layers?.hiddenTrackIds || []);
-  return tracks.some((t) => {
-    const id = t.id || t.name;
-    if (mutedSet.has(id) || hiddenSet.has(id) || t.muted) return false;
-    return soloSet.size === 0 || soloSet.has(id);
-  });
-}
-
-// Bottom NLE transport, zoomable scrub, cue display & O(1)-listener WebAudio sync
-export function createTimelineNleController({ dockEl, subtitleEl, getState, sendWs, onSeek, onCaptureStill }) {
+// Bottom NLE transport, zoomable scrub, cue display & frame-only DOM updates
+export function createTimelineNleController({ dockEl, subtitleEl, getState, sendWs, onSeek, onRequestFrame, onPlayhead, onCaptureStill }) {
   let zoomPx = 8;
   let snapFrame = true;
   let speed = 1;
   let inFrame = 0;
   let outFrame = null;
   let showSubtitles = false;
-  let rafId = null;
-  let lastTick = 0;
-  let audioCtx = null;
-  let audioGain = null;
-  let audioSource = null;
-  let cachedAudioKey = null;
-  let decodedAudioBuf = null;
   let lastNodeId = null;
   let scrubSession = null;
+  let playBtnEl = null;
+  let timecodeEl = null;
+  let rulerCanvas = null;
+  let rulerWrap = null;
+  let clipRefs = [];
+  let totalFramesCache = 60;
+  let fpsCache = 30;
 
-  function updateAudioGain(state) {
-    if (audioGain) audioGain.gain.value = isAudioAudible(state) ? 1 : 0;
+  function bounds() {
+    const state = getState();
+    const total = Math.max(1, state.nodeMeta?.composition?.frames || 60);
+    const minF = Math.min(Math.max(0, inFrame), Math.max(0, outFrame ?? total - 1));
+    const maxF = outFrame !== null ? Math.min(total - 1, outFrame) : total - 1;
+    return { minF, maxF };
   }
 
-  function stopAudioSync() {
-    if (audioSource) {
-      try {
-        audioSource.stop();
-      // Note: handled: source may already be stopped
-      } catch {
-        // ignore
-      }
-      audioSource = null;
-    }
+  const clock = createPlaybackClock({
+    getState,
+    getBounds: bounds,
+    sendWs,
+    requestFrame: typeof onRequestFrame === "function" ? onRequestFrame : null,
+    onSpeed: () => speed,
+    onPlayhead: (frame) => {
+      if (typeof onPlayhead === "function") onPlayhead(frame);
+      updateFrame(getState());
+    },
+  });
+
+  function requestFinal(frame) {
+    if (typeof onRequestFrame === "function") onRequestFrame(frame, { scale: 1, pass: "final", interactive: false });
+    else onSeek(frame, false);
   }
 
-  async function ensureAudioBuffer(state) {
-    if (!state.selected) return null;
-    const key = `${state.selected.id}:${state.graphRevision ?? 0}`;
-    if (cachedAudioKey === key && decodedAudioBuf) return decodedAudioBuf;
-    const Ctx = typeof window !== "undefined" ? (window.AudioContext || window.webkitAudioContext) : null;
-    if (!Ctx) return null;
-    if (!audioCtx) audioCtx = new Ctx();
-    const res = await fetch(`/api/studio/nodes/${encodeURIComponent(state.selected.id)}/audio.wav`);
-    if (!res.ok) return null;
-    decodedAudioBuf = await audioCtx.decodeAudioData(await res.arrayBuffer());
-    cachedAudioKey = key;
-    return decodedAudioBuf;
-  }
-
-  async function startAudioSync(state) {
-    stopAudioSync();
-    if (!state.selected) return;
-    try {
-      const buf = await ensureAudioBuffer(state);
-      if (!buf || !audioCtx) return;
-      if (audioCtx.state === "suspended") await audioCtx.resume();
-      if (!audioGain) {
-        audioGain = audioCtx.createGain();
-        audioGain.connect(audioCtx.destination);
-      }
-      updateAudioGain(state);
-      const src = audioCtx.createBufferSource();
-      src.buffer = buf;
-      src.playbackRate.value = speed;
-      src.connect(audioGain);
-      const fps = state.nodeMeta?.composition?.fps || 30;
-      const offset = Math.max(0, Math.min(buf.duration, state.frame / fps));
-      src.start(0, offset);
-      audioSource = src;
-    // Note: handled: audio preview optional when browser blocks autoplay
-    } catch {
-      stopAudioSync();
-    }
-  }
-
-  function stopLoop() {
-    if (rafId !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
-    rafId = null;
-    stopAudioSync();
+  function redrawRuler() {
+    drawRuler(rulerCanvas, rulerWrap, {
+      zoomPx,
+      span: totalFramesCache,
+      currentFrame: getState().frame,
+      inFrame,
+      outFrame,
+      scrubbing: Boolean(scrubSession),
+    });
   }
 
   function stepFrame(delta) {
     const state = getState();
-    const total = Math.max(1, state.nodeMeta?.composition?.frames || 60);
-    const next = Math.max(0, Math.min(total - 1, state.frame + delta));
-    onSeek(next, false);
+    const { minF, maxF } = bounds();
+    const next = Math.max(minF, Math.min(maxF, state.frame + delta));
+    clock.seekDraft(next);
+    requestFinal(next);
+    updateFrame(state);
   }
 
   function togglePlay() {
     const state = getState();
     const playing = !state.playing;
+    state.playing = playing;
     sendWs({ type: playing ? "play" : "pause", frame: state.frame, fps: state.nodeMeta?.composition?.fps || 30, loop: state.loop });
-    if (!playing) {
-      stopLoop();
-      return;
+    if (playing) {
+      clock.start();
+    } else {
+      clock.stop();
+      clock.settle();
     }
-    void startAudioSync(state);
-    lastTick = performance.now();
-    const tick = (now) => {
-      const cur = getState();
-      if (!cur.playing) {
-        stopLoop();
-        return;
-      }
-      const fps = cur.nodeMeta?.composition?.fps || 30;
-      const total = Math.max(1, cur.nodeMeta?.composition?.frames || 60);
-      const minF = Math.max(0, inFrame);
-      const maxF = outFrame !== null ? Math.min(total - 1, outFrame) : total - 1;
-      const intervalMs = 1000 / (fps * speed);
-      if (now - lastTick >= intervalMs) {
-        lastTick = now;
-        let next = cur.frame + 1;
-        if (next > maxF) {
-          if (!cur.loop) {
-            sendWs({ type: "pause", frame: maxF });
-            stopLoop();
-            return;
-          }
-          next = minF;
-        }
-        onSeek(next, true);
-      }
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
+    updateFrame(getState());
   }
 
   const onWindowPointerMove = (ev) => {
@@ -174,78 +94,42 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
     window.addEventListener("pointerup", onWindowPointerUp);
   }
 
-  function drawRuler(canvas, scrollWrap, totalFrames, currentFrame) {
-    const viewW = Math.max(320, scrollWrap?.clientWidth || canvas.clientWidth || 640);
-    const span = Math.max(1, totalFrames);
-    const width = Math.max(viewW, Math.round(span * zoomPx));
-    canvas.width = width;
-    canvas.height = 28;
-    canvas.style.width = `${width}px`;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.fillStyle = "#0c0e13";
-    ctx.fillRect(0, 0, width, 28);
-    const pxPerStep = Math.max(40, Math.round(zoomPx * 5));
-    const step = Math.max(1, Math.round(pxPerStep / Math.max(1, zoomPx)));
-    ctx.strokeStyle = "#3a404d";
-    ctx.fillStyle = "#9ca3af";
-    ctx.font = "10px monospace";
-    for (let f = 0; f <= span; f += step) {
-      const x = Math.round((f / span) * width);
-      ctx.beginPath();
-      ctx.moveTo(x, 16);
-      ctx.lineTo(x, 28);
-      ctx.stroke();
-      ctx.fillText(String(f), x + 2, 12);
-    }
-    if (outFrame !== null && outFrame > inFrame) {
-      const x1 = (inFrame / span) * width;
-      const x2 = (outFrame / span) * width;
-      ctx.fillStyle = "rgba(56, 189, 248, 0.18)";
-      ctx.fillRect(x1, 0, Math.max(2, x2 - x1), 28);
-    }
-    const px = Math.round((Math.min(span, currentFrame) / span) * width);
-    ctx.strokeStyle = "#f5b544";
-    ctx.beginPath();
-    ctx.moveTo(px, 0);
-    ctx.lineTo(px, 28);
-    ctx.stroke();
-    if (scrollWrap && width > viewW && !scrubSession) {
-      const targetScroll = Math.max(0, px - Math.floor(viewW / 2));
-      if (Math.abs(scrollWrap.scrollLeft - targetScroll) > viewW * 0.35) scrollWrap.scrollLeft = targetScroll;
-    }
-  }
-
   function renderSubtitleOverlay(state) {
     subtitleEl.hidden = !showSubtitles;
     if (!showSubtitles) return;
-    const tracks = state.nodeMeta?.tracks || [];
-    const fps = state.nodeMeta?.composition?.fps || 30;
-    const sec = state.frame / fps;
-    const active = [];
-    for (const t of tracks) {
-      for (const c of t.clips || []) {
-        const end = c.end ?? ((c.start || 0) + (c.duration || 0));
-        if ((t.kind === "subtitle" || c.type === "subtitle") && sec >= (c.start || 0) && sec <= end) {
-          active.push(activeSubtitleForClip(c, sec));
-        }
-      }
+    subtitleEl.textContent = subtitleLineFor(state, true);
+  }
+
+  // Note: hot path for frame ticks; controls, sliders and clips are never recreated here
+  function updateFrame(state) {
+    if (playBtnEl) {
+      playBtnEl.textContent = state.playing ? "Pause" : "Play";
+      playBtnEl.className = state.playing ? "active" : "";
     }
-    subtitleEl.textContent = active.length > 0 ? active.join(" | ") : `TC ${formatTimecode(state.frame, fps)}`;
+    if (timecodeEl) timecodeEl.textContent = `${formatTimecode(state.frame, fpsCache)} | F ${state.frame}/${Math.max(0, totalFramesCache - 1)}`;
+    redrawRuler();
+    const nowSec = state.frame / Math.max(1, fpsCache);
+    for (const ref of clipRefs) {
+      ref.el.classList.toggle("now", nowSec >= ref.start && nowSec <= ref.start + ref.dur);
+    }
+    clock.updateGain(state);
+    renderSubtitleOverlay(state);
   }
 
   function render(state) {
     const nodeId = state.selected?.id ?? null;
     if (nodeId !== lastNodeId) {
       lastNodeId = nodeId;
-      inFrame = 0;
-      outFrame = null;
-      cachedAudioKey = null;
-      decodedAudioBuf = null;
-      stopLoop();
+      const wa = state.nodeMeta?.composition?.workArea;
+      inFrame = typeof wa?.inFrame === "number" ? wa.inFrame : 0;
+      outFrame = typeof wa?.outFrame === "number" ? wa.outFrame : null;
+      clock.stop();
     }
-    updateAudioGain(state);
-    renderSubtitleOverlay(state);
+    playBtnEl = null;
+    timecodeEl = null;
+    rulerCanvas = null;
+    rulerWrap = null;
+    clipRefs = [];
     dockEl.hidden = state.nodeMeta?.isSingleStill === true;
     clear(dockEl);
     if (dockEl.hidden) return;
@@ -253,10 +137,12 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
     const meta = state.nodeMeta;
     const totalFrames = Math.max(1, meta?.composition?.frames || 60);
     const fps = meta?.composition?.fps || 30;
+    totalFramesCache = totalFrames;
+    fpsCache = fps;
 
     const bar = el("div", "nle-controls");
     const left = el("div", "chrome-group");
-    const playBtn = btn(state.playing ? "Pause" : "Play", "Play/Pause (Space)", togglePlay, state.playing ? "active" : "");
+    playBtnEl = btn(state.playing ? "Pause" : "Play", "Play/Pause (Space)", togglePlay, state.playing ? "active" : "");
     const prevBtn = btn("-1", "Step back 1 frame (Left)", () => stepFrame(-1));
     const nextBtn = btn("+1", "Step forward 1 frame (Right)", () => stepFrame(1));
     const loopBtn = btn(state.loop ? "Loop:On" : "Loop:Off", "Toggle loop", () => sendWs({ type: "loop", loop: !state.loop }), state.loop ? "active" : "");
@@ -273,11 +159,11 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
     }
     speedSel.addEventListener("change", () => {
       speed = Number(speedSel.value) || 1;
-      if (audioSource) audioSource.playbackRate.value = speed;
     });
 
-    left.append(playBtn, prevBtn, nextBtn, loopBtn, inBtn, outBtn, speedSel);
-    left.appendChild(el("span", "", `${formatTimecode(state.frame, fps)} | F ${state.frame}/${totalFrames - 1}`));
+    left.append(playBtnEl, prevBtn, nextBtn, loopBtn, inBtn, outBtn, speedSel);
+    timecodeEl = el("span", "", `${formatTimecode(state.frame, fps)} | F ${state.frame}/${totalFrames - 1}`);
+    left.appendChild(timecodeEl);
 
     const right = el("div", "chrome-group");
     const zoomInput = el("input");
@@ -301,25 +187,30 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
     bar.append(left, right);
     dockEl.appendChild(bar);
 
-    const rulerScroll = el("div", "nle-ruler-scroll");
-    const ruler = el("canvas", "nle-ruler");
-    rulerScroll.appendChild(ruler);
+    rulerWrap = el("div", "nle-ruler-scroll");
+    rulerCanvas = el("canvas", "nle-ruler");
+    rulerWrap.appendChild(rulerCanvas);
     zoomInput.addEventListener("input", () => {
       zoomPx = Number(zoomInput.value);
-      drawRuler(ruler, rulerScroll, totalFrames, state.frame);
+      redrawRuler();
     });
     const scrubAtEvent = (ev, finalPass) => {
-      const rect = ruler.getBoundingClientRect();
+      const rect = rulerCanvas.getBoundingClientRect();
       const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
       const raw = ratio * Math.max(1, totalFrames - 1);
       const target = snapFrame ? Math.round(raw) : Math.floor(raw);
-      onSeek(target, !finalPass);
+      clock.seekDraft(target);
+      updateFrame(getState());
+      if (finalPass) {
+        sendWs({ type: "seek", frame: target, interactive: false });
+        clock.settle();
+      }
     };
-    ruler.addEventListener("pointerdown", (ev) => {
+    rulerCanvas.addEventListener("pointerdown", (ev) => {
       scrubSession = { scrub: scrubAtEvent };
       scrubAtEvent(ev, false);
     });
-    dockEl.appendChild(rulerScroll);
+    dockEl.appendChild(rulerWrap);
 
     const tracksWrap = el("div", "nle-tracks");
     const tracks = meta?.tracks || [];
@@ -350,21 +241,32 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
         clipEl.style.left = `${(start / duration) * 100}%`;
         clipEl.style.width = `${Math.max(2, (dur / duration) * 100)}%`;
         lane.appendChild(clipEl);
+        clipRefs.push({ el: clipEl, start, dur });
       }
       row.append(head, lane);
       tracksWrap.appendChild(row);
     }
     dockEl.appendChild(tracksWrap);
-    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => drawRuler(ruler, rulerScroll, totalFrames, state.frame));
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(redrawRuler);
   }
 
   function dispose() {
-    stopLoop();
+    clock.dispose();
     if (typeof window !== "undefined") {
       window.removeEventListener("pointermove", onWindowPointerMove);
       window.removeEventListener("pointerup", onWindowPointerUp);
     }
   }
 
-  return { render, togglePlay, stepFrame, stopLoop, dispose, setIn: (f) => { inFrame = f; }, setOut: (f) => { outFrame = f; } };
+  return {
+    render,
+    updateFrame,
+    notifyFrame: (seq, error) => clock.notify(seq, error),
+    togglePlay,
+    stepFrame,
+    stopLoop: () => clock.stop(),
+    dispose,
+    setIn: (f) => { inFrame = f; },
+    setOut: (f) => { outFrame = f; },
+  };
 }

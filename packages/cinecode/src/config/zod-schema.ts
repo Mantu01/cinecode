@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { MANIFEST_SCHEMA_VERSION } from "../contracts.js";
 import { ALL_VIDEO_CODECS, GIF_DITHER_MODES, OUTPUT_FORMATS } from "../core/output-formats.js";
-import { PLATFORM_PRESET_IDS } from "../core/presets.js";
+import { PLATFORM_PRESET_IDS } from "../core/quality.js";
 import { parseMemoryBudgetMb } from "./defaults.js";
 import {
   AudioChannelsSchema,

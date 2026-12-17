@@ -1,6 +1,5 @@
-import { tokenizeCode } from "cinecode/effects";
-import { createIcosahedron, createTorusKnot, type MeshGeometry } from "cinecode/model-3d";
-import { noise2d, random } from "cinecode/random";
+import { icosahedron, torusKnot, type MeshGeometry } from "cinecode/3d";
+import { noise2d, random } from "cinecode/core";
 import {
   type CanvasCtx,
   FONTS,
@@ -24,8 +23,30 @@ import {
   roundedRectPath,
 } from "./primitives.ts";
 
+const TS_KEYWORDS = new Set(["import", "from", "export", "default", "const", "let", "return", "true", "false"]);
+const TOKEN_RE = /("[^"]*"|'[^']*'|\b\d+(?:\.\d+)?\b|[A-Za-z_][A-Za-z0-9_]*|[{}()[\].,:;]|=>|[=+\-*/<>]+|\s+)/g;
+
+function tokenizeCode(source: string): ReadonlyArray<ReadonlyArray<{ readonly text: string; readonly type: string }>> {
+  return source.split("\n").map((line) => {
+    const out: Array<{ text: string; type: string }> = [];
+    for (const m of line.matchAll(TOKEN_RE)) {
+      const text = m[0];
+      let type = "plain";
+      if (text.startsWith('"') || text.startsWith("'")) type = "string";
+      else if (/^\d/.test(text)) type = "number";
+      else if (TS_KEYWORDS.has(text)) type = "keyword";
+      else if (/^[{}()[\].,:;]+$/.test(text)) type = "punctuation";
+      else if (/^[=+\-*/<>]+$/.test(text)) type = "operator";
+      else if (/^[A-Z]/.test(text)) type = "type";
+      else if (/^[A-Za-z_]/.test(text) && line.slice((m.index ?? 0) + text.length).startsWith("(")) type = "function";
+      out.push({ text, type });
+    }
+    return out;
+  });
+}
+
 const CODE_SNIPPET = [
-  'import { compose, track, scene, text, spring } from "cinecode";',
+  'import { compose, track, scene, text, springTo } from "cinecode";',
   "",
   "export default compose({ width: 1920, height: 1080, fps: 60 }, [",
   '  track("visuals", [',
@@ -43,7 +64,7 @@ const CODE_SNIPPET = [
   "]);",
 ].join("\n");
 
-const TOKEN_LINES = tokenizeCode(CODE_SNIPPET, "typescript");
+const TOKEN_LINES = tokenizeCode(CODE_SNIPPET);
 
 function tokenColor(type: string): string {
   switch (type) {
@@ -556,7 +577,7 @@ export function drawProceduralWaveScene(
   ctx.restore();
 }
 
-const TORUS_MESH: MeshGeometry = createTorusKnot({
+const TORUS_MESH: MeshGeometry = torusKnot({
   radius: 145,
   tube: 40,
   p: 2,
@@ -565,7 +586,7 @@ const TORUS_MESH: MeshGeometry = createTorusKnot({
   tubularSegments: 96,
 });
 
-const ICO_MESH: MeshGeometry = createIcosahedron({
+const ICO_MESH: MeshGeometry = icosahedron({
   radius: 48,
   subdivisions: 1,
 });

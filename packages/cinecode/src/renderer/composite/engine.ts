@@ -1,8 +1,10 @@
 import { Canvas } from "@napi-rs/canvas";
 import type { SKRSContext2D } from "@napi-rs/canvas";
-import type { Rgba, Gradient } from "../color/types.js";
+import type { Rgba, Gradient } from "../color/index.js";
 import type { BlendMode, Transform } from "../shapes/primitives.js";
 import { applyBlendMode, applyFill, applyTransform } from "../shapes/primitives.js";
+import type { RenderSession } from "../session-types.js";
+import { LruCache } from "../../shared/lru-cache.js";
 import {
   applyMaskToContext,
   type Mask,
@@ -32,8 +34,10 @@ export interface CompositedLayer {
   readonly destRect?: CompositeClipRect;
 }
 
+export type MatteKind = "alpha" | "luminance" | "alpha-inverted" | "luma" | "luma-inverted";
+
 export interface Matte {
-  readonly kind: "alpha" | "luminance";
+  readonly kind: MatteKind;
   readonly source: Canvas;
 }
 
@@ -91,6 +95,7 @@ export function compositeLayers(
   width: number,
   height: number,
   clipRect?: CompositeClipRect,
+  session?: RenderSession,
 ): void {
   for (const layer of layers) {
     targetCtx.save();
@@ -109,31 +114,38 @@ export function compositeLayers(
       applyMaskToContext(targetCtx, layer.mask, width, height);
     }
     if (layer.matte && layer.matte.source) {
-      const layerCanvas = getMatteLayerCanvas(width, height);
-      const layerCtx = createContext(layerCanvas);
-      layerCtx.save();
-      layerCtx.setTransform(1, 0, 0, 1, 0, 0);
-      layerCtx.clearRect(0, 0, width, height);
-      applyTransform(layerCtx, layer.transform, width, height);
-      if (layer.sourceRect && layer.destRect) {
-        layerCtx.drawImage(
-          layer.canvas,
-          layer.sourceRect.x,
-          layer.sourceRect.y,
-          layer.sourceRect.width,
-          layer.sourceRect.height,
-          layer.destRect.x,
-          layer.destRect.y,
-          layer.destRect.width,
-          layer.destRect.height,
-        );
-      } else {
-        layerCtx.drawImage(layer.canvas, 0, 0);
+      const layerEntry = session?.acquireBoundedLayer(width, height, {
+        dirty: { x: 0, y: 0, width, height },
+      });
+      const layerCanvas = layerEntry?.canvas ?? getMatteLayerCanvas(width, height);
+      const layerCtx = layerEntry?.ctx ?? createContext(layerCanvas);
+      try {
+        layerCtx.save();
+        layerCtx.setTransform(1, 0, 0, 1, 0, 0);
+        layerCtx.clearRect(0, 0, width, height);
+        applyTransform(layerCtx, layer.transform, width, height);
+        if (layer.sourceRect && layer.destRect) {
+          layerCtx.drawImage(
+            layer.canvas,
+            layer.sourceRect.x,
+            layer.sourceRect.y,
+            layer.sourceRect.width,
+            layer.sourceRect.height,
+            layer.destRect.x,
+            layer.destRect.y,
+            layer.destRect.width,
+            layer.destRect.height,
+          );
+        } else {
+          layerCtx.drawImage(layer.canvas, 0, 0);
+        }
+        layerCtx.setTransform(1, 0, 0, 1, 0, 0);
+        applyMatte(layerCtx, layer.matte, width, height, session);
+        layerCtx.restore();
+        targetCtx.drawImage(layerCanvas, 0, 0);
+      } finally {
+        if (layerEntry) session?.releaseBoundedLayer(layerEntry);
       }
-      layerCtx.setTransform(1, 0, 0, 1, 0, 0);
-      applyMatte(layerCtx, layer.matte, width, height);
-      layerCtx.restore();
-      targetCtx.drawImage(layerCanvas, 0, 0);
       targetCtx.restore();
       continue;
     }
@@ -157,49 +169,75 @@ export function compositeLayers(
   }
 }
 
-const matteLayerPool = new Map<string, Canvas>();
+const MAX_STANDALONE_MATTE_POOL = 8;
+const matteLayerPool = new LruCache<string, Canvas>({ maxEntries: MAX_STANDALONE_MATTE_POOL });
+const matteCanvasPool = new LruCache<string, Canvas>({ maxEntries: MAX_STANDALONE_MATTE_POOL });
+
+function acquireLruMatteCanvas(pool: LruCache<string, Canvas>, width: number, height: number): Canvas {
+  const key = `${width}x${height}`;
+  const existing = pool.get(key);
+  if (existing) return existing;
+  const created = new Canvas(width, height);
+  pool.set(key, created);
+  return created;
+}
+
 function getMatteLayerCanvas(width: number, height: number): Canvas {
-  const key = `${width}x${height}`;
-  let c = matteLayerPool.get(key);
-  if (!c) {
-    c = new Canvas(width, height);
-    matteLayerPool.set(key, c);
-  }
-  return c;
+  return acquireLruMatteCanvas(matteLayerPool, width, height);
 }
 
-/**
- * Matte support: uses a pooled canvas to avoid per-frame allocation.
- */
-const matteCanvasPool = new Map<string, Canvas>();
 function getMatteCanvas(width: number, height: number): Canvas {
-  const key = `${width}x${height}`;
-  let c = matteCanvasPool.get(key);
-  if (!c) {
-    c = new Canvas(width, height);
-    matteCanvasPool.set(key, c);
-  }
-  return c;
+  return acquireLruMatteCanvas(matteCanvasPool, width, height);
 }
 
-function applyMatte(ctx: SKRSContext2D, matte: Matte, width: number, height: number): void {
-  const tempCanvas = getMatteCanvas(width, height);
-  const tempCtx = createContext(tempCanvas);
-  tempCtx.setTransform(1, 0, 0, 1, 0, 0);
-  tempCtx.clearRect(0, 0, width, height);
-  tempCtx.drawImage(matte.source, 0, 0, width, height);
-  if (matte.kind !== "alpha") {
-    const imageData = tempCtx.getImageData(0, 0, width, height);
-    const data = imageData.data;
-    for (let i = 0; i < data.length; i += 4) {
-      const luminance = 0.299 * (data[i] ?? 0) + 0.587 * (data[i + 1] ?? 0) + 0.114 * (data[i + 2] ?? 0);
-      data[i + 3] = luminance;
+export function disposeCompositePools(): void {
+  matteLayerPool.clear();
+  matteCanvasPool.clear();
+}
+
+function applyMatte(
+  ctx: SKRSContext2D,
+  matte: Matte,
+  width: number,
+  height: number,
+  session?: RenderSession,
+): void {
+  const tempEntry = session?.acquireBoundedLayer(width, height, {
+    dirty: { x: 0, y: 0, width, height },
+  });
+  const tempCanvas = tempEntry?.canvas ?? getMatteCanvas(width, height);
+  const tempCtx = tempEntry?.ctx ?? createContext(tempCanvas);
+  try {
+    tempCtx.setTransform(1, 0, 0, 1, 0, 0);
+    tempCtx.clearRect(0, 0, width, height);
+    tempCtx.drawImage(matte.source, 0, 0, width, height);
+    const kind = matte.kind;
+    if (kind !== "alpha") {
+      const imageData = tempCtx.getImageData(0, 0, width, height);
+      const data = imageData.data;
+      const isLuma = kind === "luma" || kind === "luma-inverted";
+      const inverted = kind === "alpha-inverted" || kind === "luma-inverted";
+      for (let i = 0; i < data.length; i += 4) {
+        const a = data[i + 3] ?? 0;
+        let matteAlpha: number;
+        if (kind === "alpha-inverted") {
+          matteAlpha = 255 - a;
+        } else if (isLuma) {
+          const lum = Math.round(0.2126 * (data[i] ?? 0) + 0.7152 * (data[i + 1] ?? 0) + 0.0722 * (data[i + 2] ?? 0));
+          matteAlpha = inverted ? 255 - lum : lum;
+        } else {
+          matteAlpha = 0.299 * (data[i] ?? 0) + 0.587 * (data[i + 1] ?? 0) + 0.114 * (data[i + 2] ?? 0);
+        }
+        data[i + 3] = Math.max(0, Math.min(255, matteAlpha));
+      }
+      tempCtx.putImageData(imageData, 0, 0);
     }
-    tempCtx.putImageData(imageData, 0, 0);
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.drawImage(tempCanvas, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+  } finally {
+    if (tempEntry) session?.releaseBoundedLayer(tempEntry);
   }
-  ctx.globalCompositeOperation = "destination-in";
-  ctx.drawImage(tempCanvas, 0, 0);
-  ctx.globalCompositeOperation = "source-over";
 }
 
 export interface CanvasCompositeOptions extends BufferCompositeOptions {

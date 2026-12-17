@@ -1,4 +1,4 @@
-import { noise2d, random } from "cinecode/random";
+import { noise2d, random } from "cinecode/core";
 import type { ProceduralTexture } from "./types.ts";
 
 function clampByte(v: number): number {

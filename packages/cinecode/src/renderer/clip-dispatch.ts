@@ -9,14 +9,15 @@ import type {
   MeshWarpClip,
   Text3dClip,
   ComponentClip,
+  CelClip,
 } from "../core/types/index.js";
 import { expandComponentClip, listComponentDefs } from "../core/define/component-expand.js";
 import { CLIP_TYPES } from "../core/validation/timeline.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { applyBlendMode, applyTransform, type ShapeDrawParams } from "./shapes/index.js";
 import { applyMaskToContext } from "./composite/mask.js";
-import { drawGroupClip, drawSceneClip, type GroupRender } from "./clip-containers.js";
-export { drawGroupClip, drawSceneClip, type GroupRender };
+import { canPassthroughGroup, drawGroupClip, drawGroupMatrixStack, drawSceneClip, type GroupRender } from "./clip-containers.js";
+export { drawGroupClip, drawGroupMatrixStack, drawSceneClip, type GroupRender };
 import { renderSubtitles } from "../subtitles/render.js";
 import {
   type RenderContext,
@@ -37,49 +38,55 @@ import {
 import { drawSolidOrShapeClip } from "./clip-shapes.js";
 import { drawImageClip, drawVideoClip, drawSvgClip } from "./clip-visual.js";
 import { drawTextClip } from "./clip-text.js";
-import { measureClipDrawBounds } from "./bounds/index.js";
+import { clipDrawBounds, clipSurfaceBox } from "./bounds/index.js";
+import { clipUsesPlane3d, drawClipWithPlane3d } from "./plane3d.js";
 import { drawModel3dClip, drawMultiCameraClip, drawText3dClip } from "./clip-3d.js";
-import { drawAudioVisualizerClip } from "./clip-audio-reactive.js";
+import { drawAudioVisualizerClip } from "./clip-audio.js";
 import {
   drawParticleClip,
   drawNoiseClip,
   drawChromaKeyClip,
-  drawDataVizClip,
-  drawStickerClip,
   drawGradientMeshClip,
   drawMeshWarpClip,
 } from "./clip-generators.js";
 import { drawCanvasClip } from "./clip-canvas.js";
-
-export function isAudioClip(clip: { type: string }): clip is VisualClip & { type: "audio" | "sound" | "tts" } {
-  return clip.type === "audio" || clip.type === "sound" || clip.type === "tts";
-}
+import { drawCelClip } from "./cel-sequence.js";
+import type { DrawClipMode } from "./clip-matte.js";
+export type { DrawClipMode };
 
 export async function drawClip(
   ctx: SKRSContext2D,
   clip: VisualClip,
   context: RenderContext,
   seed: number,
+  drawMode: DrawClipMode = "direct",
 ): Promise<void> {
-  const bounds = measureClipDrawBounds(clip, {
+  if (clip.muted === true) return;
+  const bounds = clipDrawBounds(clip, {
     width: context.width,
     height: context.height,
     frame: context.frame,
     time: context.time,
     session: context.session,
     composition: context.composition,
+    componentRegistry: context.componentRegistry,
   });
   const transform = getClipTransform(clip, bounds.width, bounds.height);
-  const blendMode = resolveBlendMode(clip.blend);
+  const rawBlendMode = resolveBlendMode(clip.blendMode ?? clip.blend);
+  const blendMode = drawMode === "layer" ? "source-over" : rawBlendMode;
   const fill = toRgba(getClipFill(clip, context.session), 1);
   const stroke = toStroke(getClipStroke(clip));
   const shadow = toShadow(getClipShadow(clip));
   const params: ShapeDrawParams = { transform, opacity: 1, blendMode, fill, stroke, shadow };
 
-  const mask = getMask(clip, bounds.width, bounds.height);
+  const mask = drawMode === "layer" ? undefined : getMask(clip, bounds.width, bounds.height);
+  const clipOpacity = drawMode === "direct" && typeof clip.opacity === "number" ? clip.opacity : 1;
 
   ctx.save();
   applyBlendMode(ctx, blendMode);
+  if (clipOpacity < 1) {
+    ctx.globalAlpha *= clipOpacity;
+  }
   if (clip.dropShadow) {
     ctx.shadowColor = clip.dropShadow.color;
     ctx.shadowBlur = clip.dropShadow.blur;
@@ -89,6 +96,23 @@ export async function drawClip(
 
   if (mask) {
     applyMaskToContext(ctx, mask, bounds.width, bounds.height);
+  }
+
+  if (clipUsesPlane3d(clip)) {
+    const surfaceBox = clipSurfaceBox(clip, {
+      width: context.width,
+      height: context.height,
+      frame: context.frame,
+      time: context.time,
+      session: context.session,
+      composition: context.composition,
+      componentRegistry: context.componentRegistry,
+    });
+    await drawClipWithPlane3d(ctx, clip, surfaceBox, context, seed, (tCtx, flat, c, s) =>
+      drawClip(tCtx, flat, c, s, "layer"),
+    );
+    ctx.restore();
+    return;
   }
 
   switch (clip.type) {
@@ -106,9 +130,14 @@ export async function drawClip(
       await drawVideoClip(ctx, clip as VisualClip & { src: string }, bounds, params, context);
       break;
     case "group": {
+      const groupNode = clip as VisualClip & { readonly children: readonly VisualClip[] };
+      if (canPassthroughGroup(groupNode, context)) {
+        await drawGroupMatrixStack(ctx, groupNode, bounds, transform, context, seed, drawClip);
+        break;
+      }
       const group = await drawGroupClip(
         ctx,
-        clip as VisualClip & { children: readonly VisualClip[] },
+        groupNode,
         context,
         seed,
         drawClip,
@@ -116,7 +145,11 @@ export async function drawClip(
       try {
         ctx.save();
         applyTransform(ctx, transform, bounds.width, bounds.height);
-        ctx.drawImage(group.canvas, group.x, group.y);
+        if (group.physWidth !== undefined && group.physHeight !== undefined && group.width !== undefined && group.height !== undefined) {
+          ctx.drawImage(group.canvas, 0, 0, group.physWidth, group.physHeight, group.x, group.y, group.width, group.height);
+        } else {
+          ctx.drawImage(group.canvas, group.x, group.y);
+        }
         ctx.restore();
       } finally {
         group.release?.();
@@ -127,7 +160,11 @@ export async function drawClip(
       await drawSceneClip(ctx, clip as SceneClip, bounds, params, context, seed, drawClip);
       break;
     case "component": {
-      const expanded = expandComponentClip(clip as ComponentClip);
+      const expanded = expandComponentClip(clip as ComponentClip, 0, {
+        registry: context.componentRegistry,
+        fps: context.composition.fps,
+        totalDuration: context.composition.duration,
+      });
       if (!expanded) {
         const compName = clip.name ?? (clip as { ref: string }).ref;
         throw createError(
@@ -135,7 +172,7 @@ export async function drawClip(
           {
             kind: "component",
             id: `${compName} (ref "${(clip as { ref: string }).ref}")`,
-            available: listComponentDefs().join(", ") || "none",
+            available: listComponentDefs(context.componentRegistry).join(", ") || "none",
           },
           {
             location: clip.name ? { clip: clip.name } : undefined,
@@ -143,9 +180,14 @@ export async function drawClip(
           },
         );
       }
+      const groupNode = expanded.group as VisualClip & { readonly children: readonly VisualClip[] };
+      if (canPassthroughGroup(groupNode, context)) {
+        await drawGroupMatrixStack(ctx, groupNode, bounds, transform, context, seed, drawClip);
+        break;
+      }
       const rendered = await drawGroupClip(
         ctx,
-        expanded.group as VisualClip & { children: readonly VisualClip[] },
+        groupNode,
         context,
         seed,
         drawClip,
@@ -153,7 +195,11 @@ export async function drawClip(
       try {
         ctx.save();
         applyTransform(ctx, transform, bounds.width, bounds.height);
-        ctx.drawImage(rendered.canvas, rendered.x, rendered.y);
+        if (rendered.physWidth !== undefined && rendered.physHeight !== undefined && rendered.width !== undefined && rendered.height !== undefined) {
+          ctx.drawImage(rendered.canvas, 0, 0, rendered.physWidth, rendered.physHeight, rendered.x, rendered.y, rendered.width, rendered.height);
+        } else {
+          ctx.drawImage(rendered.canvas, rendered.x, rendered.y);
+        }
         ctx.restore();
       } finally {
         rendered.release?.();
@@ -184,12 +230,6 @@ export async function drawClip(
     case "chromakey":
       await drawChromaKeyClip(ctx, clip, bounds, params, context);
       break;
-    case "dataViz":
-      drawDataVizClip(ctx, clip as never, bounds, params, context);
-      break;
-    case "sticker":
-      drawStickerClip(ctx, clip as never, bounds, params);
-      break;
     case "gradient-mesh":
       drawGradientMeshClip(ctx, clip as GradientMeshClip, bounds, params);
       break;
@@ -202,6 +242,10 @@ export async function drawClip(
     case "canvas":
       await drawCanvasClip(ctx, clip, bounds, params, context, seed);
       break;
+    case "cel":
+      await drawCelClip(ctx, clip as CelClip, bounds, params, context, seed, drawClip);
+      break;
+    case "camera2d":
     case "adjustment":
       break;
     default: {

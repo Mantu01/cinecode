@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { extname, isAbsolute, resolve } from "node:path";
-import { PDFDocument } from "pdf-lib";
-import { createAudioStreamMixer } from "../audio/mixer.js";
-import { prepareAudioTracks } from "../audio/prepare.js";
+import { streamMixer } from "../audio/mixer.js";
+import { resolveAudioTrackContext } from "../audio/bus-mixer.js";
+import { prepareTracks } from "../audio/prepare.js";
 import { createSilentBuffer } from "../audio/synth/index.js";
 import type { AudioBuffer } from "../audio/types.js";
 import { compositionConversion, compositionTotalFrames } from "../core/time/index.js";
@@ -10,9 +10,9 @@ import type { AudioClip, Clip, Composition, SoundClip, TtsClip } from "../core/t
 import { resolveAudioBuffer } from "../manifest/index.js";
 import { createMediaCache } from "../media/cache.js";
 import { isPathInside, resolveRealPathOrAncestor } from "../media/paths.js";
-import { appendVectorPage, compositionToVectorPdf } from "../pdf/vector.js";
-import { extractCompositionScene3d } from "../model-3d/export-scene-extract.js";
-import { exportSceneToGlb } from "../model-3d/exporters/glb.js";
+import { appendVectorPage, vectorPdf, PdfDocumentBuilder } from "../formats/pdf.js";
+import { extractScene } from "../3d/export-obj.js";
+import { exportGlb } from "../3d/export-glb.js";
 import type { PreviewServerContext } from "./server-types.js";
 import { buildRichNodeMeta } from "./studio-meta.js";
 import type { DevNode } from "./types.js";
@@ -51,7 +51,25 @@ export async function resolveNodeAudioBuffer(context: PreviewServerContext, node
 
   if (!comp) return createSilentBuffer(sampleRate, channels, 1);
   const audioTracks = comp.rootTimeline.tracks.filter((t) => t.kind === "audio" && t.clips.length > 0);
-  if (audioTracks.length === 0) return createSilentBuffer(sampleRate, channels, duration);
+  const nestedAudio: (AudioClip | SoundClip | TtsClip)[] = [];
+  const collectNestedAudio = (clips: readonly Clip[], offset: number): void => {
+    for (const clip of clips) {
+      if (clip.type === "group") {
+        collectNestedAudio(clip.children, offset);
+      } else if (clip.type === "scene" && clip.timeline) {
+        const sceneOffset = offset + Number(clip.start ?? 0);
+        for (const nestedTrack of clip.timeline.tracks) {
+          if (nestedTrack.kind !== "audio" || nestedTrack.muted) continue;
+          for (const nestedClip of nestedTrack.clips) {
+            if (nestedClip.type !== "audio" && nestedClip.type !== "sound" && nestedClip.type !== "tts") continue;
+            nestedAudio.push({ ...(nestedClip as AudioClip), start: sceneOffset + Number(nestedClip.start ?? 0) } as AudioClip);
+          }
+        }
+      }
+    }
+  };
+  for (const track of comp.rootTimeline.tracks) collectNestedAudio(track.clips as readonly Clip[], 0);
+  if (audioTracks.length === 0 && nestedAudio.length === 0) return createSilentBuffer(sampleRate, channels, duration);
 
   const cache = context.readOnly && context.memoryCache
     ? (context.memoryCache as unknown as ReturnType<typeof createMediaCache>)
@@ -60,26 +78,42 @@ export async function resolveNodeAudioBuffer(context: PreviewServerContext, node
   const conversion = compositionConversion(comp);
   const trackNames = audioTracks.map((t, i) => t.name ?? `audio-${i}`);
   const prepared = [];
-  for (const track of audioTracks) {
-    const audioClips = track.clips as readonly (AudioClip | SoundClip | TtsClip)[];
-    prepared.push(...await prepareAudioTracks(audioClips, {
+  if (nestedAudio.length > 0) {
+    prepared.push(...await prepareTracks(nestedAudio, {
       cache,
       sampleRate,
       channels,
       duration,
-      trackMuted: track.muted,
+      trackMuted: false,
+      conversion,
+      trackNames: [...trackNames, "scene-audio"],
+    }));
+  }
+  for (const track of audioTracks) {
+    const audioClips = track.clips as readonly (AudioClip | SoundClip | TtsClip)[];
+    const resolved = resolveAudioTrackContext(comp, track);
+    prepared.push(...await prepareTracks(audioClips, {
+      cache,
+      sampleRate,
+      channels,
+      duration,
+      trackMuted: resolved.muted,
+      trackSolo: resolved.solo,
+      trackVolume: track.volume,
+      trackBusId: resolved.busId,
       conversion,
       trackNames,
     }));
   }
   if (prepared.length === 0) return createSilentBuffer(sampleRate, channels, duration);
 
-  const mixer = createAudioStreamMixer(prepared, {
+  const mixer = streamMixer(prepared, {
     sampleRate,
     channels,
     masterVolume: comp.audio?.masterVolume ?? 1,
     duration,
     sidechains: comp.audio?.sidechains,
+    buses: comp.audio?.buses,
   });
   const totalFrames = Math.max(1, Math.round(duration * sampleRate));
   const data = new Float32Array(totalFrames * channels);
@@ -101,8 +135,8 @@ function collectClipsRecursive(clips: readonly Clip[], out: Clip[]): void {
   }
 }
 
-export async function buildNodeMeta(context: PreviewServerContext, node: DevNode): Promise<Record<string, unknown>> {
-  return buildRichNodeMeta(context, node);
+export async function buildNodeMeta(context: PreviewServerContext, node: DevNode, frame?: number): Promise<Record<string, unknown>> {
+  return buildRichNodeMeta(context, node, frame);
 }
 
 export async function resolveNodeGlb(context: PreviewServerContext, node: DevNode): Promise<Buffer | null> {
@@ -131,29 +165,24 @@ export async function resolveNodeGlb(context: PreviewServerContext, node: DevNod
     }
   }
 
-  const scene = await extractCompositionScene3d(comp, context.options.rootDir, context.options.config.mediaDir ?? "./media");
-  return exportSceneToGlb(scene);
+  const scene = await extractScene(comp, context.options.rootDir, context.options.config.mediaDir ?? "./media");
+  return exportGlb(scene);
 }
 
 export async function renderNodePdfBuffer(context: PreviewServerContext, node: DevNode, frame: number): Promise<Buffer | null> {
   const comp = await context.resolveComposition(node);
   if (!comp) return null;
-  const vec = await compositionToVectorPdf(comp, frame, { width: comp.width, height: comp.height });
+  const vec = await vectorPdf(comp, frame, { width: comp.width, height: comp.height });
   if (vec) return vec;
-  const doc = await PDFDocument.create();
+  const builder = await PdfDocumentBuilder.create({ width: comp.width, height: comp.height, title: comp.name });
   try {
     const preview = await context.producePreview(node, frame, { scale: 1, effectsMode: "full", format: "png", overrideComposition: context.overrideComposition });
-    const page = doc.addPage([preview.width ?? comp.width, preview.height ?? comp.height]);
-    const img = await doc.embedPng(preview.buffer);
-    page.drawImage(img, { x: 0, y: 0, width: page.getWidth(), height: page.getHeight() });
-    const saved = await doc.save();
-    return Buffer.from(saved.buffer, saved.byteOffset, saved.byteLength);
+    await builder.addPngFrame(preview.buffer);
   // Note: handled: incomplete studio composition falls back to vector PDF layers
   } catch {
-    await appendVectorPage(doc, comp, frame, { width: comp.width, height: comp.height });
-    const saved = await doc.save();
-    return Buffer.from(saved.buffer, saved.byteOffset, saved.byteLength);
+    await appendVectorPage(builder.document, comp, frame, { width: comp.width, height: comp.height });
   }
+  return (await builder.finish()).buffer;
 }
 
 export async function renderNodePdfPageBuffer(

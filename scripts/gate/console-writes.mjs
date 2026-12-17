@@ -7,7 +7,7 @@ const targetDirs = [
   path.join(rootDir, "packages", "cinecode", "src", "core"),
   path.join(rootDir, "packages", "cinecode", "src", "pipeline"),
   path.join(rootDir, "packages", "cinecode", "src", "renderer"),
-  path.join(rootDir, "packages", "cinecode", "src", "encoder"),
+  path.join(rootDir, "packages", "cinecode", "src", "formats"),
 ];
 
 export function checkConsoleWrites(dirs = targetDirs) {
@@ -20,7 +20,7 @@ export function checkConsoleWrites(dirs = targetDirs) {
       for (const entry of entries) {
         const fullPath = path.join(currentDir, entry.name);
         if (entry.isDirectory()) {
-          if (entry.name !== "node_modules" && entry.name !== "__tests__" && entry.name !== "dist") {
+          if (entry.name !== "node_modules" && entry.name !== "dist") {
             scan(fullPath);
           }
         } else if (entry.isFile() && entry.name.endsWith(".ts") && !entry.name.endsWith(".d.ts") && !entry.name.endsWith(".test.ts")) {

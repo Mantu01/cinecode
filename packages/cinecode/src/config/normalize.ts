@@ -39,14 +39,9 @@ export {
   SCHEMA_VERSION,
 };
 
-export function deepFreeze<T>(obj: T): Readonly<T> {
-  if (obj === null || typeof obj !== "object" || Object.isFrozen(obj)) return obj;
-  Object.freeze(obj);
-  for (const value of Object.values(obj as Record<string, unknown>)) {
-    if (value !== null && typeof value === "object") deepFreeze(value);
-  }
-  return obj;
-}
+import { deepFreeze } from "../shared/math.js";
+
+export { deepFreeze };
 
 export function createDefaultConfig(): CinecodeConfig {
   return {

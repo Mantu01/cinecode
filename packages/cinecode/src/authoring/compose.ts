@@ -13,6 +13,7 @@ const COMPOSE_OPTION_KEYS = [
   "readingWpm",
   "minTextDuration",
   "markers",
+  "workArea",
   "background",
   "safeArea",
   "lang",
@@ -50,12 +51,19 @@ export function compose(
 
   for (const child of children) {
     if (isTrackBuilder(child)) {
+      const rec = child as TrackBuilderResult & Record<string, unknown>;
+      const trackExtras: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(rec)) {
+        if (k !== "kind" && k !== "id" && k !== "trackKind" && k !== "clips" && v !== undefined) {
+          trackExtras[k] = v;
+        }
+      }
       tracks.push({
         id: child.id,
         ...(child.trackKind !== undefined ? { kind: child.trackKind } : {}),
-        ...(child.opacity !== undefined ? { opacity: child.opacity } : {}),
+        ...trackExtras,
         clips: [...child.clips],
-      });
+      } as AirTrack);
     } else {
       const id = looseIndex === 0 ? "main" : `layer-${looseIndex}`;
       looseIndex += 1;
@@ -78,6 +86,7 @@ export function compose(
     ...(merged.readingWpm !== undefined ? { readingWpm: merged.readingWpm } : {}),
     ...(merged.minTextDuration !== undefined ? { minTextDuration: merged.minTextDuration } : {}),
     ...(merged.markers !== undefined ? { markers: merged.markers } : {}),
+    ...(merged.workArea !== undefined ? { workArea: merged.workArea } : {}),
     ...(merged.background !== undefined ? { background: merged.background } : {}),
     ...(merged.safeArea !== undefined ? { safeArea: merged.safeArea } : {}),
     ...(merged.lang !== undefined ? { lang: merged.lang } : {}),

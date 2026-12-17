@@ -11,14 +11,6 @@ export interface ParticleRenderOptions {
 const DEBUG_VELOCITY_VECTOR_LIMIT = 50;
 const DEBUG_EDGE_PROXIMITY = 10;
 
-let lastDebugTimestamp = -1;
-let smoothedDebugFps = 0;
-
-function monotonicMs(): number {
-  // Note: nondeterminism-allowed: debug HUD FPS timing telemetry only
-  return typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
-}
-
 /** Renders particles onto the canvas; debug overlay only runs when options.debugMode is true. */
 export function renderParticles(
   ctx: SKRSContext2D,
@@ -114,17 +106,10 @@ function nearEdge(particle: Particle, width: number, height: number): boolean {
 }
 
 function drawDebugHud(ctx: SKRSContext2D, state: ParticleState): void {
-  const now = monotonicMs();
-  if (lastDebugTimestamp >= 0) {
-    const delta = now - lastDebugTimestamp;
-    if (delta > 0) {
-      const instant = 1000 / delta;
-      smoothedDebugFps = smoothedDebugFps === 0 ? instant : smoothedDebugFps * 0.9 + instant * 0.1;
-    }
-  }
-  lastDebugTimestamp = now;
-  const fps = smoothedDebugFps > 0 ? Math.round(smoothedDebugFps) : 0;
-  const text = `${fps} | ${state.count} particles`;
+  let ageSum = 0;
+  for (let i = 0; i < state.count; i += 1) ageSum += state.particles[i]!.age;
+  const meanAge = state.count > 0 ? ageSum / state.count : 0;
+  const text = `${state.count} particles | ${meanAge.toFixed(2)}s`;
   ctx.globalCompositeOperation = "source-over";
   ctx.font = "12px monospace";
   ctx.textBaseline = "top";

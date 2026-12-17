@@ -1,6 +1,6 @@
 import type { EffectInput, EffectProcessor } from "./engine.js";
 import { defineEffect, getTempCanvas } from "./engine.js";
-import { uniformMargin } from "../renderer/bounds/margins.js";
+import { uniformMargin } from "../renderer/bounds/types.js";
 import { cubicBezier } from "../core/easing/curve.js";
 
 export type KenBurnsInterpolation = "bilinear" | "bicubic";
@@ -105,12 +105,9 @@ export function kenBurnsViewport(
   const baseWidth = sourceWidth;
   const baseHeight = sourceHeight;
   const aspect = Math.max(0.0001, outputAspect);
-  let cropWidth = baseWidth / zoom;
-  let cropHeight = cropWidth / aspect;
-  if (cropHeight > baseHeight) {
-    cropHeight = baseHeight / zoom;
-    cropWidth = cropHeight * aspect;
-  }
+  const maxCropWidth = Math.min(baseWidth, baseHeight * aspect);
+  const cropWidth = maxCropWidth / zoom;
+  const cropHeight = cropWidth / aspect;
   const focusX = Math.max(0, Math.min(1, state.x));
   const focusY = Math.max(0, Math.min(1, state.y));
   const centeredX = (focusX - 0.5) * (baseWidth - cropWidth);
@@ -130,7 +127,7 @@ export function applyKenBurns(input: EffectInput, params: KenBurnsParams = {}): 
   const state = evaluateKenBurns(params, Math.max(0, Math.min(1, progress)));
   const viewport = kenBurnsViewport(state, input.width, input.height);
 
-  const tmp = getTempCanvas(input.width, input.height, "ken-burns");
+  const tmp = getTempCanvas(input.width, input.height, "ken-burns", input.session);
   const tmpCtx = tmp.getContext("2d");
   tmpCtx.clearRect(0, 0, input.width, input.height);
   tmpCtx.drawImage(input.canvas, 0, 0);

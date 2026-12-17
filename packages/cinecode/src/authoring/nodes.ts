@@ -52,7 +52,7 @@ export function shape(
   kind: "rectangle" | "rounded-rectangle" | "ellipse" | "line" | "polygon" | "path",
   options: Record<string, unknown> = {},
 ): ChainableNode {
-  assertKnownKeys(options, [...COMMON_KEYS, "width", "height", "radius", "fill", "stroke", "strokeWidth"], "shape");
+  assertKnownKeys(options, [...COMMON_KEYS, "width", "height", "radius", "fill", "stroke", "strokeWidth", "d", "morphKeyframes"], "shape");
   return wrapNode({ type: "shape", shape: kind, ...options } as never);
 }
 
@@ -61,15 +61,15 @@ export function image(src: MediaInput, options: Record<string, unknown> = {}): C
   return wrapNode({ type: "image", src: resolveMediaSrc(src), ...options } as never);
 }
 
-export function clip(src: MediaInput, options: Record<string, unknown> = {}): ChainableNode {
-  assertKnownKeys(options, [...COMMON_KEYS, "width", "height", "volume", "trimStart", "trimEnd", "speed"], "clip");
+export function video(src: MediaInput, options: Record<string, unknown> = {}): ChainableNode {
+  assertKnownKeys(options, [...COMMON_KEYS, "width", "height", "volume", "trimStart", "trimEnd", "speed"], "video");
   return wrapNode({ type: "video", src: resolveMediaSrc(src), ...options } as never);
 }
 
 export function audio(src: MediaInput, options: Record<string, unknown> = {}): ChainableNode {
   assertKnownKeys(
     options,
-    [...COMMON_KEYS, "volume", "pan", "muted", "offset", "trim", "fade", "fadeIn", "fadeOut", "duck", "speed"],
+    [...COMMON_KEYS, "volume", "pan", "muted", "busId", "offset", "trim", "fade", "fadeIn", "fadeOut", "duck", "speed"],
     "audio",
   );
   return wrapNode({ type: "audio", src: resolveMediaSrc(src), ...options } as never);
@@ -131,18 +131,28 @@ export function gradient(
         ? { type: "conic" as const, ...(center ? { center } : {}), angle, stops }
         : { type: "linear" as const, angle, stops };
 
-  return wrapNode({ type: "shape", shape: "rectangle", fill, ...nodeOptions } as never);
+  const outShape = nodeOptions.radius !== undefined ? "rounded-rectangle" : "rectangle";
+  return wrapNode({ type: "shape", shape: outShape, fill, ...nodeOptions } as never);
 }
 
 export function adjustment(
-  effects: readonly { readonly name: string; readonly params?: Readonly<Record<string, unknown>> }[] = [],
+  effects: readonly {
+    readonly name: string;
+    readonly enabled?: boolean;
+    readonly from?: AirTimeValue;
+    readonly to?: AirTimeValue;
+    readonly params?: Readonly<Record<string, unknown>>;
+    readonly keyframes?: Readonly<
+      Record<string, readonly { readonly at: AirTimeValue; readonly value: unknown; readonly easing?: string }[]>
+    >;
+  }[] = [],
   options: Record<string, unknown> = {},
 ): ChainableNode {
-  assertKnownKeys(options, [...COMMON_KEYS, "width", "height", "blend", "mask", "matte"], "adjustment");
+  assertKnownKeys(options, [...COMMON_KEYS, "width", "height", "blend", "mask", "matte", "scope"], "adjustment");
   return wrapNode({ type: "adjustment", effects, ...options } as never);
 }
 
-export function makeTransition(
+export function transition(
   name: string,
   duration?: AirTimeValue,
   params?: Readonly<Record<string, unknown>>,
@@ -156,30 +166,30 @@ export function makeTransition(
 }
 
 export const crossfade = (duration?: AirTimeValue, params?: Readonly<Record<string, unknown>>): ChainableNode =>
-  makeTransition("crossfade", duration, params);
+  transition("crossfade", duration, params);
 export const wipe = (duration?: AirTimeValue, params?: Readonly<Record<string, unknown>>): ChainableNode =>
-  makeTransition("wipe", duration, params);
+  transition("wipe", duration, params);
 export const push = (duration?: AirTimeValue, params?: Readonly<Record<string, unknown>>): ChainableNode =>
-  makeTransition("push", duration, params);
+  transition("push", duration, params);
 export const slide = (duration?: AirTimeValue, params?: Readonly<Record<string, unknown>>): ChainableNode =>
-  makeTransition("slide", duration, params);
+  transition("slide", duration, params);
 export const dissolve = (duration?: AirTimeValue, params?: Readonly<Record<string, unknown>>): ChainableNode =>
-  makeTransition("dissolve", duration, params);
+  transition("dissolve", duration, params);
 export const fade = (duration?: AirTimeValue, params?: Readonly<Record<string, unknown>>): ChainableNode =>
-  makeTransition("fade", duration, params);
+  transition("fade", duration, params);
 export const fadeWhite = (duration?: AirTimeValue, params?: Readonly<Record<string, unknown>>): ChainableNode =>
-  makeTransition("fade-white", duration, params);
+  transition("fade-white", duration, params);
 export const iris = (duration?: AirTimeValue, params?: Readonly<Record<string, unknown>>): ChainableNode =>
-  makeTransition("iris", duration, params);
+  transition("iris", duration, params);
 export const irisOpen = (duration?: AirTimeValue, params?: Readonly<Record<string, unknown>>): ChainableNode =>
-  makeTransition("iris-open", duration, params);
+  transition("iris-open", duration, params);
 export const irisClose = (duration?: AirTimeValue, params?: Readonly<Record<string, unknown>>): ChainableNode =>
-  makeTransition("iris-close", duration, params);
+  transition("iris-close", duration, params);
 export const zoom = (duration?: AirTimeValue, params?: Readonly<Record<string, unknown>>): ChainableNode =>
-  makeTransition("zoom", duration, params);
+  transition("zoom", duration, params);
 export const spin = (duration?: AirTimeValue, params?: Readonly<Record<string, unknown>>): ChainableNode =>
-  makeTransition("spin", duration, params);
+  transition("spin", duration, params);
 export const wipeDiagonal = (duration?: AirTimeValue, params?: Readonly<Record<string, unknown>>): ChainableNode =>
-  makeTransition("wipe-diagonal", duration, params);
+  transition("wipe-diagonal", duration, params);
 export const wipeCurve = (duration?: AirTimeValue, params?: Readonly<Record<string, unknown>>): ChainableNode =>
-  makeTransition("wipe-curve", duration, params);
+  transition("wipe-curve", duration, params);

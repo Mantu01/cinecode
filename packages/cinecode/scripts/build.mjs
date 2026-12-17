@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { assertBuildOutput } from "./assert-output.mjs";
+import { assertBuildOutput } from "../../../scripts/assert-output.mjs";
 
 const pkgDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = path.join(pkgDir, "dist");
@@ -37,16 +37,17 @@ if (existsSync(staticSrc)) {
 }
 
 const repoRoot = path.resolve(pkgDir, "../..");
-const docsCompilerPath = path.join(repoRoot, "scripts", "docs", "compiler.mjs");
 const rootDocsDir = path.join(repoRoot, "docs");
-if (existsSync(docsCompilerPath) && existsSync(rootDocsDir)) {
-  const { compileDocsToDist } = await import(pathToFileURL(docsCompilerPath).href);
-  compileDocsToDist({ repoRoot });
+if (existsSync(rootDocsDir)) {
+  cpSync(rootDocsDir, path.join(distDir, "docs"), {
+    recursive: true,
+    filter: (src) => statSync(src).isDirectory() || src.endsWith(".md") || src.endsWith(".txt"),
+  });
 }
 
 // Generate JSON Schemas from Zod schemas at build time
-const { generateSchemaJson } = await import(pathToFileURL(path.join(emitDir, "config", "json-schema.js")).href);
-writeFileSync(path.join(pkgDir, "cinecode.schema.json"), generateSchemaJson());
+const { schemaJson } = await import(pathToFileURL(path.join(emitDir, "config", "json-schema.js")).href);
+writeFileSync(path.join(pkgDir, "cinecode.schema.json"), schemaJson());
 const { generateAirSchemaJson } = await import(pathToFileURL(path.join(emitDir, "ir", "schema.js")).href);
 writeFileSync(path.join(pkgDir, "cinecode.air.schema.json"), generateAirSchemaJson());
 

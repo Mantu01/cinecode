@@ -1,11 +1,11 @@
 import type { WsClient } from "./transport.js";
 import type { FrameRenderProfile } from "../renderer/profiler.js";
 import type { EffectsPreviewMode, PreviewCameraState } from "../renderer/preview-engine.js";
-import type { ResolutionScale } from "../renderer/scale.js";
+import type { ResolutionScale } from "../renderer/engine-types.js";
 import type { DevNode, DevServerOptions, PreviewFrame } from "./types.js";
 import type { ModuleGraph } from "./module-graph.js";
 import type { ManifestProject } from "../manifest/index.js";
-import type { CheckReport } from "../cli/gate/check.js";
+import type { CheckReport } from "../project/check.js";
 import type { HmrEngine } from "./hmr/engine.js";
 import type { FramePass, ServerStatusMessage } from "./protocol.js";
 import type { ServerPreviewOptions } from "./server-render.js";
@@ -54,6 +54,8 @@ export interface PendingFrameRequest {
 export interface EphemeralSessionOverrides {
   seedOffset?: number;
   audioBus?: Record<string, number>;
+  cadenceHold?: 1 | 2 | 3;
+  onionSkin?: import("./hmr/worker-types.js").PreviewOnionSkinConfig;
 }
 
 export interface ClientSession {
@@ -78,7 +80,7 @@ export interface ClientSession {
 
 export interface PreviewServerContext {
   readonly options: DevServerOptions;
-  readonly writeToken: string;
+  emitTerminal?: (kind: "hmr" | "type" | "render" | "error" | "fixed" | "recycle" | "watch" | "export", message: string, overlay?: import("./hmr/overlay.js").ErrorOverlayPayload) => void;
   setOptions: (opts: DevServerOptions) => void;
   graph: ModuleGraph;
   projectSnapshot: ManifestProject;
@@ -119,6 +121,6 @@ export interface PreviewServerContext {
   readonly readOnly: boolean;
   readonly boundPort?: number;
   readonly graphRevision?: number;
-  readonly memoryCache?: import("./memory-cache-backend.js").MemoryCacheBackend;
+  readonly memoryCache?: import("./memory-cache.js").MemoryCacheBackend;
   readonly pooledEngines?: Map<string, { readonly revision: number; readonly engine: import("../renderer/preview-engine.js").PreviewEngine }>;
 }

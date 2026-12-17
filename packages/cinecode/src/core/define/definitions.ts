@@ -8,17 +8,80 @@ import { containsEnvPlaceholder, DEFERRED_ENV_CONFIG_SYMBOL } from "../../config
 import { ErrorCode } from "../../errors/code-enum.js";
 import { brandDefinition } from "../../manifest/brands.js";
 import { deepFreezeManifest, validateMainDefinition } from "../../manifest/contract.js";
-import { registerComponentDef } from "./component-expand.js";
+import type { ComponentRegistry } from "./component-registry.js";
+
+export interface ComponentDefOptions {
+  readonly timeStep?: number;
+  readonly holdFrames?: number;
+  readonly timeScale?: number;
+  readonly compositing?: "passthrough" | "isolated";
+  readonly registry?: ComponentRegistry;
+}
+
+export type ComponentViewBuilder<P> = (props: P) => Timeline | Clip | readonly Clip[];
+export type ComponentViews<P> = Readonly<Record<string, ComponentViewBuilder<P> | Timeline | Clip | readonly Clip[]>>;
 
 export interface ComponentDef<P> {
   readonly kind: "component";
   readonly name: string;
   readonly build: (props: P) => Timeline;
+  readonly views?: ComponentViews<P>;
+  readonly defaultAngle?: string;
+  readonly timeStep?: number;
+  readonly holdFrames?: number;
+  readonly timeScale?: number;
+  readonly compositing?: "passthrough" | "isolated";
 }
 
-export function defineComponent<P = Record<string, unknown>>(name: string, build: (props: P) => Timeline): ComponentDef<P> {
-  const def: ComponentDef<P> = { kind: "component", name, build };
-  registerComponentDef(def);
+function coerceComponentTimeline(built: unknown, label: string): Timeline {
+  if (built && typeof built === "object") {
+    if ("tracks" in built && Array.isArray((built as Timeline).tracks)) {
+      return built as Timeline;
+    }
+    if ("rootTimeline" in built && (built as { rootTimeline?: unknown }).rootTimeline) {
+      return (built as { rootTimeline: Timeline }).rootTimeline;
+    }
+    if ("node" in built && "for" in built) {
+      const inner = (built as { node: unknown }).node;
+      return { name: label, tracks: [{ name: label, kind: "visual", clips: [inner as import("../types/clips.js").VisualClip] }] };
+    }
+    if ("type" in built) {
+      return { name: label, tracks: [{ name: label, kind: "visual", clips: [built as import("../types/clips.js").VisualClip] }] };
+    }
+  }
+  if (Array.isArray(built)) {
+    const clips = built.map((c) => (c && typeof c === "object" && "node" in c ? (c as { node: unknown }).node : c)) as import("../types/clips.js").VisualClip[];
+    return { name: label, tracks: [{ name: label, kind: "visual", clips }] };
+  }
+  return { name: label, tracks: [] };
+}
+
+export function defineComponent<P = Record<string, unknown>>(
+  name: string,
+  buildOrViews: ((props: P) => Timeline | Clip | readonly Clip[]) | ComponentViews<P>,
+  options: ComponentDefOptions & { readonly defaultAngle?: string } = {},
+): ComponentDef<P> {
+  const { registry, defaultAngle = "front", ...meta } = options;
+  const isViewMap = typeof buildOrViews === "object" && buildOrViews !== null;
+  const viewsMap = isViewMap ? (buildOrViews as ComponentViews<P>) : undefined;
+  const build = (props: P): Timeline => {
+    if (!viewsMap) {
+      const out = (buildOrViews as (p: P) => unknown)(props);
+      return coerceComponentTimeline(out, name);
+    }
+    const keys = Object.keys(viewsMap);
+    const chosen = viewsMap[defaultAngle] ?? viewsMap.front ?? (keys[0] ? viewsMap[keys[0]] : undefined);
+    const raw = typeof chosen === "function" ? (chosen as ComponentViewBuilder<P>)(props) : chosen;
+    return coerceComponentTimeline(raw, `${name}:${defaultAngle}`);
+  };
+  const def: ComponentDef<P> = {
+    kind: "component",
+    name,
+    build,
+    ...(viewsMap ? { views: viewsMap, defaultAngle } : {}),
+    ...meta,
+  };
+  if (registry) registry.register(def);
   return def;
 }
 
@@ -125,6 +188,48 @@ export interface TimelineDefInput {
   readonly offset?: number | string;
   readonly speed?: number;
   readonly duration?: number | string;
+}
+
+export interface CharacterDef<P = Record<string, unknown>> {
+  readonly kind: "character";
+  readonly id?: string;
+  readonly name?: string;
+  readonly componentId?: string;
+  readonly rigRoot?: string;
+  readonly mouthVisemes?: readonly string[] | Readonly<Record<string, string>>;
+  readonly assetTags?: readonly string[];
+  readonly motionRefs?: readonly string[];
+  readonly build?: (props: P) => Timeline | Composition | Clip | readonly Clip[];
+  readonly props?: P;
+}
+
+export interface MotionDef {
+  readonly kind: "motion";
+  readonly id?: string;
+  readonly name?: string;
+  readonly preset?: string;
+  readonly transform?: Record<string, unknown>;
+  readonly effects?: readonly Record<string, unknown>[];
+  readonly keyframes?: Record<string, unknown>;
+  readonly duration?: number | string;
+  readonly easing?: string;
+  readonly props?: Record<string, unknown>;
+}
+
+/**
+ * Defines and brands a reusable character rig descriptor for manifest `characters` entries.
+ */
+export function defineCharacter<P = Record<string, unknown>>(
+  def: Omit<CharacterDef<P>, "kind">,
+): CharacterDef<P> {
+  return brandDefinition({ kind: "character", ...def }, "character");
+}
+
+/**
+ * Defines and brands a reusable motion preset descriptor for manifest `motions` entries.
+ */
+export function defineMotion(def: Omit<MotionDef, "kind">): MotionDef {
+  return brandDefinition({ kind: "motion", ...def }, "motion");
 }
 
 /**

@@ -56,7 +56,7 @@ export {
   hook,
   effectPlugin,
   transitionPlugin,
-  audioProcessorPlugin,
+  audioPlugin,
   commandPlugin,
   PLUGIN_KINDS,
   type DefinePluginInput,
@@ -66,7 +66,7 @@ export {
   checkPluginDeprecation,
   formatDeprecationNotice,
   type DeprecationCheckResult,
-} from "./deprecation.js";
+} from "./sdk.js";
 
 export {
   PluginHotReloader,
@@ -78,5 +78,5 @@ export {
   type ScaffoldOptions,
   type ScaffoldResult,
   type TemplateType,
-} from "./scaffold/index.js";
+} from "./scaffold/templates.js";
 

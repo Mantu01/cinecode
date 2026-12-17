@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { basename, extname, resolve } from "node:path";
 import { createError, ErrorCode } from "../errors/index.js";
+import { deepFreeze } from "../shared/math.js";
 import type { MediaRef } from "./types.js";
 
 const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".avif"]);
@@ -37,14 +38,6 @@ function classifyKind(ext: string): MediaRef["kind"] {
   if (AUDIO_EXTS.has(lower)) return "audio";
   if (FONT_EXTS.has(lower)) return "font";
   return "other";
-}
-
-function deepFreeze<T>(obj: T): T {
-  if (obj && typeof obj === "object") {
-    Object.freeze(obj);
-    for (const v of Object.values(obj as Record<string, unknown>)) deepFreeze(v);
-  }
-  return obj;
 }
 
 export function scanMediaCatalog(mediaDir: string): MediaCatalogResult {

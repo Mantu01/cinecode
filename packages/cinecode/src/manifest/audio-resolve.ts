@@ -12,9 +12,8 @@ interface AudioDef {
   readonly generate?: (ctx: SoundContext, params: unknown) => void;
 }
 import { createError, ErrorCode } from "../errors/index.js";
-import { loadModuleFile } from "./loader.js";
 import { resolveMediaFilePath } from "../media/paths.js";
-import { toSeconds, findEntry, type ManifestProject } from "./index.js";
+import { toSeconds, findEntry, loadModuleFile, type ManifestProject } from "./index.js";
 
 export function isAudioBuffer(value: unknown): value is AudioBuffer {
   return !!value && typeof value === "object" && "data" in (value as object) && "sampleRate" in (value as object);
@@ -112,12 +111,12 @@ export async function resolveAudioBuffer(
     if (built) return built;
     if (raw && typeof raw === "object" && (raw as AudioDef).kind === "audio" && typeof (raw as AudioDef).src === "string") {
       const def = raw as AudioDef;
-      const { decodeAudioFile } = await import("../audio/decode.js");
+      const { decodeAudio } = await import("../audio/decode.js");
       const { createMediaCache } = await import("../media/cache.js");
       const cache = createMediaCache(resolve(project.rootDir, project.config.cacheDir ?? ".cinecode/cache", "media"));
       await cache.initialize();
       const mediaPath = resolveMediaFilePath(def.src!, project.rootDir, project.config);
-      const decoded = await decodeAudioFile(mediaPath, {
+      const decoded = await decodeAudio(mediaPath, {
         cache,
         targetSampleRate: def.sampleRate ?? sampleRate,
         targetChannels: def.channels ?? channels,
@@ -127,12 +126,12 @@ export async function resolveAudioBuffer(
   }
 
   if (entry.src) {
-    const { decodeAudioFile } = await import("../audio/decode.js");
+    const { decodeAudio } = await import("../audio/decode.js");
     const { createMediaCache } = await import("../media/cache.js");
     const cache = createMediaCache(resolve(project.rootDir, project.config.cacheDir ?? ".cinecode/cache", "media"));
     await cache.initialize();
     const mediaPath = resolveMediaFilePath(entry.src, project.rootDir, project.config);
-    const decoded = await decodeAudioFile(mediaPath, { cache, targetSampleRate: sampleRate, targetChannels: channels });
+    const decoded = await decodeAudio(mediaPath, { cache, targetSampleRate: sampleRate, targetChannels: channels });
     return decoded.buffer;
   }
 

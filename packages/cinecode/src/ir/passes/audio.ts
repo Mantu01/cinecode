@@ -1,19 +1,10 @@
 import type { SidechainConfig } from "../../audio/mixer.js";
-import { parseDurationInput } from "../../core/time-input.js";
 import { createError, ErrorCode } from "../../errors/index.js";
-import type { AirAudioClip, AirContainerChild, AirDocument, AirNode, AirTimeValue } from "../schema.js";
+import type { AirAudioClip, AirContainerChild, AirDocument, AirNode } from "../schema.js";
+import { parseAirSec } from "../lower-shared.js";
 
 export const DEFAULT_DECLICK_FADE_SEC = 0.01;
-
-function parseSec(val: AirTimeValue | undefined, fps: number, pointer: string): number | undefined {
-  if (val === undefined) return undefined;
-  if (typeof val === "number") return val;
-  const parsed = parseDurationInput(val, fps);
-  if (!parsed.ok) {
-    throw createError(ErrorCode.CC1305, { pointer, reason: `invalid duration "${val}"` });
-  }
-  return parsed.seconds;
-}
+const parseSec = parseAirSec;
 
 function collectAudioRefs(air: AirDocument): Map<string, string> {
   const refs = new Map<string, string>();
@@ -112,28 +103,28 @@ export function resolveAudioPass(air: AirDocument): AirDocument {
   const refs = collectAudioRefs(air);
   const compEnd = parseSec(air.duration, air.fps, "/duration") ?? Number.POSITIVE_INFINITY;
 
+  const visitNode = (node: AirNode, trackId: string, maxEnd: number, ptr: string): AirNode => {
+    if (node.type === "audio") {
+      return planAudioNode(node, trackId, air.fps, maxEnd, refs, ptr);
+    }
+    if ("children" in node) {
+      const cStart = parseSec(node.at ?? node.start, air.fps, ptr) ?? 0;
+      const cDur = parseSec(node.for ?? node.duration, air.fps, ptr);
+      const cEnd = cDur !== undefined ? Math.min(maxEnd, cStart + cDur) : maxEnd;
+      const childBudget = Math.max(0, cEnd - cStart);
+      return {
+        ...node,
+        children: node.children.map((child, idx): AirContainerChild =>
+          visitNode(child, trackId, childBudget, `${ptr}/children/${idx}`) as AirContainerChild,
+        ),
+      };
+    }
+    return node;
+  };
+
   const tracks = air.tracks.map((tr, ti) => ({
     ...tr,
-    clips: tr.clips.map((node, ci): AirNode => {
-      const ptr = `/tracks/${ti}/clips/${ci}`;
-      if (node.type === "audio") {
-        return planAudioNode(node, tr.id, air.fps, compEnd, refs, ptr);
-      }
-      if ("children" in node) {
-        const cStart = parseSec(node.at ?? node.start, air.fps, ptr) ?? 0;
-        const cDur = parseSec(node.for ?? node.duration, air.fps, ptr);
-        const cEnd = cDur !== undefined ? Math.min(compEnd, cStart + cDur) : compEnd;
-        return {
-          ...node,
-          children: node.children.map((child, idx): AirContainerChild =>
-            child.type === "audio"
-              ? planAudioNode(child, tr.id, air.fps, Math.max(0, cEnd - cStart), refs, `${ptr}/children/${idx}`)
-              : child,
-          ),
-        };
-      }
-      return node;
-    }),
+    clips: tr.clips.map((node, ci): AirNode => visitNode(node, tr.id, compEnd, `/tracks/${ti}/clips/${ci}`)),
   }));
 
   return { ...air, tracks };

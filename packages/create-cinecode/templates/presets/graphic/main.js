@@ -1,9 +1,9 @@
-import { compose, gradientMesh, svg, shape, text } from "cinecode";
+import { compose, colorMesh, svg, shape, text } from "cinecode";
 
 export default compose(
   { name: "{{PROJECT_NAME}}", size: "{{WIDTH}}x{{HEIGHT}}", fps: {{FPS}}, duration: "4s" },
   [
-    gradientMesh({
+    colorMesh({
       gridCols: 2,
       gridRows: 2,
       anchors: [

@@ -2,8 +2,9 @@ import { createCanvas, loadImage, type Canvas, type SKRSContext2D } from "@napi-
 import { readdir, stat } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import type { EffectInput, EffectProcessor } from "./engine.js";
-import { defineEffect } from "./engine.js";
-import { uniformMargin } from "../renderer/bounds/margins.js";
+import { defineEffect, getSessionEffectCache, getTempCanvas } from "./engine.js";
+import type { RenderSession } from "../renderer/session-types.js";
+import { uniformMargin } from "../renderer/bounds/types.js";
 import { noise2d } from "../core/random/index.js";
 import { recordDegradation } from "../errors/degradations.js";
 
@@ -24,16 +25,29 @@ export interface OverlayParams {
 
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".avif", ".bmp"]);
 
-const overlayCache = new Map<string, Canvas[]>();
-const warnedSources = new Set<string>();
+const fallbackOverlayCache = new Map<string, Canvas[]>();
+const fallbackWarnedSources = new Set<string>();
 
-export function clearOverlayCache(): void {
-  overlayCache.clear();
-  warnedSources.clear();
+function getOverlayMap(session?: RenderSession): Map<string, Canvas[]> {
+  return session
+    ? getSessionEffectCache(session, "overlay-frames", () => new Map<string, Canvas[]>())
+    : fallbackOverlayCache;
 }
 
-export async function preloadOverlay(source: string): Promise<readonly Canvas[]> {
-  const cached = overlayCache.get(source);
+function getWarnedSet(session?: RenderSession): Set<string> {
+  return session
+    ? getSessionEffectCache(session, "overlay-warned", () => new Set<string>())
+    : fallbackWarnedSources;
+}
+
+export function clearOverlayCache(session?: RenderSession): void {
+  getOverlayMap(session).clear();
+  getWarnedSet(session).clear();
+}
+
+export async function preloadOverlay(source: string, session?: RenderSession): Promise<readonly Canvas[]> {
+  const cache = getOverlayMap(session);
+  const cached = cache.get(source);
   if (cached) return cached;
   const absolute = resolve(source);
   const info = await stat(absolute);
@@ -50,17 +64,25 @@ export async function preloadOverlay(source: string): Promise<readonly Canvas[]>
     canvas.getContext("2d").drawImage(image, 0, 0);
     canvases.push(canvas);
   }
-  overlayCache.set(source, canvases);
+  cache.set(source, canvases);
   return canvases;
 }
 
-export function registerOverlayFrames(source: string, frames: readonly Canvas[]): void {
-  overlayCache.set(source, [...frames]);
+export function registerOverlayFrames(source: string, frames: readonly Canvas[], session?: RenderSession): void {
+  getOverlayMap(session).set(source, [...frames]);
 }
 
-function createProceduralOverlay(kind: string, width: number, height: number, time: number, seed: number): Canvas {
-  const canvas = createCanvas(width, height);
+function createProceduralOverlay(
+  kind: string,
+  width: number,
+  height: number,
+  time: number,
+  seed: number,
+  session?: RenderSession,
+): Canvas {
+  const canvas = getTempCanvas(width, height, `overlay-proc:${kind}`, session);
   const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, width, height);
   if (kind.includes("streak")) {
     const gradient = ctx.createLinearGradient(0, height * 0.3, width, height * 0.7);
     gradient.addColorStop(0, "rgba(255, 140, 60, 0)");
@@ -94,12 +116,13 @@ function resolveSourceCanvas(
   if (!source) return null;
   if (source.startsWith("procedural")) {
     const kind = source.includes(":") ? source.split(":")[1] ?? "glow" : "glow";
-    return createProceduralOverlay(kind, input.width, input.height, input.time, params.seed ?? input.seed);
+    return createProceduralOverlay(kind, input.width, input.height, input.time, params.seed ?? input.seed, input.session);
   }
-  const frames = overlayCache.get(source);
+  const frames = getOverlayMap(input.session).get(source) ?? fallbackOverlayCache.get(source);
   if (!frames || frames.length === 0) {
-    if (!warnedSources.has(source)) {
-      warnedSources.add(source);
+    const warned = getWarnedSet(input.session);
+    if (!warned.has(source)) {
+      warned.add(source);
       recordDegradation({
         code: "CC6101",
         what: "overlay source not preloaded",

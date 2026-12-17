@@ -6,7 +6,8 @@ import { isMainThread } from "node:worker_threads";
 import { assertSupportedRuntime } from "./runtime.js";
 import { ensureUnifiedModuleHook, getModuleVersion } from "./ts-hook.js";
 import { isCinecodeError } from "../errors/index.js";
-import { isVerbose } from "../observability/invocation-context.js";
+import { isVerbose } from "../observability/index.js";
+import { LruCache } from "../shared/lru-cache.js";
 
 export * from "./runtime.js";
 export {
@@ -27,6 +28,7 @@ export {
   resetHmrSwapCount,
   resolveProjectRelativePath,
   setHookProjectContext,
+  updateLoaderMediaDir,
   VIRTUAL_MEDIA_URL,
   type HookProjectContext,
   type ModuleHookStats,
@@ -72,7 +74,7 @@ interface CachedModule {
 }
 
 const MODULE_CACHE_LIMIT = 500;
-const moduleCache = new Map<string, CachedModule>();
+const moduleCache = new LruCache<string, CachedModule>({ maxEntries: MODULE_CACHE_LIMIT });
 let cacheHits = 0;
 let cacheMisses = 0;
 let hotReload = false;
@@ -94,16 +96,6 @@ export function disposeUserModuleCache(): void {
 
 export function getUserModuleCacheStats(): { readonly size: number; readonly hits: number; readonly misses: number } {
   return { size: moduleCache.size, hits: cacheHits, misses: cacheMisses };
-}
-
-function cacheNamespace(resolved: string, digest: string, namespace: Record<string, unknown>): void {
-  moduleCache.delete(resolved);
-  moduleCache.set(resolved, { digest, namespace });
-  while (moduleCache.size > MODULE_CACHE_LIMIT) {
-    const oldest = moduleCache.keys().next().value as string | undefined;
-    if (oldest === undefined) break;
-    moduleCache.delete(oldest);
-  }
 }
 
 export function setHotReload(enabled: boolean): void {
@@ -164,7 +156,7 @@ function userModuleFailure(error: unknown, file: string): Error {
 
 /** User modules read their own assets relative to the project root, never the caller's cwd. */
 async function importFromRoot(url: URL, rootDir: string): Promise<unknown> {
-  ensureUnifiedModuleHook({ rootDir, mediaDir: resolve(rootDir, "media") });
+  ensureUnifiedModuleHook({ rootDir });
   if (!isMainThread) {
     return import(url.href);
   }
@@ -205,7 +197,7 @@ async function loadUserModuleRecord(
   try {
     const module = (await importFromRoot(url, rootDir)) as Record<string, unknown>;
     cacheMisses += 1;
-    cacheNamespace(resolved, cacheDigest, module);
+    moduleCache.set(resolved, { digest: cacheDigest, namespace: module });
     if (isVerbose()) process.stderr.write(`[loader] import ${resolved} (v=${cacheDigest})\n`);
     return module;
   } catch (error) {

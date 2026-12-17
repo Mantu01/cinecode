@@ -9,16 +9,36 @@ import type {
   MigrateOptions,
   MigrationResult,
   MigrationStepResult,
-} from "./types.js";
-import { parseCodeConfigSafe } from "./tokenizer.js";
-import { MIGRATION_RULES } from "./rules.js";
-import { computeConfigDiff } from "./diff.js";
+} from "./rules.js";
+import { parseCodeConfigSafe } from "./code-parser.js";
+import { MIGRATION_RULES, computeConfigDiff } from "./rules.js";
+import { tokenize } from "./tokenizer.js";
 
-export * from "./types.js";
+function findDeclaredSchemaVersion(source: string, absPath: string): number | undefined {
+  try {
+    const tokens = tokenize(source, absPath).filter((token) => token.type !== "comment");
+    for (let i = 0; i + 2 < tokens.length; i += 1) {
+      const key = tokens[i]!;
+      const colon = tokens[i + 1]!;
+      const val = tokens[i + 2]!;
+      if (
+        ((key.type === "identifier" || key.type === "string") && key.value === "schemaVersion") &&
+        colon.type === "colon" &&
+        val.type === "number" &&
+        typeof val.value === "number"
+      ) {
+        return val.value;
+      }
+    }
+  } catch {
+    // Note: handled: fall back to AST-level parser when tokenizer fails on custom JS syntax
+  }
+  return undefined;
+}
+
 export * from "./rules.js";
-export * from "./diff.js";
 
-export class ConfigMigrationEngine {
+export class ConfigMigrator {
   migrate(filePath: string, options: MigrateOptions = {}): MigrationResult {
     const dryRun = options.dryRun === true;
     const absPath = path.resolve(filePath);
@@ -33,7 +53,7 @@ export class ConfigMigrationEngine {
     const originalContent = fs.readFileSync(absPath, "utf8");
 
     // Already current: no rewrite is required, so custom declarations are not a migration blocker.
-    const declaredVersion = Number(/\bschemaVersion\s*:\s*(\d+)/.exec(originalContent)?.[1]);
+    const declaredVersion = findDeclaredSchemaVersion(originalContent, absPath);
     if (declaredVersion === SCHEMA_VERSION) {
       return {
         originalVersion: declaredVersion,

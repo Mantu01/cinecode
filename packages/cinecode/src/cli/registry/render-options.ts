@@ -89,6 +89,7 @@ export const RENDER_OPTIONS: readonly CommandOptionSpec[] = [
   { name: "resume", flags: "--resume", description: "Resume an interrupted render from checkpoint", type: "boolean", group: "Execution & Cache", default: false },
   { name: "overwrite", flags: "--overwrite", description: "Overwrite existing output file", type: "boolean", group: "Execution & Cache", default: undefined },
   { name: "seed", flags: "--seed <number>", description: "Deterministic seed", type: "number", bounds: { min: 0 }, group: "Execution & Cache", default: undefined },
+  { name: "deterministic", flags: "--deterministic", description: "Force software encoding/3D, bundled fonts, and cached TTS for cross-OS determinism", type: "boolean", group: "Execution & Cache", default: false },
   { name: "strict", flags: "--strict", description: "Fail when text glyphs fall back or warnings occur", type: "boolean", group: "Execution & Cache", default: undefined },
   { name: "allowInvalid", flags: "--allow-invalid", description: "Proceed despite timeline validation errors", type: "boolean", group: "Execution & Cache", default: false },
   { name: "dryRun", flags: "--dry-run", description: "Print render plan without rendering", type: "boolean", group: "Execution & Cache", default: false },
@@ -116,6 +117,7 @@ export const STILL_OPTIONS: readonly CommandOptionSpec[] = [
   { name: "height", flags: "--height <number>", description: "Output height in pixels", type: "number", bounds: { min: 1 }, group: "Format & Encoding", default: undefined },
   { name: "transparent", flags: "--transparent", description: "Preserve transparent background (alpha)", type: "boolean", group: "Format & Encoding", default: false },
   { name: "quality", flags: "-q, --quality <n>", description: "Image compression quality (1-100)", type: "number", bounds: { min: 1, max: 100 }, group: "Format & Encoding", default: undefined },
+  { name: "overwrite", flags: "--overwrite", description: "Overwrite existing output file", type: "boolean", group: "Execution & Cache", default: false },
 
   { name: "seed", flags: "--seed <number>", description: "Deterministic seed", type: "number", bounds: { min: 0 }, group: "Execution & Cache", default: undefined },
   { name: "dryRun", flags: "--dry-run", description: "Print render plan without rendering", type: "boolean", group: "Execution & Cache", default: false },

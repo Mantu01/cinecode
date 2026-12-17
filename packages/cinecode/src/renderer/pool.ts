@@ -1,6 +1,7 @@
 import { createCanvas, createContext } from "./composite/engine.js";
 import type { Canvas, SKRSContext2D } from "@napi-rs/canvas";
 import { getGlobalCacheService, type GlobalCacheService } from "../pipeline/global-cache.js";
+import { LruCache } from "../shared/lru-cache.js";
 
 /**
  * Canvas and RGBA buffer pooling keyed by resolution. Pooled canvases are
@@ -101,9 +102,7 @@ export interface CacheStats {
  * caches are bounded and shrink after a job.
  */
 export class ByteBoundedCache<K, V> {
-  private readonly map = new Map<K, V>();
-  private bytes = 0;
-  private evictions = 0;
+  private readonly lru: LruCache<K, V>;
   private readonly onEvict: ((key: K, value: V) => void) | undefined;
   private readonly globalService?: GlobalCacheService;
   private isEvictingFromGlobal = false;
@@ -117,114 +116,97 @@ export class ByteBoundedCache<K, V> {
   ) {
     this.onEvict = onEvict;
     this.globalService = globalService ?? getGlobalCacheService();
+    this.lru = new LruCache<K, V>({
+      maxBytes,
+      sizeOf,
+      onEvict: (key, value) => {
+        if (!this.isEvictingFromGlobal) {
+          this.globalService?.delete(this.name, String(key));
+        }
+        this.onEvict?.(key, value);
+      },
+    });
     registerByteCache(this);
   }
 
   get size(): number {
-    return this.map.size;
+    return this.lru.size;
   }
 
   get byteSize(): number {
-    return this.bytes;
+    return this.lru.byteSize;
   }
 
   get(key: K): V | undefined {
-    const value = this.map.get(key);
+    const value = this.lru.get(key);
     if (value !== undefined) {
-      this.map.delete(key);
-      this.map.set(key, value);
       this.globalService?.get(this.name, String(key));
     }
     return value;
   }
 
   has(key: K): boolean {
-    return this.map.has(key);
+    return this.lru.has(key);
   }
 
   set(key: K, value: V): void {
-    const previous = this.map.get(key);
-    if (previous !== undefined) {
-      this.bytes -= this.sizeOf(previous);
-      this.map.delete(key);
-      // Note: remove prior entry from globalService while flagged so its old onEvict cannot delete the replacement
+    const hadKey = this.lru.has(key);
+    if (hadKey) {
       this.isEvictingFromGlobal = true;
       try {
         this.globalService?.delete(this.name, String(key));
       } finally {
         this.isEvictingFromGlobal = false;
       }
-      if (previous !== value) {
-        this.onEvict?.(key, previous);
-      }
     }
-    this.map.set(key, value);
-    const size = this.sizeOf(value);
-    this.bytes += size;
-    this.globalService?.set(this.name, String(key), value, size, {
-      suppressReplaceEvict: true,
-      onEvict: () => {
-        if (!this.isEvictingFromGlobal) {
-          this.isEvictingFromGlobal = true;
-          try {
-            this.delete(key);
-          } finally {
-            this.isEvictingFromGlobal = false;
+    this.lru.set(key, value);
+    if (this.lru.has(key)) {
+      this.globalService?.set(this.name, String(key), value, this.sizeOf(value), {
+        suppressReplaceEvict: true,
+        onEvict: () => {
+          if (!this.isEvictingFromGlobal) {
+            this.isEvictingFromGlobal = true;
+            try {
+              this.lru.delete(key);
+            } finally {
+              this.isEvictingFromGlobal = false;
+            }
           }
-        }
-      },
-    });
-    this.evict();
+        },
+      });
+    }
   }
 
   delete(key: K): boolean {
-    const value = this.map.get(key);
-    if (value === undefined) return false;
-    this.map.delete(key);
-    this.bytes -= this.sizeOf(value);
-    if (!this.isEvictingFromGlobal) {
-      this.globalService?.delete(this.name, String(key));
-    }
-    this.onEvict?.(key, value);
-    return true;
+    return this.lru.delete(key);
   }
 
   clear(): void {
-    for (const [key, value] of this.map) this.onEvict?.(key, value);
-    this.map.clear();
-    this.bytes = 0;
+    this.lru.clear();
     this.globalService?.clear(this.name);
   }
 
+  dispose(): void {
+    this.clear();
+    unregisterByteCache(this);
+  }
+
   keys(): IterableIterator<K> {
-    return this.map.keys();
+    return this.lru.keys();
   }
 
   values(): IterableIterator<V> {
-    return this.map.values();
+    return this.lru.values();
   }
 
   stats(): CacheStats {
     return {
       name: this.name,
-      entries: this.map.size,
-      bytes: this.bytes,
+      entries: this.lru.size,
+      bytes: this.lru.byteSize,
       maxBytes: this.maxBytes,
-      evictions: this.evictions,
+      evictions: this.lru.evictionCount,
     };
-  }
-
-  private evict(): void {
-    while (this.bytes > this.maxBytes && this.map.size > 0) {
-      const oldest = this.map.keys().next().value;
-      if (oldest === undefined) break;
-      const value = this.map.get(oldest);
-      this.map.delete(oldest);
-      this.bytes -= value === undefined ? 0 : this.sizeOf(value);
-      this.evictions += 1;
-      this.globalService?.delete(this.name, String(oldest));
-      if (value !== undefined) this.onEvict?.(oldest, value);
-    }
   }
 }
 
@@ -241,7 +223,7 @@ export function unregisterByteCache(cache: { stats(): CacheStats }): void {
 }
 
 /** Every renderer cache with its current bytes, limit and eviction count. */
-export function getRendererCacheStats(): readonly CacheStats[] {
+export function rendererStats(): readonly CacheStats[] {
   return byteCacheRegistry.map((cache) => cache.stats());
 }
 
@@ -265,36 +247,4 @@ export function evictOldestWithDispose<K, V extends { dispose?: () => void }>(ma
       // Note: best-effort disposal
     }
   }
-}
-
-export interface BufferPool {
-  acquire(width: number, height: number): Uint8ClampedArray;
-  release(buffer: Uint8ClampedArray): void;
-  readonly size: number;
-}
-
-/** Reuses RGBA byte buffers sized width*height*4 across frames. */
-export function createBufferPool(maxPerSize = 8): BufferPool {
-  const free = new Map<number, Uint8ClampedArray[]>();
-  return {
-    acquire(width, height) {
-      const length = width * height * 4;
-      const bucket = free.get(length);
-      const reused = bucket?.pop();
-      if (reused) return reused;
-      return new Uint8ClampedArray(length);
-    },
-    release(buffer) {
-      const bucket = free.get(buffer.length) ?? [];
-      if (bucket.length < maxPerSize) {
-        bucket.push(buffer);
-        free.set(buffer.length, bucket);
-      }
-    },
-    get size() {
-      let total = 0;
-      for (const bucket of free.values()) total += bucket.length;
-      return total;
-    },
-  };
 }

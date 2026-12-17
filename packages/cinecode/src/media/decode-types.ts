@@ -27,6 +27,8 @@ export interface SharedDecodeServiceOptions {
   readonly diskBudgetBytes?: number;
   readonly cacheDir?: string;
   readonly tempDir?: string;
+  readonly rootDir?: string;
+  readonly mediaDir?: string;
   readonly prefetchAhead?: number;
   readonly onDecode?: (info: { src: string; startFrame: number; count: number }) => void;
   readonly logger?: (msg: string) => void;

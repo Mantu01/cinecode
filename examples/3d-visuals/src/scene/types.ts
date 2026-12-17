@@ -1,4 +1,4 @@
-import type { MeshGeometry, PBRMaterial } from "cinecode/model-3d";
+import type { MeshGeometry, PBRMaterial } from "cinecode/3d";
 
 export type Vec3 = readonly [number, number, number];
 export type Vec2 = readonly [number, number];

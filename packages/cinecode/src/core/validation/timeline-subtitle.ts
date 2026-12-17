@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import type { Clip, SubtitleClip } from "../types/clips.js";
 import { clipName } from "../types/clips.js";
-import { resolveSubtitleFilePath } from "../../subtitles/cache.js";
+import { subtitlePath } from "../../subtitles/cache.js";
 import { AUTHORING_CODES, authoringIssue, type ValidationIssue } from "./errors.js";
 
 /** Validates a subtitle track clip or subtitle node on a visual track. */
@@ -11,7 +11,7 @@ export function validateSubtitleClipIssue(
   position?: { file: string; line: number; column: number },
 ): ValidationIssue | null {
   const subClip = clip as SubtitleClip;
-  const filePath = resolveSubtitleFilePath(subClip);
+  const filePath = subtitlePath(subClip);
   if (filePath !== undefined) {
     if (!existsSync(filePath)) {
       return authoringIssue(AUTHORING_CODES.invalidComposition, `Subtitle file not found: "${filePath}"`, {

@@ -1,21 +1,19 @@
 import { existsSync, statSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
 import { resolve, extname } from "node:path";
 import { compositionTotalFrames } from "../../core/time/index.js";
 import { renderStill, setMediaCacheForRenderer } from "../../renderer/engine.js";
-import { exportCompositionToSvg } from "../../svg/exporter.js";
-import { renderCompositionToHybridPdf } from "../../pdf/index.js";
-import { runReport } from "../output/run-report.js";
-import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
+import { emitPdf, emitStill, emitSvg } from "../../formats/emit.js";
+import {runReport, reportResolution } from "../output/run-report.js";
+import { createProjectResolver } from "../../project/resolver.js";
 import { registerProjectFonts } from "../../renderer/text/fonts.js";
 import { createError, ErrorCode } from "../../errors/index.js";
-import { resolveRenderParameters } from "../resolve/precedence.js";
-import { describeExplainReport, formatExplainReport } from "../resolve/explain.js";
+import { resolveRenderParameters } from "../../project/precedence.js";
+import { describeExplainReport, formatExplainReport } from "../../project/explain.js";
 import { STILL_FORMATS, outputPlanFor, type RenderFormat } from "../../core/output-plan.js";
-import { assertRenderableFormat } from "../gate/format-preflight.js";
-import { encodeStillImage, type StillImageFormat } from "../../encoder/outputs.js";
-import { withAtomicOutput } from "../../encoder/output.js";
-import { parseTimeArgument } from "../shared/shared.js";
+import { stillScore } from "../../core/quality.js";
+import { assertRenderableFormat } from "../../project/format-preflight.js";
+import type { StillImageFormat } from "../../formats/still.js";
+import { parseTimeArgument, resolveOutputPath } from "../../project/render.js";
 
 export interface StillOptions {
   composition?: string;
@@ -29,6 +27,7 @@ export interface StillOptions {
   config?: string;
   root?: string;
   seed?: number;
+  overwrite?: boolean;
   dryRun?: boolean;
   explain?: boolean;
   resolution?: string;
@@ -119,6 +118,7 @@ export async function stillCommand(options: StillOptions, context?: import("../g
       height: composition.height,
       fps: composition.fps,
       duration: composition.duration,
+      workArea: composition.workArea,
     },
     project: {
       root: project.root,
@@ -141,6 +141,7 @@ export async function stillCommand(options: StillOptions, context?: import("../g
     format: parameters.format.value,
     fromFrame: parameters.frameWindow.value.from,
     toFrame: parameters.frameWindow.value.to,
+    totalFrames: parameters.frameWindow.value.totalFrames,
   });
 
   if (options.explain || options.dryRun) {
@@ -163,7 +164,7 @@ export async function stillCommand(options: StillOptions, context?: import("../g
     ? options.frame
     : options.time !== undefined
       ? parseTimeArgument(options.time, fps)
-      : 0;
+      : (composition.workArea?.inFrame ?? 0);
 
   const format = asStillFormat(parameters.format.value);
   const plan = outputPlanFor(format);
@@ -185,65 +186,64 @@ export async function stillCommand(options: StillOptions, context?: import("../g
         `Output extension for format '${format}' should be '${plan.extension}'; corrected '${givenExt}' to '${plan.extension}'`,
         out,
       );
-      out = out.slice(0, out.length - givenExt.length) + plan.extension;
+    out = out.slice(0, out.length - givenExt.length) + plan.extension;
     }
   }
 
-  const keepAlpha = options.transparent === true || plan.alpha;
+  const overwrite = options.overwrite ?? project.config.render?.overwrite ?? project.config.overwrite ?? false;
+  out = await resolveOutputPath(out, overwrite);
+
+  if (options.transparent === true && !plan.alpha) {
+    throw createError(ErrorCode.CC1008, {
+      format,
+      supported: "png, webp, avif, svg, pdf",
+      reason: `Format '${format}' does not support transparency (--transparent)`,
+    });
+  }
+  const keepAlpha = options.transparent === true ? true : plan.defaultAlpha === true;
+  const userSetDims = options.width !== undefined || options.height !== undefined || options.resolution !== undefined;
+  const imgScale = !userSetDims && project.config.images?.scaleFactor ? project.config.images.scaleFactor : 1;
   const resolvedComp = {
     ...composition,
-    width: parameters.width.value,
-    height: parameters.height.value,
+    width: Math.max(1, Math.round(parameters.width.value * imgScale)),
+    height: Math.max(1, Math.round(parameters.height.value * imgScale)),
     fps: parameters.fps.value,
   };
   runReport.expectArtifact("image");
 
-  if (format === "svg") {
-    const svgOut = await exportCompositionToSvg(resolvedComp, frame, { optimize: true });
-    await withAtomicOutput(out, async (staged) => {
-      await writeFile(staged, svgOut.svg, "utf8");
+  if (format === "svg" || format === "pdf") {
+    const vectorOpts = {
+      rootDir: project.root,
+      mediaDir: project.config.mediaDir ?? "media",
+      sourceDir: project.config.sourceDir ?? "src",
+    };
+    const pages = format === "svg"
+      ? (await emitSvg(resolvedComp, out, frame, { optimize: true, ...vectorOpts }), 1)
+      : (await emitPdf(resolvedComp, out, { frames: [frame], title: resolvedComp.name, ...vectorOpts })).pages;
+    runReport.artifact({
+      kind: "image",
+      path: resolve(out),
+      units: pages,
+      unit: format === "pdf" ? "page" : "frame",
     });
-    runReport.artifact({ kind: "image", path: resolve(out), units: 1, unit: "frame" });
     runReport.result({ composition: composition.name, frame, output: resolve(out), format });
     if (!runReport.isMachine()) {
-      runReport.diagnostic(`Rendered vector SVG frame ${frame} (${parameters.width.value}x${parameters.height.value}) to ${out}`);
-    }
-    return;
-  }
-
-  if (format === "pdf") {
-    const pdfOut = await renderCompositionToHybridPdf(resolvedComp, { frames: [frame] });
-    await withAtomicOutput(out, async (staged) => {
-      await writeFile(staged, pdfOut.buffer);
-    });
-    runReport.artifact({ kind: "image", path: resolve(out), units: pdfOut.pages, unit: "page" });
-    runReport.result({ composition: composition.name, frame, output: resolve(out), format });
-    if (!runReport.isMachine()) {
-      runReport.diagnostic(`Rendered hybrid PDF frame ${frame} (${parameters.width.value}x${parameters.height.value}) to ${out}`);
+      const label = format === "pdf" ? "hybrid PDF" : "vector SVG";
+      runReport.diagnostic(`Rendered ${label} frame ${frame} (${resolvedComp.width}x${resolvedComp.height}) to ${out}`);
     }
     return;
   }
 
   const canvas = await renderStill(resolvedComp, frame, options.seed, { alpha: keepAlpha });
   const png = (canvas as { toBuffer(mime: "image/png"): Buffer }).toBuffer("image/png");
-  await withAtomicOutput(out, async (staged) => {
-    if (format === "png") {
-      await writeFile(staged, png);
-      return;
-    }
-    const encoded = await encodeStillImage(png, staged, format as StillImageFormat, {
-      overwrite: true,
-      alpha: keepAlpha,
-      quality: options.quality,
-    });
-    if (!encoded.success) {
-      throw createError(ErrorCode.CC4002, { details: encoded.error ?? "still encoding failed" }, { location: { file: out } });
-    }
+  await emitStill(png, out, format as StillImageFormat, {
+    alpha: keepAlpha,
+    quality: stillScore({ quality: options.quality, configImagesQuality: project.config.images?.quality }),
   });
   runReport.artifact({ kind: "image", path: resolve(out), units: 1, unit: "frame" });
   runReport.result({ composition: composition.name, frame, output: resolve(out), format });
   if (!runReport.isMachine()) {
-    runReport.diagnostic(`Rendered frame ${frame} (${parameters.width.value}x${parameters.height.value}) to ${out}`);
+    runReport.diagnostic(`Rendered frame ${frame} (${resolvedComp.width}x${resolvedComp.height}) to ${out}`);
   }
 }
 

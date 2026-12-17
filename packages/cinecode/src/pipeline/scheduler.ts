@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 
 export type EncoderBackendKind = "software" | "hardware";
@@ -13,24 +14,70 @@ export interface ScheduleInput {
 export interface ScheduleDecision {
   readonly cores: number;
   readonly encoderThreads: number;
+  readonly skiaThreads: number;
   readonly workers: number;
   readonly maxWorkersByMemory: number;
 }
 
-export function detectCoreCount(fallback = 4): number {
-  if (typeof os.availableParallelism === "function") {
-    return Math.max(1, os.availableParallelism());
+/** Reads Linux cgroup v2/v1 CPU quota limit (returns undefined if unconstrained or non-Linux). */
+export function readCgroupCpuLimit(): number | undefined {
+  if (process.platform !== "linux") return undefined;
+  try {
+    if (existsSync("/sys/fs/cgroup/cpu.max")) {
+      const [quotaStr, periodStr] = readFileSync("/sys/fs/cgroup/cpu.max", "utf8").trim().split(/\s+/);
+      if (quotaStr && quotaStr !== "max" && periodStr) {
+        const quota = Number(quotaStr);
+        const period = Number(periodStr);
+        if (quota > 0 && period > 0) return Math.max(1, Math.ceil(quota / period));
+      }
+    } else if (existsSync("/sys/fs/cgroup/cpu/cpu.cfs_quota_us") && existsSync("/sys/fs/cgroup/cpu/cpu.cfs_period_us")) {
+      const quota = Number(readFileSync("/sys/fs/cgroup/cpu/cpu.cfs_quota_us", "utf8").trim());
+      const period = Number(readFileSync("/sys/fs/cgroup/cpu/cpu.cfs_period_us", "utf8").trim());
+      if (quota > 0 && period > 0) return Math.max(1, Math.ceil(quota / period));
+    }
+  } catch { // Note: handled: cgroup limits are optional on uncontained hosts
   }
-  return Math.max(1, os.cpus()?.length || fallback);
+  return undefined;
 }
 
-/** Software encoders use clamp(round(cores * 0.35), 2, 8); hardware uses 1-2. */
+/** Reads Linux cgroup v2/v1 memory ceiling in bytes (returns undefined if unconstrained). */
+export function readCgroupMemoryLimit(): number | undefined {
+  if (process.platform !== "linux") return undefined;
+  try {
+    for (const candidate of ["/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"]) {
+      if (!existsSync(candidate)) continue;
+      const raw = readFileSync(candidate, "utf8").trim();
+      if (raw === "max") continue;
+      const val = Number(raw);
+      if (Number.isFinite(val) && val > 0 && val < 1e15) return Math.floor(val);
+    }
+  } catch { // Note: handled: cgroup limits are optional on uncontained hosts
+  }
+  return undefined;
+}
+
+export function detectCoreCount(fallback = 4): number {
+  const host = typeof os.availableParallelism === "function"
+    ? Math.max(1, os.availableParallelism())
+    : Math.max(1, os.cpus()?.length || fallback);
+  const cgroup = readCgroupCpuLimit();
+  return cgroup !== undefined ? Math.max(1, Math.min(host, cgroup)) : host;
+}
+
+/** Budgets Skia/libuv threads per worker so active workers + encoder stay within detected cores. */
+export function computeSkiaThreadBudget(cores: number, workers: number, encoderThreads: number): number {
+  const remaining = Math.max(1, cores - Math.max(0, encoderThreads));
+  const activeWorkers = Math.max(1, workers);
+  return Math.max(1, Math.floor(remaining / activeWorkers));
+}
+
+/** Software encoders use 1 thread on 1-2 cores, else clamp(round(cores * 0.35), 1, 8); hardware uses 1-2. */
 export function resolveEncoderThreads(cores: number, backend: EncoderBackendKind = "software"): number {
   const safeCores = Math.max(1, Math.floor(cores));
   if (backend === "hardware") {
     return safeCores >= 8 ? 2 : 1;
   }
-  return Math.max(2, Math.min(8, Math.round(safeCores * 0.35)));
+  return Math.max(1, Math.min(8, safeCores <= 2 ? 1 : Math.round(safeCores * 0.35)));
 }
 
 export function scheduleResources(input: ScheduleInput): ScheduleDecision {
@@ -43,10 +90,12 @@ export function scheduleResources(input: ScheduleInput): ScheduleDecision {
     typeof input.concurrency === "number" && input.concurrency > 0
       ? Math.max(1, Math.min(Math.floor(input.concurrency), maxWorkersByMemory))
       : Math.max(1, Math.min(coreWorkers, maxWorkersByMemory));
+  const skiaThreads = computeSkiaThreadBudget(cores, workers, encoderThreads);
 
   return {
     cores,
     encoderThreads,
+    skiaThreads,
     workers,
     maxWorkersByMemory,
   };

@@ -1,42 +1,32 @@
-import { rm } from "node:fs/promises";
-import { availableParallelism, cpus, freemem } from "node:os";
-import { join } from "node:path";
 import type { RenderFormat } from "../core/types/index.js";
-import { createRenderCache } from "./cache.js";
 import {
-  createChunks,
-  createChunkIdentity,
-  type FrameChunk,
-  type FrameManager,
-} from "./workers.js";
-import { createRenderSession } from "../renderer/engine.js";
-import { tuneConcurrency, analyzeWorkload } from "./concurrency-tuner.js";
-import { resolveEncoderThreads } from "./scheduler.js";
+  cleanupPipelineArtifacts,
+  executePipelineAbort,
+  finalizePipelineLifecycle,
+  handlePipelineRenderFailure,
+  initializePipelineRun,
+  resolvePipelineTransportSetup,
+} from "./lifecycle.js";
+import type { FrameManager } from "./workers.js";
 import type { SharedDecodeService } from "../media/decode-service.js";
 import { createProgressReporter } from "./progress.js";
-import { cleanupActiveTempFiles } from "../encoder/output.js";
-import { createCancellationController } from "./signals.js";
-import { type FrameSink } from "./strategy-sinks.js";
-import { createMediaCache } from "../media/cache.js";
-import { canonicalJsonString } from "./cache.js";
+import { type FrameSink } from "./sinks.js";
 import { createError, ErrorCode } from "../errors/codes.js";
 import { getPluginRegistry } from "../plugin/registry.js";
 import { createExtensionDescriptor } from "../plugin/descriptor.js";
 import { resetFrameTransportStats } from "./frame-format.js";
-import { ByteBudget, resolveTransportBudget } from "./memory.js";
-import type { RenderOptions, RenderResult, RenderJob } from "./pipeline-types.js";
-import { executeFrameProducer } from "./pipeline-producer.js";
-import { preparePipeline } from "./pipeline-prep.js";
-import { preprocessCompositionMedia, setupCheckpointResume } from "./pipeline-preprocess.js";
-import { createVideoSinkFactory, executeStreamPipeline } from "./pipeline-stream.js";
-import { executeNonStreamStrategy } from "./pipeline-nonstream.js";
+import type { RenderOptions, RenderResult, RenderJob } from "./types.js";
+import { executeFrameProducer } from "./producer.js";
+import { preparePipeline } from "./prep.js";
+import { createVideoSinkFactory, executeStreamPipeline } from "./stream.js";
+import { executeNonStreamStrategy } from "./nonstream.js";
+import { createCancellationController } from "./lifecycle-utils.js";
+import { createRenderJob as createPipelineJob } from "./producer-helpers.js";
 
-import { createRenderJob as createPipelineJob } from "./pipeline-job.js";
-
-export * from "./pipeline-types.js";
-export * from "./pipeline-exports.js";
+export * from "./types.js";
+export * from "./exports.js";
 export { FrameQueue } from "./frame-queue.js";
-export { muxError } from "./pipeline-audio.js";
+export { muxError } from "./audio.js";
 
 export async function renderVideo(options: RenderOptions): Promise<RenderResult> {
   resetFrameTransportStats();
@@ -48,8 +38,6 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
     chunkSize,
     overwrite,
     fresh,
-    fromFrame = 0,
-    toFrame,
     onProgress,
     silent = false,
     memoryBudgetMb,
@@ -69,89 +57,44 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
     totalFrames,
     effectiveFromFrame,
     compositionHash,
-    canonicalCache,
+    noCache,
   } = prep;
-  const noCache = prep.noCache;
 
-  const warningHook = (message: string, stage: string): void => {
-    void registry.runHook("onWarning", { message, stage });
-  };
-  let reporter = createProgressReporter({ totalFrames: 0, onProgress, silent, terminal: options.terminalProgress, onWarning: warningHook });
-
-  const renderCache = createRenderCache(cacheDir);
-  const mediaCache = createMediaCache(join(cacheDir, "media"));
-  await Promise.all([renderCache.initialize(), mediaCache.initialize()]);
-
-  if (options.verbose === true && !silent) {
-    process.stderr.write(`[CC7106] cache identity ${compositionHash} (cache format ${canonicalCache.cacheFormat}, cinecode ${canonicalCache.frameworkVersion})\n`);
-    process.stderr.write(`[CC7107] cache identity inputs: ${canonicalJsonString(canonicalCache.identityInputs)}\n`);
-  }
-
-  reporter = createProgressReporter({ totalFrames, onProgress, silent, terminal: options.terminalProgress, onWarning: warningHook });
-  reporter.reportStart();
-
-  const { checkpointManager, resumedFrames } = await setupCheckpointResume({
-    cacheDir,
-    compositionId: composition.name,
-    compositionHash,
-    totalFrames,
-    fromFrame,
-    toFrame,
-    checkpointInterval: options.checkpointInterval,
-    resume: options.resume,
-    fresh,
-    silent,
+  const {
     reporter,
-  });
-
-  reporter.setStage("preparing");
-  const renderSession = createRenderSession({ mediaCache, assetDigests: prep.mediaDigests });
-  const processedComposition = await preprocessCompositionMedia(composition, cacheDir, options.burnSubtitles);
+    renderCache,
+    mediaCache,
+    checkpointManager,
+    resumedFrames,
+    renderSession,
+    processedComposition,
+    warningHook,
+  } = await initializePipelineRun({ prep, options, registry });
 
   const canResume = !fresh && !noCache && resumedFrames.size > 0;
   if (canResume) reporter.setStage("rendering");
 
-  const rawCores = typeof availableParallelism === "function" ? availableParallelism() : cpus().length;
-  const backendKind = resolvedEncoding.backend === "software" ? "software" : "hardware";
-  const encoderThreads = resolveEncoderThreads(rawCores, backendKind);
-  const desktopHeadroom = rawCores > 2 ? rawCores - 1 : rawCores;
-  const autoCoreBudget = rawCores > 2 ? Math.max(1, Math.min(desktopHeadroom, rawCores - encoderThreads)) : desktopHeadroom;
-  const workload = analyzeWorkload(processedComposition);
-  const tuning = options.concurrency === "auto"
-    ? tuneConcurrency(workload, {
-        cpuCount: autoCoreBudget,
-        freeMemBytes: freemem(),
-        memoryBudgetMb,
-        bitDepth: options.bitDepth,
-        width: composition.width,
-        height: composition.height,
-      })
-    : null;
-  const tunedConcurrency = tuning?.concurrency ?? (options.concurrency === "auto" ? autoCoreBudget : options.concurrency);
-
-  const transportBudget = resolveTransportBudget({
-    width: composition.width,
-    height: composition.height,
-    frameCount: totalFrames,
-    concurrency: tunedConcurrency,
+  const {
+    tuning,
+    workload,
+    transportBudget,
+    frameBudget,
+    resolvedConcurrency,
+    resolvedChunkSize,
+    inProcess,
+    chunks,
+  } = resolvePipelineTransportSetup({
+    processedComposition,
+    compositionWidth: composition.width,
+    compositionHeight: composition.height,
+    totalFrames,
+    effectiveFromFrame,
+    backendKind: resolvedEncoding.backend === "software" ? "software" : "hardware",
+    concurrency: options.concurrency,
     chunkSize,
-    maxBytes: memoryBudgetMb === undefined ? undefined : memoryBudgetMb * 1024 * 1024,
+    memoryBudgetMb,
     bitDepth: options.bitDepth,
-    backend: backendKind,
   });
-  const frameBudget = new ByteBudget(transportBudget.totalBytes);
-  const resolvedConcurrency = transportBudget.plan.workerCount;
-  const resolvedChunkSize = transportBudget.plan.chunkSize;
-  const inProcess = transportBudget.plan.inProcess;
-
-  const baseChunks = createChunks(totalFrames, resolvedChunkSize);
-  const chunks: FrameChunk[] = baseChunks.map((chunk) => ({
-    ...chunk,
-    startFrame: chunk.startFrame + effectiveFromFrame,
-    endFrame: chunk.endFrame + effectiveFromFrame,
-    frames: chunk.frames.map((f) => f + effectiveFromFrame),
-    identity: createChunkIdentity(chunk.identity.chunkIndex, chunk.identity.partIndex, chunk.startFrame + effectiveFromFrame, chunk.endFrame + effectiveFromFrame),
-  }));
 
   let cacheReuseFrames = 0;
   const pendingChunkCallbacks = new Set<Promise<void>>();
@@ -174,10 +117,7 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
   };
 
   let activeSinkRef: FrameSink | null = null;
-  const cleanup = async () => {
-    await activeSinkRef?.cancel?.().catch(() => undefined);
-    await Promise.all([rm(tempVideoPath, { force: true }), rm(outputPath + ".partial", { force: true })]).catch(() => undefined);
-  };
+  const cleanup = () => cleanupPipelineArtifacts(activeSinkRef, tempVideoPath, outputPath);
 
   let workerManagerRef: FrameManager | null = null;
   let decodeServiceRef: SharedDecodeService | null = null;
@@ -186,19 +126,15 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
   const abort = (): Promise<void> => {
     if (aborting) return aborting;
     cancelled = true;
-    aborting = (async () => {
-      if (workerManagerRef) await workerManagerRef.terminate().catch(() => undefined);
-      if (decodeServiceRef) {
-        await decodeServiceRef.cancel().catch(() => undefined);
-        await decodeServiceRef.dispose().catch(() => undefined);
-      }
-      await cleanup();
-      await Promise.allSettled([...pendingChunkCallbacks]);
-      await renderCache.flushIndexes();
-      await checkpointManager.flush().catch(() => undefined);
-      await cleanupActiveTempFiles();
-      await registry.runHook("onError", { error: createError(ErrorCode.CC4003), context: "cancelled" }).catch(() => undefined);
-    })();
+    aborting = executePipelineAbort({
+      getWorkerManager: () => workerManagerRef,
+      getDecodeService: () => decodeServiceRef,
+      cleanup,
+      pendingChunkCallbacks,
+      renderCache,
+      checkpointManager,
+      registry,
+    });
     return aborting;
   };
 
@@ -256,6 +192,7 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
         checkpointManager,
         resumedFrames,
         compositionHash,
+        noCache,
         canResume,
         colorTransform,
         renderConversion,
@@ -333,8 +270,6 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
     totalFrames,
     renderConversion,
     mediaCache,
-    renderCache,
-    checkpointManager,
     muxPlan,
     format,
     registry,
@@ -344,41 +279,47 @@ export async function renderVideo(options: RenderOptions): Promise<RenderResult>
     startTime,
     cacheReuseFrames,
     getCacheReuseFrames: () => cacheReuseFrames,
+    resetCacheReuseFrames: () => { cacheReuseFrames = 0; },
     getFinalBudgetStats: () => finalBudgetStats,
-    noCache,
     resolvedEncoding,
     encoderThreads: transportBudget.plan.encoderThreads,
   });
 
     await registry.runHook("afterRender", { composition: processedComposition, outputPath, totalFrames, durationMs: Date.now() - startTime });
-    renderSession.dispose();
-    cancellation.dispose();
-    options.signal?.removeEventListener("abort", onAbortSignal);
+    await finalizePipelineLifecycle({
+      cacheDir,
+      noCache,
+      renderCache,
+      mediaCache,
+      checkpointManager,
+      reporter,
+      renderSession,
+      cancellation,
+      signal: options.signal,
+      onAbortSignal,
+      flushCache: true,
+    });
 
     return { ...streamResult, failedFrames };
   } catch (error) {
-    renderSession.dispose();
-    if (aborting) await aborting;
-    await Promise.allSettled([...pendingChunkCallbacks]);
-    await renderCache.flushIndexes().catch(() => undefined);
-    const activeWorkers = workerManagerRef as FrameManager | null;
-    if (activeWorkers) await activeWorkers.terminate().catch(() => undefined);
-    const activeDecode = decodeServiceRef as SharedDecodeService | null;
-    if (activeDecode) await activeDecode.dispose().catch(() => undefined);
-    cancellation.dispose();
-    options.signal?.removeEventListener("abort", onAbortSignal);
-    await checkpointManager.flush().catch(() => undefined);
-    await cleanup().catch((err) => {
-      reporter.reportDegradation(err instanceof Error ? err.message : String(err), {
-        code: ErrorCode.CC4009,
-        what: "render cleanup failure swallowed",
-        input: processedComposition.name,
-        instead: "the render failed before cleanup fully completed",
-      });
+    return handlePipelineRenderFailure({
+      error,
+      renderSession,
+      mediaCache,
+      aborting,
+      pendingChunkCallbacks,
+      renderCache,
+      getWorkerManager: () => workerManagerRef,
+      getDecodeService: () => decodeServiceRef,
+      cancellation,
+      signal: options.signal,
+      onAbortSignal,
+      checkpointManager,
+      cleanup,
+      reporter,
+      compositionName: processedComposition.name,
+      registry,
     });
-    reporter.reportError(error instanceof Error ? error : new Error(String(error)));
-    await registry.runHook("onError", { error: error instanceof Error ? error : new Error(String(error)), context: "renderVideo" });
-    throw error;
   }
 }
 

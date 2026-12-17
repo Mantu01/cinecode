@@ -3,7 +3,7 @@ import type { Composition, VisualClip, SubtitleClip } from "../core/types/index.
 import type { Rect, Transform } from "./shapes/index.js";
 import { applyTransform } from "./shapes/index.js";
 import { prepareText, type TextStyle } from "./text/engine.js";
-import { resolveTextLang } from "./text/lang.js";
+import { resolveTextLang } from "./text/utils.js";
 import { renderSubtitles } from "../subtitles/render.js";
 import { corePaintToTextRenderer, toSolidRgba } from "./shapes-render.js";
 import type { RenderContext } from "./engine-types.js";

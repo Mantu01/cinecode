@@ -110,6 +110,6 @@ export class OrbitCamera extends Camera {
   }
 }
 
-export function createOrbitCamera(options: OrbitCameraOptions = {}): OrbitCamera {
+export function orbitCamera(options: OrbitCameraOptions = {}): OrbitCamera {
   return new OrbitCamera(options);
 }

@@ -14,8 +14,9 @@ import {
   type CompositionValidation,
   type CompositionValidationOptions,
 } from "./composition-rules.js";
+import { validateTrackFeatures } from "./tracks.js";
 
-export { CLIP_TYPES, compositionValidationError, type CompositionValidation, type CompositionValidationOptions };
+export { CLIP_TYPES, compositionValidationError, validateTrackFeatures, type CompositionValidation, type CompositionValidationOptions };
 
 const REQUIRED_PROPERTIES: Readonly<Record<string, readonly string[]>> = {
   video: ["src"],
@@ -35,8 +36,6 @@ const REQUIRED_PROPERTIES: Readonly<Record<string, readonly string[]>> = {
   particle: ["params"],
   noise: ["params"],
   audioVisualizer: ["trackRef"],
-  dataViz: ["data", "chartType"],
-  sticker: ["emoji", "size"],
   "gradient-mesh": ["gridCols", "gridRows", "anchors"],
   text3d: ["content", "fontSize"],
   multiCamera: ["src", "cameras"],
@@ -154,7 +153,11 @@ export function validateComposition(
       }
 
       if (type === "component") {
-        const expanded = expandComponentClip(clip as ComponentClip);
+        const expanded = expandComponentClip(clip as ComponentClip, 0, {
+          registry: options.componentRegistry,
+          fps,
+          totalDuration: composition.duration,
+        });
         if (!expanded) {
           errors.push(
             issueAt(
@@ -278,7 +281,7 @@ export function validateComposition(
       }
     }
 
-    if (track.kind !== "audio") {
+    if (track.kind !== "audio" && track.kind !== "folder") {
       for (let i = 1; i < spans.length; i += 1) {
         const previous = spans[i - 1]!;
         const current = spans[i]!;
@@ -307,6 +310,7 @@ export function validateComposition(
     }
   }
 
+  validateTrackFeatures(composition, conversion, errors);
   validateCompositionBoundary(composition, conversion, errors, warnings);
   validateSplitScreenLayout(composition, errors);
 

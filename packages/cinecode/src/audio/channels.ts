@@ -1,3 +1,4 @@
+import { applyBiquad, lowPassCoefficients } from "./fft.js";
 import type { AudioBuffer } from "./types.js";
 
 export type ChannelLayoutName = "mono" | "stereo" | "quad" | "5.1" | "7.1";
@@ -22,16 +23,16 @@ export function getChannelLayout(name: ChannelLayoutName): ChannelLayout {
   return CHANNEL_LAYOUTS[name];
 }
 
-export function channelCountForLayout(name: ChannelLayoutName): number {
+export function layoutChannels(name: ChannelLayoutName): number {
   return CHANNEL_LAYOUTS[name].channels;
 }
 
-export function layoutNameForChannelCount(channels: number): ChannelLayoutName | null {
+export function layoutName(channels: number): ChannelLayoutName | null {
   const match = Object.values(CHANNEL_LAYOUTS).find((layout) => layout.channels === channels);
   return match?.name ?? null;
 }
 
-export function ffmpegLayoutForChannelCount(channels: number): string | undefined {
+export function ffmpegLayout(channels: number): string | undefined {
   const layout = Object.values(CHANNEL_LAYOUTS).find((candidate) => candidate.channels === channels);
   return layout?.ffmpegLayout;
 }
@@ -56,48 +57,11 @@ const DEFAULT_UPMIX: Required<StereoToSurroundOptions> = {
   decorrelationDelayMs: 12,
 };
 
-function lowPassCoefficients(cutoffHz: number, sampleRate: number, q = 0.7071067811865476): {
-  readonly b0: number;
-  readonly b1: number;
-  readonly b2: number;
-  readonly a1: number;
-  readonly a2: number;
-} {
-  const frequency = Math.max(1, Math.min(sampleRate * 0.49, cutoffHz));
-  const omega = (2 * Math.PI * frequency) / sampleRate;
-  const cosine = Math.cos(omega);
-  const sine = Math.sin(omega);
-  const alpha = sine / (2 * q);
-  const a0 = 1 + alpha;
-  return {
-    b0: ((1 - cosine) / 2) / a0,
-    b1: (1 - cosine) / a0,
-    b2: ((1 - cosine) / 2) / a0,
-    a1: (-2 * cosine) / a0,
-    a2: (1 - alpha) / a0,
-  };
-}
-
 function applyLowPass(samples: Float32Array, cutoffHz: number, sampleRate: number): Float32Array {
-  const stages = [
-    lowPassCoefficients(cutoffHz, sampleRate, 0.5411961),
+  return applyBiquad(
+    applyBiquad(samples, lowPassCoefficients(cutoffHz, sampleRate, 0.5411961)),
     lowPassCoefficients(cutoffHz, sampleRate, 1.306562965),
-  ];
-  let current = samples;
-  for (const coefficients of stages) {
-    const output = new Float32Array(current.length);
-    let state1 = 0;
-    let state2 = 0;
-    for (let index = 0; index < current.length; index += 1) {
-      const sample = current[index] ?? 0;
-      const value = coefficients.b0 * sample + state1;
-      state1 = coefficients.b1 * sample - coefficients.a1 * value + state2;
-      state2 = coefficients.b2 * sample - coefficients.a2 * value;
-      output[index] = value;
-    }
-    current = output;
-  }
-  return current;
+  );
 }
 
 export function upmixBuffer(

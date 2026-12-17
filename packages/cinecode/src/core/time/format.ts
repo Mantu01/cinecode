@@ -1,8 +1,5 @@
+import { pad2 } from "../../shared/text.js";
 import { type FrameConversion } from "./convert.js";
-
-function pad(value: number, width: number): string {
-  return String(value).padStart(width, "0");
-}
 
 export function formatTimecode(frameCount: number, conversion: FrameConversion): string {
   const nominalFps = Math.max(1, Math.round(conversion.fpsFloat));
@@ -12,7 +9,7 @@ export function formatTimecode(frameCount: number, conversion: FrameConversion):
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const secondsField = totalSeconds % 60;
-  return `${pad(hours, 2)}:${pad(minutes, 2)}:${pad(secondsField, 2)}:${pad(framesWithinSecond, 2)}`;
+  return `${pad2(hours)}:${pad2(minutes)}:${pad2(secondsField)}:${pad2(framesWithinSecond)}`;
 }
 
 export function formatSeconds(duration: number): string {

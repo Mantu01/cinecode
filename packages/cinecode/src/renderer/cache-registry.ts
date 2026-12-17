@@ -1,4 +1,12 @@
-import { GlobalCacheService, type GlobalCacheStats } from "../pipeline/global-cache.js";
+import { getGlobalCacheService, GlobalCacheService, type GlobalCacheStats } from "../pipeline/global-cache.js";
+
+function computeCategoryLimits(totalBytes: number): Record<string, number> {
+  const limits: Record<string, number> = {};
+  for (const [cat, ratio] of Object.entries(CATEGORY_QUOTA_RATIOS)) {
+    limits[cat] = Math.max(1024, Math.floor(totalBytes * ratio));
+  }
+  return limits;
+}
 
 export type CacheCategory = "images" | "video-frames" | "rgba" | "canvases" | "3d" | "general";
 
@@ -18,19 +26,17 @@ export interface SessionEntryRecord {
 }
 
 export class ProcessCacheRegistry {
-  private globalService: GlobalCacheService;
+  private readonly globalService: GlobalCacheService;
   private readonly sessionEntries = new Map<string, SessionEntryRecord[]>();
 
-  constructor(totalBudgetBytes = 256 * 1024 * 1024) {
-    this.globalService = this.initGlobalService(totalBudgetBytes);
-  }
-
-  private initGlobalService(totalBytes: number): GlobalCacheService {
-    const limits: Record<string, number> = {};
-    for (const [cat, ratio] of Object.entries(CATEGORY_QUOTA_RATIOS)) {
-      limits[cat] = Math.max(1024, Math.floor(totalBytes * ratio));
+  constructor(totalBudgetBytes = 256 * 1024 * 1024, sharedService?: GlobalCacheService) {
+    const limits = computeCategoryLimits(totalBudgetBytes);
+    if (sharedService) {
+      sharedService.reconfigureBudget(totalBudgetBytes, limits);
+      this.globalService = sharedService;
+    } else {
+      this.globalService = new GlobalCacheService(totalBudgetBytes, limits);
     }
-    return new GlobalCacheService(totalBytes, limits);
   }
 
   configureBudget(totalBudgetBytes: number): void {
@@ -38,7 +44,7 @@ export class ProcessCacheRegistry {
     if (this.globalService.maxBytes === totalBudgetBytes) return;
     // Note: keep existing GlobalCacheService while active render jobs hold live entries
     if (this.sessionEntries.size > 0 || this.globalService.size > 0) return;
-    this.globalService = this.initGlobalService(totalBudgetBytes);
+    this.globalService.reconfigureBudget(totalBudgetBytes, computeCategoryLimits(totalBudgetBytes));
   }
 
   getService(): GlobalCacheService {
@@ -93,7 +99,7 @@ let defaultRegistry: ProcessCacheRegistry | null = null;
 
 export function getProcessCacheRegistry(totalBudget?: number): ProcessCacheRegistry {
   if (!defaultRegistry) {
-    defaultRegistry = new ProcessCacheRegistry(totalBudget);
+    defaultRegistry = new ProcessCacheRegistry(totalBudget, getGlobalCacheService(totalBudget));
   } else if (totalBudget !== undefined && defaultRegistry.getStats().maxBytes !== totalBudget) {
     defaultRegistry.configureBudget(totalBudget);
   }

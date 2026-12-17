@@ -1,4 +1,4 @@
-import { getBoundsMissCounts } from "./bounds/diagnostics.js";
+import { missCounts } from "./bounds/types.js";
 
 export interface FrameClipProfile {
   readonly clipId: string;
@@ -60,7 +60,7 @@ export function createFrameProfilerCollector(): FrameProfilerCollector {
           .sort((a, b) => b.ms - a.ms),
         postProcessingMs: round(postProcessingMs),
         reused,
-        boundsMisses: getBoundsMissCounts(),
+        boundsMisses: missCounts(),
       };
     },
   };

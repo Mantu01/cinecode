@@ -1,0 +1,26 @@
+{
+  "name": "@cinecode-examples/lip-sync",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "cinecode dev",
+    "validate": "cinecode validate",
+    "doctor": "cinecode doctor",
+    "inspect": "cinecode inspect",
+    "still": "cinecode still",
+    "render": "cinecode render",
+    "export": "cinecode export",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "cinecode": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.1",
+    "typescript": "5.9.3"
+  }
+}

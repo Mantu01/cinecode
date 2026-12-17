@@ -1,18 +1,18 @@
-import { readFileSync, existsSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join, dirname, resolve, isAbsolute, extname } from "node:path";
 import type { AudioPlacement, Composition } from "../../core/types/index.js";
-import { resolveVideoEncoding } from "../../core/quality.js";
-import { ensureDir, resolveOutputPath, startCompositionRender } from "../shared/shared.js";
+import { outputPlanFor, artifactDescriptor } from "../../core/output-plan.js";
+import { stillScore, resolveVideoEncoding } from "../../core/quality.js";
+import { ensureDir, resolveOutputPath, startCompositionRender } from "../../project/render.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { runReport } from "../output/run-report.js";
-import { resolveRenderParameters } from "../resolve/precedence.js";
-import { describeExplainReport, formatExplainReport } from "../resolve/explain.js";
-import { outputPlanFor } from "../../core/output-plan.js";
-import { assertRenderableFormat } from "../gate/format-preflight.js";
-import type { ProjectResolution } from "../resolve/project-resolver.js";
-import { runValidation } from "../gate/validation-engine.js";
+import { resolveRenderParameters } from "../../project/precedence.js";
+import { describeExplainReport, formatExplainReport } from "../../project/explain.js";
+import { assertRenderableFormat } from "../../project/format-preflight.js";
+import type { ProjectResolution } from "../../project/resolver.js";
+import { runValidation } from "../../project/validate.js";
 import { pendingDegradations, recordDegradation } from "../../errors/degradations.js";
-import { normalizeColorManagement } from "../shared/color-management.js";
+import { normalizeColorManagement } from "../../project/render.js";
 import { expandRenderTargets } from "./render-outputs.js";
 import {
   applyPostProcessingOverrides,
@@ -22,7 +22,7 @@ import {
   emitProfileSummary,
   type RenderCliOptions,
   type RenderTargetItem,
-} from "./render-run-aux.js";
+} from "./render-profile.js";
 
 export { assertFormatFlags, type RenderCliOptions, type RenderTargetItem };
 
@@ -34,24 +34,24 @@ export async function orchestrateRender(
   const { config, root, configPath, manifestPath, mode } = resolution;
   const cacheDir = resolution.context.roots.cache;
   const outputDir = resolution.context.roots.output;
-  const entryContent = existsSync(manifestPath) ? readFileSync(manifestPath) : "";
   const audioPlacements: AudioPlacement[] = [];
   const overwrite = options.overwrite ?? config.render?.overwrite ?? config.overwrite ?? false;
 
   const expandedTargets = expandRenderTargets(targets, options, root);
 
-  for (const target of expandedTargets) {
+  const resolvedTargets = expandedTargets.map((target) => {
     const targetFlags = {
       ...options,
       ...(target.crf !== undefined && options.crf === undefined ? { crf: target.crf } : {}),
-      ...(target.defaultSingleFrame ? { from: options.from ?? "0", to: options.to ?? "1" } : {}),
+      ...(target.defaultSingleFrame ? { from: options.from ?? "0", to: options.to ?? (options.from ?? "0") } : {}),
     };
-    const { parameters, preset } = resolveRenderParameters({
+    const { parameters, explain, preset } = resolveRenderParameters({
       flags: targetFlags,
       selection: {
         id: target.id, name: target.name, width: target.width, height: target.height,
         fps: target.fps, format: target.format, codec: target.codec, quality: target.quality,
         duration: target.duration ?? target.composition.duration,
+        workArea: target.composition.workArea,
       },
       project: { root, configPath, manifestPath, mode, selection: `${target.kind} ${target.id}`, config, roots: resolution.context.roots },
       explicit: resolution.context.explicit,
@@ -61,10 +61,12 @@ export async function orchestrateRender(
       format: parameters.format.value,
       fromFrame: parameters.frameWindow.value.from,
       toFrame: parameters.frameWindow.value.to,
+      totalFrames: parameters.frameWindow.value.totalFrames,
       preset: preset?.id,
     });
     assertFormatFlags(parameters.format.value, targetFlags);
-  }
+    return { target, parameters, explain };
+  });
 
   let explicitOutDir: string | undefined;
   let singleOutFile: string | undefined;
@@ -119,46 +121,16 @@ export async function orchestrateRender(
   }
 
   const profileTargets: Array<Record<string, unknown>> = [];
-  for (const target of expandedTargets) {
+  for (const { target, parameters, explain } of resolvedTargets) {
     if (!runReport.isMachine()) {
       runReport.diagnostic(`\n▶ ${target.kind === "scene" ? "Scene" : target.kind === "timeline" ? "Timeline" : "Composition"}: ${target.id} — ${target.name ?? target.id}`);
     }
     audioPlacements.push(...(target.composition.audioPlacements ?? []));
 
-    const targetFlags = {
-      ...options,
-      ...(target.crf !== undefined && options.crf === undefined ? { crf: target.crf } : {}),
-      ...(target.defaultSingleFrame ? { from: options.from ?? "0", to: options.to ?? "1" } : {}),
-    };
-    const { parameters, explain, preset } = resolveRenderParameters({
-      flags: targetFlags,
-      selection: {
-        id: target.id,
-        name: target.name,
-        width: target.width,
-        height: target.height,
-        fps: target.fps,
-        format: target.format,
-        codec: target.codec,
-        quality: target.quality,
-        duration: target.duration ?? target.composition.duration,
-      },
-      project: { root, configPath, manifestPath, mode, selection: `${target.kind} ${target.id}`, config, roots: resolution.context.roots },
-      explicit: resolution.context.explicit,
-    });
-
     const explained = describeExplainReport(explain);
     runReport.result({ explain: explained });
     runReport.explain(explained);
     runReport.result({ chunkSize: parameters.chunkSize.value, hardwareAcceleration: parameters.hardwareAcceleration.value });
-    assertRenderableFormat({
-      command: "render",
-      format: parameters.format.value,
-      fromFrame: parameters.frameWindow.value.from,
-      toFrame: parameters.frameWindow.value.to,
-      preset: preset?.id,
-    });
-    assertFormatFlags(parameters.format.value, targetFlags);
 
     const plan = outputPlanFor(parameters.format.value);
     const previewSuffix = options.preview || parameters.quality.value === "preview" ? ".preview" : "";
@@ -223,7 +195,7 @@ export async function orchestrateRender(
             ...config.render,
             codec: parameters.codec.value,
             crf: parameters.crf.value,
-            hardwareAcceleration: parameters.hardwareAcceleration.value,
+            hardwareAcceleration: options.deterministic ? "off" : parameters.hardwareAcceleration.value,
           },
           quality: parameters.quality.value,
           cacheDir,
@@ -244,14 +216,20 @@ export async function orchestrateRender(
       allowInvalidTimeline: options.allowInvalid === true,
       fonts: config.fonts,
       projectRoot: root,
-      mediaDir: config.mediaDir ?? "media",
-      strictFonts: options.strict === true,
+      sourceDir: resolution.context.roots.source,
+      mediaDir: resolution.context.roots.media,
+      stillQuality: stillScore({
+        quality: options.preview ? "preview" : (target.quality ?? (resolution.context.explicit.has("render.quality") ? config.render?.quality : undefined)),
+        configImagesQuality: config.images?.quality,
+      }),
+      strictFonts: options.deterministic === true || options.strict === true,
+      strict: options.strict === true,
+      deterministic: options.deterministic === true,
       terminalProgress: false,
       gifQuality: options.gifQuality,
       gifDither: options.gifDither,
       gifMaxFrames: options.gifMaxFrames,
       verbose: options.verbose === true,
-      entryContent,
       entryPath: manifestPath,
       configPath,
     });
@@ -263,11 +241,12 @@ export async function orchestrateRender(
         buildProfileTargetEntry(target.id, parameters.format.value, parameters.fps.value, Date.now() - renderStartMs, result),
       );
     }
+    const descriptor = artifactDescriptor(parameters.format.value);
     runReport.artifact({
-      kind: plan.strategy === "sequence" ? "sequence" : "video",
+      kind: descriptor.kind,
       path: result.outputPath,
-      units: Math.max(1, Math.round(result.duration * parameters.fps.value)),
-      unit: "frames",
+      units: result.frames ?? Math.max(1, Math.round(result.duration * parameters.fps.value)),
+      unit: plan.strategy === "document" ? "pages" : "frames",
     });
     runReport.result({ failedFrames: result.failedFrames ?? 0 });
     if (result.budgetStats) {

@@ -1,4 +1,4 @@
-import { DEFAULT_MATERIAL } from "cinecode/model-3d";
+import { DEFAULT_MATERIAL } from "cinecode/3d";
 import type { SceneMaterialSpec } from "./types.ts";
 
 export function createSceneMaterials(): ReadonlyMap<string, SceneMaterialSpec> {

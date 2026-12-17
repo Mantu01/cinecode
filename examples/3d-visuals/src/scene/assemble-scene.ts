@@ -1,4 +1,4 @@
-import { createScene3d, type Scene3dDescriptor, type Scene3dTexture } from "cinecode/model-3d";
+import { scene3d, type Scene3dDescriptor, type Scene3dTexture } from "cinecode/3d";
 import { buildDeskArchitectureNodes } from "./build-desk-architecture.ts";
 import { buildGamingPcNodes } from "./build-gaming-pc.ts";
 import { buildMonitorsAndAudioNodes } from "./build-monitors-audio.ts";
@@ -58,7 +58,7 @@ export function buildGamingDeskScene3d(
   viewId = "front-perspective",
   scene: DeskSceneData = buildGamingDeskScene(),
 ): Scene3dDescriptor {
-  const builder = createScene3d(`gaming-desk-${viewId}`, {
+  const builder = scene3d(`gaming-desk-${viewId}`, {
     background: "#06080f",
     ambient: [0.16, 0.2, 0.28],
   });

@@ -1,19 +1,57 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rm, readdir } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { createError, ErrorCode } from "../errors/index.js";
 import { recordDegradation } from "../errors/degradations.js";
-import { CACHE_FORMAT_VERSION } from "../contracts.js";
-import { writeFileAtomic } from "./atomic-write.js";
-import { compressChunkPayload, decompressChunkPayload } from "./chunk-compression.js";
+import { writeFileAtomic } from "../shared/atomic-fs.js";
+import { compressChunkPayloadAsync, decompressChunkPayloadAsync } from "./chunk-compression.js";
 import { deriveCacheKey } from "./cache-identity.js";
-import type { FrameCacheIndex, RenderCacheStats } from "./cache-types.js";
-import { runCacheGarbageCollection, type CacheGcOptions, type CacheGcResult } from "./cache-prune.js";
+import { getGlobalCacheService } from "./global-cache.js";
+import {
+  DEFAULT_CACHE_DIR_LIMIT_BYTES,
+  runCacheGarbageCollection,
+  type RenderCacheGcOptions as CacheGcOptions,
+  type RenderCacheGcResult as CacheGcResult,
+} from "./cache-gc.js";
+import {
+  compressFrameBlobAsync,
+  computeShardedRenderCacheStats,
+  decompressFrameBlobAsync,
+  listJsonHashes,
+  shardBucketForFrame,
+} from "./cache-shards.js";
+import {
+  collectAllCacheFrameEntries,
+  collectReferencedCacheHashes,
+  createWriteConcurrencyLimiter,
+  ensureCacheBucket,
+  ensureCacheIndex,
+  flushCacheIndexes,
+  flushDeferredLruUpdates,
+  indexFileFor,
+  invalidateCacheComposition,
+  type CacheIndexState,
+  type FrameCacheIndex,
+  type FrameCacheIndexEntry,
+  type RenderCacheEntry,
+  type RenderCacheStats,
+} from "./cache-index.js";
 
-export * from "./cache-types.js";
+export type { FrameCacheIndex, FrameCacheIndexEntry, RenderCacheEntry, RenderCacheStats };
 export * from "./cache-identity.js";
-export * from "./cache-prune.js";
-
-export const CACHE_FORMAT = CACHE_FORMAT_VERSION;
+export {
+  DEFAULT_CACHE_DIR_LIMIT_BYTES,
+  runCacheGarbageCollection,
+  type CacheGcOptions,
+  type CacheGcResult,
+};
+export {
+  SHARD_BUCKET_SIZE,
+  compressFrameBlob,
+  compressFrameBlobAsync,
+  decompressFrameBlob,
+  decompressFrameBlobAsync,
+} from "./cache-shards.js";
 
 export function objectPath(cacheDir: string, hash: string): string {
   return join(cacheDir, "objects", hash.slice(0, 2), hash.slice(2, 4), `${hash}.raw`);
@@ -23,78 +61,116 @@ export class RenderCache {
   private readonly cacheDir: string;
   private readonly objectsDir: string;
   private readonly indexDir: string;
+  private readonly shardsDir: string;
   private readonly indexes = new Map<string, FrameCacheIndex>();
+  private readonly shardCache = new Map<string, Map<number, Record<string, FrameCacheIndexEntry>>>();
   private readonly dirtyIndexes = new Set<string>();
+  private readonly dirtyShards = new Map<string, Set<number>>();
+  private readonly pendingLruShards = new Map<string, Set<number>>();
+  private readonly pendingLruIndexes = new Set<string>();
+  private readonly withWriteLimit = createWriteConcurrencyLimiter(4);
 
   constructor(cacheDir: string) {
     this.cacheDir = cacheDir;
     this.objectsDir = join(cacheDir, "objects");
     this.indexDir = join(cacheDir, "index");
+    this.shardsDir = join(cacheDir, "shards");
   }
 
   async initialize(): Promise<void> {
     await mkdir(this.objectsDir, { recursive: true });
     await mkdir(this.indexDir, { recursive: true });
+    await mkdir(this.shardsDir, { recursive: true });
+    getGlobalCacheService().registerDiskCache({
+      name: `render-cache:${this.cacheDir}`,
+      cacheDir: this.cacheDir,
+      measureBytes: async () => (await this.getStats()).sizeBytes,
+      evictToBytes: async (targetBytes) => {
+        const res = await this.garbageCollect({ maxSizeBytes: targetBytes });
+        return res.bytesReclaimed;
+      },
+    });
+  }
+
+  private state(): CacheIndexState {
+    return {
+      cacheDir: this.cacheDir,
+      indexDir: this.indexDir,
+      indexes: this.indexes,
+      shardCache: this.shardCache,
+      dirtyIndexes: this.dirtyIndexes,
+      dirtyShards: this.dirtyShards,
+    };
   }
 
   private indexPath(compositionHash: string): string {
-    return join(this.indexDir, `${compositionHash}.json`);
+    return indexFileFor(this.indexDir, compositionHash);
   }
 
-  private emptyIndex(compositionHash: string, compositionId: string): FrameCacheIndex {
-    return { version: 2, compositionId, compositionHash, frames: {}, chunks: {} };
+  private loadIndex(compositionHash: string, compositionId = "unknown"): Promise<FrameCacheIndex> {
+    return ensureCacheIndex(this.state(), compositionHash, compositionId);
   }
 
-  private async loadIndex(compositionHash: string, compositionId = "unknown"): Promise<FrameCacheIndex> {
-    const cached = this.indexes.get(compositionHash);
-    if (cached) return cached;
-    try {
-      const raw = await readFile(this.indexPath(compositionHash), "utf-8");
-      const parsed = JSON.parse(raw) as FrameCacheIndex;
-      if (parsed.version === 2 && typeof parsed.frames === "object") {
-        this.indexes.set(compositionHash, parsed);
-        return parsed;
-      }
-      recordDegradation({
-        code: "CC4007",
-        what: "render cache index ignored",
-        reason: `unsupported index version ${String((parsed as { version?: unknown }).version)}`,
-        input: this.indexPath(compositionHash),
-        instead: "frames are recomputed for this composition",
-      });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-        recordDegradation({
-          code: "CC4007",
-          what: "render cache index unreadable",
-          reason: error instanceof Error ? error.message : String(error),
-          input: this.indexPath(compositionHash),
-          instead: "frames are recomputed for this composition",
-        });
-      }
-    }
-    const index = this.emptyIndex(compositionHash, compositionId);
-    this.indexes.set(compositionHash, index);
-    return index;
+  private loadBucket(compositionHash: string, bucket: number): Promise<Record<string, FrameCacheIndexEntry>> {
+    return ensureCacheBucket(this.state(), compositionHash, bucket);
   }
 
   private markDirty(compositionHash: string): void {
     this.dirtyIndexes.add(compositionHash);
   }
 
+  private markShardDirty(compositionHash: string, frameIndex: number): void {
+    const bucket = shardBucketForFrame(frameIndex);
+    let set = this.dirtyShards.get(compositionHash);
+    if (!set) {
+      set = new Set();
+      this.dirtyShards.set(compositionHash, set);
+    }
+    set.add(bucket);
+  }
+
+  private markLruBatch(compositionHash: string, frameIndex?: number): void {
+    if (frameIndex !== undefined) {
+      let set = this.pendingLruShards.get(compositionHash);
+      if (!set) {
+        set = new Set();
+        this.pendingLruShards.set(compositionHash, set);
+      }
+      set.add(shardBucketForFrame(frameIndex));
+    } else {
+      this.pendingLruIndexes.add(compositionHash);
+    }
+  }
+
   async flushIndexes(): Promise<void> {
-    const hashes = [...this.dirtyIndexes];
-    this.dirtyIndexes.clear();
-    await Promise.all(hashes.map(async (hash) => {
-      const index = this.indexes.get(hash);
-      if (!index) return;
-      await writeFileAtomic(this.indexPath(hash), JSON.stringify(index));
-    }));
+    await flushCacheIndexes(this.state());
+  }
+
+  /** Flushes deferred read-hit LRU timestamps and closes pending index updates on shutdown. */
+  async flushLruUpdates(): Promise<void> {
+    await flushDeferredLruUpdates(this.state(), this.pendingLruIndexes, this.pendingLruShards);
+  }
+
+  async close(): Promise<void> {
+    await this.flushLruUpdates();
+    getGlobalCacheService().unregisterDiskCache(`render-cache:${this.cacheDir}`);
+  }
+
+  private async lookupFrameEntry(compositionHash: string, frameIndex: number): Promise<{
+    readonly index: FrameCacheIndex;
+    readonly bucket: Record<string, FrameCacheIndexEntry>;
+    readonly entry: FrameCacheIndexEntry | undefined;
+  }> {
+    const index = await this.loadIndex(compositionHash);
+    const bucketNum = shardBucketForFrame(frameIndex);
+    const bucket = await this.loadBucket(compositionHash, bucketNum);
+    const key = String(frameIndex);
+    const entry = bucket[key] ?? index.frames[key];
+    return { index, bucket, entry };
   }
 
   async getFrame(compositionHash: string, frameIndex: number): Promise<Buffer | null> {
-    const index = await this.loadIndex(compositionHash);
-    const entry = index.frames[String(frameIndex)];
+    const { index, bucket, entry } = await this.lookupFrameEntry(compositionHash, frameIndex);
     if (!entry) return null;
     if (entry.chunkIndex !== undefined) {
       const chunkEntry = index.chunks[String(entry.chunkIndex)];
@@ -102,42 +178,38 @@ export class RenderCache {
         const chunkFrames = await this.getChunk(compositionHash, entry.chunkIndex);
         const hit = chunkFrames?.find((item) => item.index === frameIndex);
         if (hit) {
-          index.frames[String(frameIndex)] = { ...entry, access: Date.now() };
-          this.markDirty(compositionHash);
+          bucket[String(frameIndex)] = { ...entry, access: Date.now() };
+          this.markLruBatch(compositionHash, frameIndex);
           return hit.buffer;
         }
         return null;
       }
     }
+    const frameKey = String(frameIndex);
     try {
-      const payload = await readFile(objectPath(this.cacheDir, entry.hash));
-      const offset = entry.offset ?? 0;
-      if (offset + entry.size > payload.length) {
-        throw new Error(`cached frame ${frameIndex} truncated (${payload.length} < ${offset + entry.size})`);
+      const framePath = objectPath(this.cacheDir, entry.hash);
+      const payload = await readFile(framePath);
+      if (entry.offset !== undefined && entry.offset + entry.size > payload.length) {
+        throw createError(ErrorCode.CC4007, { path: framePath, reason: `cached frame ${frameIndex} truncated` });
       }
-      index.frames[String(frameIndex)] = { ...entry, access: Date.now() };
-      this.markDirty(compositionHash);
-      if (entry.offset !== undefined) {
-        return payload.subarray(offset, offset + entry.size);
-      }
-      return payload;
+      const frameData = entry.offset !== undefined
+        ? payload.subarray(entry.offset, entry.offset + entry.size)
+        : await decompressFrameBlobAsync(payload, entry.size);
+      bucket[frameKey] = { ...entry, access: Date.now() };
+      this.markLruBatch(compositionHash, frameIndex);
+      return frameData;
     } catch (error) {
-      delete index.frames[String(frameIndex)];
-      this.markDirty(compositionHash);
-      recordDegradation({
-        code: "CC4007",
-        what: "cached frame discarded",
-        reason: error instanceof Error ? error.message : String(error),
-        input: objectPath(this.cacheDir, entry.hash),
-        instead: "the frame is re-rendered",
-      });
+      delete bucket[frameKey];
+      delete index.frames[frameKey];
+      this.markShardDirty(compositionHash, frameIndex);
+      recordDegradation({ code: "CC4007", what: "cached frame discarded", reason: error instanceof Error ? error.message : String(error), input: objectPath(this.cacheDir, entry.hash), instead: "the frame is re-rendered" });
       return null;
     }
   }
 
   async hasFrame(compositionHash: string, frameIndex: number): Promise<boolean> {
-    const index = await this.loadIndex(compositionHash);
-    return index.frames[String(frameIndex)] !== undefined;
+    const { entry } = await this.lookupFrameEntry(compositionHash, frameIndex);
+    return entry !== undefined;
   }
 
   async setFrame(
@@ -148,15 +220,23 @@ export class RenderCache {
     chunkIndex?: number,
   ): Promise<void> {
     const index = await this.loadIndex(compositionHash);
+    const hadManifestFile = this.indexes.has(compositionHash);
     const target = objectPath(this.cacheDir, hash);
-    await writeFileAtomic(target, buffer);
-    index.frames[String(frameIndex)] = {
+    await this.withWriteLimit(async () => {
+      const blob = await compressFrameBlobAsync(buffer);
+      await writeFileAtomic(target, blob);
+    });
+    const bucket = await this.loadBucket(compositionHash, shardBucketForFrame(frameIndex));
+    bucket[String(frameIndex)] = {
       hash,
       size: buffer.length,
       access: Date.now(),
       ...(chunkIndex === undefined ? {} : { chunkIndex }),
     };
-    this.markDirty(compositionHash);
+    this.markShardDirty(compositionHash, frameIndex);
+    if (!hadManifestFile || Object.keys(index.chunks).length === 0) {
+      this.markDirty(compositionHash);
+    }
   }
 
   frameKey(compositionHash: string, frameIndex: number, seed = 0, descriptorHash?: string): string {
@@ -178,21 +258,26 @@ export class RenderCache {
     if (!chunk) return null;
     if (chunk.payloadHash) {
       try {
-        const payload = await readFile(objectPath(this.cacheDir, chunk.payloadHash));
+        const chunkPath = objectPath(this.cacheDir, chunk.payloadHash);
+        const payload = await readFile(chunkPath);
         if (chunk.payloadSize !== undefined && payload.length !== chunk.payloadSize) {
-          throw new Error(`cached chunk size mismatch (${payload.length} !== ${chunk.payloadSize})`);
+          throw createError(ErrorCode.CC4007, { path: chunkPath, reason: `cached chunk size mismatch (${payload.length} !== ${chunk.payloadSize})` });
         }
         if (createHash("sha256").update(payload).digest("hex") !== chunk.payloadHash) {
-          throw new Error(`cached chunk checksum mismatch for ${chunk.payloadHash}`);
+          throw createError(ErrorCode.CC4007, { path: chunkPath, reason: `cached chunk checksum mismatch for ${chunk.payloadHash}` });
         }
-        const frames = decompressChunkPayload(payload);
+        const frames = await decompressChunkPayloadAsync(payload);
         const now = Date.now();
         index.chunks[String(chunkIndex)] = { ...chunk, timestamp: now };
         for (const frame of frames) {
-          const prev = index.frames[String(frame.index)];
-          if (prev) index.frames[String(frame.index)] = { ...prev, access: now };
+          const bucket = await this.loadBucket(compositionHash, shardBucketForFrame(frame.index));
+          const prev = bucket[String(frame.index)] ?? index.frames[String(frame.index)];
+          if (prev) {
+            bucket[String(frame.index)] = { ...prev, access: now };
+            this.markLruBatch(compositionHash, frame.index);
+          }
         }
-        this.markDirty(compositionHash);
+        this.markLruBatch(compositionHash);
         return frames;
       } catch (error) {
         recordDegradation({
@@ -221,20 +306,19 @@ export class RenderCache {
     frames: readonly { readonly index: number; readonly buffer: Buffer }[],
   ): Promise<void> {
     const index = await this.loadIndex(compositionHash);
-    const storedPayload = compressChunkPayload(frames);
-    const payloadHash = createHash("sha256").update(storedPayload).digest("hex");
-    const target = objectPath(this.cacheDir, payloadHash);
-    await writeFileAtomic(target, storedPayload);
+    const { storedPayload, payloadHash } = await this.withWriteLimit(async () => {
+      const payload = await compressChunkPayloadAsync(frames);
+      const hash = createHash("sha256").update(payload).digest("hex");
+      await writeFileAtomic(objectPath(this.cacheDir, hash), payload);
+      return { storedPayload: payload, payloadHash: hash };
+    });
 
     const storedFrames: number[] = [];
     const now = Date.now();
     for (const frame of frames) {
-      index.frames[String(frame.index)] = {
-        hash: payloadHash,
-        size: frame.buffer.length,
-        access: now,
-        chunkIndex,
-      };
+      const bucket = await this.loadBucket(compositionHash, shardBucketForFrame(frame.index));
+      bucket[String(frame.index)] = { hash: payloadHash, size: frame.buffer.length, access: now, chunkIndex };
+      this.markShardDirty(compositionHash, frame.index);
       storedFrames.push(frame.index);
     }
     index.chunks[String(chunkIndex)] = {
@@ -260,81 +344,46 @@ export class RenderCache {
     return this.indexPath(compositionHash);
   }
 
-  async referencedHashes(): Promise<Set<string>> {
-    const hashes = new Set<string>();
-    for (const file of await this.listIndexFiles()) {
-      const hash = file.slice(0, -5);
-      const index = await this.loadIndex(hash);
-      for (const entry of Object.values(index.frames)) hashes.add(entry.hash);
-      for (const chunk of Object.values(index.chunks)) {
-        if (chunk.payloadHash) hashes.add(chunk.payloadHash);
-      }
-    }
-    return hashes;
+  private collectAllFrameEntries(compositionHash: string): Promise<FrameCacheIndexEntry[]> {
+    return collectAllCacheFrameEntries(this.state(), compositionHash);
+  }
+
+  referencedHashes(): Promise<Set<string>> {
+    return collectReferencedCacheHashes(this.state());
   }
 
   private async listIndexFiles(): Promise<string[]> {
-    try {
-      return (await readdir(this.indexDir)).filter((file) => file.endsWith(".json"));
-    } catch (error) {
-      recordDegradation({
-        code: "CC4007",
-        what: "render cache index directory unreadable",
-        reason: error instanceof Error ? error.message : String(error),
-        input: this.indexDir,
-        instead: "cache statistics and invalidation act on an empty index",
-      });
-      return [];
-    }
+    return listJsonHashes(this.indexDir);
   }
 
   async invalidate(compositionHash: string): Promise<void> {
-    const index = await this.loadIndex(compositionHash);
-    const hashes = new Set(Object.values(index.frames).map((entry) => entry.hash));
-    for (const chunk of Object.values(index.chunks)) {
-      if (chunk.payloadHash) hashes.add(chunk.payloadHash);
-    }
-    // Note: remove index first so referencedHashes() excludes this composition before unlinking blobs
-    this.indexes.delete(compositionHash);
-    this.dirtyIndexes.delete(compositionHash);
-    await rm(this.indexPath(compositionHash), { force: true });
-    const remaining = await this.referencedHashes();
-    for (const hash of hashes) {
-      if (remaining.has(hash)) continue;
-      await rm(objectPath(this.cacheDir, hash), { force: true });
-    }
+    await invalidateCacheComposition(this.state(), compositionHash, objectPath);
   }
 
   async clear(): Promise<void> {
     this.indexes.clear();
+    this.shardCache.clear();
     this.dirtyIndexes.clear();
+    this.dirtyShards.clear();
+    this.pendingLruIndexes.clear();
+    this.pendingLruShards.clear();
     await rm(this.objectsDir, { recursive: true, force: true });
     await rm(this.indexDir, { recursive: true, force: true });
+    await rm(this.shardsDir, { recursive: true, force: true });
     await mkdir(this.objectsDir, { recursive: true });
     await mkdir(this.indexDir, { recursive: true });
+    await mkdir(this.shardsDir, { recursive: true });
   }
 
   async getStats(): Promise<RenderCacheStats> {
     const diskHashes = (await this.listIndexFiles()).map((file) => file.slice(0, -5));
     const hashes = Array.from(new Set([...diskHashes, ...this.indexes.keys()]));
-    let totalFrames = 0;
-    let sizeBytes = 0;
-    for (const hash of hashes) {
-      const index = await this.loadIndex(hash);
-      totalFrames += Object.keys(index.frames).length;
-      sizeBytes += Object.values(index.frames).reduce((sum, entry) => sum + entry.size, 0);
-    }
-    return { entries: hashes.length, totalFrames, sizeBytes };
+    return computeShardedRenderCacheStats(this.cacheDir, hashes, (h) => this.collectAllFrameEntries(h), objectPath);
   }
 
   async garbageCollect(options: CacheGcOptions = {}): Promise<CacheGcResult> {
     return runCacheGarbageCollection({
       objectsDir: this.objectsDir,
-      indexDir: this.indexDir,
-      indexPath: (h) => this.indexPath(h),
-      listIndexFiles: () => this.listIndexFiles(),
-      loadIndex: (h) => this.loadIndex(h),
-      invalidate: (h) => this.invalidate(h),
       options,
     });
   }

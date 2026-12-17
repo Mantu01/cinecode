@@ -1,7 +1,7 @@
 import type { AudioBuffer } from "../audio/types.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import type { TtsEngine, TtsOptions, TtsVoice } from "./engine.js";
-import { createSystemTtsEngine } from "./system.js";
+import { systemTts } from "./system.js";
 
 export type VoiceProviderName = "system" | string;
 
@@ -80,7 +80,7 @@ export class VoiceRegistry {
   private readonly customVoices = new Map<string, CustomVoiceProfile>();
 
   constructor() {
-    this.registerProvider(engineProvider("system", createSystemTtsEngine()));
+    this.registerProvider(engineProvider("system", systemTts()));
   }
 
   registerProvider(provider: VoiceProvider): void {
@@ -137,7 +137,9 @@ export class VoiceRegistry {
     if (!provider || !provider.available) {
       throw createError(ErrorCode.CC5401, { engine: providerName, reason: `Voice provider '${providerName}' is not available offline` });
     }
-    const resolvedId = descriptor?.id ?? voiceId;
+    const rawId = descriptor?.id ?? voiceId;
+    const prefix = `${providerName}:`;
+    const resolvedId = rawId.startsWith(prefix) ? rawId.slice(prefix.length) : rawId;
     return provider.synthesize(text, resolvedId, { ...options, voice: resolvedId });
   }
 }

@@ -1,29 +1,36 @@
-import { randomBytes } from "node:crypto";
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Composition } from "../core/types/index.js";
-import { setMediaCacheForRenderer } from "../renderer/engine.js";
 import type { PreviewEngine } from "../renderer/preview-engine.js";
-import type { CheckReport } from "../cli/gate/check.js";
-import { createError, ErrorCode } from "../errors/index.js";
+import type { CheckReport } from "../project/check.js";
 import { ModuleGraph } from "./module-graph.js";
 import type { StudioCapabilities } from "./capabilities.js";
 import { HmrEngine } from "./hmr/engine.js";
-import { toErrorOverlay } from "./hmr/overlay.js";
-import { clearTrackedModuleState, disposeUserModuleCache, setHookProjectContext } from "../loader/index.js";
+import type { toErrorOverlay } from "./hmr/overlay.js";
+import { setHookProjectContext } from "../loader/index.js";
 import { WebSocketHub, type WsClient } from "./transport.js";
 import type { ProjectWatcher } from "./watcher.js";
-import { createMemoryCacheBackend, DEFAULT_DEV_MEMORY_BUDGET_MB, type MemoryCacheBackend } from "./memory-cache-backend.js";
+import { createMemoryCacheBackend, DEFAULT_DEV_MEMORY_BUDGET_MB, type MemoryCacheBackend } from "./memory-cache.js";
 import { resolveDevReadOnly, type DevNode, type DevServerOptions, type PreviewFrame } from "./types.js";
 import type { EffectsPreviewMode, PreviewCameraState } from "../renderer/preview-engine.js";
-import { clampResolutionScale, type ResolutionScale } from "../renderer/scale.js";
+import { clampResolutionScale, type ResolutionScale } from "../renderer/engine-types.js";
 import { runReport } from "../cli/output/run-report.js";
-import { PROTOCOL_VERSION, type ServerStatusMessage } from "./protocol.js";
+import type { ServerStatusMessage } from "./protocol.js";
 import type { ManifestProject } from "../manifest/index.js";
 import type { ClientSession, FrameRequestOptions, PreviewServerContext } from "./server-types.js";
 import { bindServerWithRetry, handleServerRequest, failServerRequest } from "./server-routes.js";
-import { producePooledServerPreview, resolveServerComposition, type ServerPreviewOptions } from "./server-render.js";
-import { evictPreviewLru } from "./session-cache.js";
+import { resolveServerComposition, type ServerPreviewOptions } from "./server-render.js";
+import { clearSessionTimers, evictPreviewLru } from "./session-cache.js";
 import { checkValidServerMessage, processWsMessage, renderFrameForSession } from "./server-ws.js";
+import {
+  assertServerNetworkPolicy,
+  buildPreviewServerContext,
+  cleanupHostState,
+  dispatchHostPreview,
+  enqueueSessionPendingFrame,
+  finalizeHostStartup,
+  rejectHostClient,
+  runSafeHostWsMessage,
+} from "./server-context.js";
 import {
   buildHostStatusMessage,
   clearAndDropHostSession,
@@ -31,15 +38,10 @@ import {
   disposePooledEngines,
   handleHostUpgrade,
   rebuildHostCaches,
-  registerStartupMissingImports,
   validateProject,
 } from "./server-watcher.js";
 
 export * from "./server-types.js";
-
-function isLoopback(host: string): boolean {
-  return host === "127.0.0.1" || host === "localhost" || host === "::1";
-}
 
 export class PreviewHost {
   private options: DevServerOptions;
@@ -50,7 +52,6 @@ export class PreviewHost {
   readonly sessions = new Map<number, ClientSession>();
   private readonly rejectedTypes = new Set<string>();
   readonly validationCache = new Map<string, CheckReport>();
-  private readonly registeredFontMtimes = new Map<string, number>();
   private server: Server | null = null;
   private watcher: ProjectWatcher | null = null;
   private actualPort = 0;
@@ -60,7 +61,6 @@ export class PreviewHost {
   private projectSnapshot: ManifestProject;
   private overrideComposition?: Composition;
   readonly hmrEngine: HmrEngine;
-  readonly writeToken = randomBytes(24).toString("hex");
   readonly readOnly: boolean;
   readonly memoryCache: MemoryCacheBackend;
   readonly pooledEngines = new Map<string, { readonly revision: number; readonly engine: PreviewEngine }>();
@@ -99,27 +99,29 @@ export class PreviewHost {
   setScale(scale: number): void { this.scale = clampResolutionScale(scale); }
 
   private createContext(): PreviewServerContext {
-    const getGraph = (): ModuleGraph => this.graph;
-    const setGraph = (next: ModuleGraph): void => { this.graph = next; };
-    return {
-      options: this.options,
-      writeToken: this.writeToken,
+    return buildPreviewServerContext({
+      getOptions: () => this.options,
       setOptions: (opts) => { this.options = opts; },
-      get graph() { return getGraph(); },
-      set graph(next) { setGraph(next); },
-      projectSnapshot: this.projectSnapshot,
+      getGraph: () => this.graph,
+      setGraph: (next) => { this.graph = next; },
+      getProjectSnapshot: () => this.projectSnapshot,
       setProjectSnapshot: (p) => { this.projectSnapshot = p; },
+      getScale: () => this.scale,
+      setScale: (s) => { this.scale = s; },
+      getEffectsMode: () => this.effectsMode,
+      setEffectsMode: (m) => { this.effectsMode = m; },
+      getOverrideComposition: () => this.overrideComposition,
+      setOverrideComposition: (c) => { this.overrideComposition = c; },
+      getBoundPort: () => this.actualPort,
       previews: this.previews,
       previewLru: this.previewLru,
       sessions: this.sessions,
       validationCache: this.validationCache,
-      scale: this.scale,
-      effectsMode: this.effectsMode,
-      overrideComposition: this.overrideComposition,
-      setOverrideComposition: (c) => { this.overrideComposition = c; },
       hmrEngine: this.hmrEngine,
-      setScale: (s) => { this.scale = s; },
-      setEffectsMode: (m) => { this.effectsMode = m; },
+      readOnly: this.readOnly,
+      memoryCache: this.memoryCache,
+      pooledEngines: this.pooledEngines,
+      onTerminalEvent: this.onTerminalEvent,
       cachePreview: (k, p) => this.cachePreview(k, p),
       producePreview: (n, f, s, c) => this.producePreview(n, f, s, c),
       resolveComposition: (n) => this.resolveComposition(n),
@@ -131,30 +133,15 @@ export class PreviewHost {
       getStatus: (s) => this.getStatus(s),
       rebuildCaches: () => this.rebuildCaches(),
       startWatcher: () => this.startWatcher(),
-      readOnly: this.readOnly,
-      boundPort: this.actualPort,
-      graphRevision: this.hmrEngine.getGraphRevision(),
-      memoryCache: this.memoryCache,
-      pooledEngines: this.pooledEngines,
-    };
+    });
   }
 
   async start(): Promise<void> {
-    if (!isLoopback(this.options.host)) {
-      if (!this.options.allowNetwork) {
-        throw createError(
-          ErrorCode.CC1012,
-          { reason: `Non-loopback host '${this.options.host}' requires explicit opt-in` },
-          { fixHint: "Pass --allow-network to expose the server beyond loopback." },
-        );
-      }
-      if (!this.nonLoopbackWarned) {
-        this.nonLoopbackWarned = true;
-        const warning = `Binding to non-loopback host '${this.options.host}'. Server is exposed to the local network.`;
-        runReport.warn("CC1012", warning);
-        runReport.diagnostic(`Warning: ${warning}`);
-      }
-    }
+    this.nonLoopbackWarned = assertServerNetworkPolicy(
+      this.options.host,
+      this.options.allowNetwork,
+      this.nonLoopbackWarned,
+    );
 
     setHookProjectContext({ rootDir: this.options.rootDir, mediaDir: this.options.config.mediaDir, readOnly: this.readOnly });
     await this.rebuildCaches();
@@ -186,24 +173,15 @@ export class PreviewHost {
     const modeName = this.options.mode ?? "dev";
     runReport.diagnostic(`Cinecode ${modeName} server running at ${this.url}`);
     runReport.diagnostic(`Host: ${this.options.host}, Port: ${this.actualPort}, Targets: ${this.graph.nodes.length}`);
-    if (modeName === "dev" && !this.readOnly) runReport.diagnostic(`Write token: ${this.writeToken}`);
 
-    if (this.options.startupError) {
-      const overlay = toErrorOverlay(this.options.startupError, this.projectSnapshot.entryPath || this.options.configPath, "startup", true);
-      this.hmrEngine.setActiveOverlay(overlay);
-      registerStartupMissingImports(this.options.rootDir, this.projectSnapshot.entryPath, this.options.config.sourceDir);
-    }
-
-    const useWorker = Boolean(this.options.hmr && !this.options.overrideComposition && (this.projectSnapshot.hasManifest || !this.options.startupError));
-    if (useWorker) {
-      await this.hmrEngine.initWorker(this.createContext());
-    }
-
-    this.startWatcher();
-    this.hmrEngine.watchConfiguredPlugins(this.createContext());
-    if (!this.hmrEngine.getActiveOverlay()) {
-      void this.primeFirstFrame();
-    }
+    await finalizeHostStartup({
+      options: this.options,
+      projectSnapshot: this.projectSnapshot,
+      hmrEngine: this.hmrEngine,
+      createContext: () => this.createContext(),
+      startWatcher: () => this.startWatcher(),
+      primeFirstFrame: () => this.primeFirstFrame(),
+    });
   }
 
   async rebuildCaches(): Promise<void> {
@@ -270,17 +248,27 @@ export class PreviewHost {
     scaleOrOptions: ResolutionScale | ServerPreviewOptions = this.scale,
     camera?: PreviewCameraState,
   ): Promise<PreviewFrame> {
-    const opts: ServerPreviewOptions = typeof scaleOrOptions === "number"
-      ? { scale: scaleOrOptions, camera, effectsMode: this.effectsMode === "off" ? "off" : "full", overrideComposition: this.overrideComposition }
-      : { ...scaleOrOptions, overrideComposition: scaleOrOptions.overrideComposition ?? this.overrideComposition };
-    if (this.hmrEngine.hasWorker() && !opts.overrideComposition) {
-      return this.hmrEngine.renderViaWorker({ nodeId: node.id, frame, scale: opts.scale ?? this.scale, camera: opts.camera, effectsMode: opts.effectsMode ?? (this.effectsMode === "off" ? "off" : "full"), layerState: opts.layerState, format: opts.format ?? "png", quality: opts.quality ?? 85, seed: opts.seed ?? 0 });
-    }
-    const mediaCache = this.readOnly ? (this.memoryCache as unknown as import("../media/cache.js").MediaCache) : opts.mediaCache;
-    return producePooledServerPreview({ project: this.projectSnapshot, node, frame, scale: this.scale, revision: this.hmrEngine.getGraphRevision(), pooledEngines: this.pooledEngines, options: { ...opts, ...(mediaCache !== undefined ? { mediaCache } : {}) }, overrideComposition: this.overrideComposition });
+    return dispatchHostPreview({
+      node,
+      frame,
+      scale: this.scale,
+      effectsMode: this.effectsMode,
+      overrideComposition: this.overrideComposition,
+      scaleOrOptions,
+      camera,
+      hmrEngine: this.hmrEngine,
+      readOnly: this.readOnly,
+      memoryCache: this.memoryCache,
+      projectSnapshot: this.projectSnapshot,
+      pooledEngines: this.pooledEngines,
+    });
   }
 
   async resolveComposition(node: DevNode): Promise<Composition | null> {
+    if (!this.overrideComposition && this.hmrEngine.hasWorker()) {
+      const fromWorker = await this.hmrEngine.getCompositionMeta(node.id);
+      if (fromWorker) return fromWorker;
+    }
     return resolveServerComposition(this.projectSnapshot, node, this.overrideComposition);
   }
 
@@ -297,12 +285,7 @@ export class PreviewHost {
   }
 
   reject(client: WsClient, code: string, type: string, message: string): void {
-    this.send(client, { type: "error", version: PROTOCOL_VERSION, code, message });
-    const key = `${code}:${type || "payload"}`;
-    if (!this.rejectedTypes.has(key)) {
-      this.rejectedTypes.add(key);
-      runReport.debug(`[preview] rejected ${type || "payload"} (${code})`);
-    }
+    rejectHostClient((c, m) => this.send(c, m), this.rejectedTypes, client, code, type, message);
   }
 
   private dropSession(client: WsClient): void {
@@ -316,38 +299,20 @@ export class PreviewHost {
     requestOptions?: FrameRequestOptions,
   ): void {
     if (this.sessions.get(session.client.id) !== session) return;
+    clearSessionTimers(session);
     session.currentFrame = frame;
     session.generation += 1;
     const clientSeq = requestOptions?.requestSeq;
     if (clientSeq !== undefined && (session.requestSeq ?? 0) < clientSeq) session.requestSeq = clientSeq;
     if (session.isRendering) {
-      session.activeRenderAbort?.abort();
-      if (clientSeq !== undefined) this.hmrEngine.abortRender(clientSeq);
-      session.pendingFrame = {
-        frame,
-        scale: requestedScale ?? session.pendingFrame?.scale,
-        generation: session.generation,
-        ...(clientSeq !== undefined ? { requestSeq: clientSeq } : {}),
-        interactive: requestOptions?.interactive,
-        pass: requestOptions?.pass,
-      };
+      enqueueSessionPendingFrame(session, frame, requestedScale, requestOptions, this.hmrEngine);
       return;
     }
     void renderFrameForSession(this.createContext(), session, frame, requestedScale, session.generation, requestOptions);
   }
 
   private async safeHandleWsMessage(client: WsClient, data: unknown): Promise<void> {
-    try {
-      await this.handleWsMessage(client, data);
-    } catch (error) {
-      const code = (error as { code?: string } | null)?.code ?? "CC9001";
-      this.send(client, {
-        type: "error",
-        version: PROTOCOL_VERSION,
-        code,
-        message: error instanceof Error ? error.message : String(error),
-      });
-    }
+    await runSafeHostWsMessage((c, d) => this.handleWsMessage(c, d), (c, m) => this.send(c, m), client, data);
   }
 
   private async handleWsMessage(client: WsClient, data: unknown): Promise<void> {
@@ -355,25 +320,20 @@ export class PreviewHost {
   }
 
   async stop(): Promise<void> {
-    for (const id of [...this.sessions.keys()]) {
-      clearAndDropHostSession(this.sessions, id);
-    }
     this.watcher?.close();
     this.watcher = null;
-    disposePooledEngines(this.pooledEngines);
-    await this.hmrEngine.disposeAsync();
-    this.memoryCache.dispose();
-    this.hub.closeAll();
-    this.previews.clear();
-    this.previewLru.clear();
-    this.validationCache.clear();
-    this.registeredFontMtimes.clear();
-    setMediaCacheForRenderer(null);
-    clearTrackedModuleState();
-    disposeUserModuleCache();
-    await new Promise<void>((resolvePromise) => {
-      if (!this.server) return resolvePromise();
-      this.server.close(() => resolvePromise());
+    await cleanupHostState({
+      sessions: this.sessions,
+      clearAndDropSession: clearAndDropHostSession,
+      disposePooledEngines,
+      pooledEngines: this.pooledEngines,
+      hmrEngine: this.hmrEngine,
+      memoryCache: this.memoryCache,
+      hub: this.hub,
+      previews: this.previews,
+      previewLru: this.previewLru,
+      validationCache: this.validationCache,
+      server: this.server,
     });
     this.server = null;
   }

@@ -4,11 +4,11 @@ import { createError, ErrorCode } from "../../errors/index.js";
 import { getExtendedMediaType, probeMediaFile, type MediaFileType, type ProbeResult } from "../../media/inspector.js";
 import { isPathInside } from "../../media/paths.js";
 import type { PreflightContext } from "../gate/preflight.js";
-import { runReport } from "../output/run-report.js";
+import {runReport, reportResolution } from "../output/run-report.js";
 import { mediaDownloadCommand } from "../pipeline/media-download.js";
 import { mediaListCommand } from "../pipeline/media-list.js";
-import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
-import { UsageError } from "../shared/usage-error.js";
+import { createProjectResolver } from "../../project/resolver.js";
+import { UsageError } from "../../errors/usage-error.js";
 
 export interface MediaCommandOptions {
   readonly json?: boolean;

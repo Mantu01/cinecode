@@ -1,6 +1,6 @@
 import type { AudioTrackState } from "./types.js";
 import { surroundGainsForAzimuth, type ChannelLayout } from "./channels.js";
-import { computeSidechainGain, type SidechainCompressParams } from "./sidechain/compress.js";
+import { computeSidechainGain, type SidechainCompressParams } from "./sidechain.js";
 import type { SidechainConfig } from "./mixer.js";
 
 export interface SidechainPair {
@@ -148,8 +148,10 @@ export function mixTrackBlock(
   const volume = track.volume;
   const pan = Math.max(-1, Math.min(1, track.pan));
   const panAngle = ((pan + 1) * Math.PI) / 4;
-  const panL = Math.cos(panAngle);
-  const panR = Math.sin(panAngle);
+  const monoPanL = Math.cos(panAngle);
+  const monoPanR = Math.sin(panAngle);
+  const stereoBalL = pan > 0 ? Math.cos((pan * Math.PI) / 2) : 1;
+  const stereoBalR = pan < 0 ? Math.cos((-pan * Math.PI) / 2) : 1;
   const surroundGains =
     track.surroundPosition && surroundLayout
       ? surroundGainsForAzimuth(
@@ -177,11 +179,11 @@ export function mixTrackBlock(
     if (channels === 2) {
       if (trackChannels === 1) {
         const value = data[sourceIndex]! * gain;
-        block[outIndex]! += value * panL;
-        block[outIndex + 1]! += value * panR;
+        block[outIndex]! += value * monoPanL;
+        block[outIndex + 1]! += value * monoPanR;
       } else {
-        block[outIndex]! += data[sourceIndex]! * gain * panL;
-        block[outIndex + 1]! += data[sourceIndex + 1]! * gain * panR;
+        block[outIndex]! += data[sourceIndex]! * gain * stereoBalL;
+        block[outIndex + 1]! += data[sourceIndex + 1]! * gain * stereoBalR;
       }
       continue;
     }

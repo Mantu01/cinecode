@@ -1,9 +1,12 @@
-import { Canvas, loadImage } from "@napi-rs/canvas";
-import { resolve } from "node:path";
+import { Canvas } from "@napi-rs/canvas";
+import { isAbsolute, resolve } from "node:path";
 import type { Composition } from "../core/types/index.js";
 import type { VideoClip } from "../core/types/clips.js";
 import { extractFramesInMemory, type ExtractedFrame } from "../media/frames.js";
 import { createError, ErrorCode } from "../errors/index.js";
+import { recordDegradation } from "../errors/degradations.js";
+import { getActiveProjectRoot } from "../loader/index.js";
+import { resolveMediaFilePath } from "../media/paths.js";
 import { canonicalPath } from "../loader/resolve-specifier.js";
 import { type RenderSession, getFallbackSession } from "./session.js";
 import type { VideoFrameRef, RenderContext } from "./engine-types.js";
@@ -12,56 +15,19 @@ import {
   computeClipSourceFrame,
   resolveClipStartFrames,
   resolveClipWindowFrames,
-} from "./video-frame-math.js";
+} from "./frame-math.js";
+
+export {
+  getRgbaBuffer,
+  hasImageCached,
+  loadCachedImage,
+  rememberImage,
+  rememberImageRgba,
+} from "./image.js";
+import { getRgbaBuffer } from "./image.js";
 
 export function canvasBytes(canvas: Canvas): number {
   return canvas.width * canvas.height * 4;
-}
-
-export function rememberImage(src: string, canvas: Canvas, session?: RenderSession): void {
-  (session ?? getFallbackSession()).imageCache.set(src, canvas);
-}
-
-export function hasImageCached(src: string, session?: RenderSession): boolean {
-  return (session ?? getFallbackSession()).imageCache.has(src);
-}
-
-export function rememberImageRgba(
-  src: string,
-  rgba: Buffer,
-  width: number,
-  height: number,
-  session?: RenderSession,
-): Canvas {
-  const canvas = new Canvas(width, height);
-  const ctx = canvas.getContext("2d");
-  const imgData = ctx.createImageData(width, height);
-  const copyLen = Math.min(imgData.data.length, rgba.byteLength);
-  imgData.data.set(rgba.subarray(0, copyLen));
-  ctx.putImageData(imgData, 0, 0);
-  rememberImage(src, canvas, session);
-  return canvas;
-}
-
-export async function loadCachedImage(src: string, session?: RenderSession): Promise<Canvas> {
-  const cache = (session ?? getFallbackSession()).imageCache;
-  if (cache.has(src)) return cache.get(src)!;
-  const img = await loadImage(src);
-  const canvas = new Canvas(img.width, img.height);
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(img, 0, 0);
-  rememberImage(src, canvas, session);
-  return canvas;
-}
-
-export function getRgbaBuffer(resolution: string, byteSize: number, session?: RenderSession): Uint8ClampedArray {
-  const cache = (session ?? getFallbackSession()).rgbaBufferCache;
-  let buf = cache.get(resolution);
-  if (!buf || buf.length !== byteSize) {
-    buf = new Uint8ClampedArray(byteSize);
-    cache.set(resolution, buf);
-  }
-  return buf;
 }
 
 export function setDisableLocalVideoDecode(disable: boolean, session?: RenderSession): void {
@@ -138,15 +104,38 @@ export function latestVideoFrame(src: string, session?: RenderSession): Extracte
   return undefined;
 }
 
+function resolveVideoMediaSource(
+  src: string,
+  session?: RenderSession,
+  rootDir?: string,
+  mediaDir?: string,
+): string {
+  const effectiveRoot = rootDir ?? session?.rootDir;
+  const effectiveMedia = mediaDir ?? session?.mediaDir;
+  if (effectiveRoot) {
+    try {
+      return resolveMediaFilePath(src, effectiveRoot, { mediaDir: effectiveMedia, allowCoLocatedMedia: true }, { reportNote: false });
+    } catch {
+      // Note: handled: caller validates missing paths via metadata probe or explicit error
+      return effectiveMedia && !isAbsolute(src) ? resolve(effectiveRoot, effectiveMedia, src) : resolve(effectiveRoot, src);
+    }
+  }
+  if (effectiveMedia && !isAbsolute(src)) {
+    return resolve(effectiveMedia, src);
+  }
+  return src;
+}
+
 export async function getVideoMetadata(
   src: string,
-  cache: import("../media/cache.js").MediaCache,
+  cache: import("../media/cache.js").MediaCache | null | undefined,
+  sourceDir?: string,
 ): Promise<import("../media/cache.js").MediaMetadata | null> {
-  const cached = await cache.getMetadata(src).catch(() => null);
+  const cached = cache ? await cache.getMetadata(src).catch(() => null) : null;
   if (cached) return cached;
   try {
     const { inspectMedia } = await import("../media/inspector.js");
-    return await inspectMedia(src, { cache, sourceDir: process.cwd() });
+    return await inspectMedia(src, { ...(cache ? { cache } : {}), sourceDir: sourceDir ?? getActiveProjectRoot() });
   // Note: handled: optional value absent; caller handles the fallback
   } catch {
     return null;
@@ -164,19 +153,22 @@ export async function videoFrameRefsFor(
   session?: RenderSession,
 ): Promise<readonly VideoFrameRef[]> {
   if (frames.length === 0) return [];
-  const mediaCache = (session ?? getFallbackSession()).mediaCache;
+  const s = session ?? getFallbackSession();
+  const mediaCache = s.mediaCache;
   if (!mediaCache) return [];
   const refs: VideoFrameRef[] = [];
   const seenRefs = new Set<string>();
   const metadataBySrc = new Map<string, Awaited<ReturnType<typeof getVideoMetadata>>>();
+  const sourceBase = s.mediaDir ?? s.rootDir;
   for (const track of composition.rootTimeline.tracks) {
-    if (track.kind === "audio" || track.kind === "subtitle") continue;
+    if (track.kind === "audio" || track.kind === "subtitle" || track.kind === "folder") continue;
     for (const clip of track.clips) {
       if (clip.type !== "video") continue;
-      const src = clip.src;
-      if (!src) continue;
+      const rawSrc = clip.src;
+      if (!rawSrc) continue;
+      const src = resolveVideoMediaSource(rawSrc, s);
       if (!metadataBySrc.has(src)) {
-        metadataBySrc.set(src, await getVideoMetadata(src, mediaCache));
+        metadataBySrc.set(src, await getVideoMetadata(src, mediaCache, sourceBase));
       }
       const metadata = metadataBySrc.get(src);
       if (!metadata) continue;
@@ -212,14 +204,16 @@ export async function primeVideoFramesForRange(
     string,
     { metadata: NonNullable<Awaited<ReturnType<typeof getVideoMetadata>>>; first: number; last: number }
   >();
+  const sourceBase = s.mediaDir ?? s.rootDir;
   for (const track of composition.rootTimeline.tracks) {
-    if (track.kind === "audio" || track.kind === "subtitle") continue;
+    if (track.kind === "audio" || track.kind === "subtitle" || track.kind === "folder") continue;
     for (const clip of track.clips) {
       if (clip.type !== "video") continue;
-      const src = clip.src;
-      if (!src) continue;
+      const rawSrc = clip.src;
+      if (!rawSrc) continue;
+      const src = resolveVideoMediaSource(rawSrc, s);
 
-      const metadata = rangesBySrc.get(src)?.metadata ?? (await getVideoMetadata(src, s.mediaCache));
+      const metadata = rangesBySrc.get(src)?.metadata ?? (await getVideoMetadata(src, s.mediaCache, sourceBase));
       if (!metadata) continue;
       const media = clip as VideoClip;
       const window = resolveClipWindowFrames(media, composition.fps);
@@ -281,7 +275,7 @@ export function getVideoFrameCanvas(width: number, height: number, session?: Ren
 }
 
 export async function extractVideoFrameCanvas(
-  src: string,
+  rawSrc: string,
   context: RenderContext,
   mediaProps: {
     readonly start?: number | string;
@@ -293,11 +287,18 @@ export async function extractVideoFrameCanvas(
   },
 ): Promise<{ canvas: Canvas; width: number; height: number }> {
   const { composition, frame } = context;
-  const metadata = await getVideoMetadata(src, context.session.mediaCache!);
+  const src = resolveVideoMediaSource(rawSrc, context.session, context.rootDir, context.mediaDir);
+  const mediaCache = context.session.mediaCache ?? null;
+  const metadata = await getVideoMetadata(
+    src,
+    mediaCache,
+    context.mediaDir ?? context.session.mediaDir ?? context.rootDir ?? context.session.rootDir,
+  );
   if (!metadata) {
-    throw new Error(
-      `Could not read video metadata for "${src}" — check the path and that the file is a valid video.`,
-    );
+    throw createError(ErrorCode.CC2003, {
+      path: src,
+      reason: `could not read video metadata for frame ${frame}`,
+    });
   }
 
   const startFrames = resolveClipStartFrames(mediaProps, composition.fps);
@@ -311,6 +312,22 @@ export async function extractVideoFrameCanvas(
   );
 
   let extractedFrame = recallVideoFrame(src, sourceFrame, context.session);
+  if (!extractedFrame && mediaCache) {
+    const diskBuf = await mediaCache
+      .getFrame(src, sourceFrame, { width: metadata.width, height: metadata.height, pixFmt: "rgba" })
+      .catch(() => null);
+    const expectedBytes = metadata.width * metadata.height * 4;
+    if (diskBuf && expectedBytes > 0 && diskBuf.length === expectedBytes) {
+      const cachedFrame: ExtractedFrame = {
+        buffer: diskBuf,
+        width: metadata.width,
+        height: metadata.height,
+        format: "rgba",
+      };
+      extractedFrame = cachedFrame;
+      rememberVideoFrame(src, sourceFrame, cachedFrame, context.session);
+    }
+  }
   if (!extractedFrame) {
     if (context.session.disableLocalVideoDecode) {
       throw createError(ErrorCode.CC4001, { frame: sourceFrame, source: src, reason: "Missing video frame in worker cache; shared decode service must provide all required frames" });
@@ -331,12 +348,23 @@ export async function extractVideoFrameCanvas(
     const first = decoded && decoded.length > 0 ? decoded[0] : undefined;
     if (first) {
       rememberVideoFrame(src, sourceFrame, first, context.session);
+      await mediaCache
+        ?.setFrame(src, sourceFrame, first.buffer, { width: first.width, height: first.height, pixFmt: "rgba" })
+        .catch(() => undefined);
       extractedFrame = first;
     } else {
-      extractedFrame = latestVideoFrame(src, context.session);
-      if (!extractedFrame) {
-        throw new Error(`Failed to decode frame ${sourceFrame} of "${src}".`);
-      }
+      recordDegradation({
+        code: ErrorCode.CC5101,
+        what: `video seek/decode miss at frame ${sourceFrame}`,
+        reason: `Frame extraction returned empty data for "${src}" at source frame ${sourceFrame}`,
+        input: `${src}@${sourceFrame}`,
+        instead: "failing frame decode instead of substituting a stale timestamp frame",
+      });
+      throw createError(ErrorCode.CC4001, {
+        frame: sourceFrame,
+        source: src,
+        reason: `Failed to seek or decode frame ${sourceFrame} of "${src}"`,
+      });
     }
   }
 

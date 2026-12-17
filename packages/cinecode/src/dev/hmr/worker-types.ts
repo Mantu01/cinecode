@@ -2,11 +2,20 @@ import type { CinecodeConfig, Composition } from "../../core/types/index.js";
 import type { AirDocument } from "../../ir/schema.js";
 import type { ManifestProject } from "../../manifest/index.js";
 import type { EffectsPreviewMode, PreviewCameraState, PreviewLayerState } from "../../renderer/preview-engine.js";
-import type { ResolutionScale } from "../../renderer/scale.js";
+import type { ResolutionScale } from "../../renderer/engine-types.js";
 import type { StudioCapabilities } from "../capabilities.js";
 import type { PreviewImageFormat } from "../server-render.js";
 import type { DevNode, PreviewFrame } from "../types.js";
 import type { ErrorOverlayPayload } from "./overlay.js";
+
+export interface PreviewOnionSkinConfig {
+  readonly enabled?: boolean;
+  readonly prevFrames?: number;
+  readonly nextFrames?: number;
+  readonly opacity?: number;
+  readonly tintPrev?: string;
+  readonly tintNext?: string;
+}
 
 export interface SerializedOverlayDiagnostic {
   readonly file?: string;
@@ -31,7 +40,10 @@ export type WorkerRpcRequest =
       readonly configPath: string;
       readonly readOnly: boolean;
       readonly memoryBudgetMb: number;
+      readonly mediaDir?: string;
+      readonly sourceDir?: string;
       readonly effectsMode?: EffectsPreviewMode;
+      readonly entryFile?: string;
       readonly overrideComposition?: Composition;
       readonly prewarm?: boolean;
     }
@@ -57,6 +69,7 @@ export type WorkerRpcRequest =
       readonly quality: number;
       readonly seed: number;
       readonly requestSeq?: number;
+      readonly onionSkin?: PreviewOnionSkinConfig;
     }
   | {
       readonly id: number;
@@ -70,12 +83,20 @@ export type WorkerRpcRequest =
     }
   | {
       readonly id: number;
+      readonly kind: "nodeMeta";
+      readonly nodeId: string;
+      readonly frame?: number;
+    }
+  | {
+      readonly id: number;
       readonly kind: "asset";
       readonly nodeId: string;
-      readonly asset: "audio" | "svg" | "pdf" | "glb";
+      readonly asset: "audio" | "svg" | "pdf" | "pdf-page" | "glb" | "waveform" | "scene-state";
       readonly frame: number;
       readonly startSec?: number;
       readonly durSec?: number;
+      readonly pageIndex?: number;
+      readonly buckets?: number;
     }
   | {
       readonly id: number;
@@ -119,11 +140,20 @@ export type WorkerRpcResponse =
   | { readonly id: number; readonly kind: "compositionMeta"; readonly composition: Composition | null }
   | {
       readonly id: number;
+      readonly kind: "nodeMeta";
+      readonly ok: boolean;
+      readonly meta?: Record<string, unknown>;
+      readonly error?: string;
+    }
+  | {
+      readonly id: number;
       readonly kind: "asset";
       readonly ok: boolean;
       readonly data?: ArrayBuffer;
       readonly contentType?: string;
       readonly text?: string;
+      readonly json?: unknown;
+      readonly headers?: Readonly<Record<string, string>>;
       readonly error?: string;
     }
   | {
@@ -134,7 +164,7 @@ export type WorkerRpcResponse =
       readonly graphRevision: number;
       readonly pooledEngineCount: number;
     }
-  | { readonly id: number; readonly kind: "ack"; readonly ok: boolean };
+  | { readonly id: number; readonly kind: "ack"; readonly ok: boolean; readonly error?: string };
 
 function stripFunctions(value: unknown): unknown {
   if (typeof value === "function" || typeof value === "symbol") return undefined;

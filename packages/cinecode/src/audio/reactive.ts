@@ -1,5 +1,5 @@
 import type { AudioBuffer } from "./types.js";
-import { fft, magnitude } from "./fft.js";
+import { fft, hannWindow, magnitude, toMonoSignal } from "./fft.js";
 
 export const AUDIO_BANDS = {
   subBass: [20, 60],
@@ -40,14 +40,6 @@ export interface AnalyzerOptions {
   readonly trackLabels?: readonly string[];
 }
 
-function hannWindow(size: number): Float32Array {
-  const window = new Float32Array(size);
-  for (let index = 0; index < size; index += 1) {
-    window[index] = 0.5 - 0.5 * Math.cos((2 * Math.PI * index) / (size - 1));
-  }
-  return window;
-}
-
 function bandEnergy(magnitudes: Float32Array, lowHz: number, highHz: number, sampleRate: number): number {
   const nyquist = sampleRate / 2;
   const binWidth = nyquist / magnitudes.length;
@@ -70,14 +62,7 @@ export function analyzeAudioReactive(buffer: AudioBuffer, options: AnalyzerOptio
   const windowSize = Math.max(64, options.windowSize ?? 2048);
   const hop = Math.max(1, Math.round(buffer.sampleRate / frameRate));
   const window = hannWindow(windowSize);
-  const mono = new Float32Array(buffer.length);
-  for (let frame = 0; frame < buffer.length; frame += 1) {
-    let sum = 0;
-    for (let channel = 0; channel < buffer.channels; channel += 1) {
-      sum += buffer.data[frame * buffer.channels + channel] ?? 0;
-    }
-    mono[frame] = sum / buffer.channels;
-  }
+  const mono = toMonoSignal(buffer);
 
   const rawFrames: {
     timeSeconds: number;
@@ -239,7 +224,7 @@ export function evaluateAudioBinding(
   return { value: mapped, triggerActive: raw >= (binding.threshold ?? 0) };
 }
 
-export function resolveAudioReactiveProperties(
+export function reactiveProps(
   bindings: Readonly<Record<string, AudioReactiveBinding>>,
   analysis: AudioReactiveAnalysis,
   timeSeconds: number,

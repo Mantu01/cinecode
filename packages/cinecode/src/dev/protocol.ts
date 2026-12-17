@@ -1,3 +1,4 @@
+import { createError, ErrorCode } from "../errors/index.js";
 import {
   CLIENT_SCHEMAS,
   DEV_STUDIO_ALLOWLIST,
@@ -68,11 +69,19 @@ export function encodeFrameBinary(
 
 export function decodeFrameBinary(buffer: Buffer): DecodedFrame {
   if (buffer.length < FRAME_HEADER_SIZE) {
-    throw new Error(`Buffer smaller than header size (${buffer.length} < ${FRAME_HEADER_SIZE})`);
+    throw createError(ErrorCode.CC1014, {
+      kind: "preview frame header",
+      name: `Buffer smaller than header size (${buffer.length} < ${FRAME_HEADER_SIZE})`,
+      available: `${FRAME_HEADER_SIZE}+ bytes`,
+    });
   }
   const magic = buffer.subarray(0, 4).toString("ascii");
   if (magic !== "CCFR") {
-    throw new Error(`Invalid frame magic: ${magic}`);
+    throw createError(ErrorCode.CC1014, {
+      kind: "frame magic",
+      name: magic,
+      available: "CCFR",
+    });
   }
   const frameIndex = buffer.readUInt32BE(4);
   const width = buffer.readUInt32BE(8);

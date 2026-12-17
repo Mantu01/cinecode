@@ -4,24 +4,17 @@ import type { VisualClip, SvgClip } from "../core/types/index.js";
 import type { Rect, ShapeDrawParams } from "./shapes/index.js";
 import { createDefaultTransform, applyTransform } from "./shapes/index.js";
 import { createError, ErrorCode } from "../errors/index.js";
-import { parseSvgSource } from "../svg/parser.js";
-import { drawSvg } from "../svg/renderer.js";
-import type { SvgElement } from "../svg/types.js";
+import { parseSvgSource } from "../formats/svg-parser.js";
+import { drawSvg } from "../formats/svg-renderer.js";
+import type { SvgElement } from "../formats/svg-types.js";
 import type { RenderContext } from "./engine-types.js";
 import { loadCachedImage, extractVideoFrameCanvas } from "./video-cache.js";
+import { LruCache } from "../shared/lru-cache.js";
 
 const MAX_SVG_CACHE = 64;
-const svgCache = new Map<string, { readonly element: SvgElement; readonly signature?: string }>();
-
-function touchSvgCache(key: string, entry: { readonly element: SvgElement; readonly signature?: string }): void {
-  svgCache.delete(key);
-  svgCache.set(key, entry);
-  while (svgCache.size > MAX_SVG_CACHE) {
-    const oldest = svgCache.keys().next().value;
-    if (oldest === undefined) break;
-    svgCache.delete(oldest);
-  }
-}
+const svgCache = new LruCache<string, { readonly element: SvgElement; readonly signature?: string }>({
+  maxEntries: MAX_SVG_CACHE,
+});
 
 export function hasSvgCached(src: string): boolean {
   return svgCache.has(src);
@@ -29,7 +22,7 @@ export function hasSvgCached(src: string): boolean {
 
 export function storePreloadedSvg(src: string, source: string): SvgElement {
   const element = parseSvgSource(source, src);
-  touchSvgCache(src, { element });
+  svgCache.set(src, { element });
   return element;
 }
 
@@ -137,9 +130,10 @@ export async function drawVideoClip(
 ): Promise<void> {
   const src = clip.src;
   if (!context.session.mediaCache) {
-    throw new Error(
-      `Video clip "${src}" requires a media cache — call setMediaCacheForRenderer() before rendering.`,
-    );
+    throw createError(ErrorCode.CC4010, {
+      frame: context.frame,
+      reason: `Video clip "${src}" requires a media cache — call setMediaCacheForRenderer() before rendering.`,
+    });
   }
 
   const extracted = await extractVideoFrameCanvas(
@@ -235,12 +229,11 @@ export async function drawSvgClip(
       const signature = `${info.mtimeMs}:${info.size}`;
       const cached = svgCache.get(clip.src);
       if (cached && (cached.signature === signature || cached.signature === undefined)) {
-        touchSvgCache(clip.src, cached);
         element = cached.element;
       } else {
         const source = readFileSync(clip.src, "utf8");
         element = parseSvgSource(source, clip.src);
-        touchSvgCache(clip.src, { element, signature });
+        svgCache.set(clip.src, { element, signature });
       }
     } catch (error) {
       const cached = svgCache.get(clip.src);

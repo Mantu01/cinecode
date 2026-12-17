@@ -7,12 +7,13 @@ import { applyEffects, evaluateClipVisual, isEffectActive } from "./clip-effects
 import { compositeLayers, createCanvas, createContext, type CompositeClipRect } from "./composite/engine.js";
 import { intersectBounds, measureClipBounds, measureClipCorners, unionBounds, type Bounds } from "./bounds/index.js";
 import type { RenderContext } from "./engine-types.js";
-import type { PlannedClip } from "./render-plan.js";
-import { getDefaultRenderRuntime } from "./runtime.js";
+import type { PlannedClip } from "./plan.js";
+import { activeRuntime } from "./runtime.js";
 import { createDefaultTransform } from "./shapes/index.js";
 import { resolveBlendMode } from "./shapes-render.js";
 import { resolveMaskAndMatte } from "./clip-matte.js";
 import { isClipStatic, padBounds1px } from "./static-cache.js";
+import { applyMatrixToContext, type Matrix2D } from "./transform-matrix.js";
 
 export interface ResolvedMotionBlur {
   readonly enabled: boolean;
@@ -85,12 +86,14 @@ export function estimateCornerDisplacement(
   tStart: number,
   tEnd: number,
   context: RenderContext,
+  extraMatrix?: Matrix2D,
 ): number | null {
   const base = {
     width: context.width,
     height: context.height,
     session: context.session,
     composition: context.composition,
+    ...(extraMatrix !== undefined ? { extraMatrix } : {}),
   };
   const startCorners = measureClipCorners(rawClip, {
     ...base,
@@ -116,14 +119,15 @@ export function estimateCornerDisplacement(
 export function computeMotionBlurSamples(
   rawClip: VisualClip,
   context: RenderContext,
+  extraMatrix?: Matrix2D,
 ): number {
   const resolved = resolveMotionBlur(context.motionBlur, context.previewMode === true);
   if (!isMotionBlurActiveForClip(rawClip, resolved, context.previewMode === true)) return 1;
   if (resolved.shutter <= 0) return 1;
-  if (isClipStatic(rawClip, context)) return 1;
+  if (isClipStatic(rawClip, context) && !extraMatrix) return 1;
 
   const { tStart, tEnd } = shutterWindow(context.frame, resolved);
-  const d = estimateCornerDisplacement(rawClip, tStart, tEnd, context);
+  const d = estimateCornerDisplacement(rawClip, tStart, tEnd, context, extraMatrix);
   if (resolved.samples === "auto") {
     if (d === null) return 1;
     return Math.min(resolved.maxSamples, Math.max(1, Math.ceil(d)));
@@ -138,7 +142,7 @@ function splitClipEffects(
 ): { readonly perSample: VisualClip; readonly postLinear: VisualClip | null } {
   const effects = clip.effects;
   if (!effects || effects.length === 0) return { perSample: clip, postLinear: null };
-  const runtime = context.runtime ?? getDefaultRenderRuntime();
+  const runtime = context.runtime ?? activeRuntime();
   const sampleEffects: NonNullable<VisualClip["effects"]>[number][] = [];
   const linearEffects: NonNullable<VisualClip["effects"]>[number][] = [];
   for (const ref of effects) {
@@ -162,12 +166,14 @@ export async function renderMotionBlurLayer(options: {
   readonly seed: number;
   readonly canBound: boolean;
   readonly targetCanvas?: Canvas;
+  readonly extraMatrix?: Matrix2D;
+  readonly ancestorMatrix?: Matrix2D;
 }): Promise<{
   readonly canvas: Canvas;
   readonly bounds: Bounds;
   readonly opacity: number;
 } | null> {
-  const { rawClip, sampleCount, trackOpacity, context, seed, canBound, targetCanvas } = options;
+  const { rawClip, sampleCount, trackOpacity, context, seed, canBound, targetCanvas, extraMatrix, ancestorMatrix } = options;
   const resolved = resolveMotionBlur(context.motionBlur, context.previewMode === true);
   const effectiveResolved: ResolvedMotionBlur =
     rawClip.motionBlur === true && !resolved.enabled
@@ -191,6 +197,7 @@ export async function renderMotionBlurLayer(options: {
         time: frameToSeconds(t, context.conversion),
         session: context.session,
         composition: context.composition,
+        ...(extraMatrix !== undefined ? { extraMatrix } : {}),
       });
       if (!b) {
         allBounded = false;
@@ -217,56 +224,67 @@ export async function renderMotionBlurLayer(options: {
     (c) => Math.abs((c.opacity ?? 1) * trackOpacity - firstOpacity) > 1e-6,
   );
 
-  const sampleCanvas = createCanvas(physW, physH);
-  const sampleCtx = createContext(sampleCanvas);
+  const sampleEntry = context.session.acquireBoundedLayer(physW, physH, {
+    dirty: { x: 0, y: 0, width: physW, height: physH },
+  });
+  const sampleCanvas = sampleEntry.canvas;
+  const sampleCtx = sampleEntry.ctx;
 
-  for (let i = 0; i < times.length; i++) {
-    const t = times[i]!;
-    const sClip = sampleClips[i]!;
-    const { perSample } = splitClipEffects(sClip, context);
-    const sampleContext: RenderContext = {
-      ...context,
-      frame: t,
-      time: frameToSeconds(t, context.conversion),
-    };
+  try {
+    for (let i = 0; i < times.length; i++) {
+      const t = times[i]!;
+      const sClip = sampleClips[i]!;
+      const { perSample } = splitClipEffects(sClip, context);
+      const sampleContext: RenderContext = {
+        ...context,
+        frame: t,
+        time: frameToSeconds(t, context.conversion),
+      };
 
-    sampleCtx.setTransform(1, 0, 0, 1, 0, 0);
-    sampleCtx.clearRect(0, 0, physW, physH);
-    if (perSample.type === "adjustment" && targetCanvas) {
-      sampleCtx.drawImage(
-        targetCanvas,
-        Math.floor(layerBounds.x * scale),
-        Math.floor(layerBounds.y * scale),
-        physW,
-        physH,
-        0,
-        0,
-        physW,
-        physH,
-      );
-    } else {
-      sampleCtx.save();
-      if (scale !== 1) sampleCtx.scale(scale, scale);
-      sampleCtx.translate(-layerBounds.x, -layerBounds.y);
-      await drawClip(sampleCtx, perSample, sampleContext, seed);
-      sampleCtx.restore();
+      sampleCtx.setTransform(1, 0, 0, 1, 0, 0);
+      sampleCtx.clearRect(0, 0, physW, physH);
+      if (perSample.type === "adjustment" && targetCanvas) {
+        sampleCtx.drawImage(
+          targetCanvas,
+          Math.floor(layerBounds.x * scale),
+          Math.floor(layerBounds.y * scale),
+          physW,
+          physH,
+          0,
+          0,
+          physW,
+          physH,
+        );
+      } else {
+        sampleCtx.save();
+        if (scale !== 1) sampleCtx.scale(scale, scale);
+        sampleCtx.translate(-layerBounds.x, -layerBounds.y);
+        if (ancestorMatrix) applyMatrixToContext(sampleCtx, ancestorMatrix);
+        await drawClip(sampleCtx, perSample, sampleContext, seed, "layer");
+        sampleCtx.restore();
+      }
+
+      const effected = applyEffects(sampleCanvas, perSample, sampleContext, undefined, undefined, {
+        width: physW,
+        height: physH,
+      });
+      const eCtx = createContext(effected);
+      const data = eCtx.getImageData(0, 0, physW, physH).data;
+      const wOpacity = opacityVaries ? Math.max(0, Math.min(1, (sClip.opacity ?? 1) * trackOpacity)) : 1;
+
+      for (let p = 0; p < pixelCount; p++) {
+        const idx = p * 4;
+        const a = opacityVaries ? Math.round(data[idx + 3]! * wOpacity) : data[idx + 3]!;
+        if (a === 0) continue;
+        sumAlpha[p] = sumAlpha[p]! + a;
+        const rIdx = p * 3;
+        sumRgb[rIdx] = sumRgb[rIdx]! + data[idx]! * a;
+        sumRgb[rIdx + 1] = sumRgb[rIdx + 1]! + data[idx + 1]! * a;
+        sumRgb[rIdx + 2] = sumRgb[rIdx + 2]! + data[idx + 2]! * a;
+      }
     }
-
-    const effected = applyEffects(sampleCanvas, perSample, sampleContext);
-    const eCtx = createContext(effected);
-    const data = eCtx.getImageData(0, 0, physW, physH).data;
-    const wOpacity = opacityVaries ? Math.max(0, Math.min(1, (sClip.opacity ?? 1) * trackOpacity)) : 1;
-
-    for (let p = 0; p < pixelCount; p++) {
-      const idx = p * 4;
-      const a = opacityVaries ? Math.round(data[idx + 3]! * wOpacity) : data[idx + 3]!;
-      if (a === 0) continue;
-      sumAlpha[p] = sumAlpha[p]! + a;
-      const rIdx = p * 3;
-      sumRgb[rIdx] = sumRgb[rIdx]! + data[idx]! * a;
-      sumRgb[rIdx + 1] = sumRgb[rIdx + 1]! + data[idx + 1]! * a;
-      sumRgb[rIdx + 2] = sumRgb[rIdx + 2]! + data[idx + 2]! * a;
-    }
+  } finally {
+    context.session.releaseBoundedLayer(sampleEntry);
   }
 
   const outBytes = new Uint8ClampedArray(pixelCount * 4);
@@ -315,6 +333,8 @@ export async function renderMotionBlurLayerClip(
     seed,
     canBound,
     targetCanvas: targetCtx.canvas,
+    extraMatrix: item.cameraMatrix,
+    ancestorMatrix: item.ancestorMatrix,
   });
   if (!mb) return null;
   const blendMode = resolveBlendMode(item.activeClip.blend ?? item.track?.blend);
@@ -339,6 +359,7 @@ export async function renderMotionBlurLayerClip(
     width,
     height,
     layerClip,
+    context.session,
   );
   return canBound ? null : finalCanvas;
 }

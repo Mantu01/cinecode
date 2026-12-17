@@ -89,6 +89,8 @@ export const RESOURCE_COMMANDS: readonly CommandSpec[] = [
     network: false,
     destructive: false,
     hidden: false,
+    needsModuleHook: true,
+    needsCanvas: true,
     requiredProject: false,
     projectSelectorRule: "none",
     contract: {

@@ -1,7 +1,7 @@
-import { mixColors } from "../easing/colors.js";
+import { mixHexColors } from "../../shared/color.js";
 import type { Progress } from "../easing/curve.js";
 import type { EasingDescriptor } from "../types/easing.js";
-import { curveProgress } from "../easing/curve.js";
+import { cubicBezier, curveProgress } from "../easing/curve.js";
 import {
   DEFAULT_SPRING,
   normalizeInterpolation,
@@ -9,53 +9,7 @@ import {
   type SpringParameters,
 } from "./types.js";
 
-const BEZIER_EPSILON = 1e-7;
-
-function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
-}
-
-function bezierValue(t: number, a: number, b: number): number {
-  return (1 - 3 * b + 3 * a) * t ** 3 + (3 * b - 6 * a) * t ** 2 + 3 * a * t;
-}
-
-function bezierDerivative(t: number, a: number, b: number): number {
-  return 3 * (1 - 3 * b + 3 * a) * t ** 2 + 2 * (3 * b - 6 * a) * t + 3 * a;
-}
-
-function solveBezierParameter(x: number, x1: number, x2: number): number {
-  let guess = x;
-  for (let i = 0; i < 8; i += 1) {
-    const error = bezierValue(guess, x1, x2) - x;
-    if (Math.abs(error) < BEZIER_EPSILON) return clamp01(guess);
-    const derivative = bezierDerivative(guess, x1, x2);
-    if (Math.abs(derivative) < BEZIER_EPSILON) break;
-    guess -= error / derivative;
-    if (!Number.isFinite(guess)) break;
-  }
-  let low = 0;
-  let high = 1;
-  let middle = clamp01(x);
-  for (let i = 0; i < 32; i += 1) {
-    const value = bezierValue(middle, x1, x2);
-    if (Math.abs(value - x) < BEZIER_EPSILON) break;
-    if (value < x) low = middle;
-    else high = middle;
-    middle = (low + high) / 2;
-  }
-  return middle;
-}
-
-export function cubicBezierProgress(x1: number, y1: number, x2: number, y2: number): Progress {
-  const controlX1 = clamp01(x1);
-  const controlX2 = clamp01(x2);
-  return (t) => {
-    if (t <= 0) return 0;
-    if (t >= 1) return 1;
-    const parameter = solveBezierParameter(clamp01(t), controlX1, controlX2);
-    return bezierValue(parameter, y1, y2);
-  };
-}
+export { cubicBezier as cubicBezierProgress };
 
 export function springSettleDuration(parameters: Partial<SpringParameters> = {}): number {
   const stiffness = parameters.stiffness ?? DEFAULT_SPRING.stiffness;
@@ -67,7 +21,7 @@ export function springSettleDuration(parameters: Partial<SpringParameters> = {})
   return Math.min(10, Math.max(0.05, 4 / Math.max(1e-6, rate)));
 }
 
-export function springInterpolationProgress(parameters: Partial<SpringParameters> = {}): Progress {
+export function springEase(parameters: Partial<SpringParameters> = {}): Progress {
   const stiffness = parameters.stiffness ?? DEFAULT_SPRING.stiffness;
   const damping = parameters.damping ?? DEFAULT_SPRING.damping;
   const mass = parameters.mass ?? DEFAULT_SPRING.mass;
@@ -116,9 +70,9 @@ export function interpolationProgress(input: KeyframeInterpolationInput, _fps: n
     case "step":
       return () => 0;
     case "bezier":
-      return cubicBezierProgress(interpolation.x1, interpolation.y1, interpolation.x2, interpolation.y2);
+      return cubicBezier(interpolation.x1, interpolation.y1, interpolation.x2, interpolation.y2);
     case "spring":
-      return springInterpolationProgress(interpolation.spring);
+      return springEase(interpolation.spring);
   }
 }
 
@@ -174,7 +128,7 @@ export function interpolateRgba(from: RgbaLike, to: RgbaLike, t: number): RgbaLi
 export function interpolateColor(from: string, to: string, t: number): string {
   if (t <= 0) return from;
   if (t >= 1) return to;
-  return mixColors(from, to, t);
+  return mixHexColors(from, to, t);
 }
 
 export function interpolateArray(from: readonly number[], to: readonly number[], t: number): number[] {
@@ -193,7 +147,7 @@ function isRgbaLike(value: unknown): value is RgbaLike {
   return typeof candidate.r === "number" && typeof candidate.g === "number" && typeof candidate.b === "number";
 }
 
-export function interpolateKeyframeValue(from: unknown, to: unknown, t: number): unknown {
+export function interpKeyframe(from: unknown, to: unknown, t: number): unknown {
   if (typeof from === "number" && typeof to === "number") return interpolateNumber(from, to, t);
   if (typeof from === "string" && typeof to === "string") return interpolateColor(from, to, t);
   if (isVectorLike(from) && isVectorLike(to)) return interpolateVector(from, to, t);
@@ -201,11 +155,7 @@ export function interpolateKeyframeValue(from: unknown, to: unknown, t: number):
   if (Array.isArray(from) && Array.isArray(to)) {
     const numeric = from.every((value) => typeof value === "number") && to.every((value) => typeof value === "number");
     if (numeric) return interpolateArray(from as readonly number[], to as readonly number[], t);
-    return from.map((value, index) => interpolateKeyframeValue(value, to[index] ?? value, t));
+    return from.map((value, index) => interpKeyframe(value, to[index] ?? value, t));
   }
   return t < 1 ? from : to;
-}
-
-export function interpolateKeyframeValueAs<T>(from: T, to: T, t: number): T {
-  return interpolateKeyframeValue(from, to, t) as T;
 }

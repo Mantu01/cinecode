@@ -1,11 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { generateSchemaJson } from "../../config/json-schema.js";
+import { schemaJson } from "../../config/json-schema.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { generateAirSchemaJson } from "../../ir/schema.js";
 import { runReport } from "../output/run-report.js";
-import { processStdout } from "../output/streams.js";
+import { processStdout } from "../output/reporter.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -46,7 +46,7 @@ export async function schemaCommand(kindOrOpts: string | Record<string, unknown>
     ? readFileSync(schemaPath, "utf8")
     : canonicalKind === "air"
       ? generateAirSchemaJson()
-      : generateSchemaJson();
+      : schemaJson();
   const raw = JSON.parse(rawText) as Record<string, unknown>;
   runReport.result({ kind: canonicalKind, schema: raw });
   if (!runReport.isMachine()) {

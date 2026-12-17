@@ -1,13 +1,13 @@
 import { spawn } from "node:child_process";
 import { platform } from "node:os";
-import { upsertAgentBootloader } from "../../agent/bootloader.js";
 import { createTerminalUi, PreviewHost, type DevServerMode } from "../../dev/index.js";
-import { DEFAULT_DEV_MEMORY_BUDGET_MB } from "../../dev/memory-cache-backend.js";
+import { DEFAULT_DEV_MEMORY_BUDGET_MB } from "../../dev/memory-cache.js";
 import { setHotReload } from "../../loader/index.js";
 import { DEFAULT_DEV } from "../../config/defaults.js";
 import { createError, ErrorCode } from "../../errors/index.js";
+import { isLoopbackHostname } from "../../dev/origin-security.js";
 import { runReport } from "../output/run-report.js";
-import type { ProjectResolution } from "../resolve/project-resolver.js";
+import type { ProjectResolution } from "../../project/resolver.js";
 
 export interface DevCliOptions {
   config?: string;
@@ -34,10 +34,6 @@ export interface DevCliOptions {
 
 export interface DevPreflightContext {
   readonly resolution?: ProjectResolution;
-}
-
-function isLoopback(host: string): boolean {
-  return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
 }
 
 function openBrowser(url: string): void {
@@ -72,9 +68,6 @@ export async function startPreviewHost(
     }, { fixHint: "Run dev/preview through the CLI so the project manifest resolves first." });
   }
   const { config, root, configPath } = resolution;
-  if (!readOnly && !startupError) {
-    upsertAgentBootloader(root, { agentRules: config.agentRules });
-  }
   const selectedId = resolution.selection.id;
   const overrideComposition = resolution.manifest
     ? undefined
@@ -119,7 +112,7 @@ export async function startPreviewHost(
 
   await server.start();
 
-  const canOpen = isLoopback(host);
+  const canOpen = isLoopbackHostname(host);
   const shouldOpen = isDev ? (options.open ?? config.dev?.open ?? false) : (options.open ?? false);
   if (canOpen && shouldOpen) {
     openBrowser(server.url);
@@ -166,7 +159,6 @@ export async function runPreviewHost(
     targetSummary,
     readyMs: Date.now() - startedAt,
     memoryBudgetMb,
-    writeToken: readOnly ? undefined : server.writeToken,
   });
 
   const initialOverlay = server.hmrEngine.getActiveOverlay();
@@ -201,7 +193,7 @@ export async function runPreviewHost(
         void server.handleChange([preflightCtx?.resolution?.manifestPath ?? "main.ts"]);
       },
       onOpen: () => {
-        if (isLoopback(host)) openBrowser(server.url);
+        if (isLoopbackHostname(host)) openBrowser(server.url);
       },
       onQuit: () => void shutdown(),
     });
@@ -211,4 +203,21 @@ export async function runPreviewHost(
       process.stdin.once("end", () => void shutdown());
     }
   });
+}
+
+export async function devCommand(
+  options: DevCliOptions,
+  preflightCtx?: DevPreflightContext,
+): Promise<void> {
+  const isPreviewFlag = options.preview === true;
+  const readOnly = isPreviewFlag || options.readOnly === true || options.readonly === true;
+  const mode = isPreviewFlag ? "preview" : "dev";
+  await runPreviewHost({ ...options, readOnly }, mode, preflightCtx);
+}
+
+export async function previewCommand(
+  options: DevCliOptions,
+  preflightCtx?: DevPreflightContext,
+): Promise<void> {
+  await runPreviewHost({ ...options, preview: true, readOnly: true, readonly: true }, "preview", preflightCtx);
 }

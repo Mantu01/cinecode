@@ -31,11 +31,11 @@ export interface RmsMeasurement {
 }
 
 export function measureRms(buffer: AudioBuffer): RmsMeasurement {
-  const { length, data } = buffer;
-  if (length === 0) return { rms: 0, rmsDb: -Infinity };
+  const { data } = buffer;
+  if (data.length === 0) return { rms: 0, rmsDb: -Infinity };
   let sum = 0;
   for (let i = 0; i < data.length; i += 1) sum += data[i]! * data[i]!;
-  const rms = Math.sqrt(sum / length);
+  const rms = Math.sqrt(sum / data.length);
   return { rms, rmsDb: toDb(rms) };
 }
 

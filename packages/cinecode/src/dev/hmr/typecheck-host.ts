@@ -17,10 +17,10 @@ export class TypecheckHost {
   private disposed = false;
   private initializedRoot: string | null = null;
 
-  private ensureWorker(): Worker {
+  private ensureWorker(rootDir?: string): Worker {
     if (this.worker) return this.worker;
     const workerUrl = new URL("./typecheck-worker.js", import.meta.url);
-    const worker = new Worker(workerUrl);
+    const worker = new Worker(workerUrl, rootDir ? { workerData: { rootDir } } : undefined);
     worker.unref();
     worker.on("message", (res: TypecheckWorkerResponse) => {
       const resolve = this.pending.get(res.id);
@@ -40,10 +40,10 @@ export class TypecheckHost {
     return worker;
   }
 
-  private rpc(req: Omit<TypecheckWorkerRequest, "id">): Promise<TypecheckWorkerResponse> {
+  private rpc(req: Omit<TypecheckWorkerRequest, "id">, rootDir?: string): Promise<TypecheckWorkerResponse> {
     if (this.disposed) return Promise.resolve({ id: -1, ok: true, available: false, diagnostics: [] });
     const id = ++this.reqCounter;
-    const worker = this.ensureWorker();
+    const worker = this.ensureWorker(rootDir);
     return new Promise((resolve) => {
       this.pending.set(id, resolve);
       worker.postMessage({ ...req, id } satisfies TypecheckWorkerRequest);
@@ -62,9 +62,9 @@ export class TypecheckHost {
     const gen = ++this.latestGeneration;
     if (this.initializedRoot !== rootDir) {
       this.initializedRoot = rootDir;
-      await this.rpc({ kind: "init", rootDir, virtualMediaDts });
+      await this.rpc({ kind: "init", rootDir, virtualMediaDts }, rootDir);
     }
-    const res = await this.rpc({ kind: "check", files: tsFiles, virtualMediaDts });
+    const res = await this.rpc({ kind: "check", files: tsFiles, virtualMediaDts }, rootDir);
     return {
       available: res.available,
       diagnostics: res.diagnostics,

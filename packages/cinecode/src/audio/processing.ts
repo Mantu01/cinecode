@@ -97,8 +97,8 @@ export function applyPan(buffer: AudioBuffer, pan: number): AudioBuffer {
     return { sampleRate, channels: 2, length, data: out };
   }
   const out = new Float32Array(data);
-  const leftGain = Math.cos(((clamped + 1) * Math.PI) / 4);
-  const rightGain = Math.sin(((clamped + 1) * Math.PI) / 4);
+  const leftGain = clamped > 0 ? Math.cos((clamped * Math.PI) / 2) : 1;
+  const rightGain = clamped < 0 ? Math.cos((-clamped * Math.PI) / 2) : 1;
   for (let i = 0; i < length; i += 1) {
     out[i * channels] = data[i * channels]! * leftGain;
     out[i * channels + 1] = data[i * channels + 1]! * rightGain;

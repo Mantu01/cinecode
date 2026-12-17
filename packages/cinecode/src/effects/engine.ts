@@ -1,5 +1,5 @@
 import { Canvas } from "@napi-rs/canvas";
-import type { SKRSContext2D, ImageData } from "@napi-rs/canvas";
+import type { SKRSContext2D } from "@napi-rs/canvas";
 import {
   kernelBrightness,
   kernelContrast,
@@ -11,6 +11,7 @@ import {
 
 import { ByteBoundedCache } from "../renderer/pool.js";
 import type { Margin } from "../renderer/bounds/types.js";
+import type { RenderSession } from "../renderer/session-types.js";
 
 /** Pool of temporary canvases for effect processing, byte-bounded with LRU. */
 const tempCanvasPool = new ByteBoundedCache<string, Canvas>(
@@ -43,29 +44,58 @@ export function recordEffectAllocation(kind: "canvas" | "buffer", count = 1): vo
   allocationCounts[kind] += count;
 }
 
-export function getEffectAllocationCounts(): EffectAllocationCounts {
+export function allocCounts(): EffectAllocationCounts {
   return { canvas: allocationCounts.canvas, buffer: allocationCounts.buffer };
 }
 
-export function resetEffectAllocationCounts(): void {
+export function resetAllocCounts(): void {
   allocationCounts.canvas = 0;
   allocationCounts.buffer = 0;
 }
 
-export function getTempCanvas(width: number, height: number, slot = "default"): Canvas {
+const sessionEffectCaches = new WeakMap<RenderSession, Map<string, unknown>>();
+const fallbackEffectCaches = new Map<string, unknown>();
+
+/** Returns a slot-scoped cache bound to `session` when provided, or fallback standalone storage. */
+export function getSessionEffectCache<C>(
+  session: RenderSession | undefined,
+  slot: string,
+  create: () => C,
+): C {
+  const store = session
+    ? (() => {
+        let map = sessionEffectCaches.get(session);
+        if (!map) {
+          map = new Map();
+          sessionEffectCaches.set(session, map);
+        }
+        return map;
+      })()
+    : fallbackEffectCaches;
+  let value = store.get(slot) as C | undefined;
+  if (value === undefined) {
+    value = create();
+    store.set(slot, value);
+  }
+  return value;
+}
+
+export function getTempCanvas(width: number, height: number, slot = "default", session?: RenderSession): Canvas {
   const key = `${width}x${height}:${slot}`;
-  let canvas = tempCanvasPool.get(key);
+  const pool = session?.effectTempCanvases ?? tempCanvasPool;
+  let canvas = pool.get(key);
   if (!canvas) {
     canvas = new Canvas(width, height);
     recordEffectAllocation("canvas");
-    tempCanvasPool.set(key, canvas);
+    pool.set(key, canvas);
   }
   return canvas;
 }
 
-/** Drops every pooled effect canvas; called between render jobs. */
-export function clearTempCanvasPool(): void {
+/** Drops every pooled standalone effect canvas; called between render jobs. */
+export function clearCanvasPool(): void {
   tempCanvasPool.clear();
+  fallbackEffectCaches.clear();
 }
 
 export interface EffectInput {
@@ -75,6 +105,7 @@ export interface EffectInput {
   readonly height: number;
   readonly time: number;
   readonly seed: number;
+  readonly session?: RenderSession;
 }
 
 export interface EffectProcessor {
@@ -128,23 +159,18 @@ export function createEffectInput(
   ctx: SKRSContext2D,
   time: number,
   seed: number,
+  session?: RenderSession,
+  logicalBounds?: { readonly width: number; readonly height: number },
 ): EffectInput {
   return {
     canvas,
     ctx,
-    width: canvas.width,
-    height: canvas.height,
+    width: logicalBounds ? Math.min(canvas.width, Math.max(1, logicalBounds.width)) : canvas.width,
+    height: logicalBounds ? Math.min(canvas.height, Math.max(1, logicalBounds.height)) : canvas.height,
     time,
     seed,
+    ...(session !== undefined ? { session } : {}),
   };
-}
-
-export function getImageData(input: EffectInput): ImageData {
-  return input.ctx.getImageData(0, 0, input.width, input.height);
-}
-
-export function putImageData(input: EffectInput, data: ImageData): void {
-  input.ctx.putImageData(data, 0, 0);
 }
 
 export function getData(input: EffectInput): Uint8ClampedArray {
@@ -180,12 +206,12 @@ export function gaussianBlur(input: EffectInput, radius: number): void {
     const scale = radius >= 12 ? 4 : radius >= 2.5 ? 2 : 1;
     const targetW = Math.max(1, Math.round(width / scale));
     const targetH = Math.max(1, Math.round(height / scale));
-    const tmp = getTempCanvas(targetW, targetH, "blur-tmp");
+    const tmp = getTempCanvas(targetW, targetH, "blur-tmp", input.session);
     const tmpCtx = tmp.getContext("2d");
     tmpCtx.clearRect(0, 0, targetW, targetH);
     tmpCtx.imageSmoothingEnabled = true;
     tmpCtx.filter = `blur(${radius / scale}px)`;
-    tmpCtx.drawImage(input.canvas, 0, 0, targetW, targetH);
+    tmpCtx.drawImage(input.canvas, 0, 0, width, height, 0, 0, targetW, targetH);
     tmpCtx.filter = "none";
     input.ctx.save();
     input.ctx.imageSmoothingEnabled = true;
@@ -196,7 +222,7 @@ export function gaussianBlur(input: EffectInput, radius: number): void {
   }
 
   if (radius <= 60 && width > 0 && height > 0) {
-    const tmp = getTempCanvas(width, height, "blur-legacy");
+    const tmp = getTempCanvas(width, height, "blur-legacy", input.session);
     const tmpCtx = tmp.getContext("2d");
     tmpCtx.clearRect(0, 0, width, height);
     tmpCtx.filter = `blur(${radius}px)`;

@@ -1,7 +1,7 @@
 import { createError, ErrorCode } from "../../errors/index.js";
 import { COMMANDS } from "../registry/assemble.js";
 import { runReport } from "../output/run-report.js";
-import { processStdout } from "../output/streams.js";
+import { processStdout } from "../output/reporter.js";
 
 export type CompletionShell = "bash" | "zsh" | "fish" | "powershell";
 

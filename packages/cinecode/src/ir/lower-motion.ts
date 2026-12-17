@@ -1,6 +1,7 @@
-import { parseTimeInput } from "../core/time-input.js";
+import { resolveMotion, type MotionRegistry } from "../core/define/motion-presets.js";
 import type { KeyframeMap, TransitionRef } from "../core/types/index.js";
 import { createError, ErrorCode } from "../errors/index.js";
+import { resolveAirSeconds } from "./lower-shared.js";
 import type { AirTimeValue } from "./schema.js";
 
 type KeyframeEntry = readonly [time: number, value: unknown, easing?: string];
@@ -29,27 +30,15 @@ export interface MotionLoweringOutput {
   readonly transitionOut?: TransitionRef;
 }
 
-function resolveAirSeconds(val: unknown, fps: number, fallback: number): number {
-  if (val === undefined) return fallback;
-  if (typeof val === "number" && Number.isFinite(val)) return val;
-  if (typeof val === "string") {
-    const parsed = parseTimeInput(val, fps);
-    if (!parsed.ok) {
-      throw createError(ErrorCode.CC1305, { pointer: "/", reason: `invalid duration "${val}"` });
-    }
-    return parsed.time.seconds;
-  }
-  return fallback;
-}
-
 function isMotionDescriptor(ref: TransitionRef | undefined): boolean {
   if (!ref?.params) return false;
-  return "from" in ref.params || "to" in ref.params || "delay" in ref.params;
+  const p = ref.params as Record<string, unknown>;
+  return p.mode === "motion" || "from" in p || "to" in p || "delay" in p;
 }
 
 function baseValueForProp(prop: string, base: MotionLoweringInput["baseVisual"]): number {
   if (prop === "opacity") return base.opacity ?? 1;
-  if (prop === "scale") return base.scale ?? 1;
+  if (prop === "scale" || prop === "scaleZ") return base.scale ?? 1;
   if (prop === "rotation") return base.rotation ?? 0;
   if (prop === "x") return base.x ?? 0;
   if (prop === "y") return base.y ?? 0;
@@ -176,4 +165,55 @@ export function lowerMotionAndKeyframes(input: MotionLoweringInput): MotionLower
     ...(transitionIn ? { transitionIn } : {}),
     ...(transitionOut ? { transitionOut } : {}),
   };
+}
+
+/** Resolves an AIR `motionRef` preset/manifest entry onto keyframes, transform, and effects. */
+export function resolveAirMotionBindings(
+  motionRef: string | undefined,
+  registry: MotionRegistry | undefined,
+  fps: number,
+  duration: number,
+): {
+  readonly keyframes?: Readonly<Record<string, readonly { readonly at: AirTimeValue; readonly value: unknown; readonly easing?: string }[]>>;
+  readonly transform?: Readonly<Record<string, unknown>>;
+  readonly effects?: readonly LowerableEffectLike[];
+} | null {
+  if (!motionRef) return null;
+  const spec = resolveMotion(motionRef, registry);
+  if (!spec) {
+    throw createError(ErrorCode.CC3007, {
+      kind: "motion",
+      id: motionRef,
+      available: registry?.list().join(", ") || "none",
+    });
+  }
+  const rawKeyframes: Record<string, readonly { readonly at: AirTimeValue; readonly value: unknown; readonly easing?: string }[]> = {};
+  if (spec.keyframes) {
+    for (const [prop, entries] of Object.entries(spec.keyframes)) {
+      rawKeyframes[prop] = entries.map((entry) => {
+        if (Array.isArray(entry)) {
+          const [t, val, easing] = entry as [number | string, unknown, string?];
+          const atNum = typeof t === "number" ? Math.max(0, t) * Math.max(0.001, duration) : resolveAirSeconds(t, fps, 0);
+          return { at: atNum, value: val, ...(easing ? { easing } : spec.easing ? { easing: spec.easing } : {}) };
+        }
+        const rec = entry as { at?: number | string; value: unknown; easing?: string };
+        return {
+          at: resolveAirSeconds(rec.at, fps, 0),
+          value: rec.value,
+          ...(rec.easing ? { easing: rec.easing } : spec.easing ? { easing: spec.easing } : {}),
+        };
+      });
+    }
+  }
+  return {
+    ...(Object.keys(rawKeyframes).length > 0 ? { keyframes: rawKeyframes } : {}),
+    ...(spec.transform ? { transform: spec.transform as Readonly<Record<string, unknown>> } : {}),
+    ...(spec.effects ? { effects: spec.effects as unknown as readonly LowerableEffectLike[] } : {}),
+  };
+}
+
+interface LowerableEffectLike {
+  readonly name: string;
+  readonly enabled?: boolean;
+  readonly params?: Readonly<Record<string, unknown>>;
 }

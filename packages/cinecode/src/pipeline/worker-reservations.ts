@@ -1,7 +1,6 @@
 import type { ByteBudget } from "./memory.js";
-import { formatBytes } from "./memory.js";
-import type { ChunkIdentity, FrameChunk } from "./chunk-identity.js";
-import { assertChunkFits, chunkBytes, chunkLimit } from "./worker-chunks.js";
+import type { ChunkIdentity, FrameChunk } from "./worker-types.js";
+import { assertChunkFits, chunkBudgetError, chunkBytes, chunkLimit } from "./worker-runner.js";
 
 export interface ReservationHost {
   readonly budget: () => ByteBudget | undefined;
@@ -36,9 +35,7 @@ export class ChunkReservations {
     const reservation = budget.tryReserve(bytes);
     if (!reservation.ok) {
       if (reservation.reason === "over-limit") {
-        throw new Error(
-          `Render chunk needs ${formatBytes(bytes)} of frames, over the ${formatBytes(budget.limitBytes)} chunk budget. Reduce the chunk size or raise the render memory budget.`,
-        );
+        throw chunkBudgetError(bytes, budget.limitBytes);
       }
       return null;
     }
@@ -53,9 +50,7 @@ export class ChunkReservations {
     this.assertFits(bytes);
     const reservation = await budget.reserve(bytes);
     if (!reservation.ok) {
-      throw new Error(
-        `Render chunk needs ${formatBytes(bytes)} of frames, over the ${formatBytes(budget.limitBytes)} chunk budget. Reduce the chunk size or raise the render memory budget.`,
-      );
+      throw chunkBudgetError(bytes, budget.limitBytes);
     }
     this.host.onTight();
     return bytes;

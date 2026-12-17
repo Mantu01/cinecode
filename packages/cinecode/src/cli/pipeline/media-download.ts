@@ -5,8 +5,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { ensureGitignoreEntries } from "../../config/gitignore.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { isPathInside, isUnsafeWindowsPath } from "../../media/paths.js";
-import { runReport } from "../output/run-report.js";
-import { createProjectResolver, reportResolution } from "../resolve/project-resolver.js";
+import { formatBytes } from "../../shared/text.js";
+import {runReport, reportResolution } from "../output/run-report.js";
+import { createProjectResolver } from "../../project/resolver.js";
 
 export interface DownloadOptions {
   force?: boolean;
@@ -114,7 +115,6 @@ export async function downloadFileAtomic(
       });
       fileStream = undefined;
 
-      // Verify hash if specified
       if (expectedHash) {
         const actualHash = hash!.digest("hex");
         if (actualHash.toLowerCase() !== expectedHash.toLowerCase()) {
@@ -122,7 +122,6 @@ export async function downloadFileAtomic(
         }
       }
 
-      // Atomic rename into place
       await rename(tempPath, resolvedDest);
       clearTimeout(timer);
       return;
@@ -134,7 +133,7 @@ export async function downloadFileAtomic(
       await unlink(tempPath).catch(() => {});
       lastError = err;
 
-      // Do not retry on explicit hash mismatch or size limit
+      // Note: never retry on explicit hash mismatch or size limit
       if (typeof (err as { code?: unknown })?.code === "string" && (err as { code?: unknown }).code === ErrorCode.CC6003) {
         throw err;
       }
@@ -159,18 +158,6 @@ function formatProgress(downloaded: number, total: number): string {
   const filled = Math.round((pct / 100) * barWidth);
   const bar = "\u2588".repeat(filled) + "\u2591".repeat(barWidth - filled);
   return `[${bar}] ${pct}% (${downloadedStr}/${totalStr})`;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB"];
-  let size = bytes;
-  let unitIndex = 0;
-  while (size >= 1024 && unitIndex < units.length - 1) {
-    size /= 1024;
-    unitIndex++;
-  }
-  return `${size.toFixed(1)} ${units[unitIndex]}`;
 }
 
 function downloadDestination(mediaDir: string, fileName: string): string {

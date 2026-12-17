@@ -1,6 +1,6 @@
-export type DefinitionKind = "main" | "image" | "audio" | "scene" | "timeline" | "composition";
+export type DefinitionKind = "main" | "image" | "audio" | "scene" | "timeline" | "composition" | "character" | "motion";
 
-export type EntryKind = "image" | "audio" | "scene" | "timeline";
+export type EntryKind = "image" | "audio" | "scene" | "timeline" | "character" | "motion";
 
 const KINDS = new WeakMap<object, DefinitionKind>();
 
@@ -22,6 +22,8 @@ const ACCEPTED_BRANDS: Readonly<Record<EntryKind, readonly DefinitionKind[]>> = 
   audio: ["audio"],
   scene: ["scene", "timeline", "composition"],
   timeline: ["timeline", "composition", "scene"],
+  character: ["character", "scene", "timeline"],
+  motion: ["motion"],
 };
 
 /** The documented raw shapes, used only when the export carries no brand. */
@@ -33,6 +35,12 @@ function matchesRawShape(kind: EntryKind, raw: unknown): boolean {
   if (kind === "image") return typeof record.type === "string";
   if (kind === "audio") {
     return record.kind === "sound" || record.kind === "audio" || ("data" in record && "sampleRate" in record);
+  }
+  if (kind === "character") {
+    return record.kind === "character" || record.kind === "component" || typeof record.componentId === "string" || typeof record.build === "function";
+  }
+  if (kind === "motion") {
+    return record.kind === "motion" || typeof record.preset === "string" || typeof record.transform === "object" || typeof record.keyframes === "object" || Array.isArray(record.effects);
   }
   if (Array.isArray(record.tracks)) return true;
   if ("rootTimeline" in record) return true;

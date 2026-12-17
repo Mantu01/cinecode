@@ -1,6 +1,6 @@
-import { spawn } from "node:child_process";
-import { resolveBinary } from "../binary/resolver.js";
-import { encodeWavBuffer } from "./muxer.js";
+import { execFfmpeg } from "../binary/ffmpeg.js";
+import { createError, ErrorCode } from "../errors/index.js";
+import { encodeWav } from "./muxer.js";
 import type { AudioBuffer } from "./types.js";
 
 export type AudioEncodeFormat =
@@ -152,7 +152,7 @@ function inferContainerFromPath(outputPath: string): AudioContainer | undefined 
   return map[ext];
 }
 
-export async function encodeAudioFile(
+export async function encodeAudio(
   audioBuffer: AudioBuffer,
   outputPath: string,
   options: AudioEncodeOptions,
@@ -174,7 +174,7 @@ export async function encodeAudioFile(
     };
   }
 
-  const wavData = encodeWavBuffer(audioBuffer);
+  const wavData = encodeWav(audioBuffer);
   const args = [
     "-v",
     "error",
@@ -192,35 +192,44 @@ export async function encodeAudioFile(
     outputPath,
   ];
 
-  return new Promise<AudioEncodeResult>((resolve) => {
-    const child = spawn(resolveBinary("ffmpeg").path, args, { windowsHide: true });
-    let stderr = "";
-    child.stdin.on("error", (err) => {
-      if (!stderr) stderr = err.message;
-    });
-    child.stdin.end(wavData);
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk.toString();
-    });
-    child.on("close", (code) => {
-      if (code !== 0) {
-        resolve({
-          success: false,
-          outputPath,
-          duration: 0,
-          error: `ffmpeg audio encode failed: ${stderr}`,
-        });
-        return;
-      }
-      resolve({ success: true, outputPath, duration: audioBuffer.length / audioBuffer.sampleRate });
-    });
-    child.on("error", (err) => {
-      resolve({
-        success: false,
-        outputPath,
-        duration: 0,
-        error: `Failed to spawn ffmpeg: ${err.message}`,
-      });
-    });
-  });
+  const res = await execFfmpeg(args, { stdin: wavData });
+  if (res.error) {
+    return {
+      success: false,
+      outputPath,
+      duration: 0,
+      error: `Failed to spawn ffmpeg: ${res.error.message}`,
+    };
+  }
+  if (res.code !== 0) {
+    return {
+      success: false,
+      outputPath,
+      duration: 0,
+      error: `ffmpeg audio encode failed: ${res.stderr}`,
+    };
+  }
+  return { success: true, outputPath, duration: audioBuffer.length / audioBuffer.sampleRate };
+}
+
+/** Encodes mixed audio to an in-memory buffer for zero-disk preview/stream exports. */
+export async function encodeAudioBuf(
+  audioBuffer: AudioBuffer,
+  format: "mp3" | "flac",
+  options: { readonly bitDepth?: PcmBitDepth; readonly bitrate?: string; readonly binaryPath?: string } = {},
+): Promise<Buffer> {
+  const wav = encodeWav(audioBuffer, options.bitDepth ?? 16);
+  const codec = audioCodecFor(format, options.bitDepth);
+  const args = [
+    "-hide_banner", "-loglevel", "error", "-f", "wav", "-i", "pipe:0", "-c:a", codec,
+    ...(format === "mp3" ? ["-b:a", options.bitrate ?? "192k"] : []),
+    "-f", format, "pipe:1",
+  ];
+  const res = await execFfmpeg(args, { binaryPath: options.binaryPath, stdin: wav, collectStdout: true });
+  if (res.error || res.code !== 0) {
+    throw createError(ErrorCode.CC4002, {
+      details: res.error?.message ?? (`Audio stream transcode (${format}) failed: ${res.stderr.trim() || `exit ${res.code}`}`),
+    }, { cause: res.error });
+  }
+  return res.stdout;
 }
