@@ -22,7 +22,7 @@ function parseManifest(raw: unknown, source: string): PackagePluginInfo {
   return { name, version, kind, source, main, dependencies };
 }
 
-export function discoverPluginFromPackageJson(packageJsonPath: string): PackagePluginInfo | null {
+export function readPluginPkg(packageJsonPath: string): PackagePluginInfo | null {
   if (!existsSync(packageJsonPath)) return null;
   try {
     const raw = JSON.parse(readFileSync(packageJsonPath, "utf-8"));

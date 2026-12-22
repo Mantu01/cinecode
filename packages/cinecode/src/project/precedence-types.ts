@@ -14,7 +14,7 @@ import type { ColorManagementInput } from "./render.js";
 export { normalizeColorManagement } from "./render.js";
 export type { ColorManagementInput };
 
-export type ParameterOrigin = "flag" | "selection" | "preset" | "config" | "default";
+export type ParameterOrigin = "flag" | "selection" | "config" | "default";
 
 export interface ResolvedField<T> {
   readonly value: T;
@@ -93,7 +93,6 @@ export interface PrecedenceFlags {
   readonly from?: string | number;
   readonly to?: string | number;
   readonly range?: string;
-  readonly preset?: string;
   readonly preview?: boolean;
   readonly overwrite?: boolean;
   readonly audioCodec?: AudioMuxCodec;

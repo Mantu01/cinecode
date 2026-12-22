@@ -37,7 +37,11 @@ export interface ServerPreviewOptions {
   readonly engine?: PreviewEngine;
   readonly abortSignal?: AbortSignal;
   readonly seed?: number;
+  readonly requestSeq?: number;
   readonly onionSkin?: PreviewOnionSkinConfig;
+  readonly componentRegistry?: import("../core/define/component-registry.js").ComponentRegistry;
+  readonly rootDir?: string;
+  readonly mediaDir?: string;
 }
 
 async function applyOnionSkinOverlay(
@@ -291,6 +295,9 @@ export async function produceServerPreview(
           layerState: opts.layerState,
           mediaCache: opts.mediaCache ?? null,
           seed: opts.seed,
+          ...(opts.componentRegistry ? { componentRegistry: opts.componentRegistry } : {}),
+          ...(opts.rootDir ? { rootDir: opts.rootDir } : {}),
+          ...(opts.mediaDir ? { mediaDir: opts.mediaDir } : {}),
         });
         ownsEngine = true;
       }
@@ -351,7 +358,7 @@ export async function producePooledServerPreview(params: {
   readonly frame: number;
   readonly scale: ResolutionScale;
   readonly revision: number;
-  readonly pooledEngines: Map<string, { readonly revision: number; readonly engine: PreviewEngine }>;
+  readonly pooledEngines: Map<string, { readonly revision: number; readonly seed?: number; readonly engine: PreviewEngine }>;
   readonly options: ServerPreviewOptions;
   readonly overrideComposition?: Composition;
 }): Promise<PreviewFrame> {
@@ -361,22 +368,27 @@ export async function producePooledServerPreview(params: {
       params.pooledEngines.delete(key);
     }
   }
+  const desiredSeed = params.options.seed ?? 0;
   let pooled = params.pooledEngines.get(params.node.id);
   const comp = params.options.overrideComposition ?? await resolveServerComposition(
     params.project,
     params.node,
     params.overrideComposition,
   );
-  if (comp && !pooled) {
+  if (comp && (!pooled || pooled.seed !== desiredSeed)) {
+    pooled?.engine.dispose();
     const engine = new PreviewEngine(comp, {
       scale: params.options.scale ?? params.scale,
       effectsMode: params.options.effectsMode ?? "full",
       camera: params.options.camera,
       layerState: params.options.layerState,
       mediaCache: params.options.mediaCache ?? null,
-      seed: params.options.seed ?? 0,
+      seed: desiredSeed,
+      ...(params.options.componentRegistry ? { componentRegistry: params.options.componentRegistry } : {}),
+      ...(params.options.rootDir ? { rootDir: params.options.rootDir } : {}),
+      ...(params.options.mediaDir ? { mediaDir: params.options.mediaDir } : {}),
     });
-    pooled = { revision: params.revision, engine };
+    pooled = { revision: params.revision, seed: desiredSeed, engine };
     params.pooledEngines.set(params.node.id, pooled);
   }
   return produceServerPreview(params.project, params.node, params.frame, {

@@ -11,6 +11,7 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
   let gainNode = null;
   let source = null;
   let audioBuf = null;
+  let audioBufKey = null;
   let rafId = null;
   let lufsIntegrated = null;
   let lufsShort = null;
@@ -62,8 +63,8 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
     if (wCtx) {
       const w = Math.max(200, waveCanvas.clientWidth || 400);
       const h = 96;
-      waveCanvas.width = w;
-      waveCanvas.height = h;
+      if (waveCanvas.width !== w) waveCanvas.width = w;
+      if (waveCanvas.height !== h) waveCanvas.height = h;
       wCtx.fillStyle = "#0a0c10";
       wCtx.fillRect(0, 0, w, h);
       const peaks = waveform?.peaks || [];
@@ -97,8 +98,8 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
     if (fCtx) {
       const w = Math.max(160, fftCanvas.clientWidth || 240);
       const h = 96;
-      fftCanvas.width = w;
-      fftCanvas.height = h;
+      if (fftCanvas.width !== w) fftCanvas.width = w;
+      if (fftCanvas.height !== h) fftCanvas.height = h;
       fCtx.fillStyle = "#0a0c10";
       fCtx.fillRect(0, 0, w, h);
       if (analyser) {
@@ -125,10 +126,12 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
       if (!Ctx || !state.selected) return;
       if (!audioCtx) audioCtx = new Ctx();
       if (audioCtx.state === "suspended") await audioCtx.resume();
-      if (!audioBuf) {
+      const bufKey = `${state.selected.id}:${state.graphRevision || 0}`;
+      if (!audioBuf || audioBufKey !== bufKey) {
         const res = await fetch(`/api/studio/nodes/${encodeURIComponent(state.selected.id)}/audio.wav`);
         if (!res.ok) return;
         audioBuf = await audioCtx.decodeAudioData(await res.arrayBuffer());
+        audioBufKey = bufKey;
         computeFallbackLoudness(audioBuf);
       }
       analyser = audioCtx.createAnalyser();
@@ -244,6 +247,7 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
         gainSlider.addEventListener("change", () => {
           const g = Number(gainSlider.value);
           busGains.set(tid, g);
+          if (gainNode) gainNode.gain.value = g;
           sendWs({ type: "audio:bus", bus: tid, gain: g });
         });
         stemRow.append(

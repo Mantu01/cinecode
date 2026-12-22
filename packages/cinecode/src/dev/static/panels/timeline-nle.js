@@ -192,6 +192,7 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
     rulerWrap.appendChild(rulerCanvas);
     zoomInput.addEventListener("input", () => {
       zoomPx = Number(zoomInput.value);
+      applyTimelineZoom();
       redrawRuler();
     });
     const scrubAtEvent = (ev, finalPass) => {
@@ -202,15 +203,13 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
       clock.seekDraft(target);
       updateFrame(getState());
       if (finalPass) {
-        sendWs({ type: "seek", frame: target, interactive: false });
-        clock.settle();
+        onRequestFrame(target, { scale: 1, pass: "final", interactive: false });
       }
     };
     rulerCanvas.addEventListener("pointerdown", (ev) => {
       scrubSession = { scrub: scrubAtEvent };
       scrubAtEvent(ev, false);
     });
-    dockEl.appendChild(rulerWrap);
 
     const tracksWrap = el("div", "nle-tracks");
     const tracks = meta?.tracks || [];
@@ -219,6 +218,7 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
     const soloSet = new Set(state.layers.soloTrackIds || []);
     const mutedSet = new Set(state.layers.mutedTrackIds || []);
     const nowSec = state.frame / fps;
+    const laneEls = [];
 
     for (const track of tracks) {
       const row = el("div", "nle-track");
@@ -234,8 +234,8 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
 
       const lane = el("div", "nle-lane");
       for (const clip of track.clips || []) {
-        const start = clip.start || 0;
-        const dur = clip.duration ?? Math.max(0.1, (clip.end ?? duration) - start);
+        const start = Number(clip.start) || 0;
+        const dur = Number.isFinite(Number(clip.duration)) ? Number(clip.duration) : Math.max(0.1, (Number(clip.end) || duration) - start);
         const label = clip.type === "subtitle" || track.kind === "subtitle" ? activeSubtitleForClip(clip, nowSec) : (clip.name || clip.type);
         const clipEl = el("div", `nle-clip ${nowSec >= start && nowSec <= start + dur ? "now" : ""}`, label);
         clipEl.style.left = `${(start / duration) * 100}%`;
@@ -243,10 +243,18 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
         lane.appendChild(clipEl);
         clipRefs.push({ el: clipEl, start, dur });
       }
+      laneEls.push(lane);
       row.append(head, lane);
       tracksWrap.appendChild(row);
     }
-    dockEl.appendChild(tracksWrap);
+    const applyTimelineZoom = () => {
+      const pxWidth = Math.max(rulerWrap.clientWidth || 600, Math.round(totalFrames * zoomPx));
+      for (const lane of laneEls) lane.style.minWidth = `${pxWidth}px`;
+    };
+    const scrollHost = el("div", "nle-timeline-scroll");
+    scrollHost.append(rulerWrap, tracksWrap);
+    dockEl.appendChild(scrollHost);
+    applyTimelineZoom();
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(redrawRuler);
   }
 

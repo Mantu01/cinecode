@@ -69,7 +69,7 @@ export function serializeRegistry(): SerializableCommandSpec[] {
 }
 
 const WORKFLOW_GROUPS: ReadonlyArray<{ readonly title: string; readonly names: readonly string[] }> = [
-  { title: "Authoring & Scaffold", names: ["init", "plugin", "media"] },
+  { title: "Authoring & Scaffold", names: ["init", "theme", "plugin", "media"] },
   { title: "Live Preview & Inspection", names: ["dev", "preview", "validate", "inspect", "compare", "test"] },
   { title: "Rendering & Export", names: ["render", "still", "export"] },
   { title: "Diagnostics & Cleanup", names: ["doctor", "clean", "upgrade", "schema", "explain", "completion", "license"] },

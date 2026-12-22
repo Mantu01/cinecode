@@ -1,5 +1,5 @@
 import { noise1d } from "../core/random/prng.js";
-import { parseColor } from "../renderer/color/parse.js";
+import { parseColor } from "../shared/color.js";
 import { ZERO_MARGIN, uniformMargin } from "../renderer/bounds/types.js";
 import type { EffectProcessor } from "./engine.js";
 import { defineEffect, getData, getTempCanvas, putData, type EffectInput } from "./engine.js";

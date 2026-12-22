@@ -10,7 +10,7 @@ import { AdaptiveDispatchController } from "../../../dist/esm/pipeline/producer-
 import { estimateChunkBytes, estimateFrameBytes } from "../../../dist/esm/pipeline/memory.js";
 import { createResourcePlan } from "../../../dist/esm/pipeline/resource-planner.js";
 import { SharedSlotPool } from "../../../dist/esm/pipeline/slot-pool.js";
-import { createInProcessFrameManager } from "../../../dist/esm/pipeline/in-process.js";
+import { inProcessFrames } from "../../../dist/esm/pipeline/in-process.js";
 import { createWorkerManager } from "../../../dist/esm/pipeline/workers.js";
 import { createChunkIdentity, createChunks } from "../../../dist/esm/pipeline/chunk-plan.js";
 import { OrderedFrameFeed } from "../../../dist/esm/pipeline/ordered-feed.js";
@@ -154,7 +154,7 @@ test("WorkerSlotView avoids setImmediate busy-spin and wakes on Atomics.notify a
 
 test("720p 10-bit chunkSize=8 completes without frame-5 deadlock in InProcessFrameManager and multi-worker pool", async () => {
   const comp = makeSolidComp(8, 1280, 720);
-  const inProc = createInProcessFrameManager({
+  const inProc = inProcessFrames({
     concurrency: 1,
     composition: comp,
     seed: 1,

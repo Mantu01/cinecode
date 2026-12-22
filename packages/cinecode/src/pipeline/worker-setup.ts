@@ -1,11 +1,12 @@
 import type { Composition, DitherMode, FontEntry, MotionBlurSetting, RenderBitDepth, RenderPrecision } from "../core/types/index.js";
 import { formatBytes, type ByteBudget } from "./memory.js";
 import { createWorkerManager, type FrameManager } from "./workers.js";
-import { createInProcessFrameManager } from "./in-process.js";
+import { inProcessFrames } from "./in-process.js";
 import type { SharedDecodeService } from "../media/decode-service.js";
 import type { MediaCache } from "../media/cache.js";
 import type { PluginRegistry } from "../plugin/registry.js";
 import type { ExtensionDescriptor } from "../plugin/descriptor.js";
+import type { ComponentRegistry } from "../core/define/component-registry.js";
 import { hasNonSerializableCanvasHooks } from "../renderer/clip-canvas.js";
 import { createCoordinatorAssetProvider } from "./shared-assets.js";
 
@@ -31,6 +32,7 @@ export function createPipelineWorkerManager(params: {
   readonly bitDepth?: RenderBitDepth;
   readonly colorTransform?: { readonly from: import("../renderer/color/profiles.js").ColorSpace; readonly to: import("../renderer/color/profiles.js").ColorSpace };
   readonly registry: PluginRegistry;
+  readonly componentRegistry?: ComponentRegistry;
   readonly extensionDescriptor: ExtensionDescriptor;
   readonly binaries?: { readonly ffmpegPath?: string; readonly ffprobePath?: string };
   readonly verbose: boolean;
@@ -113,8 +115,8 @@ export function createPipelineWorkerManager(params: {
     },
   };
 
-  const runInProcess = inProcess || hasNonSerializableCanvasHooks(processedComposition);
+  const runInProcess = inProcess || hasNonSerializableCanvasHooks(processedComposition, params.componentRegistry);
   return runInProcess
-    ? createInProcessFrameManager(workerManagerOptions)
+    ? inProcessFrames(workerManagerOptions)
     : createWorkerManager(workerManagerOptions);
 }

@@ -202,7 +202,7 @@ function findMissingWithPaths(
 }
 
 /** Missing environment variables with the field path that references them. */
-export function findMissingEnvVarsWithPaths(
+export function missingEnvVars(
   value: unknown,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): readonly MissingEnvVar[] {

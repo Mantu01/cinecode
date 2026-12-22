@@ -294,7 +294,7 @@ export function stillScore(options: {
 }
 
 /** A stable string describing an encoding, used for cache hashing. */
-export function containerCompatibilityWarning(format: string | undefined, codec: VideoCodec): string | null {
+export function containerWarning(format: string | undefined, codec: VideoCodec): string | null {
   if (codec === "av1" && format === "mp4") {
     return "AV1 in MP4 has limited player support. Prefer format \"webm\" for AV1 output.";
   }
@@ -307,23 +307,3 @@ export function containerCompatibilityWarning(format: string | undefined, codec:
 export function encodingCacheKey(encoding: VideoEncoding): string {
   return `${encoding.profile}-${encoding.codec}-${encoding.backend}-${encoding.crf}-${encoding.preset}-${encoding.pixFmt}`;
 }
-
-export const PLATFORM_PRESET_IDS = [
-  "youtube-1080p",
-  "youtube-4k",
-  "youtube-shorts",
-  "tiktok",
-  "instagram-reels",
-  "instagram-feed-square",
-  "instagram-feed-portrait",
-  "instagram-post",
-  "linkedin",
-  "twitter",
-  "vimeo-pro",
-  "broadcast-sdi",
-  "archival-master",
-  "web-gif",
-  "web-webp",
-] as const;
-
-export type PlatformPresetId = (typeof PLATFORM_PRESET_IDS)[number];

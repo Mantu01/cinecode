@@ -12,6 +12,7 @@ import type { ModuleGraph } from "../module-graph.js";
 
 export interface ClassifiedChanges {
   readonly configFiles: readonly string[];
+  readonly themeFiles?: readonly string[];
   readonly pluginFiles: readonly string[];
   readonly mediaFiles: readonly string[];
   readonly sourceFiles: readonly string[];
@@ -27,10 +28,12 @@ export function classifyChanges(
   pluginSources: ReadonlyMap<string, string> = new Map(),
 ): ClassifiedChanges {
   const configFiles: string[] = [];
+  const themeFiles: string[] = [];
   const pluginFiles: string[] = [];
   const mediaFiles: string[] = [];
   const sourceFiles: string[] = [];
 
+  const themeFile = normalizeHmrTarget(resolve(rootDir, config.theme ?? "./cinecode.theme.ts"));
   const mediaRoot = resolve(rootDir, config.mediaDir ?? "./media");
   const sourcePluginsDir = resolve(rootDir, config.sourceDir ?? "./src", "plugins");
   const rootPluginsDir = resolve(rootDir, "plugins");
@@ -43,6 +46,9 @@ export function classifyChanges(
 
     if (CONFIG_NAME_SET.has(basename(file))) {
       configFiles.push(file);
+    } else if (file === themeFile) {
+      themeFiles.push(file);
+      sourceFiles.push(file);
     } else if (isInsideDir(mediaRoot, file)) {
       mediaFiles.push(file);
     } else if (
@@ -56,7 +62,7 @@ export function classifyChanges(
     }
   }
 
-  return { configFiles, pluginFiles, mediaFiles, sourceFiles };
+  return { configFiles, themeFiles, pluginFiles, mediaFiles, sourceFiles };
 }
 
 /** Merges static fallback edges into the shared tracker and runs transitive BFS invalidation. */

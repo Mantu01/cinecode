@@ -32,7 +32,7 @@ import {
 } from "./track-tree.js";
 
 /** Renders hierarchical folders, track mattes, solo/visible states, and folder adjustments with injected clip draw callback. */
-export async function renderTrackHierarchyWithDraw(
+export async function renderTracks(
   targetCtx: SKRSContext2D,
   composition: Composition,
   context: RenderContext,
@@ -308,5 +308,5 @@ export async function renderTrackHierarchy(
   seed: number,
   compositeClip: CompositeClipRect | null,
 ): Promise<void> {
-  await renderTrackHierarchyWithDraw(targetCtx, composition, context, seed, compositeClip, drawClip);
+  await renderTracks(targetCtx, composition, context, seed, compositeClip, drawClip);
 }

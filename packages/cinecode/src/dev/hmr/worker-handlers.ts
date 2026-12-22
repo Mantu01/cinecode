@@ -43,9 +43,10 @@ export interface WorkerState {
   memoryBudgetMb: number;
   config: CinecodeConfig | null;
   project: ManifestProject | null;
+  entryFile?: string;
   graph: ModuleGraph | null;
   compositions: Map<string, Composition>;
-  pooledEngines: Map<string, { revision: number; engine: PreviewEngine }>;
+  pooledEngines: Map<string, { revision: number; seed?: number; engine: PreviewEngine }>;
   memoryCache: MemoryCacheBackend | null;
   diskCache: MediaCache | null;
   airDocument?: AirDocument;
@@ -53,6 +54,8 @@ export interface WorkerState {
   virtualMediaDts?: string;
   activeAborts: Map<number, AbortController>;
   dynamicPluginFiles: Set<string>;
+  componentRegistry?: import("../../core/define/component-registry.js").ComponentRegistry;
+  motionRegistry?: import("../../core/define/motion-presets.js").MotionRegistry;
 }
 
 export function createInitialWorkerState(): WorkerState {
@@ -137,6 +140,7 @@ async function resolveProjectIntoState(
   configPath: string,
   readOnly: boolean,
   entryFile?: string,
+  skipDynamicPlugins?: ReadonlySet<string>,
 ): Promise<ProjectResolution> {
   const resolution = await createProjectResolver({
     root: rootDir,
@@ -147,6 +151,7 @@ async function resolveProjectIntoState(
   }).resolve();
   const reg = getPluginRegistry();
   for (const dynFile of state.dynamicPluginFiles) {
+    if (skipDynamicPlugins?.has(dynFile)) continue;
     if (reg.getAll().some((e) => e.source && resolve(e.source) === dynFile)) continue;
     try {
       await loadPluginFromFile(dynFile, { rootDir: resolution.root, registry: reg });
@@ -165,11 +170,21 @@ async function resolveProjectIntoState(
     hasManifest: false,
   };
   for (const c of comps) nextComps.set(c.name, c);
+  for (const tl of project.manifest.timelines ?? []) {
+    const match = comps.find((c) => c.name === tl.name || c.name === tl.id);
+    if (match) nextComps.set(tl.id, match);
+  }
+  for (const sc of project.manifest.scenes ?? []) {
+    const match = comps.find((c) => c.name === sc.name || c.name === sc.id);
+    if (match) nextComps.set(sc.id, match);
+  }
   state.rootDir = resolution.root;
   state.configPath = resolution.configPath;
   state.config = resolution.config;
   state.project = project;
   state.compositions = nextComps;
+  state.componentRegistry = resolution.componentRegistry;
+  state.motionRegistry = resolution.motionRegistry;
   state.graph = new ModuleGraph(project, resolution.root, nextComps);
   const mediaDir = resolve(resolution.root, resolution.config.mediaDir ?? "./media");
   updateLoaderMediaDir(mediaDir, resolution.root);
@@ -196,6 +211,7 @@ export async function handleWorkerInit(
     return { id: req.id, kind: "init", snapshot: { ok: true, valid: false, rootDir: state.rootDir, configPath: state.configPath, config: null as never, project: null as never, nodes: [], capabilities: buildStudioCapabilitiesFromCounts({}, { outputFormats: ["mp4"] }), compositionsMeta: [], affectedNodeIds: [], reloadedPlugins: [], graphRevision: 0, rssBytes: process.memoryUsage().rss } };
   }
   try {
+    state.entryFile = req.entryFile;
     await resolveProjectIntoState(state, state.rootDir, state.configPath, state.readOnly, req.entryFile);
     return { id: req.id, kind: "init", snapshot: buildSnapshotResponse(state, true, [], []) };
   } catch (err) {
@@ -236,7 +252,8 @@ export async function handleWorkerChanges(
       if (prevGraph) {
         for (const f of mergedFiles) for (const n of prevGraph.affected(f)) affectedBefore.add(n.id);
       }
-      await resolveProjectIntoState(state, state.rootDir, state.configPath, state.readOnly);
+      const resolvedPlugins = new Set(pluginFiles.map((f) => resolve(f)));
+      await resolveProjectIntoState(state, state.rootDir, state.configPath, state.readOnly, state.entryFile, resolvedPlugins);
       if (pluginFiles.length > 0) {
         const reg = getPluginRegistry();
         for (const file of pluginFiles) {
@@ -251,7 +268,6 @@ export async function handleWorkerChanges(
         }
       }
       state.graphRevision += 1;
-      clearEngines(state, affectedBefore.size > 0 && reloadedPlugins.length === 0 ? affectedBefore : undefined);
       const affected = new Set<string>(affectedBefore);
       if (state.graph) {
         for (const f of mergedFiles) for (const n of state.graph.affected(f)) affected.add(n.id);
@@ -261,6 +277,7 @@ export async function handleWorkerChanges(
           for (const n of state.graph.nodes) if (n.file.endsWith(base)) affected.add(n.id);
         }
       }
+      clearEngines(state, affected.size > 0 && reloadedPlugins.length === 0 ? affected : undefined);
       return { id: req.id, kind: "changes", snapshot: buildSnapshotResponse(state, true, [...affected], reloadedPlugins) };
     }
     return { id: req.id, kind: "changes", snapshot: buildSnapshotResponse(state, true, [], reloadedPlugins) };

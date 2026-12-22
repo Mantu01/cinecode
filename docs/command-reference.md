@@ -1,6 +1,6 @@
 # CLI Command Reference Index
 
-See full option groups and exit codes in [CLI Reference](./reference/cli/index.md). Use `cinecode render --list` to print supported output formats and platform presets.
+See full option groups and exit codes in [CLI Reference](./reference/cli/index.md). Use `cinecode render --list` to print supported output formats.
 
 | Command | Category | Summary |
 | --- | --- | --- |
@@ -21,5 +21,6 @@ See full option groups and exit codes in [CLI Reference](./reference/cli/index.m
 | [`cinecode schema`](./reference/cli/index.md) | maintenance | Print Config or AIR JSON Schema |
 | [`cinecode still`](./reference/cli/still.md) | product | Render a single frame to PNG, JPEG, or WebP |
 | [`cinecode test`](./reference/cli/index.md) | product | Run deterministic golden frame and snapshot tests |
+| [`cinecode theme`](./reference/cli/index.md) | resource | List, show, diff, or validate project theme tokens |
 | [`cinecode upgrade`](./reference/cli/index.md) | maintenance | Migrate config schema and check upgrades |
 | [`cinecode validate`](./reference/cli/index.md) | product | Validate config, timelines, media, fonts & rules |

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Cinecode Creative Studio</title>
+<title>Cinecode Preview</title>
 <link rel="stylesheet" href="/assets/styles.css" nonce="{{NONCE}}" />
 </head>
 <body>
@@ -13,16 +13,20 @@
   <button id="error-dismiss" type="button">Dismiss</button>
 </div>
 <main id="studio-main">
-  <aside id="studio-sidebar" aria-label="Project and Scene Outliner">
+  <aside id="studio-sidebar" aria-label="Project and Components">
     <div class="pane-title">Targets</div>
     <div id="node-list" class="node-list"></div>
+    <section id="components-section" hidden>
+      <div class="pane-title">Components</div>
+      <div id="components-list" class="node-list"></div>
+    </section>
     <section id="outliner-section" hidden>
-      <div class="pane-title">Scene Outliner</div>
+      <div class="pane-title">Outliner</div>
       <div id="outliner-tree" class="outliner-tree"></div>
     </section>
   </aside>
-  <section id="studio-viewport" aria-label="Studio Viewport">
-    <div id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Studio Workspaces"></div>
+  <section id="studio-viewport" aria-label="Preview Viewport">
+    <div id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Workspaces"></div>
     <div id="viewport-toolbar" class="viewport-toolbar"></div>
     <div id="viewport-stage" class="viewport-stage">
       <div id="empty-state" class="empty">Select a target to preview</div>
@@ -36,7 +40,7 @@
     </div>
     <section id="mode-subpanel" class="mode-subpanel" hidden></section>
   </section>
-  <aside id="studio-inspector" aria-label="Property Inspector"></aside>
+  <aside id="studio-inspector" aria-label="Inspector"></aside>
 </main>
 <footer id="studio-dock" class="studio-dock"></footer>
 <div id="error-overlay" class="err-overlay-backdrop" hidden></div>

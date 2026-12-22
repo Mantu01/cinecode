@@ -166,13 +166,33 @@ export type WorkerRpcResponse =
     }
   | { readonly id: number; readonly kind: "ack"; readonly ok: boolean; readonly error?: string };
 
-function stripFunctions(value: unknown): unknown {
+function stripFunctions(value: unknown, seen = new WeakSet<object>()): unknown {
   if (typeof value === "function" || typeof value === "symbol") return undefined;
   if (value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map((item) => stripFunctions(item));
+  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer || value instanceof Date || value instanceof RegExp) return value;
+  if (seen.has(value)) return undefined;
+  seen.add(value);
+  if (value instanceof Map) {
+    const out = new Map();
+    for (const [k, v] of value.entries()) {
+      const ck = stripFunctions(k, seen);
+      const cv = stripFunctions(v, seen);
+      if (ck !== undefined && cv !== undefined) out.set(ck, cv);
+    }
+    return out;
+  }
+  if (value instanceof Set) {
+    const out = new Set();
+    for (const item of value.values()) {
+      const cleaned = stripFunctions(item, seen);
+      if (cleaned !== undefined) out.add(cleaned);
+    }
+    return out;
+  }
+  if (Array.isArray(value)) return value.map((item) => stripFunctions(item, seen));
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    const cleaned = stripFunctions(v);
+    const cleaned = stripFunctions(v, seen);
     if (cleaned !== undefined) out[k] = cleaned;
   }
   return out;
@@ -185,7 +205,7 @@ export function sanitizeCompositionForTransfer(comp: Composition): Composition {
 
 /** Strips uncloneable callbacks/Maps from a ManifestProject before posting over Worker IPC. */
 export function sanitizeProjectForTransfer(project: ManifestProject): ManifestProject {
-  const { moduleCache: _dropMap, ...rest } = project as ManifestProject & { moduleCache?: unknown };
-  void _dropMap;
-  return stripFunctions(rest) as ManifestProject;
+  const copy = { ...(project as ManifestProject & { moduleCache?: unknown }) };
+  delete copy.moduleCache;
+  return stripFunctions(copy) as ManifestProject;
 }

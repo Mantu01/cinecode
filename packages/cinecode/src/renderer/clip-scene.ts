@@ -9,7 +9,7 @@ import { clearCanvas } from "./composite/engine.js";
 import { resolveBlendMode } from "./shapes-render.js";
 import type { RenderContext } from "./engine-types.js";
 import type { DrawClipFn } from "./clip-matte.js";
-import { renderTrackHierarchyWithDraw } from "./track-hierarchy.js";
+import { renderTracks } from "./track-hierarchy.js";
 import { needsHierarchicalTrackPass } from "./track-tree.js";
 
 export async function drawSceneClip(
@@ -92,7 +92,7 @@ export async function drawSceneClip(
     ctx.beginPath();
     ctx.rect(0, 0, width, height);
     ctx.clip();
-    await renderTrackHierarchyWithDraw(ctx, nestedComp, nestedContext, seed, null, drawClipFn, false);
+    await renderTracks(ctx, nestedComp, nestedContext, seed, null, drawClipFn, false);
     ctx.restore();
     return;
   }
@@ -104,7 +104,7 @@ export async function drawSceneClip(
   try {
     clearCanvas(sceneEntry.ctx, physW, physH);
     sceneEntry.ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    await renderTrackHierarchyWithDraw(sceneEntry.ctx, nestedComp, nestedContext, seed, null, drawClipFn, false);
+    await renderTracks(sceneEntry.ctx, nestedComp, nestedContext, seed, null, drawClipFn, false);
     ctx.save();
     if (params.transform) {
       applyTransform(ctx, { ...createDefaultTransform(), ...params.transform }, bounds.width, bounds.height);

@@ -2,7 +2,7 @@ import { Canvas } from "@napi-rs/canvas";
 import type { EffectProcessor } from "./engine.js";
 import { defineEffect, getData, getEffectsEngine, getSessionEffectCache, putData, recordEffectAllocation, type EffectInput } from "./engine.js";
 import type { RenderSession } from "../renderer/session-types.js";
-import { parseColor } from "../renderer/color/parse.js";
+import { parseColor } from "../shared/color.js";
 import { clamp01 } from "../shared/math.js";
 import { LruCache } from "../shared/lru-cache.js";
 

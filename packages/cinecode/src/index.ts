@@ -244,9 +244,11 @@ export type {
   PluginKind,
 } from "./plugin/types.js";
 
-// Programmatic Render API
+// Programmatic Render & Validate API
 export { render } from "./api/render.js";
 export type { RenderApiOptions, RenderApiResult } from "./api/render.js";
+export { validate } from "./api/validate.js";
+export type { ValidateApiOptions, ValidateApiResult } from "./api/validate.js";
 export { renderFrame, renderStill, splitScreen } from "./renderer/engine.js";
 export type { RenderContext, RenderResult } from "./renderer/engine.js";
 
@@ -254,7 +256,7 @@ export type { RenderContext, RenderResult } from "./renderer/engine.js";
 export { loadConfig } from "./config/schema.js";
 export type { LoadConfigOptions } from "./config/schema.js";
 export {
-  validateConfigWithZod as validateConfig,
+  validateZod as validateConfig,
   CinecodeConfigSchema as configSchema,
 } from "./config/zod-schema.js";
 export type { InferredCinecodeConfig } from "./config/zod-schema.js";

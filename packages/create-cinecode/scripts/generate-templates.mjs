@@ -12,6 +12,7 @@ const CANONICAL_FILES = [
   ".gitignore",
   "AGENTS.md",
   "cinecode.config.ts",
+  "cinecode.theme.ts",
   "jsconfig.json",
   "main.ts",
   "media/.gitkeep",
@@ -27,6 +28,7 @@ const EXPECTED = {
     ".gitignore",
     "AGENTS.md",
     "cinecode.config.ts",
+    "cinecode.theme.ts",
     "main.ts",
     "media/.gitkeep",
     "output/.gitkeep",
@@ -39,6 +41,7 @@ const EXPECTED = {
     ".gitignore",
     "AGENTS.md",
     "cinecode.config.js",
+    "cinecode.theme.js",
     "jsconfig.json",
     "main.js",
     "media/.gitkeep",
@@ -122,7 +125,7 @@ function buildVariants() {
   const jsconfig = readCanonical("jsconfig.json");
 
   const jsPkg = JSON.parse(
-    readCanonical("package.json").replaceAll("{{TYPECHECK_SCRIPT}}", "node --check main.js && node --check cinecode.config.js"),
+    readCanonical("package.json").replaceAll("{{TYPECHECK_SCRIPT}}", "node --check main.js && node --check cinecode.config.js && node --check cinecode.theme.js"),
   );
   delete jsPkg.devDependencies?.typescript;
   delete jsPkg.devDependencies?.["typescript-eslint"];
@@ -131,6 +134,7 @@ function buildVariants() {
     ".gitignore": shared[".gitignore"],
     "AGENTS.md": shared["AGENTS.md"],
     "cinecode.config.ts": withExt("cinecode.config.ts", "ts"),
+    "cinecode.theme.ts": readCanonical("cinecode.theme.ts"),
     "main.ts": withExt("main.ts", "ts"),
     "package.json": readCanonical("package.json").replaceAll("{{TYPECHECK_SCRIPT}}", "tsc --noEmit"),
     "tsconfig.json": tsconfig,
@@ -144,6 +148,7 @@ function buildVariants() {
     ".gitignore": shared[".gitignore"],
     "AGENTS.md": shared["AGENTS.md"],
     "cinecode.config.js": withExt("cinecode.config.ts", "js"),
+    "cinecode.theme.js": readCanonical("cinecode.theme.ts"),
     "main.js": withExt("main.ts", "js"),
     "package.json": JSON.stringify(jsPkg, null, 2) + "\n",
     "jsconfig.json": jsconfig,

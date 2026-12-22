@@ -2,7 +2,7 @@ import type { Canvas, CanvasGradient, SKRSContext2D } from "@napi-rs/canvas";
 import type { Rect, Stroke, Transform } from "../renderer/shapes/primitives.js";
 import { applyTransform, createDefaultTransform } from "../renderer/shapes/primitives.js";
 import type { Rgba } from "../renderer/color/index.js";
-import { parseColor } from "../renderer/color/parse.js";
+import { parseColor } from "../shared/color.js";
 import { createCanvas, createContext } from "../renderer/composite/engine.js";
 import type { SvgDefs, SvgElement, SvgGradient, SvgPathCommand } from "./svg-types.js";
 import { applySvgTransform, pathBoundingBox, tracePath, type SvgBoundingBox } from "./svg-geometry.js";

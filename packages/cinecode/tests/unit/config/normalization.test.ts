@@ -50,7 +50,6 @@ const FULL: Record<string, unknown> = {
     overwrite: false,
     alpha: true,
     twoPass: true,
-    platformPreset: "youtube-1080p",
     bitrate: 2500,
     colorManagement: { workingColorSpace: "srgb", outputColorSpace: "rec709", enabled: true },
     audioCodec: "aac",
@@ -145,7 +144,6 @@ test("a fully populated config normalizes every retained field", () => {
   assert.equal(config.render.bitrate, 2500);
   assert.equal(config.render.alpha, true);
   assert.equal(config.render.twoPass, true);
-  assert.equal(config.render.platformPreset, "youtube-1080p");
   assert.equal(config.audio.masterVolume, 0.8);
   assert.equal(config.ignorePatterns[0], "**/*.tmp");
   assert.equal(config.pluginPrecedence[0], "x");

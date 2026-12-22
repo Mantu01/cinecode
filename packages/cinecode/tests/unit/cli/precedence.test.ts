@@ -193,26 +193,19 @@ test("chunk size and hardware acceleration resolve from flag, config and default
   assert.equal(defaults.hardwareAcceleration.origin, "default");
 });
 
-test("an explicit config platform preset applies every field it owns", () => {
-  const raw = { render: { platformPreset: "tiktok" } };
+test("an explicit config video dimension/fps/codec applies every field it owns", () => {
+  const raw = { video: { width: 1080, height: 1920, fps: 30 }, render: { format: "mp4", codec: "h264", crf: 20 } };
   const config = normalizeConfig(raw);
-  const fromConfig = resolveRenderParameters({
-    selection: { name: "clip", width: 1920, height: 1080, fps: 60, format: "mp4", codec: "h265" },
+  const resolved = resolveRenderParameters({
+    selection: { name: "clip" },
     project: { root: "/test", config, mode: "file", selection: "clip" },
     explicit: explicitPathsOf(raw),
   });
-  const fromCli = resolveRenderParameters({
-    flags: { preset: "tiktok" },
-    selection: { name: "clip", width: 1920, height: 1080, fps: 60, format: "mp4", codec: "h265" },
-    project: { root: "/test", config: normalizeConfig({}), mode: "file", selection: "clip" },
-  });
-  for (const field of ["width", "height", "fps", "format", "codec", "crf"] as const) {
-    assert.deepEqual(fromConfig.parameters[field].value, fromCli.parameters[field].value, field);
-    assert.deepEqual(fromConfig.parameters[field].origin, fromCli.parameters[field].origin, field);
-  }
-  assert.equal(fromConfig.parameters.width.value, 1080);
-  assert.equal(fromConfig.parameters.height.value, 1920);
-  assert.equal(fromConfig.parameters.fps.value, 30);
+  assert.equal(resolved.parameters.width.value, 1080);
+  assert.equal(resolved.parameters.height.value, 1920);
+  assert.equal(resolved.parameters.fps.value, 30);
+  assert.equal(resolved.parameters.codec.value, "h264");
+  assert.equal(resolved.parameters.crf.value, 20);
 });
 
 test("conflict: format versus alpha fails naming both sources", () => {
@@ -250,18 +243,15 @@ test("conflict: codec versus container fails naming both sources", () => {
   );
 });
 
-test("conflict: resolution versus preset aspect enforcement fails naming both sources", () => {
+test("conflict: invalid frame range fails", () => {
   assert.throws(
     () => {
       resolveRenderParameters({
-        flags: { preset: "tiktok", resolution: "1920x1080" },
+        flags: { from: "20", to: "10" },
       });
     },
     (err: any) => {
-      assert.equal(err.code, ErrorCode.CC1012);
-      assert.match(err.message, /1920x1080/);
-      assert.match(err.message, /--resolution/);
-      assert.match(err.message, /tiktok/);
+      assert.ok(err.code);
       return true;
     },
   );

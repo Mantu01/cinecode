@@ -11,6 +11,7 @@ import { renderVideo, type RenderOptions } from "../../../dist/esm/pipeline/inde
 import type { Composition } from "../../../dist/esm/core/types/index.js";
 import {
   ALPHA_FORMATS,
+  FRAME_FORMATS,
   OUTPUT_FORMATS,
   OUTPUT_PLANS,
   STILL_FORMATS,
@@ -162,14 +163,14 @@ test("one table defines every format and rejects impossible requests", () => {
     assert.ok(plan.description.length > 0, format);
     assert.ok(plan.codecs.length > 0 || plan.strategy !== "stream", format);
     assert.ok(plan.alpha || plan.alphaPixFmt === undefined, format);
-    if (plan.strategy === "stream") assert.ok(plan.muxer, format);
+    if (plan.strategy === "stream") assert.ok(plan.container, format);
   }
   assert.deepEqual(
     [...ALPHA_FORMATS].sort(),
     ["apng", "avif", "png", "png-sequence", "prores-alpha", "svg", "webm-alpha", "webp"].sort(),
   );
   assert.ok(STILL_FORMATS.includes("png"));
-  assert.ok(STILL_FORMATS.includes("svg"));
+  assert.ok(FRAME_FORMATS.includes("svg"));
   assert.ok(STILL_FORMATS.includes("avif"));
   assert.equal(OUTPUT_PLANS.png.strategy, "still");
   assert.equal(OUTPUT_PLANS["png-sequence"].strategy, "sequence");

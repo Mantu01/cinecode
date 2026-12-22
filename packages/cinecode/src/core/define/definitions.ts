@@ -2,7 +2,7 @@ import type { AudioBuffer } from "../../audio/types.js";
 import type { AnyTrack, Timeline, TrackKind } from "../types/tracks.js";
 import type { Clip, Composition, MainManifest } from "../types/index.js";
 import type { InferredCinecodeConfig } from "../../config/zod-schema.js";
-import { validateConfigWithZod } from "../../config/zod-schema.js";
+import { validateZod } from "../../config/zod-schema.js";
 import { validateAuthoringConfig, assertNotCompositionExport } from "../../config/validator.js";
 import { containsEnvPlaceholder, DEFERRED_ENV_CONFIG_SYMBOL } from "../../config/envsubst.js";
 import { ErrorCode } from "../../errors/code-enum.js";
@@ -359,7 +359,7 @@ function stripEnvLeafValues(value: unknown): unknown {
 export function defineConfig(config: InferredCinecodeConfig): InferredCinecodeConfig {
   assertNotCompositionExport(config);
   if (containsEnvPlaceholder(config)) {
-    const structural = validateConfigWithZod(stripEnvLeafValues(config));
+    const structural = validateZod(stripEnvLeafValues(config));
     const hasUnknownKeys = structural.errors.some((issue) => issue.code === "unrecognized_keys");
     if (hasUnknownKeys) {
       const { errors } = validateAuthoringConfig(stripEnvLeafValues(config) as Record<string, unknown>);

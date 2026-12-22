@@ -1,4 +1,7 @@
+import { existsSync, readdirSync, realpathSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { extname, join, relative, resolve } from "node:path";
+import { isPathInside } from "../shared/path-guard.js";
 import { encodeWav } from "../audio/muxer.js";
 import { frameSvg } from "../formats/svg.js";
 import { computeAudioWaveform } from "./server-render.js";
@@ -17,6 +20,71 @@ function sendBinary(res: ServerResponse, method: string, status: number, content
   res.writeHead(status, { "Content-Type": contentType, "Cache-Control": "no-store" });
   if (method === "HEAD") res.end();
   else res.end(body);
+}
+
+function scanComponentFiles(rootDir: string, sourceDir: string): Array<{ id: string; name: string; category: string; file: string; source: string }> {
+  const out: Array<{ id: string; name: string; category: string; file: string; source: string }> = [];
+  const base = resolve(rootDir, sourceDir, "components");
+  if (!existsSync(base)) return out;
+  const realBase = realpathSync(base);
+  const walk = (dir: string, cat: string, depth: number): void => {
+    if (depth > 4) return;
+    let entries: import("node:fs").Dirent[];
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const full = join(dir, entry.name);
+      try {
+        if (!isPathInside(realBase, realpathSync(full))) continue;
+      } catch {
+        continue;
+      }
+      if (entry.isDirectory()) walk(full, depth === 0 ? entry.name.toLowerCase() : cat, depth + 1);
+      else if (/\.(ts|js|mjs)$/.test(entry.name) && !entry.name.endsWith(".d.ts")) {
+        const stem = entry.name.slice(0, -extname(entry.name).length);
+        const category = cat === "music" || cat === "sounds" ? "audio" : cat;
+        out.push({ id: `${category}:${stem}`, name: stem, category, file: relative(rootDir, full).replaceAll("\\", "/"), source: "file" });
+      }
+    }
+  };
+  walk(base, "components", 0);
+  return out;
+}
+
+function listStudioComponents(context: PreviewServerContext): Record<string, unknown> {
+  const groups: Record<string, Array<{ id: string; name: string; category: string; file?: string; source: string }>> = {
+    characters: [],
+    effects: [],
+    audio: [],
+    motions: [],
+    components: [],
+  };
+  const seen = new Set<string>();
+  const add = (cat: string, item: { id: string; name: string; file?: string; source: string }): void => {
+    const bucket = cat in groups ? cat : "components";
+    const key = `${bucket}:${item.id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    groups[bucket]!.push({ ...item, category: bucket });
+  };
+  const manifest = context.projectSnapshot?.manifest as Record<string, unknown> | undefined;
+  for (const [mKey, cat] of [["characters", "characters"], ["effects", "effects"], ["motions", "motions"], ["audio", "audio"]] as const) {
+    const list = manifest?.[mKey];
+    if (!Array.isArray(list)) continue;
+    for (const entry of list) {
+      const rec = entry as { id?: string; name?: string; file?: string };
+      const id = rec.id ?? rec.name;
+      if (id) add(cat, { id, name: rec.name ?? id, ...(rec.file ? { file: rec.file } : {}), source: "manifest" });
+    }
+  }
+  const sourceDir = context.options.config.project?.sourceDir ?? context.options.config.sourceDir ?? "./src";
+  for (const item of scanComponentFiles(context.options.rootDir, sourceDir)) add(item.category, item);
+  return {
+    characters: groups.characters,
+    effects: groups.effects,
+    audio: groups.audio,
+    motions: groups.motions,
+    components: groups.components,
+  };
 }
 
 export async function handleStudioRequest(
@@ -40,6 +108,11 @@ export async function handleStudioRequest(
       effectsMode: context.effectsMode ?? "auto",
       nodes: context.graph.nodes,
     });
+    return true;
+  }
+
+  if (pathname === "/api/studio/components" && (method === "GET" || method === "HEAD")) {
+    sendJson(res, method, 200, listStudioComponents(context));
     return true;
   }
 

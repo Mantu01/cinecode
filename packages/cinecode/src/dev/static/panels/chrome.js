@@ -1,7 +1,7 @@
 import { btn, clear, el, kvRow } from "./dom.js";
 
 // Top bar chrome and collapsible diagnostics telemetry drawer
-export function createChromeController({ headerEl, drawerEl, onSelectNode, onEffectsMode, onFinalFrame, onOpenExport, onOpenErrorOverlay }) {
+export function createChromeController({ headerEl, drawerEl, onEffectsMode, onFinalFrame, onOpenExport, onOpenErrorOverlay }) {
   let diagOpen = false;
   let statusDotEl = null;
   let statusTextEl = null;
@@ -29,10 +29,9 @@ export function createChromeController({ headerEl, drawerEl, onSelectNode, onEff
   function render(state) {
     clear(headerEl);
     const left = el("div", "chrome-group");
-    left.appendChild(el("span", "brand", "CINECODE STUDIO"));
-    const isDev = state.mode === "dev" && !state.readOnly;
-    const modeBadge = el("span", `badge ${isDev ? "dev" : "preview"}`, isDev ? "dev studio" : "read-only preview");
-    left.appendChild(modeBadge);
+    const brand = el("span", "brand", "CINECODE");
+    brand.title = "Read-only preview studio (0 project writes)";
+    left.appendChild(brand);
 
     const hasErr = state.errors.length > 0 || Boolean(state.activeOverlay);
     statusDotEl = el("span", `dot ${hasErr ? "err" : state.hmrState === "rebuilding" ? "warn" : state.connection === "connected" ? "on" : ""}`);
@@ -41,19 +40,10 @@ export function createChromeController({ headerEl, drawerEl, onSelectNode, onEff
     statusTextEl = el("span", "", hmrText);
     left.appendChild(statusTextEl);
 
-    const targetSelect = el("select");
-    targetSelect.title = "Active target";
-    for (const node of state.nodes) {
-      const opt = el("option", "", `${node.name} (${node.kind})`);
-      opt.value = node.id;
-      if (state.selected && node.id === state.selected.id) opt.selected = true;
-      targetSelect.appendChild(opt);
+    if (state.selected) {
+      left.appendChild(el("span", "breadcrumb-sep", "/"));
+      left.appendChild(el("span", "breadcrumb-target", state.selected.name));
     }
-    targetSelect.addEventListener("change", () => {
-      const found = state.nodes.find((n) => n.id === targetSelect.value);
-      if (found) onSelectNode(found);
-    });
-    left.appendChild(targetSelect);
 
     const right = el("div", "chrome-group");
     passBadgeEl = el("span", `badge ${state.pass === "final" ? "final" : "draft"}`, `${state.pass} ${state.scale ?? "-"}x`);

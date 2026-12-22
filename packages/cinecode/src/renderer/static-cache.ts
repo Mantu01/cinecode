@@ -21,7 +21,7 @@ import {
   STATIC_SAFE_EFFECTS,
   buildTemporalSubKey,
   isClipTreeStaticSafe,
-  resolveQuantizedClipLocalFrame,
+  quantizedFrame,
 } from "./cache-policy.js";
 
 export interface StaticLayerEntry {
@@ -272,7 +272,7 @@ export function computeFrameSignature(
     if (item.reason === "transition" || item.providesUnderlying || item.motionBlurSamples > 1) return null;
     const clip = item.activeClip;
     if (!isClipTreeStaticSafe(clip, context, false, 0)) return null;
-    const localFrame = resolveQuantizedClipLocalFrame(clip, context, item.track);
+    const localFrame = quantizedFrame(clip, context, item.track);
     const resolvedProps = omitRecordKeys(clip as unknown as Record<string, unknown>, STATIC_FRAME_OMIT);
     const temporal = buildTemporalSubKey(clip, context, item.track);
     const activeEffects = (clip.effects ?? [])

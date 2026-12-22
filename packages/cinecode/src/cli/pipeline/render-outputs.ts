@@ -25,7 +25,7 @@ export function expandRenderTargets(
   root: string,
 ): ExpandedRenderTarget[] {
   const expanded: ExpandedRenderTarget[] = [];
-  const hasCliOutputOverride = Boolean(options.out || options.format || options.preset);
+  const hasCliOutputOverride = Boolean(options.out || options.format);
 
   for (const target of targets) {
     const outputs = target.composition.outputs;

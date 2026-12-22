@@ -4,6 +4,7 @@
 
 - **Hierarchical Buses & Track Routing:** Route tracks via `busId` through nested buses (`gain`, `pan`, `mute`, `solo`, `effects: Eq/Compressor`) processed deterministically across any block size (`streamMixer`, `mixTracks`).
 - **Deterministic Processing & Loudness:** Constant-power pan (mono->stereo) and unity center-pan (stereo->stereo), K-weighted ITU-R BS.1770 LUFS metering (`measureLufs`, `loudness: "web" | "broadcast" | { targetLufs, maxTruePeakDb }`), block lookahead true-peak limiter, sidechain ducking (`duck`), and TPDF 16-bit PCM dithering (`audio.dither`).
+- **DSP & Event Utilities:** Band-limited windowed-sinc resampling (`resampleSinc`), pitch-preserving WSOLA time-stretch (`timeStretch`), independent pitch shift (`pitchShift`), sample-accurate event markers/mixing (`scheduleEvents`, `placeEvent`), seeded round-robin/jitter (`audioVariation`), zero-crossing loop helpers (`findZeroCrossing`, `createLoopPoints`), and impulse `declick`.
 - **Synthesis & Speech:** Procedural oscillators/filters/ADSR envelopes/LFOs/reverb IRs (`renderSound`, `reverbIr`), MIDI parsing, offline/system TTS (`tts`, `synthesizeTts`, cached under `<cacheDir>/tts`), and audio-reactive frequency extraction (`visualizer`).
 
 ## Built-In Effect & Transition Registry (`cinecode/effects`)

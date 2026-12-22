@@ -22,18 +22,18 @@ function preflight(input: Parameters<typeof assertRenderableFormat>[0]): void {
   assertRenderableFormat(input);
 }
 
-test("a still-format preset cannot render a moving window", () => {
+test("a still format cannot render a moving window", () => {
   assert.throws(
-    () => preflight({ command: "render", format: "webp", fromFrame: 0, toFrame: 30, preset: "web-webp" }),
+    () => preflight({ command: "render", format: "webp", fromFrame: 0, toFrame: 30 }),
     (error: unknown) => {
       assert.ok(error instanceof UsageError);
-      assert.match(error.message, /web-webp/);
+      assert.match(error.message, /webp/);
       assert.match(error.message, /30 frames/);
       assert.match(error.message, /cinecode still/);
       return true;
     },
   );
-  assert.doesNotThrow(() => preflight({ command: "render", format: "webp", fromFrame: 7, toFrame: 8, preset: "web-webp" }));
+  assert.doesNotThrow(() => preflight({ command: "render", format: "webp", fromFrame: 7, toFrame: 8 }));
 });
 
 test("a still command rejects a streamed format and accepts one frame", () => {
@@ -75,19 +75,19 @@ test("config format and manifest entry format run the same validation", () => {
   );
 });
 
-test("a rejected preset render creates no cache, output or temp files", async () => {
+test("a rejected still-format render creates no cache, output or temp files", async () => {
   const root = trackTempDir(mkdtempSync(join(tmpdir(), "cinecode-preflight-")));
   writeFileSync(join(root, "cinecode.json"), JSON.stringify({ schemaVersion: 2 }));
   mkdirSync(join(root, "src"), { recursive: true });
   writeFileSync(
     join(root, "src", "comp.ts"),
-    'export default { name: "still-preset", width: 1080, height: 1080, fps: 30, duration: 2, rootTimeline: { tracks: [] } };\n',
+    'export default { name: "still-format", width: 1080, height: 1080, fps: 30, duration: 2, rootTimeline: { tracks: [] } };\n',
   );
   await assert.rejects(
     renderCommand({
       root,
       file: join(root, "src", "comp.ts"),
-      preset: "web-webp",
+      format: "webp",
       all: false,
       preview: false,
       noCache: false,
@@ -96,15 +96,15 @@ test("a rejected preset render creates no cache, output or temp files", async ()
       overwrite: false,
       dryRun: false,
     }),
-    (error: unknown) => error instanceof UsageError && /web-webp/.test(error.message),
+    (error: unknown) => error instanceof UsageError && /webp/.test(error.message),
   );
   assert.equal(existsSync(join(root, "output")), false);
   assert.equal(existsSync(join(root, ".cinecode")), false);
 });
 
-test("a preset that is valid for the command passes without substitution", () => {
+test("a valid render format passes preflight without substitution", () => {
   const resolved = resolveRenderParameters({
-    flags: { preset: "tiktok" },
+    flags: { format: "mp4" },
     selection: { name: "clip" },
     project: { root: "/test", config: normalizeConfig({}), mode: "file", selection: "clip" },
   });
@@ -115,7 +115,6 @@ test("a preset that is valid for the command passes without substitution", () =>
       format: resolved.parameters.format.value,
       fromFrame: 0,
       toFrame: 300,
-      preset: resolved.preset?.id,
     }),
   );
 });

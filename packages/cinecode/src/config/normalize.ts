@@ -18,6 +18,7 @@ import {
   DEFAULT_IMAGES,
   DEFAULT_PROJECT,
   DEFAULT_RENDER,
+  DEFAULT_THEME_PATH,
   DEFAULT_VIDEO,
   DEFAULTS,
   parseMemoryBudgetMb,
@@ -160,7 +161,7 @@ export function normalizeConfig(raw: Record<string, unknown>): CinecodeConfig {
   if (rawMemoryBudget !== undefined) Object.assign(render, { memoryBudget: rawMemoryBudget as string | number });
   if (rawRender.cache) Object.assign(render, { cache: { ...DEFAULT_RENDER.cache, ...rawRender.cache } });
   for (const key of [
-    "crf", "platformPreset", "bitrate", "colorManagement", "audioCodec", "audioBitrate",
+    "crf", "bitrate", "colorManagement", "audioCodec", "audioBitrate",
     "gifQuality", "gifDither", "gifMaxFrames", "seed", "effects", "frameErrorPolicy",
   ] as const) {
     if (rawRender[key] !== undefined) Object.assign(render, { [key]: rawRender[key] });
@@ -168,6 +169,7 @@ export function normalizeConfig(raw: Record<string, unknown>): CinecodeConfig {
 
   return {
     schemaVersion: (raw.schemaVersion as CinecodeConfig["schemaVersion"] | undefined) ?? SCHEMA_VERSION,
+    ...(typeof raw.theme === "string" ? { theme: raw.theme } : { theme: DEFAULT_THEME_PATH }),
     project,
     video,
     images: {

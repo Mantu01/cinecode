@@ -1,3 +1,4 @@
+import { createError, ErrorCode } from "../errors/codes.js";
 import { buildMesh, computeTangents, fillQuadGrid, type MeshGeometry } from "./mesh-builder.js";
 import { spirograph, voronoiMesh, torusKnot, type SpirographOptions, type TorusKnotOptions, type VoronoiMeshOptions } from "./primitives-curves.js";
 
@@ -228,6 +229,11 @@ export function primitiveMesh(shape: PrimitiveShape | string, options: Record<st
     case "spirograph": return spirograph(options as SpirographOptions);
     case "voronoi":
     case "voronoi-mesh": return voronoiMesh(options as VoronoiMeshOptions);
-    default: return icosahedron(options as IcosahedronOptions);
+    case "icosahedron": return icosahedron(options as IcosahedronOptions);
+    default:
+      throw createError(ErrorCode.CC1008, {
+        format: String(shape),
+        supported: "grid, torus-knot, hyperboloid, mobius-strip, spirograph, voronoi, icosahedron",
+      });
   }
 }

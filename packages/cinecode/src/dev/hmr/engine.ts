@@ -260,6 +260,7 @@ export class HmrEngine {
         classified,
         isDisposed: () => this.disposed,
         syncHostFromWorker: (c, s) => this.syncHostFromWorker(c, s),
+        getActiveOverlay: () => this.activeOverlay,
         setActiveOverlay: (overlay) => { this.activeOverlay = overlay; },
         clearOverlayIfActive: (c) => this.clearOverlayIfActive(c),
         recordSwap: (c, rss) => this.recordSwap(c, rss),
@@ -295,6 +296,11 @@ export class HmrEngine {
       await runFallbackMediaChanges(context, classified.mediaFiles, pluginMap, fallbackState);
       syncBack();
     }
+    if (classified.themeFiles && classified.themeFiles.length > 0) {
+      clearAllPreviewCaches(context);
+      clearCanvasModuleCache();
+      context.broadcast({ type: "theme:update", version: PROTOCOL_VERSION, files: classified.themeFiles, at: Date.now() });
+    }
     if (classified.sourceFiles.length > 0) {
       await runFallbackSourceChanges(context, classified.sourceFiles, pluginMap, fallbackState);
       syncBack();
@@ -311,7 +317,7 @@ export class HmrEngine {
 
   private async recordSwap(context: PreviewServerContext, measuredRssBytes?: number): Promise<void> {
     this.swapCount += 1;
-    this.graphRevision += 1;
+    if (!this.workerHost) this.graphRevision += 1;
     const limit = Math.max(1, context.options.maxHmrRevisions ?? context.options.config.dev?.maxHmrRevisions ?? DEFAULT_MAX_HMR_REVISIONS);
     const budgetMb = context.options.memoryBudgetMb ?? context.options.config.dev?.memoryBudgetMb ?? DEFAULT_DEV_MEMORY_BUDGET_MB;
     const rssBytes = measuredRssBytes ?? process.memoryUsage().rss;

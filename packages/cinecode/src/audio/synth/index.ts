@@ -3,6 +3,7 @@ import { createOscillator } from "./oscillators.js";
 import { createEnvelope } from "./envelope.js";
 import { createFilter } from "./filters.js";
 import { createLFO } from "./lfo.js";
+import { applyFade, applyPan, applySpeed, applyTrim, reverseAudio } from "../processing.js";
 
 export function createSilentBuffer(sampleRate: number, duration: number, channels: number = 2): AudioBuffer {
   const length = Math.ceil(duration * sampleRate);
@@ -46,20 +47,6 @@ export function monoToStereo(buffer: AudioBuffer): AudioBuffer {
   return { ...buffer, channels: 2, data: stereoData };
 }
 
-function applyPan(buffer: AudioBuffer, pan: number): AudioBuffer {
-  if (buffer.channels === 1) return monoToStereo(buffer);
-  if (pan === 0) return buffer;
-  const panL = Math.cos((pan + 1) * Math.PI / 4);
-  const panR = Math.sin((pan + 1) * Math.PI / 4);
-  const output = new Float32Array(buffer.data.length);
-  const data = buffer.data;
-  for (let i = 0; i < buffer.length; i++) {
-    output[i * 2] = data[i * 2]! * panL;
-    output[i * 2 + 1] = data[i * 2 + 1]! * panR;
-  }
-  return { ...buffer, data: output };
-}
-
 export function applyGain(buffer: AudioBuffer, gainDb: number): AudioBuffer {
   const gain = Math.pow(10, gainDb / 20);
   const output = new Float32Array(buffer.data.length);
@@ -68,63 +55,6 @@ export function applyGain(buffer: AudioBuffer, gainDb: number): AudioBuffer {
     output[i] = data[i]! * gain;
   }
   return { ...buffer, data: output };
-}
-
-function applyFade(buffer: AudioBuffer, fadeIn: number, fadeOut: number): AudioBuffer {
-  if (fadeIn <= 0 && fadeOut <= 0) return buffer;
-  const output = new Float32Array(buffer.data.length);
-  const data = buffer.data;
-  const totalSamples = buffer.length;
-  const fadeInSamples = Math.min(totalSamples, Math.ceil(fadeIn * buffer.sampleRate));
-  const fadeOutSamples = Math.min(totalSamples, Math.ceil(fadeOut * buffer.sampleRate));
-
-  for (let i = 0; i < totalSamples; i++) {
-    let gain = 1;
-    if (i < fadeInSamples) {
-      gain = i / fadeInSamples;
-    } else if (i >= totalSamples - fadeOutSamples) {
-      gain = (totalSamples - i) / fadeOutSamples;
-    }
-    for (let c = 0; c < buffer.channels; c++) {
-      output[i * buffer.channels + c] = data[i * buffer.channels + c]! * gain;
-    }
-  }
-  return { ...buffer, data: output };
-}
-
-function applyTrim(buffer: AudioBuffer, trimStart: number, trimEnd: number): AudioBuffer {
-  const startSample = Math.floor(trimStart * buffer.sampleRate);
-  const endSample = buffer.length - Math.floor(trimEnd * buffer.sampleRate);
-  if (startSample <= 0 && endSample >= buffer.length) return buffer;
-  const newLength = Math.max(0, endSample - startSample);
-  const output = new Float32Array(newLength * buffer.channels);
-  const data = buffer.data;
-  for (let i = 0; i < newLength; i++) {
-    for (let c = 0; c < buffer.channels; c++) {
-      output[i * buffer.channels + c] = data[(startSample + i) * buffer.channels + c]!;
-    }
-  }
-  return { ...buffer, length: newLength, data: output };
-}
-
-function applySpeed(buffer: AudioBuffer, speed: number, reverse: boolean): AudioBuffer {
-  if (speed === 1 && !reverse) return buffer;
-  if (speed === 0) return createSilentBuffer(buffer.sampleRate, 0, buffer.channels);
-  const newLength = Math.ceil(buffer.length / Math.abs(speed));
-  const output = new Float32Array(newLength * buffer.channels);
-  const data = buffer.data;
-  const step = 1 / Math.abs(speed);
-  
-  for (let i = 0; i < newLength; i++) {
-    const sourceIndex = reverse 
-      ? buffer.length - 1 - Math.floor(i * step)
-      : Math.floor(i * step);
-    const clampedIndex = Math.max(0, Math.min(buffer.length - 1, sourceIndex));
-    for (let c = 0; c < buffer.channels; c++) {
-      output[i * buffer.channels + c] = data[clampedIndex * buffer.channels + c]!;
-    }
-  }
-  return { ...buffer, length: newLength, data: output };
 }
 
 export interface SynthVoice {
@@ -247,8 +177,11 @@ export function applyClipProcessing(
   if (muted) return createSilentBuffer(buffer.sampleRate, 0, buffer.channels);
   
   let result = buffer;
-  result = applyTrim(result, trimStart, trimEnd);
-  result = applySpeed(result, speed, reverse);
+  const endSec = Math.max(trimStart, result.length / result.sampleRate - trimEnd);
+  if (trimStart > 0 || trimEnd > 0) result = applyTrim(result, trimStart, endSec);
+  if (speed === 0) return createSilentBuffer(result.sampleRate, 0, result.channels);
+  if (speed !== 1) result = applySpeed(result, Math.abs(speed));
+  if (reverse) result = reverseAudio(result);
   result = applyGain(result, volume);
   result = applyFade(result, fadeIn, fadeOut);
   result = applyPan(result, pan);

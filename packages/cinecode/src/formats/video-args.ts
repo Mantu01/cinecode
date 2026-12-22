@@ -31,9 +31,6 @@ export interface EncoderOptions {
   readonly colorTransfer?: SdrTransfer;
   /** Target output bit depth: 8 (default) or 10. */
   readonly bitDepth?: 8 | 10;
-  /** WebP/AVIF still-image quality (0-100 for WebP, 0-63 for AVIF). */
-  readonly stillQuality?: number;
-  readonly lossless?: boolean;
   readonly threads?: number;
 }
 

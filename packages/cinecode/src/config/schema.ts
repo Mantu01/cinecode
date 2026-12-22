@@ -6,7 +6,7 @@ import { isUserModuleFile, loadUserModule } from "../loader/index.js";
 import { setSystemFonts } from "../renderer/text/font-fallback.js";
 import {
   DEFERRED_ENV_CONFIG_SYMBOL,
-  findMissingEnvVarsWithPaths,
+  missingEnvVars,
   substituteEnvVarsConfig,
   type MissingEnvVar,
 } from "./envsubst.js";
@@ -218,7 +218,7 @@ export async function loadConfigDocument(
       );
     }
 
-    assertEnvVarsPresent(findMissingEnvVarsWithPaths(rawConfig), resolvedPath);
+    assertEnvVarsPresent(missingEnvVars(rawConfig), resolvedPath);
     const withEnv = substituteEnvVarsConfig(rawConfig);
     const { merged, chain } = await resolveConfigInheritance(resolvedPath, withEnv, options.root);
     const appliedOverrides = applySetOverrides(merged, options.setOverrides);

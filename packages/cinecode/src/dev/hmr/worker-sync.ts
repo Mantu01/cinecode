@@ -50,11 +50,13 @@ export async function executeWorkerHmrChanges(params: {
     readonly configFiles: readonly string[];
     readonly pluginFiles: readonly string[];
     readonly mediaFiles: readonly string[];
+    readonly themeFiles?: readonly string[];
     readonly sourceFiles: readonly string[];
   };
   readonly isDisposed: () => boolean;
   readonly syncHostFromWorker: (context: PreviewServerContext, snap: WorkerSnapshotPayload) => void;
   readonly setActiveOverlay: (overlay: ErrorOverlayPayload) => void;
+  readonly getActiveOverlay?: () => ErrorOverlayPayload | null;
   readonly clearOverlayIfActive: (context: PreviewServerContext) => void;
   readonly recordSwap: (context: PreviewServerContext, measuredRssBytes?: number) => Promise<void>;
 }): Promise<void> {
@@ -63,12 +65,12 @@ export async function executeWorkerHmrChanges(params: {
   try {
     if (classified.configFiles.length > 0) {
       snap = await workerHost.recycle({ configPath: classified.configFiles[0] ?? context.options.configPath });
-      if (snap.valid && (classified.pluginFiles.length > 0 || classified.mediaFiles.length > 0 || classified.sourceFiles.length > 0)) {
+      if (snap.valid && (classified.pluginFiles.length > 0 || classified.mediaFiles.length > 0 || classified.sourceFiles.length > 0 || (classified.themeFiles?.length ?? 0) > 0)) {
         snap = await workerHost.applyChanges({
           files,
           pluginFiles: classified.pluginFiles,
           mediaFiles: classified.mediaFiles,
-          sourceFiles: classified.sourceFiles,
+          sourceFiles: [...classified.sourceFiles, ...(classified.themeFiles ?? [])],
         });
       }
     } else {
@@ -76,8 +78,11 @@ export async function executeWorkerHmrChanges(params: {
         files,
         pluginFiles: classified.pluginFiles,
         mediaFiles: classified.mediaFiles,
-        sourceFiles: classified.sourceFiles,
+        sourceFiles: [...classified.sourceFiles, ...(classified.themeFiles ?? [])],
       });
+    }
+    if (classified.themeFiles && classified.themeFiles.length > 0 && !params.isDisposed()) {
+      context.broadcast({ type: "theme:update", version: PROTOCOL_VERSION, files: classified.themeFiles, at: Date.now() });
     }
   } catch (err) {
     if (params.isDisposed()) return;
@@ -88,6 +93,7 @@ export async function executeWorkerHmrChanges(params: {
   params.syncHostFromWorker(context, snap);
   if (!snap.valid && snap.overlay) {
     params.setActiveOverlay(snap.overlay);
+    context.emitTerminal?.("error", snap.overlay.message, snap.overlay);
     context.broadcast(snap.overlay);
     context.broadcast({
       type: "error",
@@ -103,7 +109,10 @@ export async function executeWorkerHmrChanges(params: {
   for (const pluginId of snap.reloadedPlugins) {
     context.broadcast({ type: "plugin:reloaded", version: PROTOCOL_VERSION, pluginId });
   }
-  params.clearOverlayIfActive(context);
+  // Note: preserve active typecheck errors when HMR completes
+  if (params.getActiveOverlay?.()?.source !== "typecheck") {
+    params.clearOverlayIfActive(context);
+  }
   context.startWatcher();
   const affectedNodes = snap.affectedNodeIds
     .map((id) => context.graph.get(id))

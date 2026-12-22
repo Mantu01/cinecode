@@ -88,7 +88,6 @@ export function isAgentRulesOptedOut(projectRoot: string, options: AgentBootload
   return false;
 }
 
-/** Renders updated AGENTS.md content with one idempotent managed bootloader block. */
 /** Returns the managed marker block from a template, or the trimmed template when it has none. */
 export function extractManagedBlock(content: string): string {
   const match = content.match(MARKER_BLOCK_PATTERN);
@@ -125,13 +124,12 @@ export function mergeManagedBlock(existingContent: string | null, managedBlock: 
   return newline === "\r\n" ? out.replace(/\n/g, "\r\n") : out;
 }
 
-/** Idempotently injects or updates the managed Cinecode bootloader block inside AGENTS.md. */
-
 /** Renders updated AGENTS.md content with one idempotent managed bootloader block. */
 export function renderBootloaderDocument(existingContent: string | null): string {
   return mergeManagedBlock(existingContent, AGENT_BOOTLOADER_BLOCK);
 }
 
+/** Idempotently injects or updates the managed Cinecode bootloader block inside AGENTS.md. */
 export function upsertAgentBootloader(
   projectRoot: string,
   options: AgentBootloaderOptions = {},

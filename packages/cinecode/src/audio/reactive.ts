@@ -51,7 +51,7 @@ function bandEnergy(magnitudes: Float32Array, lowHz: number, highHz: number, sam
   return Math.sqrt(sum / (highBin - lowBin));
 }
 
-function normalise(values: readonly number[]): readonly number[] {
+function normalize(values: readonly number[]): readonly number[] {
   const maximum = values.reduce((highest, value) => Math.max(highest, value), 0);
   if (maximum <= 0) return values.map(() => 0);
   return values.map((value) => value / maximum);
@@ -113,9 +113,9 @@ export function analyzeAudioReactive(buffer: AudioBuffer, options: AnalyzerOptio
   for (const name of AUDIO_BAND_NAMES) {
     bandMax[name] = rawFrames.reduce((highest, frame) => Math.max(highest, frame.bands[name]), 0) || 1;
   }
-  const normalizedRms = normalise(rawFrames.map((frame) => frame.rms));
-  const normalizedFlux = normalise(rawFrames.map((frame) => frame.spectralFlux));
-  const normalizedCentroid = normalise(rawFrames.map((frame) => frame.spectralCentroid));
+  const normalizedRms = normalize(rawFrames.map((frame) => frame.rms));
+  const normalizedFlux = normalize(rawFrames.map((frame) => frame.spectralFlux));
+  const normalizedCentroid = normalize(rawFrames.map((frame) => frame.spectralCentroid));
   const fluxMean = normalizedFlux.reduce((sum, value) => sum + value, 0) / Math.max(1, normalizedFlux.length);
   const fluxDeviation = Math.sqrt(
     normalizedFlux.reduce((sum, value) => sum + (value - fluxMean) ** 2, 0) / Math.max(1, normalizedFlux.length),

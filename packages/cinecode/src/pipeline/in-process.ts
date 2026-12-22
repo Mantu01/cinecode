@@ -207,6 +207,6 @@ export class InProcessFrameManager implements FrameManager {
   }
 }
 
-export function createInProcessFrameManager(options: WorkerManagerOptions): InProcessFrameManager {
+export function inProcessFrames(options: WorkerManagerOptions): InProcessFrameManager {
   return new InProcessFrameManager(options);
 }

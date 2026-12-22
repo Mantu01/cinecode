@@ -1,5 +1,5 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
-import { parseColor } from "../renderer/color/parse.js";
+import { parseColor } from "../shared/color.js";
 import type { Rgba } from "../renderer/color/index.js";
 import { prepareText, type TextStyle } from "../renderer/text/engine.js";
 import { graphemes } from "../renderer/text/utils.js";

@@ -96,7 +96,7 @@ export function scanAuthoredModule(file: string, rootDir: string): readonly Cine
 }
 
 /** Fails a load before frame one when authored code calls a non-deterministic API. */
-export function assertDeterministicAuthoredModules(
+export function assertDeterministic(
   manifest: MainManifest,
   entryPath: string,
   rootDir: string,

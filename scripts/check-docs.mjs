@@ -18,6 +18,7 @@ const REQUIRED_DOCS = [
   "animation-and-3d.md",
   "audio-and-effects.md",
   "architecture.md",
+  "theme-and-color.md",
   "manifest-reference.md",
   "config-reference.md",
   "config-inventory.md",
@@ -135,14 +136,9 @@ for (const cmd of COMMANDS) {
 if (!cmdRefDoc.includes("--list")) issues.push("[Coverage] command-reference.md must document --list");
 
 const { OUTPUT_FORMATS } = await import(pathToFileURL(path.join(distRoot, "esm", "core", "output-plan.js")).href);
-const { listPresetIds } = await import(pathToFileURL(path.join(distRoot, "esm", "formats", "video-presets.js")).href);
 const archDoc = actualDocs.get("architecture.md") ?? "";
 for (const fmt of OUTPUT_FORMATS) {
   if (!archDoc.includes(`\`${fmt}\``)) issues.push(`[Coverage] architecture.md missing output format '${fmt}'`);
-}
-const presetIds = listPresetIds();
-for (const id of presetIds) {
-  if (!archDoc.includes(`\`${id}\``)) issues.push(`[Coverage] architecture.md missing platform preset '${id}'`);
 }
 
 const { collectSchemaFields } = await import(pathToFileURL(path.join(distRoot, "esm", "config", "json-schema.js")).href);
@@ -320,5 +316,5 @@ if (issues.length > 0) {
 }
 
 console.log(
-  `check-docs ok: ${actualDocs.size} docs, ${actualDist.size} dist/docs, ${exportSubpaths.length} API exports, ${COMMANDS.length} CLI commands, ${OUTPUT_FORMATS.length} formats, ${presetIds.length} presets, ${schemaPaths.size} config keys, ${errCodes.length} error codes, ${snippets.length} TS snippets`,
+  `check-docs ok: ${actualDocs.size} docs, ${actualDist.size} dist/docs, ${exportSubpaths.length} API exports, ${COMMANDS.length} CLI commands, ${OUTPUT_FORMATS.length} formats, ${schemaPaths.size} config keys, ${errCodes.length} error codes, ${snippets.length} TS snippets`,
 );

@@ -64,13 +64,13 @@ function strictFontError(finding: TextPreflightFinding) {
     const available = [...new Set(GlobalFonts.families.map((f) => f.family))].sort();
     const preview = available.slice(0, 12).join(", ");
     const availableList = available.length > 12 ? `${preview}, ... (+${available.length - 12})` : preview || "none";
-    const bundledList = BUNDLED_FONT_FAMILIES.join(", ");
+    const bundledList = BUNDLED_FONT_FAMILIES.length > 0 ? BUNDLED_FONT_FAMILIES.join(", ") : "none";
     return createError(
       ErrorCode.CC3011,
       { family: finding.family, available: availableList, bundled: bundledList },
       {
         location: { clip: finding.clipNames[0] },
-        fixHint: `Register "${finding.family}" in cinecode.config.ts under fonts, or use a bundled family (${bundledList}).`,
+        fixHint: `Register "${finding.family}" in cinecode.config.ts under fonts or place a .ttf/.otf/.ttc file under media/fonts.`,
       },
     );
   }

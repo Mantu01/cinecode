@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { bundledFontPath } from "../renderer/text/bundled-fonts.js";
+import { getRegisteredProjectFonts } from "../renderer/text/fonts.js";
 
 let hbPromise: Promise<typeof import("harfbuzzjs")> | null = null;
 const fontBytesCache = new Map<string, Uint8Array>();
@@ -19,20 +19,16 @@ export function readFontBytes(fontPath: string): Uint8Array {
 }
 
 export function resolveUnicodeFontPath(
-  text: string,
+  _text: string,
   fontFamily?: string,
-  fallbackSans = false,
 ): string | undefined {
+  const projectFonts = getRegisteredProjectFonts();
   if (fontFamily) {
-    const bundled = bundledFontPath(fontFamily);
-    if (bundled) return bundled;
+    const key = fontFamily.toLowerCase().trim();
+    const match = projectFonts.find((f) => f.family.toLowerCase().trim() === key && f.resolvedPath);
+    if (match?.resolvedPath) return match.resolvedPath;
   }
-  if (/[\p{Extended_Pictographic}\u200D]/u.test(text)) return bundledFontPath("Cinecode Emoji");
-  if (/\p{Script=Devanagari}/u.test(text)) return bundledFontPath("Cinecode Sans Devanagari");
-  if (/\p{Script=Arabic}/u.test(text)) return bundledFontPath("Cinecode Sans Arabic");
-  return fallbackSans
-    ? bundledFontPath("Cinecode Sans") ?? bundledFontPath("Space Grotesk")
-    : bundledFontPath("Cinecode Sans");
+  return projectFonts.find((f) => Boolean(f.resolvedPath))?.resolvedPath;
 }
 
 export interface HarfBuzzShapeGlyph {

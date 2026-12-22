@@ -56,7 +56,7 @@ test("a 30-frame render with missing glyphs produces exactly one degradation and
 });
 
 test("strict mode fails before the first frame when preflight finds missing glyphs or unregistered font", () => {
-  const missingGlyphComp = makeTextComposition("Missing \u{E000} char", "Cinecode Sans");
+  const missingGlyphComp = makeTextComposition("Missing \u{E000} char", "sans-serif");
 
   assert.throws(
     () => preflightText(missingGlyphComp, { strictFonts: true }),
@@ -73,7 +73,7 @@ test("strict mode fails before the first frame when preflight finds missing glyp
     () => preflightText(unregisteredComp, { strictFonts: true }),
     (err: Error & { code?: string }) => {
       assert.equal(err.code, "CC3011");
-      assert.match(err.message, /Cinecode Sans/);
+      assert.match(err.message, /DefinitelyNonExistentFont123/);
       return true;
     },
   );

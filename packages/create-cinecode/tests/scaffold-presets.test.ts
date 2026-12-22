@@ -67,13 +67,26 @@ test("presets 3d, graphic, audio, pdf, video, starter, and anime scaffold valid 
         mkdirSync(modDir, { recursive: true });
         const dtsEntry = path.join(cinecodePkgDir, "dist", "esm", "index.d.ts").replaceAll("\\", "/");
         const jsEntry = `file:///${path.join(cinecodePkgDir, "dist", "esm", "index.js").replaceAll("\\", "/")}`;
+        const themeDts = path.join(cinecodePkgDir, "dist", "esm", "theme", "index.d.ts").replaceAll("\\", "/");
+        const themeJs = `file:///${path.join(cinecodePkgDir, "dist", "esm", "theme", "index.js").replaceAll("\\", "/")}`;
         writeFileSync(
           path.join(modDir, "package.json"),
-          JSON.stringify({ name: "cinecode", type: "module", main: "./index.js", types: "./index.d.ts" }),
+          JSON.stringify({
+            name: "cinecode",
+            type: "module",
+            main: "./index.js",
+            types: "./index.d.ts",
+            exports: {
+              ".": { types: "./index.d.ts", import: "./index.js" },
+              "./theme": { types: "./theme.d.ts", import: "./theme.js" },
+            },
+          }),
           "utf8",
         );
         writeFileSync(path.join(modDir, "index.js"), `export * from "${jsEntry}";\n`, "utf8");
         writeFileSync(path.join(modDir, "index.d.ts"), `export * from "${dtsEntry}";\n`, "utf8");
+        writeFileSync(path.join(modDir, "theme.js"), `export * from "${themeJs}";\n`, "utf8");
+        writeFileSync(path.join(modDir, "theme.d.ts"), `export * from "${themeDts}";\n`, "utf8");
         const res = spawnSync(process.execPath, [tscPath, "--noEmit", "-p", "tsconfig.json"], {
           cwd: dir,
           encoding: "utf8",

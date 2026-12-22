@@ -7,7 +7,7 @@ import { test, after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   SCHEMA_VERSIONS,
-  validateConfigWithZod,
+  validateZod,
   validateNormalizedConfigWithZod,
 } from "../../../dist/esm/config/zod-schema.js";
 import { collectSchemaFields, generateSchema, schemaJson } from "../../../dist/esm/config/json-schema.js";
@@ -222,7 +222,7 @@ function documentedFields(): Map<string, { type: string; values: string[] }> {
 const base = fullSample(schema) as Record<string, unknown>;
 
 test("the generated document is valid and every field has fixtures", () => {
-  assert.deepEqual(validateConfigWithZod(base).errors, []);
+  assert.deepEqual(validateZod(base).errors, []);
   const docs = documentedFields();
   const paths = fields.map((field) => field.path);
   assert.deepEqual([...docs.keys()].sort(), [...paths].sort());
@@ -238,7 +238,7 @@ test("each field fixture is accepted or rejected identically by all surfaces", (
     const valid = withPath(base, field.path, sample(node));
     const invalid = skipInvalid.has(field.path) ? undefined : withPath(base, field.path, invalidSample(node));
 
-    assert.deepEqual(validateConfigWithZod(valid).errors, [], `runtime schema accepts ${field.path}`);
+    assert.deepEqual(validateZod(valid).errors, [], `runtime schema accepts ${field.path}`);
 
     const normalized = normalizeConfig(valid as Record<string, unknown>);
     assert.deepEqual(validateNormalizedConfigWithZod(normalized).errors, [], `normalized schema accepts ${field.path}`);
@@ -253,7 +253,7 @@ test("each field fixture is accepted or rejected identically by all surfaces", (
     assert.ok(row.type.length > 0, `documentation types ${field.path}`);
 
     if (invalid === undefined) continue;
-    const runtimeIssues = validateConfigWithZod(invalid).errors;
+    const runtimeIssues = validateZod(invalid).errors;
     assert.ok(runtimeIssues.length > 0, `runtime schema rejects ${field.path}`);
     assert.ok(
       runtimeIssues.some((issue) => fieldOfZodPath(issue.path) === field.path || fieldOfZodPath(issue.path).startsWith(`${field.path}.`)),
@@ -279,7 +279,7 @@ test("each field fixture is accepted or rejected identically by all surfaces", (
 
 test("unknown keys are rejected with their path everywhere", () => {
   const doc = { ...base, unexpectedKey: true, render: { ...(base.render as object), bogusOption: 1 } };
-  const issues = validateConfigWithZod(doc).errors;
+  const issues = validateZod(doc).errors;
   assert.ok(issues.some((issue) => issue.code === "unrecognized_keys" && issue.keys?.includes("unexpectedKey")));
   assert.ok(issues.some((issue) => issue.keys?.includes("bogusOption")));
 
@@ -308,9 +308,9 @@ test("the JSON schema regeneration is byte-identical", () => {
 test("the JSON schema carries the runtime version enum and field set", () => {
   const version = schemaAt("schemaVersion");
   assert.deepEqual((version.anyOf as JsonNode[]).map((branch) => branch.const), [...SCHEMA_VERSIONS]);
-  const rejected = validateConfigWithZod({ ...base, schemaVersion: 3 }).errors;
+  const rejected = validateZod({ ...base, schemaVersion: 3 }).errors;
   assert.ok(rejected.length > 0 && rejected.every((issue) => issue.path === "schemaVersion"));
-  const stringVersion = validateConfigWithZod({ ...base, schemaVersion: "2" }).errors;
+  const stringVersion = validateZod({ ...base, schemaVersion: "2" }).errors;
   assert.ok(stringVersion.length > 0 && stringVersion.every((issue) => issue.path === "schemaVersion"));
 });
 

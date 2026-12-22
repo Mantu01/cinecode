@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { MANIFEST_SCHEMA_VERSION } from "../contracts.js";
 import { ALL_VIDEO_CODECS, GIF_DITHER_MODES, OUTPUT_FORMATS } from "../core/output-formats.js";
-import { PLATFORM_PRESET_IDS } from "../core/quality.js";
 import { parseMemoryBudgetMb } from "./defaults.js";
 import {
   AudioChannelsSchema,
@@ -41,8 +40,6 @@ export const HARDWARE_ACCELERATION = [
 ] as const;
 export const RENDER_CONTENT_TYPES = ["auto", "graphics", "footage"] as const;
 export const COLOR_SPACES = ["srgb", "linear"] as const;
-/** Derived from the one preset table: config, CLI and docs share these ids. */
-export const PLATFORM_PRESETS = PLATFORM_PRESET_IDS;
 export const AUDIO_CHANNELS = [1, 2, 6] as const;
 export const SAMPLE_RATES = [22050, 44100, 48000, 96000] as const;
 export const IMAGE_FORMATS = ["png", "jpg", "webp", "avif"] as const;
@@ -56,7 +53,6 @@ export const AspectRatioSchema = z.enum(ASPECT_RATIOS);
 export const EncoderPresetSchema = z.enum(ENCODER_PRESETS);
 export const HardwareAccelerationSchema = z.enum(HARDWARE_ACCELERATION);
 export const RenderContentSchema = z.enum(RENDER_CONTENT_TYPES);
-export const PlatformPresetSchema = z.enum(PLATFORM_PRESETS);
 export const SampleRateSchema = z.union([z.literal(22050), z.literal(44100), z.literal(48000), z.literal(96000)]);
 export const ConcurrencySchema = z.union([z.number().int().positive(), z.literal("auto")]);
 
@@ -149,7 +145,6 @@ export const RenderInputSchema = z.object({
   overwrite: z.boolean().optional(),
   alpha: z.boolean().optional(),
   twoPass: z.boolean().optional(),
-  platformPreset: PlatformPresetSchema.optional(),
   bitrate: z.number().int().positive().optional(),
   colorManagement: ColorManagementInputSchema.optional(),
   audioCodec: AudioCodecSchema.optional(),
@@ -220,6 +215,7 @@ export const BinaryConfigSchema = z.object({
 export const CinecodeConfigInputSchema = z.object({
   $schema: z.string().optional(),
   extends: z.string().optional(),
+  theme: z.string().min(1).optional(),
   schemaVersion: SchemaVersionSchema.optional(),
   project: ProjectInputSchema.optional(),
   video: VideoInputSchema.optional(),
@@ -322,7 +318,7 @@ export type InferredCinecodeConfig = z.infer<typeof CinecodeConfigInputSchema>;
 export type InferredVideoConfig = z.infer<typeof VideoInputSchema>;
 export type InferredRenderConfig = z.infer<typeof RenderInputSchema>;
 
-export function validateConfigWithZod(config: unknown): ZodValidationResult {
+export function validateZod(config: unknown): ZodValidationResult {
   return toValidationResult(CinecodeConfigInputSchema.safeParse(config));
 }
 

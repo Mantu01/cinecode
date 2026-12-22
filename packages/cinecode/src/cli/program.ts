@@ -33,7 +33,7 @@ export interface RunCliOptions {
 
 /**
  * Constructs a fresh program and runs one argument list. Parsing, home-state
- * reads, colour and verbose decisions all happen here, never at import.
+ * reads, color and verbose decisions all happen here, never at import.
  */
 export async function runCli(argv: readonly string[] = process.argv, options: RunCliOptions = {}): Promise<number> {
   const cwd = options.cwd ?? process.cwd();

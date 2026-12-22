@@ -12,7 +12,6 @@ import type {
   ImageFormatSchema,
   MotionBlurSchema,
   NormalizedCinecodeConfigSchema,
-  PlatformPresetSchema,
   PluginConfigEntrySchema,
   ProjectConfigSchema,
   QualitySettingSchema,
@@ -27,7 +26,6 @@ import type { RenderFormat } from "../output-formats.js";
 export type { RenderFormat };
 export type AspectRatio = z.infer<typeof AspectRatioSchema>;
 export type AlphaRenderFormat = Extract<RenderFormat, "webm-alpha" | "prores-alpha">;
-export type PlatformPresetName = z.infer<typeof PlatformPresetSchema>;
 export type ResolutionVariant = z.infer<typeof ResolutionVariantInputSchema>;
 export type VideoCodec = z.infer<typeof VideoCodecSchema>;
 export type QualitySetting = z.infer<typeof QualitySettingSchema>;

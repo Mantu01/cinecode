@@ -1,5 +1,5 @@
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
-import { parseColor } from "../renderer/color/parse.js";
+import { parseColor } from "../shared/color.js";
 import type { ColorValue, Paint } from "../core/types/index.js";
 import { resolveUnicodeFontPath, withHarfBuzzShapedText } from "../shared/harfbuzz.js";
 
@@ -74,7 +74,7 @@ function formatGlyphCommands(
 }
 
 /** Shapes text with HarfBuzz using a bundled TrueType font and draws vector glyph outlines into PDF. */
-export async function drawUnicodeTextAsVectorPath(
+export async function drawVectorText(
   page: PDFPage,
   text: string,
   options: {
@@ -88,7 +88,7 @@ export async function drawUnicodeTextAsVectorPath(
     readonly opacity: number;
   },
 ): Promise<boolean> {
-  const fontPath = resolveUnicodeFontPath(text, options.fontFamily, true);
+  const fontPath = resolveUnicodeFontPath(text, options.fontFamily);
   if (!fontPath) return false;
   try {
     const built = await withHarfBuzzShapedText(text, fontPath, (glyphs, font, upem) => {

@@ -64,7 +64,7 @@ export async function runPreflight(
   let resolution: ProjectResolution | undefined;
   let resolver: ProjectResolver | undefined;
 
-  const needsProject = spec.requiredProject && !(spec.name === "render" && validatedOptions.listPresets === true);
+  const needsProject = spec.requiredProject && !(spec.name === "render" && validatedOptions.listFormats === true);
 
   const isReadOnlyCommand =
     spec.name === "preview" ||

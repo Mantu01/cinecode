@@ -152,26 +152,35 @@ export class WebSocketHub {
   }
 
   private sendTo(client: ClientState, payload: unknown): void {
-    if (client.closed) return;
-    const text = typeof payload === "string" ? payload : JSON.stringify(payload);
-    client.socket.write(encodeFrame(Buffer.from(text, "utf-8"), 0x1));
+    if (client.closed || client.socket.destroyed || !client.socket.writable) return;
+    try {
+      const text = typeof payload === "string" ? payload : JSON.stringify(payload);
+      client.socket.write(encodeFrame(Buffer.from(text, "utf-8"), 0x1));
+    } catch {
+      this.closeClient(client);
+    }
   }
 
   private sendBinaryTo(client: ClientState, buffer: Buffer): void {
-    if (client.closed) return;
-    client.socket.write(encodeFrame(buffer, 0x2));
+    if (client.closed || client.socket.destroyed || !client.socket.writable) return;
+    try {
+      client.socket.write(encodeFrame(buffer, 0x2));
+    } catch {
+      this.closeClient(client);
+    }
   }
 
   private closeClient(client: ClientState): void {
     if (client.closed) return;
     client.closed = true;
     try {
-      client.socket.write(Buffer.from([0x88, 0x00]));
-      client.socket.end();
+      if (!client.socket.destroyed && client.socket.writable) {
+        client.socket.write(Buffer.from([0x88, 0x00]));
+        client.socket.end();
+      }
     // Note: handled: best-effort operation; failure is non-fatal
     } catch {
       // Note: socket might already be closed or destroyed
-      void 0;
     }
     this.cleanupClient(client);
   }
@@ -245,13 +254,14 @@ export class WebSocketHub {
         maskKeyOffset = payloadStart;
         payloadStart += 4;
       }
-      if (frame.length < payloadStart + length) break;
       if (length > 1024 * 1024) {
-        socket.write(Buffer.from([0x88, 0x02, 0x03, 0xe9]));
+        if (!socket.destroyed && socket.writable) socket.write(Buffer.from([0x88, 0x02, 0x03, 0xe9]));
         socket.end();
         state.closed = true;
+        this.cleanupClient(state);
         return;
       }
+      if (frame.length < payloadStart + length) break;
       const body = Buffer.from(frame.subarray(payloadStart, payloadStart + length));
       if (masked && maskKeyOffset >= 0) {
         for (let index = 0; index < body.length; index += 1) {
@@ -261,8 +271,11 @@ export class WebSocketHub {
       offset += payloadStart + length;
       if (opcode === 0x8) {
         state.closeCode = body.length >= 2 ? body.readUInt16BE(0) : null;
-        socket.write(Buffer.concat([Buffer.from([0x88, body.length]), body]));
+        const echo = body.subarray(0, Math.min(125, body.length));
+        socket.write(Buffer.concat([Buffer.from([0x88, echo.length]), echo]));
         socket.end();
+        state.closed = true;
+        this.cleanupClient(state);
         return;
       }
       if (opcode === 0x9) {
@@ -286,7 +299,7 @@ export class WebSocketHub {
           state.fragmentPayload = Buffer.alloc(0);
           const fragmentOpcode = state.fragmentOpcode;
           state.fragmentOpcode = 0;
-          if (state.client && fragmentOpcode === 0x1) this.dispatchMessage(state.client, complete);
+          if (state.client && (fragmentOpcode === 0x1 || fragmentOpcode === 0x2)) this.dispatchMessage(state.client, complete);
         }
       }
     }

@@ -10,7 +10,7 @@ import type {
   Stroke,
   Transform,
 } from "../core/types/index.js";
-import { bundledFontPath } from "../renderer/text/bundled-fonts.js";
+import { resolveUnicodeFontPath } from "../shared/harfbuzz.js";
 import { escapeXml } from "../shared/text.js";
 import { parseSvgSource } from "./svg-parser.js";
 import { findRootSvg, type ParsedNode } from "./svg-tree.js";
@@ -168,7 +168,7 @@ export function textToPathElement(
   fill: string,
 ): string | null {
   try {
-    const fontPath = bundledFontPath(fontFamily ?? "Space Grotesk") ?? bundledFontPath("Cinecode Sans");
+    const fontPath = resolveUnicodeFontPath(content, fontFamily);
     if (!fontPath) return null;
     const buf = readFileSync(fontPath);
     const font = opentype.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));

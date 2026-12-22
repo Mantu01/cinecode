@@ -59,7 +59,7 @@ export function isTemporallyQuantizedClip(clip: VisualClip): boolean {
 }
 
 /** Computes quantized local frame for held/quantized/procedural/cel clips. */
-export function resolveQuantizedClipLocalFrame(
+export function quantizedFrame(
   clip: VisualClip,
   context: RenderContext,
   track?: AnyTrack,
@@ -88,7 +88,7 @@ export function buildTemporalSubKey(
   context: RenderContext,
   track?: AnyTrack,
 ): Record<string, unknown> | undefined {
-  const quantizedLocalFrame = resolveQuantizedClipLocalFrame(clip, context, track);
+  const quantizedLocalFrame = quantizedFrame(clip, context, track);
   if (clip.type === "canvas") {
     return {
       quantizedLocalFrame,
@@ -161,6 +161,9 @@ export function isClipTreeStaticSafe(
   if (forcedStatic && !hasKeyframes(clip.keyframes)) {
     return true;
   }
+  if (clip.type === "canvas" && !quantized) {
+    return false;
+  }
 
   if (clip.type === "text") {
     const textClip = clip as VisualClip & {
@@ -189,7 +192,7 @@ export function isClipTreeStaticSafe(
     }
   } else if (clip.type === "cel") {
     const span = computeClipSpan(clip, context.conversion);
-    const qFrame = resolveQuantizedClipLocalFrame(clip, context);
+    const qFrame = quantizedFrame(clip, context);
     if (qFrame < 0 && span.startFrames > context.frame) return false;
   }
 

@@ -60,7 +60,7 @@ export function resolveSystemTtsCommand(
         const pathB64 = Buffer.from(outputPath, "utf8").toString("base64");
         const voiceB64 = options.voice ? Buffer.from(options.voice, "utf8").toString("base64") : "";
         const voiceLine = voiceB64
-          ? `$v = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${voiceB64}')); try { $s.SelectVoice($v) } catch {}`
+          ? `$v = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${voiceB64}')); try { $s.SelectVoice($v) } catch { [Console]::Error.WriteLine("voice fallback: " + $_.Exception.Message) }`
           : "";
         const script = [
           "Add-Type -AssemblyName System.Speech",

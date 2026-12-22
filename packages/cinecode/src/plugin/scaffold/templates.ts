@@ -62,11 +62,11 @@ export function generatePackageJson(options: TemplateOptions, type: TemplateType
       permissions: options.permissions || ["frame:process"],
     },
     peerDependencies: {
-      cinecode: "^0.1.0",
+      cinecode: "^1.1.0",
     },
     devDependencies: {
       typescript: "^5.4.0",
-      cinecode: "^0.1.0",
+      cinecode: "^1.1.0",
     },
   };
   return JSON.stringify(pkg, null, 2);

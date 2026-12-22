@@ -29,7 +29,7 @@ export {
   validateNormalizedConfig,
   configValidationCounts,
   resolveResolution,
-  resolveFps,
+  clampFps,
 } from "./validator.js";
 export type { ValidationResult } from "./validator.js";
 export { ensureGitignoreEntries, removeGitignoreEntries, checkGitignoreEntries } from "./gitignore.js";
@@ -67,7 +67,7 @@ export {
   type MigrationStepResult,
 } from "./migration/engine.js";
 export {
-  validateConfigWithZod,
+  validateZod,
   CinecodeConfigSchema,
   VideoConfigSchema,
   RenderConfigSchema,

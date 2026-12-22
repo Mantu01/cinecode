@@ -9,7 +9,7 @@ import { registerProjectFonts } from "../../renderer/text/fonts.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { resolveRenderParameters } from "../../project/precedence.js";
 import { describeExplainReport, formatExplainReport } from "../../project/explain.js";
-import { STILL_FORMATS, outputPlanFor, type RenderFormat } from "../../core/output-plan.js";
+import { FRAME_FORMATS, outputPlanFor, type RenderFormat } from "../../core/output-plan.js";
 import { stillScore } from "../../core/quality.js";
 import { assertRenderableFormat } from "../../project/format-preflight.js";
 import type { StillImageFormat } from "../../formats/still.js";
@@ -39,7 +39,7 @@ export interface StillOptions {
 
 /** Narrows the resolved format to a still image; the preflight already rejected others. */
 function asStillFormat(format: RenderFormat): RenderFormat {
-  if (!STILL_FORMATS.includes(format)) throw createError(ErrorCode.CC1012, { reason: `${format} is not a still image format` });
+  if (!FRAME_FORMATS.includes(format)) throw createError(ErrorCode.CC1012, { reason: `${format} is not a single-frame format` });
   return format;
 }
 

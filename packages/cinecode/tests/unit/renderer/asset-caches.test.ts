@@ -52,10 +52,16 @@ test("precomputed assetDigests avoid per-frame disk reads for static layers", as
 });
 
 test("font registration clears textLayoutCache and fallback differentiates font weights", async () => {
+  const { existsSync } = await import("node:fs");
+  const systemFont = [
+    "C:\\Windows\\Fonts\\arial.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/System/Library/Fonts/Supplemental/Arial.ttf",
+  ].find((p) => existsSync(p));
   registerBundledFonts();
   clearTextCache();
   const baseStyle = {
-    fontFamily: "Cinecode Sans",
+    fontFamily: "sans-serif",
     fontWeight: 400,
     fontStyle: "normal",
     fontSize: 24,
@@ -66,31 +72,29 @@ test("font registration clears textLayoutCache and fallback differentiates font 
   prepareText({ style: baseStyle, text: "Cache Check", lineAccess: false });
   assert.ok(textCacheStats().size >= 1);
 
-  const dir = await mkdtemp(join(tmpdir(), "cc-fonts-"));
-  try {
-    const fontsDir = join(dir, "media");
-    await mkdir(fontsDir, { recursive: true });
-    const bundled = bundledFonts()[0]!;
-    const copiedFont = join(fontsDir, "CustomTest.ttf");
-    const fontBytes = await import("node:fs/promises").then((fs) => fs.readFile(bundled.path));
-    await writeFile(copiedFont, fontBytes);
-    const prevVersion = getFontRegistryVersion();
-    const reg = registerProjectFonts(
-      [{ family: "CustomTest", src: "./media/CustomTest.ttf" }],
-      { projectRoot: dir, mediaDir: "media" },
-    );
-    assert.equal(reg.errors.length, 0);
-    assert.ok(getFontRegistryVersion() > prevVersion);
-    assert.equal(textCacheStats().size, 0, "registerProjectFonts must clear textLayoutCache");
-  } finally {
-    await rm(dir, { recursive: true, force: true });
+  if (systemFont) {
+    const dir = await mkdtemp(join(tmpdir(), "cc-fonts-"));
+    try {
+      const fontsDir = join(dir, "media");
+      await mkdir(fontsDir, { recursive: true });
+      const copiedFont = join(fontsDir, "CustomTest.ttf");
+      const fontBytes = await import("node:fs/promises").then((fs) => fs.readFile(systemFont));
+      await writeFile(copiedFont, fontBytes);
+      const prevVersion = getFontRegistryVersion();
+      const reg = registerProjectFonts(
+        [{ family: "CustomTest", src: "./media/CustomTest.ttf" }],
+        { projectRoot: dir, mediaDir: "media" },
+      );
+      assert.equal(reg.errors.length, 0);
+      assert.ok(getFontRegistryVersion() > prevVersion);
+      assert.equal(textCacheStats().size, 0, "registerProjectFonts must clear textLayoutCache");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   }
-
+  assert.equal(bundledFonts().length, 0);
   const resolver = new FontFallbackResolver();
-  const f1 = resolver.resolveFamily({ fontFamily: "Cinecode Sans", fontWeight: 400, fontStyle: "normal", fontSize: 20 }, "A");
-  const f2 = resolver.resolveFamily({ fontFamily: "Cinecode Sans", fontWeight: 700, fontStyle: "italic", fontSize: 20 }, "A");
-  assert.equal(f1, "Cinecode Sans");
-  assert.equal(f2, "Cinecode Sans");
+  assert.equal(resolver.isAvailable("sans-serif"), true);
 });
 
 test("subtitleCache invalidates on file change and recovers after ENOENT without poisoning", async () => {

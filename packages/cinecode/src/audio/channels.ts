@@ -44,7 +44,7 @@ export function roleIndex(layout: ChannelLayout, role: ChannelRole): number {
 export interface StereoToSurroundOptions {
   readonly crossoverHz?: number;
   readonly surroundGain?: number;
-  readonly centreGain?: number;
+  readonly centerGain?: number;
   readonly lfeGain?: number;
   readonly decorrelationDelayMs?: number;
 }
@@ -52,7 +52,7 @@ export interface StereoToSurroundOptions {
 const DEFAULT_UPMIX: Required<StereoToSurroundOptions> = {
   crossoverHz: 80,
   surroundGain: 0.707,
-  centreGain: 0.707,
+  centerGain: 0.707,
   lfeGain: 0.5,
   decorrelationDelayMs: 12,
 };
@@ -86,7 +86,7 @@ export function upmixBuffer(
 
   const mono = new Float32Array(length);
   for (let index = 0; index < length; index += 1) mono[index] = ((left[index] ?? 0) + (right[index] ?? 0)) * 0.5;
-  const centre = new Float32Array(length);
+  const center = new Float32Array(length);
   const lfe = applyLowPass(mono, settings.crossoverHz, sampleRate);
   const difference = new Float32Array(length);
   for (let index = 0; index < length; index += 1) difference[index] = ((left[index] ?? 0) - (right[index] ?? 0)) * 0.5;
@@ -101,7 +101,7 @@ export function upmixBuffer(
     const surroundSample = delayedIndex >= 0 ? difference[delayedIndex] ?? 0 : 0;
     const backIndex = index - delaySamples * 2;
     const backSample = backIndex >= 0 ? difference[backIndex] ?? 0 : 0;
-    centre[index] = mono[index]! * settings.centreGain;
+    center[index] = mono[index]! * settings.centerGain;
     surroundLeft[index] = surroundSample * settings.surroundGain;
     surroundRight[index] = -surroundSample * settings.surroundGain;
     backLeft[index] = backSample * settings.surroundGain;
@@ -119,7 +119,7 @@ export function upmixBuffer(
 
   write("FL", left);
   write("FR", right);
-  write("C", centre);
+  write("C", center);
   write("LFE", lfe.map((sample) => sample * settings.lfeGain) as Float32Array);
   write("SL", surroundLeft);
   write("SR", surroundRight);
@@ -130,14 +130,14 @@ export function upmixBuffer(
 
 export interface SurroundDownmixOptions {
   readonly surroundGain?: number;
-  readonly centreGain?: number;
+  readonly centerGain?: number;
   readonly lfeGain?: number;
   readonly normalize?: boolean;
 }
 
 const DEFAULT_DOWNMIX: Required<SurroundDownmixOptions> = {
   surroundGain: 0.707,
-  centreGain: 0.707,
+  centerGain: 0.707,
   lfeGain: 0.5,
   normalize: true,
 };
@@ -163,17 +163,17 @@ export function downmixToStereo(buffer: AudioBuffer, options: SurroundDownmixOpt
   const read = (frame: number, channelIndex: number): number =>
     channelIndex >= 0 && channelIndex < channels ? data[frame * channels + channelIndex] ?? 0 : 0;
 
-  const gainSum = 1 + settings.centreGain + settings.surroundGain * (hasLayout && layout.channels >= 8 ? 2 : 1);
+  const gainSum = 1 + settings.centerGain + settings.surroundGain * (hasLayout && layout.channels >= 8 ? 2 : 1);
   const normalization = settings.normalize ? 1 / gainSum : 1;
 
   for (let frame = 0; frame < length; frame += 1) {
     const left = read(frame, leftIndex)
-      + read(frame, centreIndex) * settings.centreGain
+      + read(frame, centreIndex) * settings.centerGain
       + read(frame, surroundLeftIndex) * settings.surroundGain
       + read(frame, backLeftIndex) * settings.surroundGain
       + read(frame, lfeIndex) * settings.lfeGain;
     const right = read(frame, rightIndex)
-      + read(frame, centreIndex) * settings.centreGain
+      + read(frame, centreIndex) * settings.centerGain
       + read(frame, surroundRightIndex) * settings.surroundGain
       + read(frame, backRightIndex) * settings.surroundGain
       + read(frame, lfeIndex) * settings.lfeGain;

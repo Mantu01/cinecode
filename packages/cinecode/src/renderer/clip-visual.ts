@@ -10,6 +10,7 @@ import type { SvgElement } from "../formats/svg-types.js";
 import type { RenderContext } from "./engine-types.js";
 import { loadCachedImage, extractVideoFrameCanvas } from "./video-cache.js";
 import { LruCache } from "../shared/lru-cache.js";
+import { fitRect, type RectFitMode } from "../shared/math2d.js";
 
 const MAX_SVG_CACHE = 64;
 const svgCache = new LruCache<string, { readonly element: SvgElement; readonly signature?: string }>({
@@ -58,33 +59,7 @@ export async function drawImageClip(
     sh = clip.crop.height;
   }
 
-  let dx = 0,
-    dy = 0,
-    dw = bounds.width,
-    dh = bounds.height;
-  const fit = clip.fit ?? "cover";
-
-  if (fit === "contain") {
-    const scale = Math.min(bounds.width / sw, bounds.height / sh);
-    dw = sw * scale;
-    dh = sh * scale;
-    dx = (bounds.width - dw) / 2;
-    dy = (bounds.height - dh) / 2;
-  } else if (fit === "cover") {
-    const scale = Math.max(bounds.width / sw, bounds.height / sh);
-    dw = sw * scale;
-    dh = sh * scale;
-    dx = (bounds.width - dw) / 2;
-    dy = (bounds.height - dh) / 2;
-  } else if (fit === "fill") {
-    dw = bounds.width;
-    dh = bounds.height;
-  } else if (fit === "none") {
-    dw = sw;
-    dh = sh;
-    dx = (bounds.width - dw) / 2;
-    dy = (bounds.height - dh) / 2;
-  }
+  const { x: dx, y: dy, width: dw, height: dh } = fitRect(sw, sh, bounds.width, bounds.height, (clip.fit ?? "cover") as RectFitMode);
 
   ctx.save();
   if (params.transform)
@@ -154,33 +129,7 @@ export async function drawVideoClip(
     sh = clip.crop.height;
   }
 
-  let dx = 0,
-    dy = 0,
-    dw = bounds.width,
-    dh = bounds.height;
-  const fit = clip.fit ?? "cover";
-
-  if (fit === "contain") {
-    const scale = Math.min(bounds.width / sw, bounds.height / sh);
-    dw = sw * scale;
-    dh = sh * scale;
-    dx = (bounds.width - dw) / 2;
-    dy = (bounds.height - dh) / 2;
-  } else if (fit === "cover") {
-    const scale = Math.max(bounds.width / sw, bounds.height / sh);
-    dw = sw * scale;
-    dh = sh * scale;
-    dx = (bounds.width - dw) / 2;
-    dy = (bounds.height - dh) / 2;
-  } else if (fit === "fill") {
-    dw = bounds.width;
-    dh = bounds.height;
-  } else if (fit === "none") {
-    dw = sw;
-    dh = sh;
-    dx = (bounds.width - dw) / 2;
-    dy = (bounds.height - dh) / 2;
-  }
+  const { x: dx, y: dy, width: dw, height: dh } = fitRect(sw, sh, bounds.width, bounds.height, (clip.fit ?? "cover") as RectFitMode);
 
   ctx.save();
   if (params.transform)

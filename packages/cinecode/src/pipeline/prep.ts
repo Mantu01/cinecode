@@ -181,7 +181,10 @@ export async function preparePipeline(
             requestedAudioChannels === 2
               ? audioPlan.layout
               : ffmpegLayout(requestedAudioChannels),
-          containerFormat: audioPlan.muxer,
+          containerFormat:
+            plan.container === "mp4" || plan.container === "webm" || plan.container === "mov" || plan.container === "matroska" || plan.container === "avi"
+              ? plan.container
+              : undefined,
         })
       : null;
   if (audioPlan === null && hasAudioTracks && plan.strategy !== "audio" && plan.strategy !== "story") {

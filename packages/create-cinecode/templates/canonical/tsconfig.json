@@ -11,5 +11,5 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["main.ts", "cinecode.config.ts", "src/**/*.ts", ".cinecode/types/*.d.ts"]
+  "include": ["main.ts", "cinecode.config.ts", "cinecode.theme.ts", "src/**/*.ts", ".cinecode/types/*.d.ts"]
 }

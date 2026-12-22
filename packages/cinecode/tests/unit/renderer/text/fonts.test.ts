@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -9,7 +9,6 @@ import { Canvas } from "@napi-rs/canvas";
 import type { FontEntry } from "../../../../dist/esm/core/types/index.js";
 import {
   BUNDLED_FONT_FAMILIES,
-  bundledFontPath,
   bundledFonts,
   registerBundledFonts,
 } from "../../../../dist/esm/renderer/text/bundled-fonts.js";
@@ -17,15 +16,26 @@ import { FontFallbackResolver } from "../../../../dist/esm/renderer/text/font-fa
 import { describeRegisteredFonts, registerProjectFonts } from "../../../../dist/esm/renderer/text/fonts.js";
 import { layoutTextLetters, measureTextWidth } from "../../../../dist/esm/renderer/text/utils.js";
 
+const SYSTEM_FONT = [
+  "C:\\Windows\\Fonts\\arial.ttf",
+  "C:\\Windows\\Fonts\\calibri.ttf",
+  "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+  "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+  "/System/Library/Fonts/Supplemental/Arial.ttf",
+].find((p) => existsSync(p));
+
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
-const mediaDir = "assets/fonts";
-const family = "Cinecode Test Grotesk";
-const source = "SpaceGrotesk-Bold.ttf";
+const mediaDir = "media";
+const family = "Cinecode Test Font";
+const source = "TestFont.ttf";
 const fontSrc = `${mediaDir}/${source}`;
 const STYLE = { fontFamily: "Arial", fontWeight: "normal", fontStyle: "normal", fontSize: 48 };
 
-function fonts(): FontEntry[] {
-  return [{ family, src: fontSrc }];
+function withTempFontProject(fn: (root: string, entries: FontEntry[]) => void | Promise<void>): Promise<void> {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "cinecode-font-proj-")));
+  mkdirSync(join(root, mediaDir), { recursive: true });
+  if (SYSTEM_FONT) copyFileSync(SYSTEM_FONT, join(root, mediaDir, source));
+  return Promise.resolve(fn(root, [{ family, src: fontSrc }])).finally(() => rmSync(root, { recursive: true, force: true }));
 }
 
 function widthFor(fontFamily: string): number {
@@ -34,16 +44,18 @@ function widthFor(fontFamily: string): number {
   return ctx.measureText("Hello World").width;
 }
 
-test("a configured font file changes measured glyph metrics", () => {
-  const result = registerProjectFonts(fonts(), { projectRoot, mediaDir });
-  assert.deepEqual(result.errors, []);
-  assert.equal(result.fonts[0]?.kind, "file");
-  const custom = widthFor(family);
-  const fallback = widthFor("Cinecode Missing Family");
-  assert.ok(Number.isFinite(custom) && custom > 0);
-  assert.notEqual(custom, fallback);
-  const registered = describeRegisteredFonts();
-  assert.ok(registered.families.includes(family));
+test("a configured font file changes measured glyph metrics", async (t) => {
+  if (!SYSTEM_FONT) { t.skip("no system TTF available"); return; }
+  await withTempFontProject((root, entries) => {
+    const result = registerProjectFonts(entries, { projectRoot: root, mediaDir });
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.fonts[0]?.kind, "file");
+    const custom = widthFor(family);
+    const fallback = widthFor("Cinecode Missing Family");
+    assert.ok(Number.isFinite(custom) && custom > 0);
+    assert.notEqual(custom, fallback);
+    assert.ok(describeRegisteredFonts().families.includes(family));
+  });
 });
 
 test("missing font files fail with family and path", () => {
@@ -66,11 +78,12 @@ test("web font formats are rejected clearly", () => {
   assert.match(result.errors[0]?.message ?? "", /unsupported web format/);
 });
 
-test("fonts must live inside the media root", () => {
+test("fonts must live inside the media root", (t) => {
+  if (!SYSTEM_FONT) { t.skip("no system TTF available"); return; }
   const root = mkdtempSync(resolve(tmpdir(), "cinecode-font-outside-"));
   try {
     mkdirSync(resolve(root, "media"), { recursive: true });
-    copyFileSync(resolve(projectRoot, mediaDir, source), resolve(root, "outside.ttf"));
+    copyFileSync(SYSTEM_FONT, resolve(root, "outside.ttf"));
     const result = registerProjectFonts([{ family: "Outside Font", src: "outside.ttf" }], {
       projectRoot: root,
       mediaDir: "media",
@@ -82,66 +95,66 @@ test("fonts must live inside the media root", () => {
   }
 });
 
-test("duplicate families resolve deterministically to the first configured face", () => {
-  const result = registerProjectFonts(
-    [
-      { family: "Duplicate Grotesk", src: `${mediaDir}/SpaceGrotesk-Bold.ttf` },
-      { family: "Duplicate Grotesk", src: `${mediaDir}/SpaceGrotesk-Medium.ttf` },
-    ],
-    { projectRoot, mediaDir },
-  );
-  assert.equal(result.fonts.length, 1);
-  assert.equal(result.warnings.length, 1);
-  assert.match(result.warnings[0]?.message ?? "", /first configured face/);
-});
-
-test("a worker process registers the same configured font", async () => {
-  const local = widthFor(family);
-  const result = await new Promise<{
-    errors: number;
-    width: number;
-    registered: { count: number; families: string[] };
-  }>((resolvePromise, reject) => {
-    const worker = new Worker(new URL("../../../helpers/workers/font-worker.ts", import.meta.url), {
-      workerData: { fonts: fonts(), projectRoot, mediaDir, family },
-    });
-    worker.once("message", (message) => {
-      void worker.terminate();
-      resolvePromise(message);
-    });
-    worker.once("error", reject);
+test("duplicate families resolve deterministically to the first configured face", async (t) => {
+  if (!SYSTEM_FONT) { t.skip("no system TTF available"); return; }
+  await withTempFontProject((root) => {
+    copyFileSync(SYSTEM_FONT, join(root, mediaDir, "Alt.ttf"));
+    const result = registerProjectFonts(
+      [
+        { family: "Duplicate Font", src: `${mediaDir}/${source}` },
+        { family: "Duplicate Font", src: `${mediaDir}/Alt.ttf` },
+      ],
+      { projectRoot: root, mediaDir },
+    );
+    assert.equal(result.fonts.length, 1);
+    assert.equal(result.warnings.length, 1);
+    assert.match(result.warnings[0]?.message ?? "", /first configured face/);
   });
-  assert.equal(result.errors, 0);
-  assert.equal(result.width, local);
-  assert.ok(result.registered.families.includes(family));
 });
 
-test("registerBundledFonts loads JetBrains Mono and Space Grotesk from package assets", () => {
-  const registered = registerBundledFonts();
-  assert.ok(registered.length >= 10, `expected bundled records + aliases, got ${registered.length}`);
-
-  for (const familyName of BUNDLED_FONT_FAMILIES) {
-    assert.ok(bundledFontPath(familyName), `missing bundled path for ${familyName}`);
-  }
-  assert.ok(bundledFontPath("Space Grotesk")?.endsWith("SpaceGrotesk-Medium.ttf"));
-  assert.ok(bundledFontPath("JetBrains Mono")?.endsWith("JetBrainsMono-Regular.ttf"));
-  assert.ok(bundledFonts().every((r) => r.pack === "cinecode/assets/fonts"));
+test("a worker process registers the same configured font", async (t) => {
+  if (!SYSTEM_FONT) { t.skip("no system TTF available"); return; }
+  await withTempFontProject(async (root, entries) => {
+    registerProjectFonts(entries, { projectRoot: root, mediaDir });
+    const local = widthFor(family);
+    const result = await new Promise<{
+      errors: number;
+      width: number;
+      registered: { count: number; families: string[] };
+    }>((resolvePromise, reject) => {
+      const worker = new Worker(new URL("../../../helpers/workers/font-worker.ts", import.meta.url), {
+        workerData: { fonts: entries, projectRoot: root, mediaDir, family },
+      });
+      worker.once("message", (message) => {
+        void worker.terminate();
+        resolvePromise(message);
+      });
+      worker.once("error", reject);
+    });
+    assert.equal(result.errors, 0);
+    assert.equal(result.width, local);
+    assert.ok(result.registered.families.includes(family));
+  });
 });
 
-test("FontFallbackResolver defaults to deterministic mode (useSystemFonts: false) and discovers project font dirs", () => {
+test("core ships zero bundled fonts", () => {
+  assert.equal(registerBundledFonts().length, 0);
+  assert.equal(BUNDLED_FONT_FAMILIES.length, 0);
+  assert.equal(bundledFonts().length, 0);
+});
+
+test("FontFallbackResolver defaults to deterministic mode (useSystemFonts: false) and discovers project font dirs", (t) => {
+  if (!SYSTEM_FONT) { t.skip("no system TTF available"); return; }
   const deterministic = new FontFallbackResolver({ useSystemFonts: false });
-  assert.equal(deterministic.isAvailable("Space Grotesk"), true);
-  assert.equal(deterministic.isAvailable("JetBrains Mono"), true);
-  assert.equal(deterministic.isAvailable("Cinecode Sans"), true);
-  assert.equal(deterministic.isAvailable("Cinecode Mono"), true);
+  assert.equal(deterministic.isAvailable("Space Grotesk"), false);
   assert.equal(deterministic.isAvailable("Times New Roman"), false);
 
   const root = realpathSync(mkdtempSync(join(tmpdir(), "cinecode-fonts-dir-")));
   try {
     mkdirSync(join(root, "media", "fonts"), { recursive: true });
     mkdirSync(join(root, ".cinecode", "fonts"), { recursive: true });
-    copyFileSync(bundledFontPath("Space Grotesk")!, join(root, "media", "fonts", "MediaDisplay.ttf"));
-    copyFileSync(bundledFontPath("JetBrains Mono")!, join(root, ".cinecode", "fonts", "DotBrandMono.ttf"));
+    copyFileSync(SYSTEM_FONT, join(root, "media", "fonts", "MediaDisplay.ttf"));
+    copyFileSync(SYSTEM_FONT, join(root, ".cinecode", "fonts", "DotBrandMono.ttf"));
 
     const res = registerProjectFonts([], { projectRoot: root, mediaDir: "media" });
     assert.deepEqual(res.errors, []);

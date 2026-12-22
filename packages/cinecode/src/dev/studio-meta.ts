@@ -17,6 +17,9 @@ function collectClipsRecursive(clips: readonly Clip[], out: Clip[]): void {
     if (clip.type === "group") collectClipsRecursive(clip.children, out);
     else if (clip.type === "scene" && clip.timeline) {
       for (const tr of clip.timeline.tracks) collectClipsRecursive(tr.clips as readonly Clip[], out);
+    } else if (clip.type === "component") {
+      const rec = clip as { children?: readonly Clip[] };
+      if (Array.isArray(rec.children)) collectClipsRecursive(rec.children, out);
     }
   }
 }
@@ -312,6 +315,7 @@ export async function buildRichNodeMeta(context: PreviewServerContext, node: Dev
       sampleRate: comp.audio?.sampleRate ?? 48000,
       channels: comp.audio?.channels ?? 2,
       masterVolume: comp.audio?.masterVolume ?? 1,
+      buses: (comp.audio as { buses?: unknown } | undefined)?.buses ?? [],
       placements: comp.audioPlacements ?? [],
       sidechains: comp.audio?.sidechains ?? [],
     },

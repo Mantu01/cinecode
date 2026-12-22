@@ -27,7 +27,7 @@ import { splitScreen as renderSplitScreenImpl } from "./split-screen.js";
 import { needsHierarchicalTrackPass, renderTrackHierarchy } from "./track-hierarchy.js";
 import { resolveFrameCamera2D } from "./camera-2d.js";
 import { applyMatrixToContext } from "./transform-matrix.js";
-import { setDisableLocalVideoDecode, setMediaCacheForRenderer, hasVideoFrameCached, storeRemoteVideoFrame, getMediaCacheForRenderer, videoFrameRefsFor, primeVideoFramesForRange } from "./video-cache.js";
+import { disableLocalDecode, setMediaCacheForRenderer, hasVideoFrameCached, storeRemoteVideoFrame, getMediaCacheForRenderer, videoFrameRefsFor, primeVideoFramesForRange } from "./video-cache.js";
 
 const DIRTY_RECT_AREA_LIMIT = 0.6;
 const previewValidatedCache = new WeakMap<RenderSession, WeakSet<object>>();
@@ -48,7 +48,7 @@ function ensurePreviewValidated(composition: Composition, session: RenderSession
 
 export {
   rendererStats, createSession, getLiveSessionCount, resetLiveSessionCount,
-  compositionConversion, setDisableLocalVideoDecode, setMediaCacheForRenderer,
+  compositionConversion, disableLocalDecode, setMediaCacheForRenderer,
   hasVideoFrameCached, storeRemoteVideoFrame, getMediaCacheForRenderer,
   videoFrameRefsFor, primeVideoFramesForRange, clipCoverageIssues,
   buildCompositionIndex, getCompositionIndex,

@@ -318,8 +318,11 @@ export function createStrategySink(options: {
 }): FrameSink | null {
   const { plan, format, outputPath, composition, overwrite } = options;
   if (plan.strategy === "animation") {
+    if (format !== "gif" && format !== "apng") {
+      throw createError(ErrorCode.CC1008, { format, supported: "gif, apng" });
+    }
     return new AnimationSink({
-      format: format === "apng" ? "apng" : "gif",
+      format,
       outputPath,
       width: composition.width,
       height: composition.height,
@@ -344,9 +347,12 @@ export function createStrategySink(options: {
     });
   }
   if (plan.strategy === "still") {
+    if (format !== "png" && format !== "jpg" && format !== "webp" && format !== "avif") {
+      throw createError(ErrorCode.CC1008, { format, supported: "png, jpg, webp, avif" });
+    }
     return new StillSink({
       outputPath,
-      format: format === "jpg" || format === "webp" || format === "avif" ? format : "png",
+      format,
       width: composition.width,
       height: composition.height,
       overwrite,

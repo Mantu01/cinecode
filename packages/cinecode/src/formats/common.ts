@@ -1,8 +1,9 @@
 import { Canvas, loadImage } from "@napi-rs/canvas";
-import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { execFfmpeg } from "../binary/ffmpeg.js";
 import { createError, ErrorCode } from "../errors/index.js";
+import { writeFileAtomic } from "../shared/atomic-fs.js";
 
 export interface FfmpegResult {
   readonly success: boolean;
@@ -44,7 +45,7 @@ export function frameFileName(pattern: string, index: number): string {
 export async function writeFrames(
   frames: FrameSource,
   directory: string,
-  options: { readonly pattern?: string; readonly maxFrames?: number; readonly overwrite?: boolean } = {},
+  options: { readonly pattern?: string; readonly maxFrames?: number } = {},
 ): Promise<WrittenFrames> {
   const pattern = options.pattern ?? "frame-%05d.png";
   let count = 0;
@@ -53,7 +54,7 @@ export async function writeFrames(
   for await (const frame of frameStream(frames)) {
     if (options.maxFrames !== undefined && count >= options.maxFrames) break;
     if (count === 0) ({ width, height } = pngSize(frame));
-    await writeFile(join(directory, frameFileName(pattern, count)), frame);
+    await writeFileAtomic(join(directory, frameFileName(pattern, count)), frame);
     count += 1;
   }
   return { count, width, height, directory, pattern };
@@ -239,8 +240,8 @@ export async function writeSpriteSheet(
   await mkdir(dirname(outputPngPath), { recursive: true });
   const width = columns * cellWidth + (columns - 1) * padding;
   const height = rows * cellHeight + (rows - 1) * padding;
-  await writeFile(outputPngPath, canvas.toBuffer("image/png"));
-  await writeFile(
+  await writeFileAtomic(outputPngPath, canvas.toBuffer("image/png"));
+  await writeFileAtomic(
     metadataPath,
     `${JSON.stringify({ width, height, columns, rows, cellWidth, cellHeight, frames: rects }, null, 2)}\n`,
     "utf8",

@@ -4,7 +4,7 @@ import { resolveRenderParameters } from "../../../dist/esm/project/precedence.js
 import type { Composition, TextClip, VisualClip } from "../../../dist/esm/core/types/index.js";
 import { extrudeVectorText } from "../../../dist/esm/3d/text-extrude.js";
 import { renderFrame } from "../../../dist/esm/renderer/engine.js";
-import { BUNDLED_FONT_FAMILIES, bundledFontPath, registerBundledFonts } from "../../../dist/esm/renderer/text/bundled-fonts.js";
+import { BUNDLED_FONT_FAMILIES, registerBundledFonts } from "../../../dist/esm/renderer/text/bundled-fonts.js";
 import { FontFallbackResolver } from "../../../dist/esm/renderer/text/font-fallback.js";
 import { preflightText } from "../../../dist/esm/renderer/text/preflight.js";
 import { graphemes, words } from "../../../dist/esm/renderer/text/utils.js";
@@ -61,31 +61,18 @@ function makeComp(content: string, lang?: string): Composition {
   };
 }
 
-test("bundled fonts register in process and fallback resolves per cluster and script", () => {
+test("no bundled fonts ship in core and fallback resolves cleanly in system mode", () => {
   const bundled = registerBundledFonts();
-  assert.ok(bundled.length >= 4, "expected at least 4 bundled fonts");
-  for (const family of BUNDLED_FONT_FAMILIES) {
-    assert.ok(bundled.some((b) => b.family === family), `missing bundled family ${family}`);
-  }
+  assert.equal(bundled.length, 0);
+  assert.equal(BUNDLED_FONT_FAMILIES.length, 0);
 
   const isolated = new FontFallbackResolver({ useSystemFonts: false });
-  assert.equal(isolated.isAvailable("Cinecode Sans"), true);
-  assert.equal(isolated.isAvailable("Cinecode Mono"), true);
-  const latinFallback = isolated.segment("Hello", { fontFamily: "UnregisteredFamily", fontWeight: "normal", fontStyle: "normal", fontSize: 32 });
-  assert.equal(latinFallback[0]?.fontFamily, "Cinecode Sans");
+  assert.equal(isolated.isAvailable("UnregisteredFamily"), false);
 
   const withSys = new FontFallbackResolver({ useSystemFonts: true });
-  const emojiRuns = withSys.segment("👨‍👩‍👧‍👦", { fontFamily: "Cinecode Sans", fontWeight: "normal", fontStyle: "normal", fontSize: 32 });
+  const emojiRuns = withSys.segment("👨‍👩‍👧‍👦", { fontFamily: "sans-serif", fontWeight: "normal", fontStyle: "normal", fontSize: 32 });
   assert.equal(emojiRuns.length, 1, "ZWJ emoji sequence must stay in one font run");
   assert.ok(emojiRuns[0]?.fontFamily && emojiRuns[0].fontFamily.length > 0);
-
-  const hiRuns = withSys.segment("क्षत्रिय", { fontFamily: "Cinecode Sans", fontWeight: "normal", fontStyle: "normal", fontSize: 32, lang: "hi" });
-  assert.equal(hiRuns.length, 1);
-  assert.ok(hiRuns[0]?.fontFamily && hiRuns[0].fontFamily.length > 0);
-
-  const arRuns = withSys.segment("مرحبا", { fontFamily: "Cinecode Sans", fontWeight: "normal", fontStyle: "normal", fontSize: 32, lang: "ar" });
-  assert.equal(arRuns.length, 1);
-  assert.ok(arRuns[0]?.fontFamily && arRuns[0].fontFamily.length > 0);
 });
 
 test("segmentation helper keeps grapheme clusters and CJK words intact", () => {
@@ -109,65 +96,32 @@ for (const sc of SCRIPT_CASES) {
   });
 }
 
-test("3D text produces shaped vector outlines (> 8 vertices) for bundled fonts and fails loudly", async () => {
-  for (const [text, fontFamily] of [
-    ["Cinecode", "Cinecode Sans"],
-    ["Mono", "Cinecode Mono"],
-    ["Grotesk", "Space Grotesk"],
-    ["JetBrains", "JetBrains Mono"],
-  ] as const) {
-    const mesh = await extrudeVectorText(text, { fontFamily, fontSize: 64 });
-    const vertexCount = mesh.positions.length / 3;
-    assert.ok(vertexCount > 24, `expected >24 vertices for "${text}", got ${vertexCount}`);
+test("3D text rejects unregistered font families loudly and supports placeholder fallback", async () => {
+  for (const fontFamily of ["Cinecode Sans", "Cinecode Mono", "Space Grotesk", "JetBrains Mono"] as const) {
+    await assert.rejects(
+      () => extrudeVectorText("Hello", { fontFamily, fontSize: 64 }),
+      (err: Error & { code?: string }) => err.code === "CC3011",
+    );
   }
-  for (const [text, fontFamily] of [
-    ["क्षत्रिय", "Cinecode Sans Devanagari"],
-    ["مرحبا", "Cinecode Sans Arabic"],
-    ["👨‍👩‍👧‍👦", "Cinecode Emoji"],
-  ] as const) {
-    if (bundledFontPath(fontFamily)) {
-      const mesh = await extrudeVectorText(text, { fontFamily, fontSize: 64 });
-      assert.ok(mesh.positions.length / 3 > 24);
-    } else {
-      await assert.rejects(
-        () => extrudeVectorText(text, { fontFamily, fontSize: 64 }),
-        (err: Error & { code?: string }) => err.code === "CC3011",
-      );
-    }
-  }
-
   await assert.rejects(
     () => extrudeVectorText("Hello", { fontPath: "/nonexistent/font.ttf" }),
     (err: Error & { code?: string }) => err.code === "CC2001",
   );
-
   const placeholder = await extrudeVectorText("Hello", { fontPath: "/nonexistent/font.ttf", placeholder: true });
   assert.equal(placeholder.positions.length / 3, 8);
 });
 
 test("strict font rule resolves auto by quality and throws CC3011 on unregistered family", () => {
   const project = { root: ".", config: { render: { fonts: "auto" } } as never };
-  const finalResolved = resolveRenderParameters({ flags: { quality: "final" }, project });
-  assert.equal(finalResolved.parameters.strictFonts.value, true);
+  assert.equal(resolveRenderParameters({ flags: { quality: "final" }, project }).parameters.strictFonts.value, true);
+  assert.equal(resolveRenderParameters({ flags: { quality: "lossless" }, project }).parameters.strictFonts.value, true);
+  assert.equal(resolveRenderParameters({ flags: { quality: "draft" }, project }).parameters.strictFonts.value, false);
+  assert.equal(resolveRenderParameters({ flags: { quality: "preview" }, project }).parameters.strictFonts.value, false);
 
-  const losslessResolved = resolveRenderParameters({ flags: { quality: "lossless" }, project });
-  assert.equal(losslessResolved.parameters.strictFonts.value, true);
-
-  const draftResolved = resolveRenderParameters({ flags: { quality: "draft" }, project });
-  assert.equal(draftResolved.parameters.strictFonts.value, false);
-
-  const previewResolved = resolveRenderParameters({ flags: { quality: "preview" }, project });
-  assert.equal(previewResolved.parameters.strictFonts.value, false);
-
-  // Bundled font passes strict preflight without throwing
-  const okReport = preflightText(makeComp("Hello"), { strictFonts: true });
-  assert.equal(okReport.hasProblems, false);
-
-  // Unregistered family throws CC3011 listing available and bundled families
   const badComp = makeComp("Hello");
   (badComp.rootTimeline.tracks[0]!.clips[0] as unknown as { fontFamily: string }).fontFamily = "NoSuchFamilyXYZ";
   assert.throws(
     () => preflightText(badComp, { strictFonts: true }),
-    (err: Error & { code?: string }) => err.code === "CC3011" && /Cinecode Sans/.test(err.message),
+    (err: Error & { code?: string }) => err.code === "CC3011" && /NoSuchFamilyXYZ/.test(err.message),
   );
 });

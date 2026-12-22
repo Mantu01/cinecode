@@ -21,6 +21,7 @@ import {
   putSessionFrameCache,
   renderFrameForSession,
 } from "./server-session.js";
+import { buildWelcomePayload } from "./hmr/session-sync.js";
 import type { ClientSession, MutableLayerState, PreviewServerContext } from "./server-types.js";
 import type { WsClient } from "./transport.js";
 
@@ -103,17 +104,7 @@ export async function processWsMessage(
 
   switch (message.type) {
     case "hello": {
-      context.send(client, {
-        type: "welcome",
-        version: PROTOCOL_VERSION,
-        nodes: context.graph.nodes.map((n) => ({
-          id: n.id, kind: n.kind, name: n.name,
-          ...(n.manifestKind ? { manifestKind: n.manifestKind } : {}),
-          ...(n.primaryMode ? { primaryMode: n.primaryMode } : {}),
-          ...(n.capabilities ? { capabilities: n.capabilities } : {}),
-        })),
-        capabilities: context.graph.capabilities,
-      });
+      context.send(client, buildWelcomePayload(context.graph));
       context.send(client, context.getStatus(session));
       const overlay = context.hmrEngine?.getActiveOverlay();
       if (overlay) context.send(client, overlay);
@@ -348,6 +339,7 @@ export async function processWsMessage(
         const nextComp = compileAir(parsedPatch.air);
         context.airDocument = parsedPatch.air;
         context.overrideComposition = nextComp;
+        context.setOverrideComposition?.(nextComp);
         const ranges = prevComp ? computeAffectedFrameRanges(prevComp, nextComp) : "all";
         for (const s of context.sessions.values()) {
           invalidateFrameRanges(s, s.selectedNodeId, ranges);

@@ -218,7 +218,7 @@ export {
   bundledFontPath,
   bundledFonts,
   registerBundledFonts,
-  type BundledFontRecord,
+  type FontRecord as BundledFontRecord,
 } from "./bundled-fonts.js";
 
 export function describeRegisteredFonts(): { count: number; families: readonly string[] } {

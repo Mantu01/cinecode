@@ -4,8 +4,9 @@ import type { SKRSContext2D } from "@napi-rs/canvas";
 import type { CanvasClip, CanvasDrawContext, Clip, ComponentClip, Composition } from "../core/types/index.js";
 import type { ComponentRegistry } from "../core/define/component-registry.js";
 import { expandComponentClip } from "../core/define/component-expand.js";
+import { resolveClipKeyframes } from "../core/keyframes/index.js";
 import { computeClipSpan } from "../core/validation/timeline.js";
-import { createError, ErrorCode } from "../errors/index.js";
+import { createError, ErrorCode, isCinecodeError } from "../errors/index.js";
 import { getActiveProjectRoot, getModuleVersion } from "../loader/ts-hook.js";
 import type { RenderContext } from "./engine-types.js";
 import { applyTransform, createDefaultTransform, type Rect, type ShapeDrawParams } from "./shapes/index.js";
@@ -73,6 +74,13 @@ export async function drawCanvasClip(
   const totalFrames = Math.max(1, span.endFrames - span.startFrames);
   const rawProgress = (context.frame - span.startFrames) / totalFrames;
   const progress = Math.max(0, Math.min(1, rawProgress));
+  const fpsNum = context.conversion.fpsRational.num;
+  const fpsDen = context.conversion.fpsRational.den;
+  const exactTime = (context.frame * fpsDen) / fpsNum;
+  const resolvedParams = clip.keyframes
+    ? resolveClipKeyframes(clip, context.frame, fpsNum / fpsDen).params
+    : clip.params;
+  const clipLabel = clip.id ?? clip.name ?? "canvas";
 
   ctx.save();
   try {
@@ -87,12 +95,21 @@ export async function drawCanvasClip(
       width: bounds.width,
       height: bounds.height,
       frame: context.frame,
+      frameIndex: Math.floor(context.frame),
       fps: context.conversion.fpsFloat,
-      time: context.time,
+      fpsNum,
+      fpsDen,
+      time: exactTime,
       progress,
       seed: clip.seed ?? seed,
-      ...(clip.params ? { params: clip.params } : {}),
+      ...(resolvedParams ? { params: resolvedParams } : {}),
     });
+  } catch (err) {
+    if (isCinecodeError(err)) throw err;
+    throw createError(ErrorCode.CC3105, {
+      clip: clipLabel,
+      reason: err instanceof Error ? err.message : String(err),
+    }, { cause: err, location: { clip: clipLabel } });
   } finally {
     ctx.restore();
   }

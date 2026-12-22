@@ -14,6 +14,8 @@ export const DEFAULT_PROJECT = {
   cacheDir: ".cinecode/cache",
 } as const;
 
+export const DEFAULT_THEME_PATH = "./cinecode.theme.ts";
+
 export const DEFAULT_VIDEO = {
   width: 1920,
   height: 1080,

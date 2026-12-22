@@ -46,12 +46,17 @@ export function handleHostUpgrade(params: {
     params.socket.destroy();
     return;
   }
-  const client = params.hub.handleUpgrade(params.request, params.socket, params.head);
-  const session = createDefaultSession(client, params.graph, params.effectsMode, params.fps);
-  params.sessions.set(client.id, session);
-  params.send(client, buildWelcomePayload(params.graph));
-  params.send(client, params.getStatus(session));
-  if (params.activeOverlay) params.send(client, params.activeOverlay);
+  try {
+    const client = params.hub.handleUpgrade(params.request, params.socket, params.head);
+    const session = createDefaultSession(client, params.graph, params.effectsMode, params.fps);
+    params.sessions.set(client.id, session);
+    params.send(client, buildWelcomePayload(params.graph));
+    params.send(client, params.getStatus(session));
+    if (params.activeOverlay) params.send(client, params.activeOverlay);
+  } catch {
+    // Note: reject invalid Origin/Host/WS upgrades without crashing dev host
+    if (!params.socket.destroyed) params.socket.destroy();
+  }
 }
 
 /** Builds a protocol status frame for a connected client session. */
@@ -160,13 +165,15 @@ export function createHostWatcher(
   onChange: (files: readonly string[]) => void,
   onFallback: (reason: string) => void,
 ): ProjectWatcher {
+  const themeFile = resolve(options.rootDir, options.config.theme ?? "./cinecode.theme.ts");
+  const extraFiles = [...new Set([...additionalFiles, themeFile])];
   const watcher = new ProjectWatcher({
     rootDir: options.rootDir,
     sourceDir: options.config.sourceDir ?? "./src",
     mediaDir: options.config.mediaDir ?? "./media",
     entryPath,
     configPath: options.configPath,
-    additionalFiles,
+    additionalFiles: extraFiles,
     onChange,
     onFallback,
   });
@@ -176,7 +183,8 @@ export function createHostWatcher(
 
 export function computeValidationKey(context: PreviewServerContext): string {
   const hash = createHash("sha256");
-  const files = new Set([context.options.configPath, ...context.graph.allTrackedFiles()].filter(Boolean));
+  const themeFile = resolve(context.options.rootDir, context.options.config.theme ?? "./cinecode.theme.ts");
+  const files = new Set([context.options.configPath, themeFile, ...context.graph.allTrackedFiles()].filter(Boolean));
   for (const file of files) {
     hash.update(file);
     try {

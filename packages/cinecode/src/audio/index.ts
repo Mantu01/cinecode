@@ -30,4 +30,5 @@ export * from "./spatial-3d.js";
 export * from "./reverb.js";
 export * from "./sidechain.js";
 export * from "./beat.js";
+export * from "./dsp-utils.js";
 export * from "../tts/index.js";

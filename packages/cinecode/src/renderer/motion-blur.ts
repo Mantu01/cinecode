@@ -43,7 +43,7 @@ export function resolveMotionBlur(
   };
 }
 
-export function isMotionBlurActiveForClip(
+export function hasMotionBlur(
   clip: VisualClip,
   resolved: ResolvedMotionBlur,
   isPreview = false,
@@ -122,7 +122,7 @@ export function computeMotionBlurSamples(
   extraMatrix?: Matrix2D,
 ): number {
   const resolved = resolveMotionBlur(context.motionBlur, context.previewMode === true);
-  if (!isMotionBlurActiveForClip(rawClip, resolved, context.previewMode === true)) return 1;
+  if (!hasMotionBlur(rawClip, resolved, context.previewMode === true)) return 1;
   if (resolved.shutter <= 0) return 1;
   if (isClipStatic(rawClip, context) && !extraMatrix) return 1;
 

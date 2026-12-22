@@ -34,7 +34,8 @@ export function codecPixFmt(codec: VideoCodec): string {
 }
 
 export const ALPHA_FORMATS = OUTPUT_FORMATS.filter((format) => OUTPUT_PLANS[format].alpha);
-export const STILL_FORMATS: readonly RenderFormat[] = ["png", "jpg", "webp", "avif", "svg", "pdf"];
+export const STILL_FORMATS: readonly RenderFormat[] = ["png", "jpg", "webp", "avif"];
+export const FRAME_FORMATS: readonly RenderFormat[] = [...STILL_FORMATS, "svg", "pdf"];
 export const STREAM_FORMATS = OUTPUT_FORMATS.filter((format) => OUTPUT_PLANS[format].strategy === "stream");
 
 /** One validation helper for format capabilities, derived from OUTPUT_PLANS. */
@@ -215,7 +216,7 @@ export function formatTableMarkdown(): string {
     return `| \`${format}\` | ${plan.strategy} | \`${container}\` | ${codecs} | ${alpha} | ${audio} | ${color} | ${plan.extension || "—"} |`;
   });
   return [
-    "| Format | Strategy | Container | Video codecs | Alpha | Audio | Colour tags | Extension |",
+    "| Format | Strategy | Container | Video codecs | Alpha | Audio | Color tags | Extension |",
     "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ...rows,
   ].join("\n");

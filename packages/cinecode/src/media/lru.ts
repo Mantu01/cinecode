@@ -1,5 +1,5 @@
-import { mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile, readdir, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { writeFileAtomic } from "../shared/atomic-fs.js";
 import { LruCache } from "../shared/lru-cache.js";
 
@@ -78,8 +78,6 @@ export class MediaFrameLru {
         this.lru.set(key, { size: st?.size ?? 0 });
       }
     }
-    void mkdir;
-    void dirname;
   }
 
   private trackSource(sourceId: string, key: string): void {

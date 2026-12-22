@@ -1,7 +1,7 @@
 import type { MessagePort } from "node:worker_threads";
 import type { Composition } from "../core/types/index.js";
 import {
-  setDisableLocalVideoDecode,
+  disableLocalDecode,
   videoFrameRefsFor,
   hasVideoFrameCached,
   storeRemoteVideoFrame,
@@ -35,7 +35,7 @@ export function disableWorkerLocalDecode(session?: RenderSession): Promise<void>
     return Promise.reject(createError(ErrorCode.CC4010, { frame: 0, reason: "RenderSession is required for disableWorkerLocalDecode" }));
   }
   if (!disabledSessions.has(session)) {
-    setDisableLocalVideoDecode(true, session);
+    disableLocalDecode(true, session);
     disabledSessions.add(session);
   }
   return Promise.resolve();

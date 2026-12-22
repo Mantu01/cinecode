@@ -54,3 +54,10 @@ export default compose({ name: "motion-demo", size: "1080p", fps: 30, duration: 
 - Place assets inside `media/` and import `import media from "cinecode:media"`. `.cinecode/types/media.d.ts` stays synced automatically; unknown identifiers fail early.
 - Non-deterministic `Math.random()` inside authored source raises `CC3005`. Use `random(seed)` from `cinecode` or `cinecode/core`.
 - For time values, accepted forms are `"1.5s"`, `"250ms"`, `"30f"`, `"frames(30)"`, `"MM:SS"`, `"HH:MM:SS"`, `"HH:MM:SS:FF"`, or bare numbers in seconds.
+
+## Canvas Clip Contract
+
+- Worker rendering uses serializable `{ module, exportName, params }`; inline `draw` closures run in-process only.
+- `CanvasDrawContext` provides `ctx`, `width`, `height`, `frame`, `frameIndex`, `fps`, `fpsNum`, `fpsDen`, exact rational `time = (frame * fpsDen) / fpsNum` (fractional under `motionBlur`), `progress`, `seed`, and keyframe-resolved `params`.
+- `Path2D` and `PathOp` (`Union`, `Intersect`, `Difference`, `Xor`, `ReverseDifference`) are re-exported from `cinecode/render`.
+- Errors thrown inside `draw` are wrapped with `CC3105` naming the clip id.

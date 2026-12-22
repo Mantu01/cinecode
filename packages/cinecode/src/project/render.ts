@@ -25,7 +25,6 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import type { CinecodeConfig, Composition, QualitySetting, RenderFormat } from "../core/types/index.js";
 import type { VideoEncoding } from "../core/quality.js";
 import { resolveVideoEncoding } from "../core/quality.js";
-import { checkFileSize, getPreset } from "../formats/video-presets.js";
 import { createRenderJob, type RenderJob } from "../pipeline/index.js";
 import type { ProgressHandler } from "../pipeline/progress.js";
 import { CinecodeIgnore } from "../config/ignore.js";
@@ -33,7 +32,6 @@ import { parseDurationInput, parseTimeInput } from "../core/time-input.js";
 import { UsageError } from "../errors/usage-error.js";
 import { DEFAULT_RENDER } from "../config/defaults.js";
 import type { GifDitherMode } from "../core/output-plan.js";
-import { recordWarning } from "../errors/degradations.js";
 
 /** Frame index for a command-line time; malformed input is a usage error. */
 export function parseTimeArgument(input: string, fps: number): number {
@@ -106,16 +104,7 @@ export function resolveEncoding(
   overrides: { quality?: QualitySetting; encoding?: VideoEncoding } = {},
 ): VideoEncoding {
   if (overrides.encoding) return overrides.encoding;
-  const platform = getPreset(config.render?.platformPreset ?? "");
-  const renderConfig = platform
-    ? {
-        ...config.render,
-        codec: config.render?.codec ?? platform.video.codec,
-        crf: config.render?.crf ?? platform.video.crf,
-        preset: config.render?.preset ?? platform.video.encoderPreset,
-      }
-    : config.render;
-  return resolveVideoEncoding({ render: renderConfig, quality: overrides.quality });
+  return resolveVideoEncoding({ render: config.render, quality: overrides.quality });
 }
 
 
@@ -243,17 +232,5 @@ export function startCompositionRender(options: StartRenderOptions): RenderJob {
     binaries: options.config.binaries,
   });
 
-  const preset = getPreset(options.config.render?.platformPreset ?? "");
-  if (!preset?.maxFileSizeMB) return job;
-  return {
-    ...job,
-    promise: job.promise.then((result) => {
-      const compliance = checkFileSize(result.fileSize, preset);
-      if (!compliance.compliant && compliance.message) {
-        if (options.onWarn) options.onWarn("CC1012", compliance.message);
-        else recordWarning({ code: "CC1012", message: compliance.message });
-      }
-      return result;
-    }),
-  };
+  return job;
 }

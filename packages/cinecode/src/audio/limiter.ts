@@ -1,5 +1,5 @@
 import {
-  applyTruePeakLimiterWithPeak,
+  limitTruePeak,
   type TruePeakLimiterOptions,
   type TruePeakLimiterResult,
 } from "./true-peak-limiter.js";
@@ -189,7 +189,7 @@ export function measureTruePeakDb(buffer: AudioBuffer): number {
 }
 
 export function peakLimiter(buffer: AudioBuffer, options: TruePeakLimiterOptions = {}): TruePeakLimiterResult {
-  return applyTruePeakLimiterWithPeak(buffer, interpolatedPeakAt, options);
+  return limitTruePeak(buffer, interpolatedPeakAt, options);
 }
 
 export function createBlockLimiter(sampleRate: number, channels: number, totalFrames: number): BlockLimiter {

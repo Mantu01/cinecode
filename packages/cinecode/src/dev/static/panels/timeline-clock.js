@@ -194,6 +194,13 @@ export function createPlaybackClock({ getState, getBounds, sendWs, requestFrame,
 
   function dispose() {
     stop();
+    if (audioCtx && typeof audioCtx.close === "function") {
+      void audioCtx.close().catch(() => {});
+      audioCtx = null;
+      audioGain = null;
+      decodedAudioBuf = null;
+      cachedAudioKey = null;
+    }
   }
 
   return { start, stop, settle, notify, seekDraft, updateGain, dispose };

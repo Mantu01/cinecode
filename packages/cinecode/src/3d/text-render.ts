@@ -1,6 +1,6 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
 import type { Text3dClip } from "../core/types/index.js";
-import { bundledFontPath } from "../renderer/text/bundled-fonts.js";
+import { getRegisteredProjectFonts } from "../renderer/text/fonts.js";
 import { LruCache } from "../shared/lru-cache.js";
 import type { MeshGeometry } from "./mesh-builder.js";
 import { extrudeVectorText, shadeColor, type Text3DMaterial } from "./text-extrude.js";
@@ -187,7 +187,9 @@ export async function extrudeTextMesh(clip: Text3dClip, strictFonts = false, ses
   const depth = Math.max(0.5, clip.extrusionDepth ?? 20);
   const bevelOffset = clip.bevel === true ? Math.max(0.5, clip.bevelDepth ?? 2) : 0;
   const requestedFamily = clip.fontFamily;
-  const effectiveFamily = strictFonts || !requestedFamily || bundledFontPath(requestedFamily) ? requestedFamily : "Cinecode Sans";
+  const effectiveFamily = strictFonts || !requestedFamily
+    ? requestedFamily
+    : getRegisteredProjectFonts().find((f) => f.family.toLowerCase() === requestedFamily.toLowerCase())?.family ?? requestedFamily;
   const key = `${clip.content}|${effectiveFamily ?? ""}|${clip.fontSize}|${depth}|${bevelOffset}`;
   const cache = getTextMeshCache(session);
   const cached = cache.get(key);

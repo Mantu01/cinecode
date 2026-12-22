@@ -66,18 +66,9 @@ const CJK_SCRIPT_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{S
 const EMOJI_CLUSTER_RE = /[\p{Extended_Pictographic}\u200D]/u;
 const LATIN_GREEK_CYRILLIC_RE = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]/u;
 
-const BUNDLED_SCRIPT_MAP: Readonly<Record<string, ReadonlySet<DetectedScript>>> = {
-  "cinecode sans": new Set<DetectedScript>(["Latin", "Other"]),
-  "space grotesk": new Set<DetectedScript>(["Latin", "Other"]),
-  "cinecode mono": new Set<DetectedScript>(["Latin", "Other"]),
-  "jetbrains mono": new Set<DetectedScript>(["Latin", "Other"]),
-};
+const BUNDLED_SCRIPT_MAP: Readonly<Record<string, ReadonlySet<DetectedScript>>> = {};
 
-const GENERIC_CSS_ALIASES: Readonly<Record<string, string>> = {
-  "sans-serif": "Cinecode Sans",
-  serif: "Cinecode Sans",
-  monospace: "Cinecode Mono",
-};
+const GENERIC_CSS_ALIASES: Readonly<Record<string, string>> = {};
 
 const PUA_RE = /\p{Private_Use}/u;
 
@@ -159,8 +150,8 @@ export class FontFallbackResolver {
     this.useSystemFonts = options.useSystemFonts ?? systemFontsEnabled;
     const projectFamilies = getRegisteredProjectFonts().map((f) => f.family);
     const defaultFallbacks = this.useSystemFonts
-      ? ["Cinecode Sans", "Space Grotesk", "Cinecode Mono", "JetBrains Mono", ...projectFamilies, ...SYSTEM_CJK_FONTS, ...SYSTEM_GENERIC_FONTS]
-      : ["Cinecode Sans", "Space Grotesk", "Cinecode Mono", "JetBrains Mono", ...projectFamilies];
+      ? [...projectFamilies, ...SYSTEM_CJK_FONTS, ...SYSTEM_GENERIC_FONTS]
+      : [...projectFamilies];
     this.fallbackFamilies = [...(options.fallbackFamilies ?? defaultFallbacks)];
     this.emojiFamilies = [...(options.emojiFamilies ?? (this.useSystemFonts ? [...SYSTEM_EMOJI_FONTS] : []))];
     this.availability = availableFamilySet(this.useSystemFonts);
@@ -206,8 +197,6 @@ export class FontFallbackResolver {
       chain.push(...SYSTEM_ARABIC_FONTS);
     } else if (script === "CJK" && this.useSystemFonts) {
       chain.push(...SYSTEM_CJK_FONTS);
-    } else {
-      chain.push("Cinecode Sans", "Space Grotesk");
     }
     chain.push(...this.fallbackFamilies);
     return chain;

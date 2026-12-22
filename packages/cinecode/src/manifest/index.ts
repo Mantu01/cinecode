@@ -11,7 +11,7 @@ import {
 } from "../core/clips/builders.js";
 import { loadUserModule, loadUserModuleNamespace, resolveUserModule, type LoadUserModuleOptions } from "../loader/index.js";
 import { assertMainContract, deepFreezeManifest } from "./contract.js";
-import { assertDeterministicAuthoredModules } from "./determinism.js";
+import { assertDeterministic } from "./determinism.js";
 import { idRule, type ManifestId } from "./ids.js";
 import { computeTimelineContentDuration } from "./duration.js";
 import { createError, ErrorCode } from "../errors/index.js";
@@ -89,7 +89,7 @@ export async function loadManifestProject(
     );
   }
   const definition = assertMainContract(mod.default, entryPath);
-  assertDeterministicAuthoredModules(definition, entryPath, rootDir);
+  assertDeterministic(definition, entryPath, rootDir);
   return {
     rootDir,
     entryPath,

@@ -30,7 +30,7 @@ export {
   loadPluginFromFile,
   loadPluginFromPackage,
   parsePluginModule,
-  discoverPluginFromPackageJson,
+  readPluginPkg,
   checkDependencies,
   assertDependencies,
   isCompatibleVersion,

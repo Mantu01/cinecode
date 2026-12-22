@@ -8,7 +8,7 @@ import {
   resetFrameTransportStats,
 } from "../../../dist/esm/pipeline/frame-format.js";
 import { SharedSlotPool } from "../../../dist/esm/pipeline/slot-pool.js";
-import { createInProcessFrameManager } from "../../../dist/esm/pipeline/in-process.js";
+import { inProcessFrames } from "../../../dist/esm/pipeline/in-process.js";
 import { createChunkIdentity } from "../../../dist/esm/pipeline/chunk-plan.js";
 import { createWorkerManager } from "../../../dist/esm/pipeline/workers.js";
 
@@ -86,7 +86,7 @@ test("InProcessFrameManager uses slot pool with zero transport allocations", asy
     fps: 10,
     rootTimeline: timeline([track("bg", [solid("#224466", { duration: 0.4, width: 64, height: 64 })])]),
   });
-  const mgr = createInProcessFrameManager({
+  const mgr = inProcessFrames({
     concurrency: 1,
     composition: comp,
     seed: 1,

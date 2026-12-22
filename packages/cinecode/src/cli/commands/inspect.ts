@@ -128,7 +128,7 @@ export async function inspectCommand(
       } catch (err) {
         runReport.warn(
           ErrorCode.CC2002,
-          `Unable to probe media artifact colour tags: ${err instanceof Error ? err.message : String(err)}`,
+          `Unable to probe media artifact color tags: ${err instanceof Error ? err.message : String(err)}`,
           artPath,
         );
       }
@@ -136,8 +136,8 @@ export async function inspectCommand(
     runReport.result({ determinism: { artifact: artPath, digest, expectedDigest: options.compareDigest, matches }, color });
     if (!options.json && !runReport.isMachine()) {
       runReport.diagnostic(color
-        ? `Colour tags: matrix=${color.matrix ?? "—"} primaries=${color.primaries ?? "—"} transfer=${color.transfer ?? "—"} range=${color.range ?? "—"}`
-        : "Colour tags: none (not a video file or untagged)");
+        ? `Color tags: matrix=${color.matrix ?? "—"} primaries=${color.primaries ?? "—"} transfer=${color.transfer ?? "—"} range=${color.range ?? "—"}`
+        : "Color tags: none (not a video file or untagged)");
     }
     if (options.compareDigest && !matches) {
       runReport.warn("CC1013", `Determinism check failed: expected ${options.compareDigest}, got ${digest}`);

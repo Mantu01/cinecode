@@ -144,8 +144,21 @@ export function createInspectorController({ inspectorEl }) {
     inspectorEl.appendChild(sec);
   }
 
+  function appendSelectedComponentSection(state) {
+    const comp = state.selectedComponent;
+    if (!comp) return;
+    const sec = el("section", "inspector-section");
+    sec.appendChild(el("div", "pane-title", "Component"));
+    sec.appendChild(kvRow("Name", comp.name));
+    sec.appendChild(kvRow("Category", comp.category));
+    sec.appendChild(kvRow("Source", comp.source));
+    if (comp.file) sec.appendChild(kvRow("File", comp.file));
+    inspectorEl.appendChild(sec);
+  }
+
   function render(state) {
     clear(inspectorEl);
+    appendSelectedComponentSection(state);
     appendCompositionSection(state);
     appendRaycastSection();
     appendLoupePixelSection();

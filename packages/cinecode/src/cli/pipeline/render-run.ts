@@ -45,7 +45,7 @@ export async function orchestrateRender(
       ...(target.crf !== undefined && options.crf === undefined ? { crf: target.crf } : {}),
       ...(target.defaultSingleFrame ? { from: options.from ?? "0", to: options.to ?? (options.from ?? "0") } : {}),
     };
-    const { parameters, explain, preset } = resolveRenderParameters({
+    const { parameters, explain } = resolveRenderParameters({
       flags: targetFlags,
       selection: {
         id: target.id, name: target.name, width: target.width, height: target.height,
@@ -62,7 +62,6 @@ export async function orchestrateRender(
       fromFrame: parameters.frameWindow.value.from,
       toFrame: parameters.frameWindow.value.to,
       totalFrames: parameters.frameWindow.value.totalFrames,
-      preset: preset?.id,
     });
     assertFormatFlags(parameters.format.value, targetFlags);
     return { target, parameters, explain };

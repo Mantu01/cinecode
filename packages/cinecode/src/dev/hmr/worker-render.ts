@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import type { MessagePort } from "node:worker_threads";
 import { encodeWav } from "../../audio/muxer.js";
 import { getDefaultConfig } from "../../config/schema.js";
@@ -148,10 +149,21 @@ export async function handleWorkerRender(
     const comp = state.compositions.get(node.id);
     let pooled = state.pooledEngines.get(node.id);
     const activeCache = getActiveMediaCache(state);
-    if (comp && (!pooled || pooled.revision !== state.graphRevision)) {
+    if (comp && (!pooled || pooled.revision !== state.graphRevision || pooled.seed !== req.seed)) {
       pooled?.engine.dispose();
-      const engine = new PreviewEngine(comp, { scale: req.scale, effectsMode: req.effectsMode, camera: req.camera, layerState: req.layerState, mediaCache: activeCache, seed: req.seed });
-      pooled = { revision: state.graphRevision, engine };
+      const mediaDir = resolve(state.rootDir, state.config?.mediaDir ?? "./media");
+      const engine = new PreviewEngine(comp, {
+        scale: req.scale,
+        effectsMode: req.effectsMode,
+        camera: req.camera,
+        layerState: req.layerState,
+        mediaCache: activeCache,
+        seed: req.seed,
+        componentRegistry: state.componentRegistry,
+        rootDir: state.rootDir,
+        mediaDir,
+      });
+      pooled = { revision: state.graphRevision, seed: req.seed, engine };
       state.pooledEngines.set(node.id, pooled);
     }
     const frame = await produceServerPreview(state.project, node, req.frame, {
@@ -166,6 +178,9 @@ export async function handleWorkerRender(
       engine: pooled?.engine,
       mediaCache: activeCache,
       abortSignal: ac.signal,
+      componentRegistry: state.componentRegistry,
+      rootDir: state.rootDir,
+      mediaDir: resolve(state.rootDir, state.config?.mediaDir ?? "./media"),
       ...(req.onionSkin ? { onionSkin: req.onionSkin } : {}),
     });
     const copy = Uint8Array.from(frame.buffer);

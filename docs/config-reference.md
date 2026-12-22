@@ -15,6 +15,7 @@ Co-located media under `sourceDir` is supported only when `allowCoLocatedMedia: 
 | --- | --- | --- | --- | --- |
 | `$schema` | string | — | — | no |
 | `extends` | string | — | — | no |
+| `theme` | string | — | `"./cinecode.theme.ts"` | no |
 | `schemaVersion` | 1 or 2 | `1`, `2` | — | no |
 | `project` | object (entry, sourceDir, mediaDir, outputDir, cacheDir, unsafeAllowExternalPaths) | — | `{"entry":"./main.ts","sourceDir":"./src","mediaDir":"./media","outputDir":"./output","cacheDir":".cinecode/cache"}` | no |
 | `project.entry` | string | — | `"./main.ts"` | no |
@@ -58,7 +59,7 @@ Co-located media under `sourceDir` is supported only when `allowCoLocatedMedia: 
 | `cloudMedia[].url` | string | — | — | yes |
 | `cloudMedia[].name` | string | — | — | no |
 | `cloudMedia[].sha256` | string | — | — | no |
-| `render` | object (fps, resolution, format, quality, codec, crf, preset, hardwareAcceleration, content, concurrency, chunkSize, memoryBudget, memoryBudgetMb, overwrite, alpha, twoPass, platformPreset, bitrate, colorManagement, audioCodec, audioBitrate, gifQuality, gifDither, gifMaxFrames, seed, effects, noEffects, fonts, strictFonts, useSystemFonts, frameErrorPolicy, planner, motionBlur, precision, dither, bitDepth, cache) | — | `{"fps":30,"resolution":"1920x1080","format":"mp4","quality":"medium","codec":"h264","preset":"slow","hardwareAcceleration":"off","content":"auto","concurrency":"auto","chunkSize":50,"memoryBudgetMb":1024,"colorManagement":{"enabled":false,"workingColorSpace":"srgb","outputColorSpace":"srgb"},"overwrite":false,"alpha":false,"twoPass":false,"noEffects":false,"fonts":"auto","strictFonts":false,"frameErrorPolicy":"auto","planner":"direct","motionBlur":"off","precision":"standard","dither":"auto","bitDepth":8,"cache":{"boundedLayers":true,"staticLayers":true,"frameReuse":true}}` | no |
+| `render` | object (fps, resolution, format, quality, codec, crf, preset, hardwareAcceleration, content, concurrency, chunkSize, memoryBudget, memoryBudgetMb, overwrite, alpha, twoPass, bitrate, colorManagement, audioCodec, audioBitrate, gifQuality, gifDither, gifMaxFrames, seed, effects, noEffects, fonts, strictFonts, useSystemFonts, frameErrorPolicy, planner, motionBlur, precision, dither, bitDepth, cache) | — | `{"fps":30,"resolution":"1920x1080","format":"mp4","quality":"medium","codec":"h264","preset":"slow","hardwareAcceleration":"off","content":"auto","concurrency":"auto","chunkSize":50,"memoryBudgetMb":1024,"colorManagement":{"enabled":false,"workingColorSpace":"srgb","outputColorSpace":"srgb"},"overwrite":false,"alpha":false,"twoPass":false,"noEffects":false,"fonts":"auto","strictFonts":false,"frameErrorPolicy":"auto","planner":"direct","motionBlur":"off","precision":"standard","dither":"auto","bitDepth":8,"cache":{"boundedLayers":true,"staticLayers":true,"frameReuse":true}}` | no |
 | `render.fps` | number | — | `30` | no |
 | `render.resolution` | string (pattern) | — | `"1920x1080"` | no |
 | `render.format` | "mp4" \| "webm" \| "prores" \| "mkv" \| "avi" \| "gif" \| "apng" \| "png" \| "png-sequence" \| "jpg" \| "webp" \| "avif" \| "svg" \| "pdf" \| "wav" \| "mp3" \| "flac" \| "html" \| "webm-alpha" \| "prores-alpha" | `"mp4"`, `"webm"`, `"prores"`, `"mkv"`, `"avi"`, `"gif"`, `"apng"`, `"png"`, `"png-sequence"`, `"jpg"`, `"webp"`, `"avif"`, `"svg"`, `"pdf"`, `"wav"`, `"mp3"`, `"flac"`, `"html"`, `"webm-alpha"`, `"prores-alpha"` | `"mp4"` | no |
@@ -75,7 +76,6 @@ Co-located media under `sourceDir` is supported only when `allowCoLocatedMedia: 
 | `render.overwrite` | boolean | — | `false` | no |
 | `render.alpha` | boolean | — | `false` | no |
 | `render.twoPass` | boolean | — | `false` | no |
-| `render.platformPreset` | "youtube-1080p" \| "youtube-4k" \| "youtube-shorts" \| "tiktok" \| "instagram-reels" \| "instagram-feed-square" \| "instagram-feed-portrait" \| "instagram-post" \| "linkedin" \| "twitter" \| "vimeo-pro" \| "broadcast-sdi" \| "archival-master" \| "web-gif" \| "web-webp" | `"youtube-1080p"`, `"youtube-4k"`, `"youtube-shorts"`, `"tiktok"`, `"instagram-reels"`, `"instagram-feed-square"`, `"instagram-feed-portrait"`, `"instagram-post"`, `"linkedin"`, `"twitter"`, `"vimeo-pro"`, `"broadcast-sdi"`, `"archival-master"`, `"web-gif"`, `"web-webp"` | — | no |
 | `render.bitrate` | integer | — | — | no |
 | `render.colorManagement` | object (workingColorSpace, outputColorSpace, enabled) | — | `{"enabled":false,"workingColorSpace":"srgb","outputColorSpace":"srgb"}` | no |
 | `render.colorManagement.workingColorSpace` | "srgb" \| "linear-srgb" \| "rec709" \| "acescg" | `"srgb"`, `"linear-srgb"`, `"rec709"`, `"acescg"` | `"srgb"` | no |

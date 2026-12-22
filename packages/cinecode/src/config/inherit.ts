@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve, isAbsolute, relative, join } from "node:path";
 import type { CinecodeConfig, Composition } from "../core/types/index.js";
 import { normalizeConfig } from "./schema.js";
-import { findMissingEnvVarsWithPaths, substituteEnvVarsConfig } from "./envsubst.js";
+import { missingEnvVars, substituteEnvVarsConfig } from "./envsubst.js";
 import { isUserModuleFile, loadUserModule } from "../loader/index.js";
 import { createError, ErrorCode } from "../errors/index.js";
 import { PROJECT_MARKERS } from "./project.js";
@@ -48,7 +48,7 @@ async function readConfigDocument(configPath: string): Promise<RawRecord> {
     migrateV1ToV2Transform(raw);
     raw.schemaVersion = SCHEMA_VERSION;
   }
-  const missing = findMissingEnvVarsWithPaths(raw);
+  const missing = missingEnvVars(raw);
   if (missing.length > 0) {
     const entry = missing[0]!;
     throw createError(

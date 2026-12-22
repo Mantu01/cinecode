@@ -20,6 +20,12 @@ import {
   type AirCompileOptions,
   type AirCompilerPass,
 } from "./compile-pipeline.js";
+import {
+  lowerAdvancedLeaf,
+  lowerAirMarkers,
+  lowerAirTrackList,
+  resolveAirSeconds,
+} from "./lower-advanced.js";
 export {
   AIR_PASS_PIPELINE,
   resolveAudio,
@@ -32,12 +38,6 @@ export {
   type AirCompilerPass,
 };
 export type { CharacterEntry };
-import {
-  lowerAdvancedLeaf,
-  lowerAirMarkers,
-  lowerAirTrackList,
-  resolveAirSeconds,
-} from "./lower-advanced.js";
 
 const resolveSeconds = resolveAirSeconds;
 

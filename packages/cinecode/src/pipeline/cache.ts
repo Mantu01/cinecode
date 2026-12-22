@@ -15,7 +15,7 @@ import {
 } from "./cache-gc.js";
 import {
   compressFrameBlobAsync,
-  computeShardedRenderCacheStats,
+  shardCacheStats,
   decompressFrameBlobAsync,
   listJsonHashes,
   shardBucketForFrame,
@@ -378,7 +378,7 @@ export class RenderCache {
   async getStats(): Promise<RenderCacheStats> {
     const diskHashes = (await this.listIndexFiles()).map((file) => file.slice(0, -5));
     const hashes = Array.from(new Set([...diskHashes, ...this.indexes.keys()]));
-    return computeShardedRenderCacheStats(this.cacheDir, hashes, (h) => this.collectAllFrameEntries(h), objectPath);
+    return shardCacheStats(this.cacheDir, hashes, (h) => this.collectAllFrameEntries(h), objectPath);
   }
 
   async garbageCollect(options: CacheGcOptions = {}): Promise<CacheGcResult> {

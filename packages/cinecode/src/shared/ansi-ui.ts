@@ -1,4 +1,4 @@
-/** ANSI, colour-gating and clock primitives shared by CLI and dev terminal renderers. */
+/** ANSI, color-gating and clock primitives shared by CLI and dev terminal renderers. */
 
 const CSI_LEAD = `[${String.fromCharCode(27, 155)}]`;
 const ANSI_PATTERN = new RegExp(`${CSI_LEAD}\\[[0-9;?]*[ -/]*[@-~]`, "g");
@@ -35,7 +35,7 @@ export function supportsUnicode(
   return true;
 }
 
-/** Single colour decision: explicit flags first, then NO_COLOR, FORCE_COLOR, CI and TTY detection. */
+/** Single color decision: explicit flags first, then NO_COLOR, FORCE_COLOR, CI and TTY detection. */
 export function shouldUseColor(options: ColorGateOptions = {}): boolean {
   if (options.noColor || options.machine) return false;
   const env = options.env ?? process.env;

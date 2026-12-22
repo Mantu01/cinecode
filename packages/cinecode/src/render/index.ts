@@ -1,4 +1,6 @@
+export { Path2D, PathOp } from "@napi-rs/canvas";
 export { render, type RenderApiArtifact, type RenderApiOptions, type RenderApiResult, type RenderApiSelection, type TypedRenderJob } from "../api/render.js";
+export { validate, type ValidateApiOptions, type ValidateApiResult } from "../api/validate.js";
 export {
   extractFrame,
   extractFrames,

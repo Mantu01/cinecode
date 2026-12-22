@@ -25,12 +25,9 @@ export {
   rememberImageRgba,
 } from "./image.js";
 import { getRgbaBuffer } from "./image.js";
+export { canvasBytes } from "./session-types.js";
 
-export function canvasBytes(canvas: Canvas): number {
-  return canvas.width * canvas.height * 4;
-}
-
-export function setDisableLocalVideoDecode(disable: boolean, session?: RenderSession): void {
+export function disableLocalDecode(disable: boolean, session?: RenderSession): void {
   (session ?? getFallbackSession()).disableLocalVideoDecode = disable;
 }
 

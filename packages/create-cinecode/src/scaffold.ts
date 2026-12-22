@@ -163,6 +163,7 @@ async function verifyScaffold(targetDir: string, language: Language, verbose: bo
   }
   const expectedFiles = [
     `cinecode.config.${ext}`,
+    `cinecode.theme.${ext}`,
     "src/.gitkeep",
     "media/.gitkeep",
     "output/.gitkeep",

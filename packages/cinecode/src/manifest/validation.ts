@@ -5,7 +5,7 @@ import { validateManifestShape } from "../config/zod-schema.js";
 import { parseDurationInput } from "../core/time-input.js";
 import { validateSerializableProps } from "../core/define/props.js";
 import type { ComponentRegistry } from "../core/define/component-registry.js";
-import { assertDeterministicAuthoredModules } from "./determinism.js";
+import { assertDeterministic } from "./determinism.js";
 import { resolveMediaFilePath } from "../media/paths.js";
 import { referenceWarnings } from "./references.js";
 import { validateCharacterAndMotionRefs } from "./references.js";
@@ -254,7 +254,7 @@ export async function validateManifestDocument(
   }
 
   try {
-    assertDeterministicAuthoredModules(manifest, manifestPath, root);
+    assertDeterministic(manifest, manifestPath, root);
   } catch (error) {
     if (isCinecodeError(error)) {
       errors.push(error);

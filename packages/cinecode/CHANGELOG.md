@@ -1,5 +1,27 @@
 # Changelog
 
+All notable changes to `cinecode` are documented in this file.
+
+## [1.1.0] - 2026-12-21
+
+### Breaking
+- Removed built-in bundled fonts (`assets/fonts`) and `Cinecode Sans`/`Cinecode Mono` aliases; register project fonts explicitly in `cinecode.config.ts` or under `media/fonts/`.
+- Removed hardcoded social platform presets (`render.platformPreset`, `--preset`, `video-presets.ts`); specify resolution, fps, format, codec, and CRF explicitly.
+- Renamed verbose exports to short camelCase (`hasMotionBlur`, `limitTruePeak`, `missingEnvVars`, `drawVectorText`, `assertDeterministic`, `shardCacheStats`, `quantizedFrame`, `readPluginPkg`, `inProcessFrames`, `disableLocalDecode`, `renderTracks`, `validateZod`, `containerWarning`, `centerGain`).
+- Split `STILL_FORMATS` (`png`, `jpg`, `webp`, `avif`) from `FRAME_FORMATS` (adds `svg`, `pdf`).
+
+### Added
+- Standalone `cinecode/theme` and `cinecode/color` subpaths with OKLCH gamut mapping, WCAG contrast validation, `resolveTheme` strict mode, `componentDefaults` cascade slot, enum/shading/material validation, and `mergeMissing` support for `looks.*`.
+- `cinecode theme <list|show|diff|check>` CLI command (20 canonical commands total).
+- Canvas clip rational timing (`fpsNum`, `fpsDen`, `frameIndex`), `CC3105` clip location metadata, and audio DSP utilities (`timeStretch`, `pitchShift`, `resampleSinc`, `scheduleEvents`, `declick`, `CC3106`).
+- Preview HMR fixes: forwards `componentRegistry`/`rootDir`/`mediaDir`, guards WS upgrade exceptions, preserves active typecheck overlay, aborts prior `requestSeq`, aligns NLE ruler/track zoom, adds library filter input, fixes `Copy PNG`, and closes `AudioContext` on dispose.
+
+### Fixed
+- Unified `audio/effects` onto `fromDb`, `applyPan`, `applyFade`, and FFT `reverbEffect`; fixed saturation `drive === 0` NaN and `composite/engine.ts` luminance weights.
+- Replaced bare catch in Windows TTS script and raw stderr writes in `chapters.ts`; added strict range parsing in `export-media.ts`; made `writeFrames`/`writeSpriteSheet` atomic.
+- Eliminated duplicate `muxer` field in `OUTPUT_PLANS`; added `glb`/`gltf`/`obj` entries and accurate producers in `media/formats.ts`.
+- Synced `docs/`, `README.md`, `CHANGELOG.md`, `create-cinecode` theme template and verification.
+
 All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - 2026-11-19

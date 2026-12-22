@@ -337,7 +337,7 @@ export type AirOutputDescriptor = z.infer<typeof AirOutputDescriptorSchema>;
 export type AirDocument = z.infer<typeof AirDocumentSchema>;
 
 export function generateAirSchemaJson(): string {
-  const schema = z.toJSONSchema(AirDocumentSchema, { target: "draft-2020-12" }) as Record<string, unknown>;
+  const schema = z.toJSONSchema(AirDocumentSchema, { target: "draft-2020-12", reused: "ref" }) as Record<string, unknown>;
   schema.$id = "https://cinecode.dev/schemas/cinecode.air.schema.json";
   schema.title = "Cinecode Authoring IR v1";
   return JSON.stringify(schema, null, 2) + "\n";

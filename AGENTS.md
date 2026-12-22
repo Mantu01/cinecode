@@ -25,7 +25,7 @@ This block is written and re-added by `turbo` before repository-scoped commands 
   - `packages/cinecode`: Core framework, CLI (`cinecode`), render engine, audio mixer, preview server.
   - `packages/create-cinecode`: Project scaffolder CLI (`create-cinecode`) and project templates.
   - `docs/`: Canonical specifications, reference tables, and architectural rules.
-  - `scripts/`: Verification scripts, docs generator, and install-gate tests.
+  - `scripts/`: Verification scripts, doc parity checks, and install-gate tests.
 
 ---
 
@@ -67,8 +67,9 @@ Instead of reading entire documents, use this routing table to jump directly to 
 | **3D, 3-Angle & Rigging** | [`docs/animation-and-3d.md`](docs/animation-and-3d.md) | Native 3-angle `views` & `cameraAngles`, 3D transforms, `model3d`, rigs/IK, `cel`, lip-sync. |
 | **Audio, Effects & Plugins** | [`docs/audio-and-effects.md`](docs/audio-and-effects.md) | Audio buses, EQ/ducking/LUFS, TTS, 35 effects, 14 transitions, and plugins. |
 | **Architecture & Outputs** | [`docs/architecture.md`](docs/architecture.md) | Isolation, 5-layer precedence, 20 `OUTPUT_PLANS`, 15 presets, limits, and `v1` -> `v2` upgrade. |
-| **Public API Exports** | [`docs/reference/api.md`](docs/reference/api.md) | All 14 package export subpaths and core TypeScript APIs. |
-| **CLI Commands & Flags** | [`docs/reference/cli/index.md`](docs/reference/cli/index.md) | All 19 canonical verbs, global flags, exit codes, JSON envelopes, and [`docs/command-reference.md`](docs/command-reference.md). |
+| **Theme & Color** | [`docs/theme-and-color.md`](docs/theme-and-color.md) | `defineTheme`, OKLCH color system, contrast checks, and `cinecode theme` CLI. |
+| **Public API Exports** | [`docs/reference/api.md`](docs/reference/api.md) | All 16 package export subpaths and core TypeScript APIs. |
+| **CLI Commands & Flags** | [`docs/reference/cli/index.md`](docs/reference/cli/index.md) | All 20 canonical verbs, global flags, exit codes, JSON envelopes, and [`docs/command-reference.md`](docs/command-reference.md). |
 | **Config Schema & Defaults** | [`docs/config-reference.md`](docs/config-reference.md) | Full `cinecode.config.ts` schema table, defaults, and constraints. |
 | **Config Normalized Consumers** | [`docs/config-inventory.md`](docs/config-inventory.md) | Maps authoring keys to runtime source consumers and removed keys. |
 | **Asset Manifest & AIR** | [`docs/manifest-reference.md`](docs/manifest-reference.md) | Declaring scenes, timelines, images, and audio in `main.ts`, plus AIR v1. |

@@ -1,9 +1,8 @@
 import { ALPHA_FORMATS, OUTPUT_PLANS, formatCapability } from "../core/output-plan.js";
 import { createError, ErrorCode } from "../errors/index.js";
-import type { FullPlatformPreset } from "../formats/video-presets.js";
 import type { ResolvedRenderParameters } from "./precedence-types.js";
 
-export function validatePrecedenceConflicts(params: ResolvedRenderParameters, preset?: FullPlatformPreset): void {
+export function validatePrecedenceConflicts(params: ResolvedRenderParameters): void {
   const caps = formatCapability(params.format.value);
   if (params.alpha.value && !caps.alpha) {
     throw createError(ErrorCode.CC1012, {
@@ -16,21 +15,6 @@ export function validatePrecedenceConflicts(params: ResolvedRenderParameters, pr
     throw createError(ErrorCode.CC1012, {
       reason: `Conflicting parameters: codec '${params.codec.value}' (from ${params.codec.source}) is not compatible with format '${params.format.value}' (from ${params.format.source}); supported codecs for ${params.format.value} are ${formatPlan.codecs.join(", ") || "none"}`,
     });
-  }
-
-  if (preset) {
-    const [wStr, hStr] = preset.aspectRatio.split(":");
-    const pw = Number(wStr);
-    const ph = Number(hStr);
-    if (pw && ph) {
-      const targetAspect = pw / ph;
-      const actualAspect = params.width.value / params.height.value;
-      if (Math.abs(actualAspect - targetAspect) > 0.02) {
-        throw createError(ErrorCode.CC1012, {
-          reason: `Conflicting parameters: resolution ${params.width.value}x${params.height.value} (from ${params.width.source}) does not match preset '${preset.id}' aspect ratio ${preset.aspectRatio} (from ${preset.id})`,
-        });
-      }
-    }
   }
 
   if (params.frameWindow.value.from > params.frameWindow.value.to) {

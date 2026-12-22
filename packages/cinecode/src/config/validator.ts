@@ -4,7 +4,7 @@ import type { CinecodeConfig } from "../core/types/index.js";
 import { createError, ErrorCode, type CinecodeError, type ErrorLocation } from "../errors/index.js";
 import {
   RESOLUTION_DIMENSIONS,
-  validateConfigWithZod,
+  validateZod,
   validateNormalizedConfigWithZod,
   type ZodValidationIssue,
   type ZodValidationResult,
@@ -23,12 +23,13 @@ export const REMOVED_CONFIG_KEYS: Readonly<Record<string, string>> = {
   "video.version": "Removed; output metadata is not configurable.",
   "video.tags": "Removed; output metadata is not configurable.",
   "video.license": "Removed; output metadata is not configurable.",
-  "video.aspectRatio": "Removed; aspect comes from video.width/video.height or render.platformPreset.",
+  "video.aspectRatio": "Removed; aspect comes from video.width/video.height.",
   "video.pixelAspectRatio": "Removed; pixel aspect is always 1.",
   "video.colorSpace": "Removed; use render.colorManagement.",
   "render.background": "Removed; use video.background.",
   "render.av1Encoder": 'Removed; Cinecode uses SVT-AV1 exclusively. Remove "render.av1Encoder" and set render.codec to "av1".',
-  "render.enforceAspectRatio": "Removed; use render.platformPreset or explicit video.width/video.height.",
+  "render.enforceAspectRatio": "Removed; use explicit video.width/video.height.",
+  "render.platformPreset": "Removed; set explicit video.width, video.height, render.format, render.codec, and render.crf.",
   "render.variants": "Removed; use `cinecode render --variants` instead.",
   "dev.historyDepth": "Removed; editor state is not configurable.",
   "dev.metricsPort": "Removed; metrics are served on the dev port at /metrics.",
@@ -66,14 +67,14 @@ function levenshtein(a: string, b: string): number {
 }
 
 export const KNOWN_CONFIG_KEYS: readonly string[] = [
-  "$schema", "extends", "schemaVersion",
+  "$schema", "extends", "theme", "schemaVersion",
   "project", "project.entry", "project.sourceDir", "project.mediaDir", "project.outputDir", "project.cacheDir", "project.unsafeAllowExternalPaths",
   "video", "video.width", "video.height", "video.fps", "video.defaultDuration", "video.background", "video.lang",
   "images", "images.defaultFormat", "images.quality", "images.scaleFactor",
   "dev", "dev.port", "dev.host", "dev.open", "dev.hmr", "dev.maxHmrRevisions", "dev.memoryBudgetMb",
   "render", "render.fps", "render.resolution", "render.format", "render.quality", "render.codec", "render.crf",
   "render.preset", "render.hardwareAcceleration", "render.content", "render.concurrency", "render.chunkSize", "render.memoryBudget", "render.memoryBudgetMb",
-  "render.overwrite", "render.alpha", "render.twoPass", "render.platformPreset", "render.bitrate",
+  "render.overwrite", "render.alpha", "render.twoPass", "render.bitrate",
   "render.colorManagement", "render.colorManagement.workingColorSpace", "render.colorManagement.outputColorSpace", "render.colorManagement.enabled",
   "render.audioCodec", "render.audioBitrate", "render.gifQuality", "render.gifDither", "render.gifMaxFrames",
   "render.seed", "render.effects", "render.noEffects", "render.fonts", "render.strictFonts", "render.useSystemFonts",
@@ -213,7 +214,7 @@ export function configValidationCounts(): { readonly authoring: number; readonly
 /** Validates the document a user writes. Used by load, validate and the helper. */
 export function validateAuthoringConfig(raw: unknown, configPath?: string): ValidationResult {
   authoringValidations += 1;
-  return { errors: schemaErrors(validateConfigWithZod(raw), configPath), warnings: [] };
+  return { errors: schemaErrors(validateZod(raw), configPath), warnings: [] };
 }
 
 /** Validates the normalized document consumers receive. */
@@ -275,7 +276,7 @@ export function resolveResolution(presetOrValue: string): { width: number; heigh
   return { width: 1920, height: 1080 };
 }
 
-export function resolveFps(value: number): number {
+export function clampFps(value: number): number {
   if (CINEMATIC_FPS.has(value)) return value;
   if (Number.isInteger(value) && value >= 1 && value <= 120) return value;
   return 30;

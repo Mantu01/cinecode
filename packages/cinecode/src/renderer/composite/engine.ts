@@ -222,11 +222,9 @@ function applyMatte(
         let matteAlpha: number;
         if (kind === "alpha-inverted") {
           matteAlpha = 255 - a;
-        } else if (isLuma) {
-          const lum = Math.round(0.2126 * (data[i] ?? 0) + 0.7152 * (data[i + 1] ?? 0) + 0.0722 * (data[i + 2] ?? 0));
-          matteAlpha = inverted ? 255 - lum : lum;
         } else {
-          matteAlpha = 0.299 * (data[i] ?? 0) + 0.587 * (data[i + 1] ?? 0) + 0.114 * (data[i + 2] ?? 0);
+          const lum = Math.round(0.2126 * (data[i] ?? 0) + 0.7152 * (data[i + 1] ?? 0) + 0.0722 * (data[i + 2] ?? 0));
+          matteAlpha = isLuma && inverted ? 255 - lum : lum;
         }
         data[i + 3] = Math.max(0, Math.min(255, matteAlpha));
       }

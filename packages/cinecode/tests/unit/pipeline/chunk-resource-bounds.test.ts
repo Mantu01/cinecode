@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { EventEmitter } from "node:events";
 import type { MessagePort } from "node:worker_threads";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
-import { createInProcessFrameManager } from "../../../dist/esm/pipeline/in-process.js";
+import { inProcessFrames } from "../../../dist/esm/pipeline/in-process.js";
 import { createChunks } from "../../../dist/esm/pipeline/chunk-plan.js";
 import { createWorkerManager } from "../../../dist/esm/pipeline/workers.js";
 import { CHUNK_BYTES_CAP, createResourcePlan } from "../../../dist/esm/pipeline/resource-planner.js";
@@ -80,7 +80,7 @@ test("chunk size is four frames at 1080p, one at 4K and 8K", () => {
 });
 
 test("frames are dropped from settled results after onChunk consumes them", async () => {
-  const manager = createInProcessFrameManager({
+  const manager = inProcessFrames({
     concurrency: 1,
     composition: composition(),
     seed: 1,

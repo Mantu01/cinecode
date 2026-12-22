@@ -89,7 +89,7 @@ test("SDR plans declare Rec.709 tags and RGB plans declare none", () => {
   for (const format of OUTPUT_FORMATS) {
     const plan = OUTPUT_PLANS[format];
     if (plan.strategy === "stream") {
-      assert.ok(plan.colorTags, `${format} needs colour tags`);
+      assert.ok(plan.colorTags, `${format} needs color tags`);
       assert.equal(plan.colorTags.matrix, "bt709", format);
       assert.equal(plan.colorTags.primaries, "bt709", format);
       assert.equal(plan.colorTags.range, "tv", format);

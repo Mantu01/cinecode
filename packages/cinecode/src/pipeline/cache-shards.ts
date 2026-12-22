@@ -193,7 +193,7 @@ export async function flushDirtyShardMap(
   await Promise.all(writes);
 }
 
-export async function computeShardedRenderCacheStats(
+export async function shardCacheStats(
   cacheDir: string,
   hashes: readonly string[],
   loadEntries: (hash: string) => Promise<readonly FrameCacheIndexEntry[]>,

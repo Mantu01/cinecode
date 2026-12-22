@@ -1,7 +1,7 @@
 import type { EffectInput, EffectProcessor } from "./engine.js";
 import { defineEffect } from "./engine.js";
 import { pooledBytes, withFramePixels } from "./kernels/index.js";
-import { parseColor } from "../renderer/color/parse.js";
+import { parseColor } from "../shared/color.js";
 import { uniformMargin } from "../renderer/bounds/types.js";
 import { clamp, clampByte } from "../shared/math.js";
 

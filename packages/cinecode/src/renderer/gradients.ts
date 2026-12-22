@@ -1,6 +1,6 @@
 import { createCanvas, type Canvas, type SKRSContext2D } from "@napi-rs/canvas";
 import { LruCache } from "../shared/lru-cache.js";
-import { parseColor } from "./color/parse.js";
+import { parseColor } from "../shared/color.js";
 import type { Rgba } from "./color/index.js";
 
 export interface MeshAnchor {

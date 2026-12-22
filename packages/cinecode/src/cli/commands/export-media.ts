@@ -1,3 +1,4 @@
+import { createError, ErrorCode } from "../../errors/index.js";
 import { basename, dirname, extname, join } from "node:path";
 import { compositionTotalFrames } from "../../core/time/index.js";
 import { exportSvg, type AudioOnlyFormat } from "../../formats/emit.js";
@@ -23,12 +24,19 @@ function parsePageIndices(spec: string | undefined, totalFrames: number, maxPage
     if (!trimmed) continue;
     const dash = trimmed.indexOf("-");
     if (dash > 0) {
-      const start = Math.max(0, Math.min(maxFrame, parseInt(trimmed.slice(0, dash), 10) || 0));
-      const end = Math.max(start, Math.min(maxFrame, parseInt(trimmed.slice(dash + 1), 10) || start));
+      const rawStart = trimmed.slice(0, dash).trim();
+      const rawEnd = trimmed.slice(dash + 1).trim();
+      if (!/^\d+$/.test(rawStart) || !/^\d+$/.test(rawEnd)) {
+        throw createError(ErrorCode.CC0001, { reason: `Invalid page range "${trimmed}". Use integers like 0-5 or 1,3,5.` });
+      }
+      const start = Math.max(0, Math.min(maxFrame, parseInt(rawStart, 10)));
+      const end = Math.max(start, Math.min(maxFrame, parseInt(rawEnd, 10)));
       for (let i = start; i <= end; i += 1) indices.push(i);
     } else {
-      const n = parseInt(trimmed, 10);
-      if (Number.isFinite(n)) indices.push(Math.max(0, Math.min(maxFrame, n)));
+      if (!/^\d+$/.test(trimmed)) {
+        throw createError(ErrorCode.CC0001, { reason: `Invalid page index "${trimmed}". Use non-negative integers or "all".` });
+      }
+      indices.push(Math.max(0, Math.min(maxFrame, parseInt(trimmed, 10))));
     }
   }
   const unique = indices.length > 0 ? Array.from(new Set(indices)) : [0];

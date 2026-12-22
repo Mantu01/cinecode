@@ -54,6 +54,9 @@ export function resolveFps(value: number | Rational): Rational {
   if (found) {
     return found;
   }
+  for (const r of BROADCAST_FPS.values()) {
+    if (Math.abs(value - r.num / r.den) < 1e-4) return r;
+  }
   if (!Number.isInteger(value) || value < 1) {
     throw new RangeError(`fps must be a whole number from 1 to 120 or a broadcast rate (23.976, 29.97, 59.94), got ${value}`);
   }

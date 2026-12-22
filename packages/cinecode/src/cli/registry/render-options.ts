@@ -2,12 +2,11 @@ import {
   COLOR_SPACES,
   ENCODER_PRESETS,
   HARDWARE_ACCELERATION,
-  PLATFORM_PRESETS,
   QUALITY_SETTINGS,
 } from "../../config/zod-schema.js";
 import { DEFAULTS } from "../../config/defaults.js";
 import { ALL_AUDIO_CODECS, ALL_VIDEO_CODECS, GIF_DITHER_MODES } from "../../core/output-formats.js";
-import { OUTPUT_FORMATS, STILL_FORMATS } from "../../core/output-plan.js";
+import { FRAME_FORMATS, OUTPUT_FORMATS } from "../../core/output-plan.js";
 import type { CommandOptionSpec } from "./types.js";
 
 const TARGET_SELECTOR_OPTIONS: readonly CommandOptionSpec[] = [
@@ -61,7 +60,6 @@ export const RENDER_OPTIONS: readonly CommandOptionSpec[] = [
   { name: "to", flags: "--to <frame|time>", description: "End frame or time override", type: "string", group: "Target", default: undefined },
 
   { name: "format", flags: "--format <format>", description: `Output container format: ${OUTPUT_FORMATS.join(", ")}`, type: "enum", choices: OUTPUT_FORMATS, group: "Format & Encoding", default: undefined },
-  { name: "preset", flags: "--preset <id>", description: `Platform delivery preset: ${PLATFORM_PRESETS.join(", ")}`, type: "enum", choices: PLATFORM_PRESETS, group: "Format & Encoding", default: undefined },
   { name: "quality", flags: "-q, --quality <level>", description: `Output quality level: ${QUALITY_SETTINGS.join(", ")}`, type: "enum", choices: QUALITY_SETTINGS, group: "Format & Encoding", default: undefined },
   { name: "preview", flags: "--preview", description: "Render preview quality with .preview suffix", type: "boolean", group: "Format & Encoding", default: false },
   { name: "fps", flags: "--fps <number>", description: "Framerate override", type: "number", bounds: { min: 1, max: 120 }, group: "Format & Encoding", default: undefined },
@@ -78,7 +76,7 @@ export const RENDER_OPTIONS: readonly CommandOptionSpec[] = [
   { name: "gifDither", flags: "--gif-dither <mode>", description: `GIF dithering mode: ${GIF_DITHER_MODES.join(", ")}`, type: "enum", choices: GIF_DITHER_MODES, group: "Format & Encoding", default: undefined },
   { name: "gifMaxFrames", flags: "--gif-max-frames <n>", description: "Maximum frames for GIF output", type: "number", bounds: { min: 1 }, group: "Format & Encoding", default: undefined },
   { name: "maxPages", flags: "--max-pages <n>", description: "Maximum pages for multi-page PDF output", type: "number", bounds: { min: 1, max: 10000 }, group: "Format & Encoding", default: undefined },
-  { name: "listPresets", flags: "--list", description: "List supported output formats and platform presets", type: "boolean", group: "Format & Encoding", default: false },
+  { name: "listFormats", flags: "--list", description: "List supported output formats", type: "boolean", group: "Format & Encoding", default: false },
 
   { name: "concurrency", flags: "--concurrency <n|auto>", description: "Worker thread concurrency", type: "string", group: "Execution & Cache", default: undefined },
   { name: "chunkSize", flags: "--chunk-size <n>", description: "Frames per worker chunk", type: "number", bounds: { min: 1, max: 10000 }, group: "Execution & Cache", default: undefined },
@@ -89,7 +87,7 @@ export const RENDER_OPTIONS: readonly CommandOptionSpec[] = [
   { name: "resume", flags: "--resume", description: "Resume an interrupted render from checkpoint", type: "boolean", group: "Execution & Cache", default: false },
   { name: "overwrite", flags: "--overwrite", description: "Overwrite existing output file", type: "boolean", group: "Execution & Cache", default: undefined },
   { name: "seed", flags: "--seed <number>", description: "Deterministic seed", type: "number", bounds: { min: 0 }, group: "Execution & Cache", default: undefined },
-  { name: "deterministic", flags: "--deterministic", description: "Force software encoding/3D, bundled fonts, and cached TTS for cross-OS determinism", type: "boolean", group: "Execution & Cache", default: false },
+  { name: "deterministic", flags: "--deterministic", description: "Force software encoding/3D, registered project fonts, and cached TTS for cross-OS determinism", type: "boolean", group: "Execution & Cache", default: false },
   { name: "strict", flags: "--strict", description: "Fail when text glyphs fall back or warnings occur", type: "boolean", group: "Execution & Cache", default: undefined },
   { name: "allowInvalid", flags: "--allow-invalid", description: "Proceed despite timeline validation errors", type: "boolean", group: "Execution & Cache", default: false },
   { name: "dryRun", flags: "--dry-run", description: "Print render plan without rendering", type: "boolean", group: "Execution & Cache", default: false },
@@ -111,7 +109,7 @@ export const STILL_OPTIONS: readonly CommandOptionSpec[] = [
   { name: "time", flags: "--time <time>", description: "Time (00:00:01.000)", type: "string", group: "Target", default: undefined, conflicts: ["frame"] },
   { name: "out", flags: "-o, --out <path>", description: "Output file path", type: "path", group: "Target", default: undefined },
 
-  { name: "format", flags: "--format <format>", description: `Output format: ${STILL_FORMATS.join(", ")}`, type: "enum", choices: STILL_FORMATS, group: "Format & Encoding", default: undefined },
+  { name: "format", flags: "--format <format>", description: `Output format: ${FRAME_FORMATS.join(", ")}`, type: "enum", choices: FRAME_FORMATS, group: "Format & Encoding", default: undefined },
   { name: "resolution", flags: "--resolution <WxH>", description: "Resolution override (e.g. 1920x1080)", type: "string", group: "Format & Encoding", default: undefined },
   { name: "width", flags: "--width <number>", description: "Output width in pixels", type: "number", bounds: { min: 1 }, group: "Format & Encoding", default: undefined },
   { name: "height", flags: "--height <number>", description: "Output height in pixels", type: "number", bounds: { min: 1 }, group: "Format & Encoding", default: undefined },

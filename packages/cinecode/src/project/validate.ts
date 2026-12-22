@@ -16,6 +16,7 @@ export interface ValidationEngineOptions {
 export const ORDERED_GATES: readonly ValidationGate[] = [
   "runtime",
   "config",
+  "theme",
   "manifest",
   "modules",
   "media",
@@ -27,7 +28,7 @@ export const ORDERED_GATES: readonly ValidationGate[] = [
 
 export const GATES_FOR_MODE: Readonly<Record<ValidateMode, readonly ValidationGate[]>> = {
   "all": ORDERED_GATES,
-  "authoring-only": ["runtime", "config", "manifest", "modules", "media", "fonts", "determinism"],
+  "authoring-only": ["runtime", "config", "theme", "manifest", "modules", "media", "fonts", "determinism"],
   "media": ["runtime", "config", "manifest", "modules", "media"],
   "fonts": ["runtime", "config", "manifest", "fonts"],
 };
@@ -35,6 +36,7 @@ export const GATES_FOR_MODE: Readonly<Record<ValidateMode, readonly ValidationGa
 export const GATE_PREREQUISITES: Readonly<Record<ValidationGate, readonly ValidationGate[]>> = {
   runtime: [],
   config: ["runtime"],
+  theme: ["config"],
   manifest: ["config"],
   modules: ["manifest"],
   media: ["runtime"],

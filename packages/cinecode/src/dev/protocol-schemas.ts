@@ -127,7 +127,8 @@ export type ServerMessageType =
   | "warning"
   | "ir:state"
   | "ir:patched"
-  | "ir:saved";
+  | "ir:saved"
+  | "theme:update";
 
 export const SERVER_REQUIRED: Readonly<Record<ServerMessageType, readonly string[]>> = {
   welcome: ["version", "nodes"],
@@ -156,6 +157,7 @@ export const SERVER_REQUIRED: Readonly<Record<ServerMessageType, readonly string
   "ir:state": ["version", "hash"],
   "ir:patched": ["version", "hash"],
   "ir:saved": ["version", "path"],
+  "theme:update": ["version", "files"],
 };
 
 export function matchesFieldKind(value: unknown, kind: FieldKind): boolean {

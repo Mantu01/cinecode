@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Composition } from "../../../dist/esm/core/types/index.js";
 import { createChunks } from "../../../dist/esm/pipeline/chunk-plan.js";
-import { createInProcessFrameManager } from "../../../dist/esm/pipeline/in-process.js";
+import { inProcessFrames } from "../../../dist/esm/pipeline/in-process.js";
 
 const MIB = 1024 * 1024;
 
@@ -47,7 +47,7 @@ function changingScene(frames: number, width = 1920, height = 1080): Composition
 }
 
 async function peakRetainedMb(frames: number, width: number, height: number, chunkSize: number): Promise<number> {
-  const manager = createInProcessFrameManager({
+  const manager = inProcessFrames({
     concurrency: 1,
     composition: changingScene(frames, width, height),
     seed: 1,

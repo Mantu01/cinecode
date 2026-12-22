@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "cinecode dev",
     "validate": "cinecode validate",
-    "doctor": "cinecode doctor",
+    "doctor": "cinecode doctor --install-binaries",
     "inspect": "cinecode inspect",
     "still": "cinecode still",
     "render": "cinecode render",

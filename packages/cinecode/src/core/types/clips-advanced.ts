@@ -196,7 +196,10 @@ export interface CanvasDrawContext {
   readonly width: number;
   readonly height: number;
   readonly frame: number;
+  readonly frameIndex?: number;
   readonly fps: number;
+  readonly fpsNum?: number;
+  readonly fpsDen?: number;
   readonly time: number;
   readonly progress: number;
   readonly seed: number;

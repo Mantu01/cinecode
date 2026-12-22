@@ -266,7 +266,7 @@ export const PRODUCT_AUTHOR_COMMANDS: readonly CommandSpec[] = [
       { name: "deep", flags: "--deep", description: "Generate deep dependency graph across audio, visual, and effects", type: "boolean", group: "Execution & Cache", default: false },
       { name: "format", flags: "--format <format>", description: "Graph output format: dot, mermaid, ascii", type: "enum", choices: ["dot", "mermaid", "ascii"], group: "Format & Encoding", default: undefined },
       { name: "depth", flags: "--depth <number>", description: "Max clip nesting depth to display", type: "number", bounds: { min: 1, max: 100 }, group: "Execution & Cache", default: 3 },
-      { name: "artifact", flags: "--artifact <path>", description: "Report digest and colour tags of an artifact", type: "path", group: "Target", default: undefined },
+      { name: "artifact", flags: "--artifact <path>", description: "Report digest and color tags of an artifact", type: "path", group: "Target", default: undefined },
       { name: "compareDigest", flags: "--compare-digest <hash>", description: "Compare artifact digest against expected SHA-256", type: "string", group: "Execution & Cache", default: undefined },
     ],
     loadAction: async () => (await import("../commands/inspect.js")).inspectCommand as unknown as CommandActionFunction,

@@ -35,6 +35,7 @@ export interface CheckReport {
 function mapGateToCategory(gate: ValidationGate): CheckCategory {
   switch (gate) {
     case "config":
+    case "theme":
       return "config";
     case "manifest":
     case "modules":

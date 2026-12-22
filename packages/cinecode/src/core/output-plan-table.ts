@@ -1,7 +1,6 @@
 import type { VideoCodec } from "./types/config.js";
 import type {
   AudioMuxCodec,
-  MuxContainer,
   OutputContainer,
   OutputStrategy,
   RenderFormat,
@@ -11,10 +10,9 @@ export interface OutputAudioPlan {
   readonly codecs: readonly AudioMuxCodec[];
   readonly defaultCodec: AudioMuxCodec;
   readonly layout: string;
-  readonly muxer: MuxContainer;
 }
 
-/** Colour metadata written to the container for SDR YUV streams. */
+// Color metadata written to container for SDR YUV streams.
 export interface ColorTags {
   readonly matrix: string;
   readonly primaries: string;
@@ -43,8 +41,6 @@ export interface OutputPlan {
   readonly strategy: OutputStrategy;
   readonly extension: string;
   readonly container?: OutputContainer;
-  /** Muxer used for streamed video containers. */
-  readonly muxer?: MuxContainer;
   readonly codecs: readonly VideoCodec[];
   readonly defaultCodec?: VideoCodec;
   readonly pixFmt?: string;
@@ -63,31 +59,26 @@ const MP4_AUDIO: OutputAudioPlan = {
   codecs: ["aac", "ac3", "eac3", "flac"],
   defaultCodec: "aac",
   layout: "stereo",
-  muxer: "mp4",
 };
 const MOV_AUDIO: OutputAudioPlan = {
   codecs: ["aac", "ac3", "eac3", "flac", "pcm_s24le"],
   defaultCodec: "aac",
   layout: "stereo",
-  muxer: "mov",
 };
 const WEBM_AUDIO: OutputAudioPlan = {
   codecs: ["opus"],
   defaultCodec: "opus",
   layout: "stereo",
-  muxer: "webm",
 };
 const MATROSKA_AUDIO: OutputAudioPlan = {
   codecs: ["aac", "opus", "ac3", "eac3", "flac", "pcm_s24le"],
   defaultCodec: "aac",
   layout: "stereo",
-  muxer: "matroska",
 };
 const AVI_AUDIO: OutputAudioPlan = {
   codecs: ["pcm_s24le", "ac3"],
   defaultCodec: "pcm_s24le",
   layout: "stereo",
-  muxer: "avi",
 };
 
 /** Single source of truth for every output format the framework can produce. */
@@ -97,7 +88,6 @@ export const OUTPUT_PLANS: Readonly<Record<RenderFormat, OutputPlan>> = {
     strategy: "stream",
     extension: ".mp4",
     container: "mp4",
-    muxer: "mp4",
     codecs: ["h264", "h265", "av1"],
     defaultCodec: "h264",
     pixFmt: "yuv420p",
@@ -111,7 +101,6 @@ export const OUTPUT_PLANS: Readonly<Record<RenderFormat, OutputPlan>> = {
     strategy: "stream",
     extension: ".webm",
     container: "webm",
-    muxer: "webm",
     codecs: ["vp9", "av1"],
     defaultCodec: "vp9",
     pixFmt: "yuv420p",
@@ -125,7 +114,6 @@ export const OUTPUT_PLANS: Readonly<Record<RenderFormat, OutputPlan>> = {
     strategy: "stream",
     extension: ".mov",
     container: "mov",
-    muxer: "mov",
     codecs: ["prores"],
     defaultCodec: "prores",
     pixFmt: "yuv422p10le",
@@ -139,7 +127,6 @@ export const OUTPUT_PLANS: Readonly<Record<RenderFormat, OutputPlan>> = {
     strategy: "stream",
     extension: ".mkv",
     container: "matroska",
-    muxer: "matroska",
     codecs: ["h264", "h265", "av1", "vp9", "ffv1", "utvideo"],
     defaultCodec: "h264",
     pixFmt: "yuv420p",
@@ -153,7 +140,6 @@ export const OUTPUT_PLANS: Readonly<Record<RenderFormat, OutputPlan>> = {
     strategy: "stream",
     extension: ".avi",
     container: "avi",
-    muxer: "avi",
     codecs: ["h264", "utvideo"],
     defaultCodec: "h264",
     pixFmt: "yuv420p",
@@ -170,7 +156,7 @@ export const OUTPUT_PLANS: Readonly<Record<RenderFormat, OutputPlan>> = {
     codecs: [],
     alpha: false,
     colorTags: null,
-    description: "Animated GIF with a generated 256-colour palette",
+    description: "Animated GIF with a generated 256-color palette",
   },
   apng: {
     format: "apng",
@@ -308,7 +294,6 @@ export const OUTPUT_PLANS: Readonly<Record<RenderFormat, OutputPlan>> = {
     strategy: "stream",
     extension: ".webm",
     container: "webm",
-    muxer: "webm",
     codecs: ["vp9"],
     defaultCodec: "vp9",
     pixFmt: "yuva420p",
@@ -324,7 +309,6 @@ export const OUTPUT_PLANS: Readonly<Record<RenderFormat, OutputPlan>> = {
     strategy: "stream",
     extension: ".mov",
     container: "mov",
-    muxer: "mov",
     codecs: ["prores"],
     defaultCodec: "prores",
     pixFmt: "yuva444p10le",

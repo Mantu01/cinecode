@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { validateConfig } from "../config/validator.js";
-import { ErrorCode } from "../errors/index.js";
+import { ErrorCode, isCinecodeError } from "../errors/index.js";
 import { referenceWarnings } from "../manifest/references.js";
 import { registerProjectFonts } from "../renderer/text/fonts.js";
 import { collectDeterminismTargets, scanAuthoredModule } from "../manifest/determinism.js";
@@ -110,14 +110,15 @@ export async function runMediaGate(resolution: ProjectResolution): Promise<GateR
           try {
             await media.catalog.resolve(audio.src);
           } catch (error) {
+            const coded = isCinecodeError(error) ? error : null;
             errors.push({
-              code: ErrorCode.CC2001,
+              code: coded?.code ?? ErrorCode.CC2001,
               severity: "error",
               gate: "media",
               file: audio.src,
-              message: `Referenced audio asset not found: "${audio.src}". ${error instanceof Error ? error.message : ""}`.trim(),
-              fix: "Ensure media file exists in media directory",
-              fixHint: "Ensure media file exists in media directory",
+              message: coded ? coded.message : `Referenced audio asset not found: "${audio.src}". ${error instanceof Error ? error.message : ""}`.trim(),
+              fix: coded?.fixHint ?? "Ensure media file exists in media directory",
+              fixHint: coded?.fixHint ?? "Ensure media file exists in media directory",
             });
           }
         }
@@ -140,14 +141,15 @@ export async function runMediaGate(resolution: ProjectResolution): Promise<GateR
       try {
         await media.catalog.resolve(item.name);
       } catch (error) {
+        const coded = isCinecodeError(error) ? error : null;
         errors.push({
-          code: ErrorCode.CC2003,
+          code: coded?.code ?? ErrorCode.CC2003,
           severity: "error",
           gate: "media",
           file: item.absolutePath,
-          message: `Media file unreadable: ${item.absolutePath}. ${error instanceof Error ? error.message : "unknown"}`,
-          fix: "Ensure the file exists in the media directory and has supported format",
-          fixHint: "Ensure the file exists in the media directory and has supported format",
+          message: coded ? coded.message : `Media file unreadable: ${item.absolutePath}. ${error instanceof Error ? error.message : "unknown"}`,
+          fix: coded?.fixHint ?? "Ensure the file exists in the media directory and has supported format",
+          fixHint: coded?.fixHint ?? "Ensure the file exists in the media directory and has supported format",
         });
       }
     }

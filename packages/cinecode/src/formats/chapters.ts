@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { rm, writeFile } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { execFfmpeg } from "../binary/ffmpeg.js";
+import { ErrorCode } from "../errors/codes.js";
+import { recordWarning } from "../errors/degradations.js";
+import { writeFileAtomic } from "../shared/atomic-fs.js";
 import type { ChapterMarker } from "../core/types/composition.js";
 import type { SubtitleEntry } from "../subtitles/parser.js";
 
@@ -62,7 +65,7 @@ export async function embedChaptersIntoVideo(options: EmbedChaptersOptions): Pro
 
   const metadataPath = join(options.tempDir, `chapters-${randomUUID().slice(0, 8)}.txt`);
   try {
-    await writeFile(metadataPath, chapterMeta(chapters, options.duration), "utf-8");
+    await writeFileAtomic(metadataPath, chapterMeta(chapters, options.duration), "utf-8");
     const { code, stderr } = await execFfmpeg([
       "-v", "error", "-y",
       "-i", options.videoPath,
@@ -73,12 +76,12 @@ export async function embedChaptersIntoVideo(options: EmbedChaptersOptions): Pro
       options.outputPath,
     ]);
     if (code !== 0) {
-      if (stderr) process.stderr.write(`[CC8002] chapter embedding failed: ${stderr}\n`);
+      if (stderr) recordWarning({ code: ErrorCode.CC8002, message: `chapter embedding failed: ${stderr}` });
       return false;
     }
     return true;
   } catch (error) {
-    process.stderr.write(`[CC8002] chapter embedding failed: ${error instanceof Error ? error.message : String(error)}\n`);
+    recordWarning({ code: ErrorCode.CC8002, message: `chapter embedding failed: ${error instanceof Error ? error.message : String(error)}` });
     return false;
   } finally {
     await rm(metadataPath, { force: true }).catch(() => undefined);

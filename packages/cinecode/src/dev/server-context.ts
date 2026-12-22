@@ -82,20 +82,20 @@ export interface PreviewHostAdapter {
 
 export function buildPreviewServerContext(host: PreviewHostAdapter): PreviewServerContext {
   return {
-    options: host.getOptions(),
+    get options() { return host.getOptions(); },
     emitTerminal: (kind, message, overlay) => host.onTerminalEvent?.(kind, message, overlay),
     setOptions: (opts) => host.setOptions(opts),
     get graph() { return host.getGraph(); },
     set graph(next) { host.setGraph(next); },
-    projectSnapshot: host.getProjectSnapshot(),
+    get projectSnapshot() { return host.getProjectSnapshot(); },
     setProjectSnapshot: (p) => host.setProjectSnapshot(p),
     previews: host.previews,
     previewLru: host.previewLru,
     sessions: host.sessions,
     validationCache: host.validationCache,
-    scale: host.getScale(),
-    effectsMode: host.getEffectsMode(),
-    overrideComposition: host.getOverrideComposition(),
+    get scale() { return host.getScale(); },
+    get effectsMode() { return host.getEffectsMode(); },
+    get overrideComposition() { return host.getOverrideComposition(); },
     setOverrideComposition: (c) => host.setOverrideComposition(c),
     hmrEngine: host.hmrEngine,
     setScale: (s) => host.setScale(s),
@@ -112,8 +112,8 @@ export function buildPreviewServerContext(host: PreviewHostAdapter): PreviewServ
     rebuildCaches: () => host.rebuildCaches(),
     startWatcher: () => host.startWatcher(),
     readOnly: host.readOnly,
-    boundPort: host.getBoundPort(),
-    graphRevision: host.hmrEngine.getGraphRevision(),
+    get boundPort() { return host.getBoundPort(); },
+    get graphRevision() { return host.hmrEngine.getGraphRevision(); },
     memoryCache: host.memoryCache,
     pooledEngines: host.pooledEngines,
   };
@@ -126,9 +126,12 @@ export function enqueueSessionPendingFrame(
   requestOptions: FrameRequestOptions | undefined,
   hmrEngine: HmrEngine,
 ): void {
+  const prevSeq = session.requestSeq;
   session.activeRenderAbort?.abort();
   const clientSeq = requestOptions?.requestSeq;
-  if (clientSeq !== undefined) hmrEngine.abortRender(clientSeq);
+  if (prevSeq !== undefined && (clientSeq === undefined || prevSeq < clientSeq)) {
+    hmrEngine.abortRender(prevSeq);
+  }
   session.pendingFrame = {
     frame,
     scale: requestedScale ?? session.pendingFrame?.scale,
@@ -187,8 +190,8 @@ export async function dispatchHostPreview(params: {
   const opts: ServerPreviewOptions = typeof scaleOrOptions === "number"
     ? { scale: scaleOrOptions, camera, effectsMode, overrideComposition }
     : { ...scaleOrOptions, effectsMode: scaleOrOptions.effectsMode ?? effectsMode, overrideComposition: scaleOrOptions.overrideComposition ?? overrideComposition };
-  if (hmrEngine.hasWorker()) {
-    return hmrEngine.renderViaWorker({ nodeId: node.id, frame, scale: opts.scale ?? scale, camera: opts.camera, effectsMode: opts.effectsMode ?? effectsMode, layerState: opts.layerState, format: opts.format ?? "png", quality: opts.quality ?? 85, seed: opts.seed ?? 0, ...(opts.onionSkin ? { onionSkin: opts.onionSkin } : {}) });
+  if (hmrEngine.hasWorker() && !overrideComposition) {
+    return hmrEngine.renderViaWorker({ nodeId: node.id, frame, scale: opts.scale ?? scale, camera: opts.camera, effectsMode: opts.effectsMode ?? effectsMode, layerState: opts.layerState, format: opts.format ?? "png", quality: opts.quality ?? 85, seed: opts.seed ?? 0, ...(opts.requestSeq !== undefined ? { requestSeq: opts.requestSeq } : {}), ...(opts.onionSkin ? { onionSkin: opts.onionSkin } : {}) });
   }
   const mediaCache = params.readOnly ? (params.memoryCache as unknown as import("../media/cache.js").MediaCache) : opts.mediaCache;
   return producePooledServerPreview({ project: params.projectSnapshot, node, frame, scale, revision: hmrEngine.getGraphRevision(), pooledEngines: params.pooledEngines, options: { ...opts, ...(mediaCache !== undefined ? { mediaCache } : {}) }, overrideComposition });

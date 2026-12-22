@@ -176,6 +176,7 @@ export class HmrWorkerHost {
       kind: "init",
       rootDir: merged.rootDir,
       configPath: merged.configPath,
+      entryFile: merged.entryFile,
       readOnly: merged.readOnly,
       memoryBudgetMb: merged.memoryBudgetMb,
       mediaDir: merged.mediaDir,
@@ -185,6 +186,10 @@ export class HmrWorkerHost {
     if (initRes.kind !== "init") {
       await nextInst.worker.terminate().catch(() => 0);
       throw createError(ErrorCode.CC4010, { frame: 0, reason: "Replacement HMR worker failed to boot." });
+    }
+    if (!initRes.snapshot.valid && oldActive) {
+      await nextInst.worker.terminate().catch(() => 0);
+      return initRes.snapshot;
     }
 
     this.active = nextInst;
@@ -214,7 +219,7 @@ export class HmrWorkerHost {
     }
     const res = await this.rpc(this.active, { kind: "render", ...params });
     if (res.kind !== "render") {
-      throw createError(ErrorCode.CC7103, { details: res.kind === "ack" && res.error ? res.error : "Render canceled or worker recycled." });
+      throw createError(ErrorCode.CC7103, { details: res.kind === "ack" && res.error ? res.error : "Render cancelled or worker recycled." });
     }
     if (!res.ok || !res.frame) {
       const err = new Error(res.error?.message ?? "Preview render failed") as Error & { code?: string; overlay?: unknown };
@@ -263,7 +268,7 @@ export class HmrWorkerHost {
     if (!this.active || this.disposed) {
       throw createError(ErrorCode.CC7103, { details: `HMR worker is not running for asset '${params.asset}'.` });
     }
-    const res = await this.rpc(this.active, { kind: "asset", frame: params.frame ?? 0, ...params });
+    const res = await this.rpc(this.active, { kind: "asset", ...params, frame: params.frame ?? 0 });
     if (res.kind !== "asset") {
       throw createError(ErrorCode.CC7103, { details: res.kind === "ack" && res.error ? res.error : `Worker dropped asset '${params.asset}'.` });
     }

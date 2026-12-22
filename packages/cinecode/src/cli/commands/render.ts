@@ -1,4 +1,4 @@
-import { listPresets } from "../../formats/video-presets.js";
+import { OUTPUT_FORMATS, OUTPUT_PLANS } from "../../core/output-plan.js";
 import type { QualitySetting, RenderFormat, VideoCodec } from "../../core/types/index.js";
 import type { ManifestEntryBase } from "../../core/types/manifest.js";
 import { assembleTimelineComposition, findEntry } from "../../manifest/index.js";
@@ -7,9 +7,42 @@ import type { PreflightContext } from "../gate/preflight.js";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { UsageError } from "../../errors/usage-error.js";
 import { isCancellation } from "../../errors/exit-codes.js";
-import {runReport, reportResolution } from "../output/run-report.js";
+import { runReport, reportResolution } from "../output/run-report.js";
 import { renderTable } from "../output/table.js";
 import { orchestrateRender, type RenderCliOptions, type RenderTargetItem } from "../pipeline/render-run.js";
+
+type TargetEntryRecord = ManifestEntryBase & {
+  width?: number;
+  height?: number;
+  fps?: number;
+  format?: RenderFormat;
+  codec?: VideoCodec;
+  quality?: QualitySetting;
+  duration?: number | string;
+};
+
+function targetItem(
+  kind: RenderTargetItem["kind"],
+  id: string,
+  composition: RenderTargetItem["composition"],
+  entry?: TargetEntryRecord,
+  fallback?: Partial<RenderTargetItem>,
+): RenderTargetItem {
+  return {
+    id,
+    name: entry?.name ?? fallback?.name ?? id,
+    kind,
+    composition,
+    ...(entry ? { entry } : {}),
+    width: entry?.width ?? fallback?.width,
+    height: entry?.height ?? fallback?.height,
+    fps: entry?.fps ?? fallback?.fps,
+    format: entry?.format ?? fallback?.format,
+    codec: entry?.codec ?? fallback?.codec,
+    quality: entry?.quality ?? fallback?.quality,
+    duration: entry?.duration ?? fallback?.duration ?? composition.duration,
+  };
+}
 
 export async function renderCommand(rawOptions: RenderCliOptions, context?: PreflightContext): Promise<void> {
   const aliasBag = rawOptions as RenderCliOptions & { time?: string; rangeFlag?: string };
@@ -27,20 +60,20 @@ export async function renderCommand(rawOptions: RenderCliOptions, context?: Pref
   if (options.noEffects === true && options.effects !== undefined && options.effects !== "") {
     throw new UsageError("Conflicting flags: --no-effects and --effects cannot be used together.");
   }
-  if (options.listPresets) {
-    const presets = listPresets();
+  if (options.listFormats) {
+    const formats = OUTPUT_FORMATS.map((f) => OUTPUT_PLANS[f]);
     if (!runReport.isMachine()) {
-      const rows = presets.map((preset) => [
-        preset.id,
-        `${preset.width}x${preset.height}@${preset.fps}`,
-        `${preset.format}/${preset.video.codec}`,
-        `CRF ${preset.video.crf}`,
-        preset.description,
+      const rows = formats.map((plan) => [
+        plan.format,
+        plan.strategy,
+        plan.codecs.join(", ") || "-",
+        plan.alpha ? "yes" : "no",
+        plan.description,
       ]);
-      runReport.diagnostic(renderTable(rows, { headers: ["PRESET", "RESOLUTION", "FORMAT", "QUALITY", "DESCRIPTION"], separator: true }));
+      runReport.diagnostic(renderTable(rows, { headers: ["FORMAT", "STRATEGY", "CODECS", "ALPHA", "DESCRIPTION"], separator: true }));
     }
-    runReport.result({ presets });
-    runReport.note(`${presets.length} preset(s) listed`);
+    runReport.result({ formats });
+    runReport.note(`${formats.length} format(s) listed`);
     return;
   }
   const resolved = context?.resolution ?? await createProjectResolver({
@@ -64,84 +97,34 @@ export async function renderCommand(rawOptions: RenderCliOptions, context?: Pref
     const targets: RenderTargetItem[] = [];
     if (context?.targets && context.targets.length > 0 && context.targets.every((t) => t.composition !== undefined)) {
       for (const pre of context.targets) {
-        const entry = pre.entry as ManifestEntryBase | undefined;
-        const entryRecord = entry as (ManifestEntryBase & { width?: number; height?: number; fps?: number; format?: RenderFormat; codec?: VideoCodec; quality?: QualitySetting; duration?: number }) | undefined;
-        targets.push({
-          id: pre.id,
-          name: entry?.name ?? pre.name ?? pre.id,
-          kind: pre.kind === "file" ? "composition" : pre.kind,
-          composition: pre.composition!,
-          ...(entry ? { entry } : {}),
-          width: entryRecord?.width ?? pre.width,
-          height: entryRecord?.height ?? pre.height,
-          fps: entryRecord?.fps ?? pre.fps,
-          format: (entryRecord?.format ?? pre.format) as RenderFormat | undefined,
-          codec: (entryRecord?.codec ?? pre.codec) as VideoCodec | undefined,
-          quality: (entryRecord?.quality ?? pre.quality) as QualitySetting | undefined,
-          duration: entryRecord?.duration ?? pre.duration ?? pre.composition!.duration,
-        });
+        targets.push(targetItem(pre.kind === "file" ? "composition" : pre.kind, pre.id, pre.composition!, pre.entry as TargetEntryRecord | undefined, {
+          name: pre.name, width: pre.width, height: pre.height, fps: pre.fps,
+          format: pre.format as RenderFormat | undefined, codec: pre.codec as VideoCodec | undefined,
+          quality: pre.quality as QualitySetting | undefined, duration: pre.duration,
+        }));
       }
     } else if (resolved.mode === "file" || !resolved.manifest) {
-      const comps = await resolved.selected();
-      for (const comp of comps) {
-        targets.push({
-          id: comp.name,
-          name: comp.name,
-          kind: "composition",
-          composition: comp,
-          width: comp.width,
-          height: comp.height,
-          fps: comp.fps,
-          duration: comp.duration,
-        });
+      for (const comp of await resolved.selected()) {
+        targets.push(targetItem("composition", comp.name, comp, undefined, {
+          width: comp.width, height: comp.height, fps: comp.fps, duration: comp.duration,
+        }));
       }
     } else if (resolved.selection.kind === "scene") {
-      const scenes = resolved.manifest!.manifest.scenes ?? [];
-      const entry = findEntry(scenes, resolved.selection.id!, "scene");
+      const entry = findEntry(resolved.manifest.manifest.scenes ?? [], resolved.selection.id!, "scene");
       const comp = (await resolved.selected())[0]!;
-      const sceneRecord = entry as ManifestEntryBase & { width?: number; height?: number; fps?: number; format?: RenderFormat; codec?: VideoCodec; quality?: QualitySetting; duration?: number };
-      targets.push({
-        id: entry.id,
-        name: entry.name,
-        kind: "scene",
-        composition: comp,
-        entry,
-        width: sceneRecord.width,
-        height: sceneRecord.height,
-        fps: sceneRecord.fps,
-        format: sceneRecord.format,
-        codec: sceneRecord.codec,
-        quality: sceneRecord.quality,
-        duration: sceneRecord.duration ?? comp.duration,
-      });
+      targets.push(targetItem("scene", entry.id, comp, entry as TargetEntryRecord));
     } else {
-      const timelines = resolved.manifest!.manifest.timelines ?? [];
+      const timelines = resolved.manifest.manifest.timelines ?? [];
       for (const id of resolved.selection.ids) {
         const entry = findEntry(timelines, id, "timeline");
-        const comp = await assembleTimelineComposition(resolved.manifest!, entry.id);
-        const timelineRecord = entry as ManifestEntryBase & { width?: number; height?: number; fps?: number; format?: RenderFormat; codec?: VideoCodec; quality?: QualitySetting; duration?: number };
-        targets.push({
-          id: entry.id,
-          name: entry.name,
-          kind: "timeline",
-          composition: comp,
-          entry,
-          width: timelineRecord.width,
-          height: timelineRecord.height,
-          fps: timelineRecord.fps,
-          format: timelineRecord.format,
-          codec: timelineRecord.codec,
-          quality: timelineRecord.quality,
-          duration: timelineRecord.duration ?? comp.duration,
-        });
+        const comp = await assembleTimelineComposition(resolved.manifest, entry.id);
+        targets.push(targetItem("timeline", entry.id, comp, entry as TargetEntryRecord));
       }
     }
 
     await orchestrateRender(resolved, targets, options);
   } catch (error) {
-    if (isCancellation(error)) {
-      throw createError(ErrorCode.CC4003, {}, { cause: error });
-    }
+    if (isCancellation(error)) throw createError(ErrorCode.CC4003, {}, { cause: error });
     throw error;
   }
   if (options.dryRun || options.explain) {

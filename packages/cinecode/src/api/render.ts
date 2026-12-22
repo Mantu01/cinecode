@@ -103,7 +103,7 @@ export interface TypedRenderJob extends Omit<RenderJob, "promise"> {
  *
  * @example
  * ```ts
- * import { render } from "cinecode/api";
+ * import { render } from "cinecode";
  * const job = await render({ entry: "./main.ts", out: "./output/out.mp4" });
  * const result = await job.promise;
  * ```
@@ -123,7 +123,7 @@ export async function render(options: RenderApiOptions): Promise<TypedRenderJob>
   const rawOut = options.out ?? options.output;
   const primaryOutput = target.outputs?.[0];
 
-  const { parameters, preset } = resolveRenderParameters({
+  const { parameters } = resolveRenderParameters({
     flags: {
       fps: options.fps,
       width: options.resolution?.width,
@@ -167,7 +167,6 @@ export async function render(options: RenderApiOptions): Promise<TypedRenderJob>
     fromFrame: parameters.frameWindow.value.from,
     toFrame: parameters.frameWindow.value.to,
     totalFrames: parameters.frameWindow.value.totalFrames,
-    preset: preset?.id,
   });
 
   const plan = outputPlanFor(parameters.format.value);

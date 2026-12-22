@@ -1,6 +1,6 @@
 # CLI Command Reference
 
-All 19 CLI commands emit clean human diagnostics on `stderr`, or **one valid JSON envelope** on `stdout` when `--json` is passed.
+All 20 CLI commands emit clean human diagnostics on `stderr`, or **one valid JSON envelope** on `stdout` when `--json` is passed.
 
 ## Global Options
 
@@ -35,7 +35,7 @@ All 19 CLI commands emit clean human diagnostics on `stderr`, or **one valid JSO
 | --- | --- |
 | `dev` | HMR studio server (`--file`, `--port`, `--host`, `--effects`, `--preview`, `--read-only`, `--no-hmr`, `--allow-network`) |
 | `preview` | Read-only live studio (`0` project disk writes; `--file`, `--port`, `--host`, `--effects`) |
-| `render` | Encode video/animation/sequence/audio (`--file`, `--timeline`, `--scene`, `--all`, `--out`, `--frames`, `--format`, `--preset`, `--quality`, `--codec`, `--crf`, `--bitrate`, `--alpha`, `--two-pass`, `--list`, `--concurrency`, `--chunk-size`, `--hardware-acceleration`, `--memory-budget`, `--no-cache`, `--fresh`, `--resume`, `--overwrite`, `--seed`, `--deterministic`, `--strict`, `--dry-run`, `--explain`, `--profile`) |
+| `render` | Encode video/animation/sequence/audio (`--file`, `--timeline`, `--scene`, `--all`, `--out`, `--frames`, `--format`, `--quality`, `--codec`, `--crf`, `--bitrate`, `--alpha`, `--two-pass`, `--list`, `--concurrency`, `--chunk-size`, `--hardware-acceleration`, `--memory-budget`, `--no-cache`, `--fresh`, `--resume`, `--overwrite`, `--seed`, `--deterministic`, `--strict`, `--dry-run`, `--explain`, `--profile`) |
 | [`still`](./still.md) | Render single frame (`--frame`, `--time`, `--format png\|jpg\|webp\|avif\|svg\|pdf`, `--transparent`, `--out`) |
 | `export` | Export artifact (`--target glb\|gltf\|obj\|svg\|pdf\|wav\|mp3\|flac\|html\|json`, `--out`, `--embed-assets`, `--optimize`, `--pages`, `--dpi`) |
 | `validate` (alias `check`) | Validate config, manifest, media, fonts & determinism (`--mode all\|authoring-only\|media\|fonts`, `--strict`, `--fix`) |
@@ -45,7 +45,8 @@ All 19 CLI commands emit clean human diagnostics on `stderr`, or **one valid JSO
 | `inspect` | Inspect resolved timeline (`--file`, `--frame`, `--time`, `--deep`, `--format dot\|mermaid\|ascii`, `--depth`, `--artifact`) |
 | `test` | Golden frame & snapshot testing (`--frames`, `--seed`, `--golden-dir`, `--update-snapshots`, `--max-diff`, `--max-level-diff`, `--report-html`) |
 | `plugin` | List, scaffold, or verify project plugins (`list`, `scaffold <name> --type ...`, `--verify`) |
-| `media` | Manage project media (`list`, `inspect <name>`, `download`, `--missing`, `--type`, `--confirm`) |
+| `theme` | List, show, diff, or check theme tokens (`list`, `show [look]`, `diff [from] [to]`, `check`, `--look`, `--strict`) |
+| `media` (aliases `media:list`, `media:download`) | Manage project media (`list`, `inspect <name>`, `download`, `--missing`, `--type`, `--confirm`) |
 | `compare` | Pixel or semantic diff between two compositions (`<file-a> <file-b>`, `--frames`, `--fail-on-difference`) |
 | `upgrade` (hidden) | Atomic `schemaVersion: 1 -> 2` config migration (`--write`, `--dry-run`, `--confirm`) |
 | `schema` | Print Draft-07 JSON Schema (`cinecode schema config\|air`) |

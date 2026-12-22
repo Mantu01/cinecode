@@ -1,6 +1,6 @@
 import type { SvgDefs, SvgElement, SvgGradient, SvgGradientStop } from "./svg-types.js";
 import type { Rgba } from "../renderer/color/index.js";
-import { parseColor } from "../renderer/color/parse.js";
+import { parseColor } from "../shared/color.js";
 import { nodeAttr, nodeAttrNum, nodeAttrs, STYLE_PROPERTIES, type ParsedNode } from "./svg-tree.js";
 import { parseShapePaths } from "./svg-path-data.js";
 

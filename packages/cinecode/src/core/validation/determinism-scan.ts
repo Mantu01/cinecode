@@ -1,174 +1,44 @@
 import { AUTHORING_CODES, type ValidationIssue, authoringIssue } from "./errors.js";
 
+/** Strips comments and string literals while keeping exact line/column offsets and template expressions. */
 export function normalizeSource(source: string): string {
-  let result = "";
-  let i = 0;
-  const len = source.length;
-  let inSingleQuote = false;
-  let inDoubleQuote = false;
-  let inBacktick = false;
-  let inLineComment = false;
-  let inBlockComment = false;
+  const out: string[] = [];
   const templateBraces: number[] = [];
+  let mode: "code" | "line" | "block" | "single" | "double" | "template" = "code";
+  const blank = (ch: string): string => (ch === "\n" || ch === "\r" ? ch : " ");
 
-  while (i < len) {
-    const char = source[i]!;
-    const next = i + 1 < len ? source[i + 1]! : "";
-
-    if (inLineComment) {
-      if (char === "\n") {
-        inLineComment = false;
-        result += "\n";
-      } else if (char === "\r") {
-        result += "\r";
-      } else {
-        result += " ";
-      }
-      i++;
-      continue;
-    }
-
-    if (inBlockComment) {
-      if (char === "*" && next === "/") {
-        inBlockComment = false;
-        result += "  ";
-        i += 2;
-      } else if (char === "\n") {
-        result += "\n";
-        i++;
-      } else if (char === "\r") {
-        result += "\r";
-        i++;
-      } else {
-        result += " ";
-        i++;
-      }
-      continue;
-    }
-
-    if (inSingleQuote) {
-      if (char === "\\" && next) {
-        result += "  ";
-        i += 2;
-      } else if (char === "'") {
-        inSingleQuote = false;
-        result += " ";
-        i++;
-      } else if (char === "\n") {
-        result += "\n";
-        i++;
-      } else if (char === "\r") {
-        result += "\r";
-        i++;
-      } else {
-        result += " ";
-        i++;
-      }
-      continue;
-    }
-
-    if (inDoubleQuote) {
-      if (char === "\\" && next) {
-        result += "  ";
-        i += 2;
-      } else if (char === '"') {
-        inDoubleQuote = false;
-        result += " ";
-        i++;
-      } else if (char === "\n") {
-        result += "\n";
-        i++;
-      } else if (char === "\r") {
-        result += "\r";
-        i++;
-      } else {
-        result += " ";
-        i++;
-      }
-      continue;
-    }
-
-    if (inBacktick) {
-      if (char === "\\" && next) {
-        result += "  ";
-        i += 2;
-      } else if (char === "`") {
-        inBacktick = false;
-        result += " ";
-        i++;
-      } else if (char === "$" && next === "{") {
-        templateBraces.push(1);
-        inBacktick = false;
-        result += "${";
-        i += 2;
-      } else if (char === "\n") {
-        result += "\n";
-        i++;
-      } else if (char === "\r") {
-        result += "\r";
-        i++;
-      } else {
-        result += " ";
-        i++;
-      }
-      continue;
-    }
-
-    if (templateBraces.length > 0) {
-      const lastIdx = templateBraces.length - 1;
-      const current = templateBraces[lastIdx] ?? 0;
-      if (char === "{") {
-        templateBraces[lastIdx] = current + 1;
-      } else if (char === "}") {
-        const nextVal = current - 1;
-        templateBraces[lastIdx] = nextVal;
-        if (nextVal <= 0) {
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i]!;
+    const next = source[i + 1] ?? "";
+    if (mode === "line") {
+      if (ch === "\n") mode = "code";
+      out.push(blank(ch));
+    } else if (mode === "block") {
+      if (ch === "*" && next === "/") { out.push("  "); i += 1; mode = "code"; }
+      else out.push(blank(ch));
+    } else if (mode === "single" || mode === "double" || mode === "template") {
+      if (ch === "\\" && next) { out.push("  "); i += 1; }
+      else if (mode === "template" && ch === "$" && next === "{") { templateBraces.push(1); out.push("${"); i += 1; mode = "code"; }
+      else if ((mode === "single" && ch === "'") || (mode === "double" && ch === '"') || (mode === "template" && ch === "`")) { out.push(" "); mode = "code"; }
+      else out.push(blank(ch));
+    } else if (ch === "/" && next === "/") { out.push("  "); i += 1; mode = "line"; }
+    else if (ch === "/" && next === "*") { out.push("  "); i += 1; mode = "block"; }
+    else if (ch === "'") { out.push(" "); mode = "single"; }
+    else if (ch === '"') { out.push(" "); mode = "double"; }
+    else if (ch === "`") { out.push(" "); mode = "template"; }
+    else {
+      if (templateBraces.length > 0) {
+        const top = templateBraces.length - 1;
+        if (ch === "{") templateBraces[top] = templateBraces[top]! + 1;
+        else if (ch === "}" && (templateBraces[top] = templateBraces[top]! - 1) <= 0) {
           templateBraces.pop();
-          inBacktick = true;
-          result += "}";
-          i++;
-          continue;
+          mode = "template";
         }
       }
+      out.push(ch);
     }
-
-    if (char === "/" && next === "/") {
-      inLineComment = true;
-      result += "  ";
-      i += 2;
-      continue;
-    }
-    if (char === "/" && next === "*") {
-      inBlockComment = true;
-      result += "  ";
-      i += 2;
-      continue;
-    }
-
-    if (char === "'") {
-      inSingleQuote = true;
-      result += " ";
-      i++;
-      continue;
-    }
-    if (char === '"') {
-      inDoubleQuote = true;
-      result += " ";
-      i++;
-      continue;
-    }
-    if (char === "`") {
-      inBacktick = true;
-      result += " ";
-      i++;
-      continue;
-    }
-
-    result += char;
-    i++;
   }
-
-  return result;
+  return out.join("");
 }
 
 const DETERMINISM_BLOCKLIST: readonly (readonly [api: string, pattern: RegExp, hint: string])[] = [
@@ -195,21 +65,16 @@ const DETERMINISM_BLOCKLIST: readonly (readonly [api: string, pattern: RegExp, h
 
 export function scanDeterminism(source: string, file: string): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
-  const normalized = normalizeSource(source);
-  const lines = normalized.split(/\r?\n/);
+  const lines = normalizeSource(source).split(/\r?\n/);
   lines.forEach((line, i) => {
     for (const [api, pattern, hint] of DETERMINISM_BLOCKLIST) {
       const match = pattern.exec(line);
       if (match) {
         issues.push(
-          authoringIssue(
-            AUTHORING_CODES.nonDeterministicApi,
-            `Non-deterministic API "${api}" used in ${file}`,
-            {
-              hint,
-              position: { file, line: i + 1, column: match.index + 1 },
-            },
-          ),
+          authoringIssue(AUTHORING_CODES.nonDeterministicApi, `Non-deterministic API "${api}" used in ${file}`, {
+            hint,
+            position: { file, line: i + 1, column: match.index + 1 },
+          }),
         );
       }
     }

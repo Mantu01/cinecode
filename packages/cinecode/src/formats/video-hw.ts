@@ -2,6 +2,7 @@ import { accessSync, constants, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { QualityPreset, VideoCodec } from "../core/types/config.js";
 import type { OutputPlan } from "../core/output-plan.js";
+import { createError, ErrorCode } from "../errors/codes.js";
 import {
   HARDWARE_QUALITY_PROFILES,
   type EncoderBackend,
@@ -10,7 +11,6 @@ import {
   type RenderContentType,
   type ResolvedContentType,
 } from "../core/hardware-specs.js";
-import { createError, ErrorCode } from "../errors/codes.js";
 
 export { HARDWARE_QUALITY_PROFILES, type HardwareProfileQuality, type RenderContentType, type ResolvedContentType };
 

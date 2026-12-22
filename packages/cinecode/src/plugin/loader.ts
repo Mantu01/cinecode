@@ -13,7 +13,7 @@ import { PLUGIN_API_VERSION } from "./sdk.js";
 import {
   assertDependencies,
   checkDependencies,
-  discoverPluginFromPackageJson,
+  readPluginPkg,
   isCompatibleVersion,
   type PackagePluginInfo,
   type PluginDependencyIssue,
@@ -22,7 +22,7 @@ import {
 export {
   assertDependencies,
   checkDependencies,
-  discoverPluginFromPackageJson,
+  readPluginPkg,
   isCompatibleVersion,
   type PackagePluginInfo,
   type PluginDependencyIssue,

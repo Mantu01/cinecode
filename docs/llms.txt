@@ -1,4 +1,4 @@
-# Cinecode Documentation Catalog (v1.0.0)
+# Cinecode Documentation Catalog (v1.1.0)
 
 > Concise offline knowledge map for AI agents and developers. Resolve via index.md or `cinecode explain <topic|CCxxxx>`.
 
@@ -8,13 +8,14 @@
 - [Getting Started](getting-started.md): Runtime prerequisites, Four Roots isolation, project vs file mode, and verification loop.
 - [Authoring Guide](authoring.md): Declarative compose(), tracks, containers, clip builders, keyframes, and typed media.
 - [Animation & 3D Guide](animation-and-3d.md): Native 3-angle views, 3D transforms, model3d/multiCamera, bones/IK rigs, cel animation, and lip-sync.
-- [Audio, Effects & Plugins](audio-and-effects.md): Audio buses, loudness, synthesis, TTS, 35 effects, 14 transitions, and project plugins.
-- [Architecture & Formats](architecture.md): Parameter precedence, 20 OUTPUT_PLANS formats, 15 platform presets, support limits, and v1-to-v2 upgrade.
+- [Audio, Effects & Plugins](audio-and-effects.md): Audio buses, loudness, DSP time-stretch/pitch-shift/events, synthesis, TTS, 35 effects, 14 transitions, and project plugins.
+- [Theme & Color](theme-and-color.md): Standalone OKLCH color math, gamut mapping, WCAG contrast, token cascade, aliases, and `cinecode theme` CLI.
+- [Architecture & Formats](architecture.md): Parameter precedence, 20 OUTPUT_PLANS formats, zero built-in policy, support limits, and upgrade notes.
 
 ## Reference & Schemas
 
 - [API Reference](reference/api.md): All cinecode subpath exports and core TypeScript symbols.
-- [CLI Reference](reference/cli/index.md): All 19 CLI commands, global flags, exit codes, and JSON output contract.
+- [CLI Reference](reference/cli/index.md): All 20 CLI commands, global flags, exit codes, and JSON output contract.
 - [cinecode still](reference/cli/still.md): Single-frame rendering command flags and usage.
 - [CLI Command Index](command-reference.md): Flat index of every CLI command and category.
 - [Configuration Reference](config-reference.md): Authoritative cinecode.config.ts schema table and defaults.

@@ -1,6 +1,6 @@
 import type { SKRSContext2D } from "@napi-rs/canvas";
 import { defineEffect, getTempCanvas, type EffectProcessor, type EffectInput } from "./engine.js";
-import { parseColor } from "../renderer/color/parse.js";
+import { parseColor } from "../shared/color.js";
 import { ZERO_MARGIN } from "../renderer/bounds/types.js";
 import { clamp01 } from "../shared/math.js";
 

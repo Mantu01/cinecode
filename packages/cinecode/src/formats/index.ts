@@ -6,7 +6,6 @@ export * from "./still.js";
 export * from "./animated.js";
 export * from "./video-hw.js";
 export * from "./video-probe.js";
-export * from "./video-presets.js";
 export * from "./video-args.js";
 export * from "./video.js";
 export * from "./chapters.js";

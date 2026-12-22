@@ -1,4 +1,5 @@
 import type { Canvas } from "@napi-rs/canvas";
+import type { ComponentRegistry } from "../core/define/component-registry.js";
 import type { Composition, VisualClip } from "../core/types/index.js";
 import type { MediaCache } from "../media/cache.js";
 import { createFrameProfilerCollector, type FrameRenderProfile } from "./profiler.js";
@@ -42,6 +43,9 @@ export interface FastPreviewOptions {
   readonly session?: RenderSessionState;
   readonly mediaCache?: MediaCache | null;
   readonly profile?: boolean;
+  readonly componentRegistry?: ComponentRegistry;
+  readonly rootDir?: string;
+  readonly mediaDir?: string;
 }
 
 export interface FastPreviewBuildOptions {
@@ -53,6 +57,9 @@ export interface FastPreviewBuildOptions {
   readonly session?: RenderSessionState;
   readonly mediaCache?: MediaCache | null;
   readonly profile?: boolean;
+  readonly componentRegistry?: ComponentRegistry;
+  readonly rootDir?: string;
+  readonly mediaDir?: string;
 }
 
 export interface PreviewRenderResult {
@@ -197,6 +204,9 @@ export class PreviewEngine {
   private readonly session: RenderSessionState;
   private readonly ownsSession: boolean;
   private readonly profileEnabled: boolean;
+  private readonly componentRegistry?: ComponentRegistry;
+  private readonly rootDir?: string;
+  private readonly mediaDir?: string;
 
   constructor(composition: Composition, options: FastPreviewOptions = {}) {
     this.composition = composition;
@@ -207,8 +217,11 @@ export class PreviewEngine {
     this.layerState = options.layerState;
     this.runtime = options.runtime ?? renderRuntime(undefined, "preview");
     this.ownsSession = options.session === undefined;
-    this.session = options.session ?? createSession({ mediaCache: options.mediaCache ?? null });
+    this.session = options.session ?? createSession({ mediaCache: options.mediaCache ?? null, rootDir: options.rootDir, mediaDir: options.mediaDir });
     this.profileEnabled = options.profile !== false;
+    this.componentRegistry = options.componentRegistry;
+    this.rootDir = options.rootDir;
+    this.mediaDir = options.mediaDir;
   }
 
   setScale(scale: ResolutionScale | number): void { this.scale = clampResolutionScale(scale); }
@@ -261,6 +274,9 @@ export class PreviewEngine {
       previewMode: true,
       skipValidation: !firstForKey,
       ...(profiler ? { profiler } : {}),
+      ...(this.componentRegistry ? { componentRegistry: this.componentRegistry } : {}),
+      ...(this.rootDir ? { rootDir: this.rootDir } : {}),
+      ...(this.mediaDir ? { mediaDir: this.mediaDir } : {}),
     });
     return {
       canvas: result.canvas,

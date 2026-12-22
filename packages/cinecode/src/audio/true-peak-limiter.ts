@@ -21,27 +21,7 @@ export interface TruePeakLimiterResult {
   readonly warningMessage: string | null;
 }
 
-function measureFrameTruePeaks(
-  data: Float32Array,
-  channels: number,
-  length: number,
-  sampleRate: number,
-): Float32Array {
-  const framePeaks = new Float32Array(length);
-  const windowBuffer: AudioBuffer = { sampleRate, channels, length: 1, data: new Float32Array(channels) };
-  for (let frame = 0; frame < length; frame += 1) {
-    let peak = 0;
-    for (let ch = 0; ch < channels; ch += 1) {
-      const sample = Math.abs(data[frame * channels + ch] ?? 0);
-      if (sample > peak) peak = sample;
-    }
-    framePeaks[frame] = peak;
-  }
-  void windowBuffer;
-  return framePeaks;
-}
-
-export function applyTruePeakLimiterWithPeak(
+export function limitTruePeak(
   buffer: AudioBuffer,
   interpolatedPeakAt: (data: Float32Array, frameIndex: number, channelCount: number, channel: number, frameCount: number) => number,
   options: TruePeakLimiterOptions = {},
@@ -64,7 +44,6 @@ export function applyTruePeakLimiterWithPeak(
     }
     framePeaks[frame] = peak;
   }
-  void measureFrameTruePeaks;
 
   const initialPeak = framePeaks.reduce((maximum, value) => Math.max(maximum, value), 0);
   const output = new Float32Array(data.length);

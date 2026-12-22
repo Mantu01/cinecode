@@ -91,7 +91,6 @@ async function pipeAnimatedTarget(options: {
   readonly overwrite: boolean;
   readonly maxFrames?: number;
   readonly extraArgs: readonly string[];
-  readonly label: string;
 }): Promise<{ readonly success: boolean; readonly outputPath: string; readonly error?: string; readonly frames: number; readonly width: number; readonly height: number }> {
   if (!options.overwrite && (await stat(options.outputPath).catch(() => null))) {
     return { success: false, outputPath: options.outputPath, error: "Output exists (use overwrite)", frames: 0, width: 0, height: 0 };
@@ -149,7 +148,6 @@ export async function encodeApng(
       overwrite,
       maxFrames,
       extraArgs: ["-plays", String(plays), "-f", "apng"],
-      label: "APNG",
     });
   }
   const scoped = await createScopedTempDir({
@@ -197,7 +195,6 @@ export async function encodeGif(
       overwrite,
       maxFrames,
       extraArgs: ["-vf", singlePassFilter, "-loop", String(Math.max(0, Math.round(loops))), "-f", "gif"],
-      label: "GIF",
     });
     const fileSize = piped.success ? ((await stat(outputPath).catch(() => null))?.size ?? 0) : 0;
     return { ...piped, fileSize };

@@ -136,17 +136,27 @@ export default compose({ name: "intro", size: "1080p", fps: 30, duration: "6s" }
 | Command | Purpose | Example |
 | --- | --- | --- |
 | `cinecode render` | Render timelines or compositions to video | `cinecode render --config ./cinecode.config.ts` |
-| `cinecode still` | Render a single frame to PNG, JPEG, or WebP | `cinecode still --config ./cinecode.config.ts --frame 0` |
+| `cinecode still` | Render a single frame to PNG, JPEG, WebP, AVIF, SVG, or PDF | `cinecode still --config ./cinecode.config.ts --frame 0` |
+| `cinecode export` | Export SVG, PDF, WAV, MP3, FLAC, HTML, GLB, GLTF, OBJ, or JSON | `cinecode export --target svg` |
+| `cinecode theme` | List, inspect, diff, or validate `cinecode.theme.ts` | `cinecode theme check` |
 | `cinecode dev` | Start development server with Granular HMR (or `--preview`) | `cinecode dev --preview` |
 | `cinecode preview` | Start strictly read-only live preview server (0 project writes) | `cinecode preview --config ./cinecode.config.ts` |
 | `cinecode init` | Scaffold a new Cinecode project (`--ts` / `--js`) | `cinecode init my-film --ts` |
-| `cinecode validate` | Validate config, compositions, media, and fonts | `cinecode validate --config ./cinecode.config.ts` |
+| `cinecode plugin` | List, inspect, scaffold, or verify project plugins | `cinecode plugin list` |
+| `cinecode media` | Inspect or download configured project media | `cinecode media list` |
+| `cinecode validate` | Validate config, compositions, theme, media, and fonts | `cinecode validate --config ./cinecode.config.ts` |
+| `cinecode inspect` | Print resolved timeline tracks and clips | `cinecode inspect --config ./cinecode.config.ts` |
+| `cinecode compare` | Diff two rendered frames or artifacts | `cinecode compare a.png b.png` |
 | `cinecode test` | Run deterministic golden frame & snapshot checks | `cinecode test --update-snapshots` |
 | `cinecode doctor` | Inspect environment and project health | `cinecode doctor --fix` |
 | `cinecode clean` | Delete render cache and intermediate chunks | `cinecode clean --cache` |
-| `cinecode inspect` | Print resolved timeline tracks and clips | `cinecode inspect --config ./cinecode.config.ts` |
+| `cinecode upgrade` | Migrate legacy v1 config to v2 (hidden) | `cinecode upgrade --dry-run` |
+| `cinecode schema` | Print draft-07 JSON Schema for config or AIR | `cinecode schema config` |
+| `cinecode explain` | Look up offline docs or `CCxxxx` error hints | `cinecode explain CC3011` |
+| `cinecode completion` | Output shell completion script | `cinecode completion bash` |
+| `cinecode license` | Print package and dependency license notices | `cinecode license` |
 
-For all 19 canonical commands and detailed flag options, see the [CLI Command Reference](docs/reference/cli/index.md).
+For all 20 canonical commands and detailed flag options, see the [CLI Command Reference](docs/reference/cli/index.md).
 
 ## Documentation
 
@@ -156,9 +166,9 @@ For all 19 canonical commands and detailed flag options, see the [CLI Command Re
 - [Authoring Guide](docs/authoring.md) — Declarative `compose()`, tracks, containers, clip builders, keyframes, and `cinecode:media`.
 - [Animation & 3D Guide](docs/animation-and-3d.md) — Native 3-angle `views` & `cameraAngles`, 3D transforms, `model3d`/`multiCamera`, bones/IK, cel, and lip-sync.
 - [Audio, Effects & Plugins](docs/audio-and-effects.md) — Audio buses, EQ/ducking/LUFS, TTS, 35 effects, 14 transitions, and plugins.
-- [Architecture & Formats](docs/architecture.md) — Isolation, 5-layer precedence, 20 `OUTPUT_PLANS`, 15 platform presets, and `v1` -> `v2` upgrade.
+- [Architecture & Formats](docs/architecture.md) — Isolation, precedence, 20 `OUTPUT_PLANS`, zero built-in policy, and upgrade notes.
 - [API Reference](docs/reference/api.md) — Every package export subpath and core TypeScript symbols.
-- [CLI Command Reference](docs/reference/cli/index.md) — All 19 commands, global flags, exit codes, and `--json` envelopes.
+- [CLI Command Reference](docs/reference/cli/index.md) — All 20 commands, global flags, exit codes, and `--json` envelopes.
 - [Configuration Reference](docs/config-reference.md) — Authoritative `cinecode.config.ts` schema and defaults.
 - [Configuration Inventory](docs/config-inventory.md) — Maps authoring config keys to source consumers and removed keys.
 - [Manifest & AIR Reference](docs/manifest-reference.md) — Multi-file `defineMain` manifest rules and AIR v1 timing contract.

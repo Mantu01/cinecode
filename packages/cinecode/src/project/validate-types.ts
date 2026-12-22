@@ -1,6 +1,7 @@
 export type ValidationGate =
   | "runtime"
   | "config"
+  | "theme"
   | "manifest"
   | "modules"
   | "media"

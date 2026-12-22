@@ -12,15 +12,9 @@ import { createWorkspaceRouter } from "./panels/workspace-router.js";
 import { createAnimeStageController } from "./panels/anime-stage.js";
 import { createFrameTransport } from "./panels/frame-transport.js";
 import { createNodeSidebar } from "./panels/node-sidebar.js";
+import { createWsClient } from "./panels/ws-client.js";
 
 const FORMAT_MIME = { 1: "image/png", 2: "image/jpeg", 4: "image/webp" };
-const READ_ONLY_WS = new Set([
-  "hello", "ping", "status:request", "select", "view:set", "view:reset",
-  "camera:orbit", "camera:zoom", "camera:pan", "camera:preset", "camera:reset",
-  "play", "pause", "seek", "fps", "loop", "layer:visibility", "layer:solo", "layer:mute",
-  "effects", "effects:mode", "seed", "audio:bus", "cadence:set", "onion:set",
-  "preview:frame", "ir/get", "frame/request",
-]);
 const $ = (id) => document.getElementById(id);
 const errorBannerEl = $("error-banner");
 const errorBannerTextEl = $("error-banner-text");
@@ -38,7 +32,9 @@ const state = {
   graphRevision: 0,
   capabilities: null,
   nodes: [],
+  components: {},
   selected: null,
+  selectedComponent: null,
   nodeMeta: null,
   activeWorkspace: "timeline",
   frame: 0,
@@ -55,9 +51,6 @@ const state = {
   profilerHistory: [],
 };
 
-let socket = null;
-let retryTimer = null;
-let reconnectAttempts = 0;
 let requestSeq = 0;
 let latestRequestSeqHandled = 0;
 let latestServerSeqHandled = 0;
@@ -70,13 +63,16 @@ function nextSeq() {
   return requestSeq;
 }
 
+const wsClient = createWsClient({
+  getReadOnly: () => state.readOnly,
+  onState: (conn) => { state.connection = conn; if (conn !== "connected") renderAll(); },
+  onOpen: () => void Promise.all([refreshCapabilities(), refreshComponents()]).then(() => { sendWs({ type: "hello" }); if (layoutReady) paintHot(); else renderAll(); }),
+  onBinary: (buf) => handleBinaryFrame(buf),
+  onJson: (msg) => handleJsonMessage(msg),
+});
+const sendWs = (message) => wsClient.send(message);
 const transport = createFrameTransport({ sendWs, nextSeq });
 const requestFrame = (frame, opts) => transport.request(frame, opts);
-function sendWs(message) {
-  if (!socket || socket.readyState !== WebSocket.OPEN) return;
-  if (state.readOnly && !READ_ONLY_WS.has(message.type)) return;
-  socket.send(JSON.stringify(message));
-}
 
 function requestFinalFrame(targetFrame) {
   sendWs({ type: "frame/request", frame: targetFrame, scale: 1, pass: "final", requestSeq: nextSeq() });
@@ -91,15 +87,20 @@ const timeline = createTimelineNleController({
   onRequestFrame: (frame, opts) => requestFrame(frame, opts),
   onPlayhead: () => paintHot(),
   onCaptureStill: async (action) => {
-    if (!lastBlob) return;
-    if (action === "copy" && navigator.clipboard && window.ClipboardItem) {
-      await navigator.clipboard.write([new ClipboardItem({ [lastBlob.type || "image/png"]: lastBlob })]).catch(() => {});
+    if (action === "copy" && state.selected && navigator.clipboard && window.ClipboardItem) {
+      const res = await fetch(`/api/studio/export/stream?target=${encodeURIComponent(state.selected.id)}&format=png&frame=${state.frame}`);
+      if (!res.ok) return;
+      const pngBlob = await res.blob();
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]).catch(() => {});
       return;
     }
+    if (!lastBlob) return;
+    const url = URL.createObjectURL(lastBlob);
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(lastBlob);
+    a.href = url;
     a.download = `${state.selected?.id || "still"}-f${state.frame}.png`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 });
 const threeStudio = createThreeStudioController({
@@ -123,7 +124,26 @@ const profilerPanel = createProfilerController({
   onClearHistory: () => { state.profilerHistory = []; profilerPanel.render(state); inspector.render(state); },
 });
 const workspaceRouter = createWorkspaceRouter({ modeTabsEl: $("mode-tabs"), toolbarEl: $("viewport-toolbar"), subpanelEl, frameEl, emptyEl, inspector, threeStudio, graphicLoupe, pdfStudio, audioDaw, profilerPanel, animeStage });
-const sidebar = createNodeSidebar({ nodeListEl, onSelectNode: (node) => void selectNode(node) });
+const sidebar = createNodeSidebar({
+  nodeListEl,
+  componentsSectionEl: $("components-section"),
+  componentsListEl: $("components-list"),
+  onSelectNode: (node) => { state.selectedComponent = null; void selectNode(node); },
+  onSelectComponent: (entry) => {
+    state.selectedComponent = entry;
+    const rawId = String(entry.id || "").includes(":") ? String(entry.id).split(":").slice(1).join(":") : String(entry.id || "");
+    const norm = (p) => String(p || "").replaceAll("\\", "/").replace(/^\.\//, "");
+    const entryFile = norm(entry.file);
+    const match = state.nodes.find((n) =>
+      n.id === entry.id ||
+      n.id === rawId ||
+      n.name === entry.name ||
+      (entryFile && (norm(n.file) === entryFile || norm(n.file).endsWith(`/${entryFile}`))),
+    );
+    if (match) void selectNode(match);
+    else renderAll();
+  },
+});
 const chrome = createChromeController({
   headerEl: $("studio-chrome"), drawerEl: $("diagnostics-drawer"),
   onSelectNode: (node) => void selectNode(node), onEffectsMode: (mode) => sendWs({ type: "effects:mode", mode }),
@@ -301,71 +321,23 @@ function handleJsonMessage(msg) {
     renderAll();
   } else if (msg.type === "hmr:recycled") {
     state.graphRevision = msg.swapCount ?? (state.graphRevision + 1);
-  } else if (msg.type === "update" || msg.type === "reload") {
+  } else if (msg.type === "update" || msg.type === "reload" || msg.type === "theme:update") {
     state.hmrState = "idle";
     state.graphRevision += 1;
     clearErrorsState();
-    void refreshCapabilities().then(() => {
-      if (state.selected) {
-        const refreshed = state.nodes.find((n) => n.id === state.selected.id) || state.nodes[0];
-        if (refreshed) state.selected = refreshed;
-        return fetchNodeMeta(state.selected.id).then(() => workspaceRouter.routeWorkspace(state, Boolean(lastBlob)));
-      }
-      return undefined;
+    void Promise.all([refreshCapabilities(), refreshComponents()]).then(() => {
+      if (!state.selected) return undefined;
+      state.selected = state.nodes.find((n) => n.id === state.selected.id) || state.nodes[0] || state.selected;
+      return fetchNodeMeta(state.selected.id).then(() => workspaceRouter.routeWorkspace(state, Boolean(lastBlob)));
     }).then(() => {
       renderAll();
       if (state.selected) sendWs({ type: "frame/request", frame: state.frame, requestSeq: nextSeq() });
     });
-  } else if (msg.type === "error:overlay") {
-    pushErrorState(msg, true);
-  } else if (msg.type === "error" || msg.type === "hmr:error") {
-    pushErrorState(msg, false);
-  } else if (msg.type === "error:cleared" || msg.type === "hmr:error-cleared") {
-    clearErrorsState();
-    renderAll();
-  } else if (msg.type === "ir:state") {
-    inspector.setAirDocument(msg.air);
-    renderAll();
-  } else if (msg.type === "export:progress" || msg.type === "export:done" || msg.type === "export:error") {
-    exportModal.setProgress(msg);
-    exportModal.render(state);
-  }
-}
-
-function connectWs() {
-  if (retryTimer) clearTimeout(retryTimer);
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
-  ws.binaryType = "arraybuffer";
-  socket = ws;
-  ws.addEventListener("open", () => {
-    reconnectAttempts = 0;
-    state.connection = "connected";
-    void refreshCapabilities().then(() => {
-      sendWs({ type: "hello" });
-      if (layoutReady) paintHot();
-      else renderAll();
-    });
-  });
-  ws.addEventListener("close", () => {
-    if (socket !== ws) return;
-    socket = null;
-    const delay = Math.min(20000, 400 * Math.pow(2, reconnectAttempts));
-    reconnectAttempts += 1;
-    state.connection = `reconnecting (${reconnectAttempts})`;
-    retryTimer = setTimeout(connectWs, delay);
-    renderAll();
-  });
-  ws.addEventListener("message", (ev) => {
-    if (ev.data instanceof ArrayBuffer) handleBinaryFrame(ev.data);
-    else {
-      try {
-        handleJsonMessage(JSON.parse(ev.data));
-      } catch {
-        // Note: handled: malformed JSON frame ignored safely
-      }
-    }
-  });
+  } else if (msg.type === "error:overlay") pushErrorState(msg, true);
+  else if (msg.type === "error" || msg.type === "hmr:error") pushErrorState(msg, false);
+  else if (msg.type === "error:cleared" || msg.type === "hmr:error-cleared") { clearErrorsState(); renderAll(); }
+  else if (msg.type === "ir:state") { inspector.setAirDocument(msg.air); renderAll(); }
+  else if (msg.type === "export:progress" || msg.type === "export:done" || msg.type === "export:error") { exportModal.setProgress(msg); exportModal.render(state); }
 }
 
 $("error-dismiss").addEventListener("click", () => { errorBannerEl.hidden = true; });
@@ -373,17 +345,26 @@ window.addEventListener("resize", () => { graphicLoupe.redrawOverlay(); animeSta
 window.addEventListener("keydown", (ev) => {
   if (ev.target && ["INPUT", "SELECT", "TEXTAREA"].includes(ev.target.tagName)) return;
   if (ev.code === "Space") { ev.preventDefault(); timeline.togglePlay(); }
-  else if (ev.key === "ArrowLeft") timeline.stepFrame(-1);
-  else if (ev.key === "ArrowRight") timeline.stepFrame(1);
+  else if (ev.key === "ArrowLeft") { ev.preventDefault(); timeline.stepFrame(-1); }
+  else if (ev.key === "ArrowRight") { ev.preventDefault(); timeline.stepFrame(1); }
   else if (ev.key.toLowerCase() === "i") { timeline.setIn(state.frame); renderAll(); }
   else if (ev.key.toLowerCase() === "o") { timeline.setOut(state.frame); renderAll(); }
   else if (state.activeWorkspace === "3d" && /^[1-9]$/.test(ev.key)) threeStudio.applyCameraPreset(Number(ev.key) - 1);
 });
 
+async function refreshComponents() {
+  try {
+    const res = await fetch("/api/studio/components");
+    if (res.ok) state.components = await res.json();
+  } catch {
+    // Note: handled: components panel stays hidden when unavailable
+  }
+}
+
 async function boot() {
-  await refreshCapabilities();
+  await Promise.all([refreshCapabilities(), refreshComponents()]);
   renderAll();
-  if (state.nodes.length > 0) await selectNode(state.nodes[0]);
-  connectWs();
+  wsClient.connect();
+  if (state.nodes.length > 0 && !state.selected) await selectNode(state.nodes[0]);
 }
 void boot();

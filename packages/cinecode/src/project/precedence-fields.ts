@@ -1,6 +1,5 @@
 import type { AudioMuxCodec } from "../audio/muxer.js";
 import type { GifDitherMode } from "../core/output-plan.js";
-import type { FullPlatformPreset } from "../formats/video-presets.js";
 import type { CinecodeConfig } from "../core/types/index.js";
 import { durationFrames, createConversion } from "../core/time/index.js";
 import { createError, ErrorCode } from "../errors/index.js";
@@ -11,35 +10,11 @@ import type { PrecedenceFlags, PrecedenceSelection, ResolvedField, ResolvedFrame
 export function field<T>(
   flagVal: { value: T; source: string } | undefined,
   selVal: { value: T; source: string } | undefined,
-  presetVal: { value: T; source: string } | undefined,
   cfgVal: { value: T; key: string } | undefined,
   defVal: T,
-): ResolvedField<T>;
-export function field<T>(
-  flagVal: { value: T; source: string } | undefined,
-  selVal: { value: T; source: string } | undefined,
-  cfgVal: { value: T; key: string } | undefined,
-  defVal: T,
-): ResolvedField<T>;
-export function field<T>(
-  flagVal: { value: T; source: string } | undefined,
-  selVal: { value: T; source: string } | undefined,
-  arg3: unknown,
-  arg4?: unknown,
-  arg5?: unknown,
 ): ResolvedField<T> {
   if (flagVal !== undefined) return { value: flagVal.value, origin: "flag", source: flagVal.source, originLabel: "flag" };
   if (selVal !== undefined) return { value: selVal.value, origin: "selection", source: selVal.source, originLabel: "selection" };
-  if (arguments.length === 5) {
-    const presetVal = arg3 as { value: T; source: string } | undefined;
-    const cfgVal = arg4 as { value: T; key: string } | undefined;
-    const defVal = arg5 as T;
-    if (presetVal !== undefined) return { value: presetVal.value, origin: "preset", source: presetVal.source, originLabel: presetVal.source };
-    if (cfgVal !== undefined) return { value: cfgVal.value, origin: "config", source: cfgVal.key, originLabel: cfgVal.key };
-    return { value: defVal, origin: "default", source: "default", originLabel: "default" };
-  }
-  const cfgVal = arg3 as { value: T; key: string } | undefined;
-  const defVal = arg4 as T;
   if (cfgVal !== undefined) return { value: cfgVal.value, origin: "config", source: cfgVal.key, originLabel: cfgVal.key };
   return { value: defVal, origin: "default", source: "default", originLabel: "default" };
 }
@@ -48,22 +23,18 @@ export function resolveAuxiliaryParameters(
   flags: PrecedenceFlags,
   config: CinecodeConfig | undefined,
   explicit: ReadonlySet<string>,
-  preset: FullPlatformPreset | undefined,
-  presetSource: string,
 ) {
   const flagAudioCodec = flags.audioCodec !== undefined ? { value: flags.audioCodec, source: "--audio-codec" } : undefined;
-  const presetAudioCodec = preset?.audio?.codec && preset.audio.codec !== "none" ? { value: preset.audio.codec as AudioMuxCodec, source: presetSource } : undefined;
   const cfgAudioCodec = explicit.has("render.audioCodec") && config?.render?.audioCodec !== undefined
     ? { value: config.render.audioCodec as AudioMuxCodec, key: "render.audioCodec" }
     : undefined;
-  const audioCodec = field(flagAudioCodec, undefined, presetAudioCodec, cfgAudioCodec, undefined as AudioMuxCodec | undefined);
+  const audioCodec = field(flagAudioCodec, undefined, cfgAudioCodec, undefined as AudioMuxCodec | undefined);
 
   const flagAudioBitrate = flags.audioBitrate !== undefined ? { value: flags.audioBitrate, source: "--audio-bitrate" } : undefined;
-  const presetAudioBitrate = preset?.audio?.bitrateKbps ? { value: preset.audio.bitrateKbps, source: presetSource } : undefined;
   const cfgAudioBitrate = explicit.has("render.audioBitrate") && config?.render?.audioBitrate !== undefined
     ? { value: config.render.audioBitrate, key: "render.audioBitrate" }
     : undefined;
-  const audioBitrate = field(flagAudioBitrate, undefined, presetAudioBitrate, cfgAudioBitrate, undefined as number | undefined);
+  const audioBitrate = field(flagAudioBitrate, undefined, cfgAudioBitrate, undefined as number | undefined);
 
   const flagGifQuality = flags.gifQuality !== undefined ? { value: flags.gifQuality, source: "--gif-quality" } : undefined;
   const cfgGifQuality = explicit.has("render.gifQuality") && config?.render?.gifQuality !== undefined

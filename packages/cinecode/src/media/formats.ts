@@ -42,7 +42,7 @@ const INPUT_SUPPORT: readonly FormatSupport[] = [
   { format: "svg", kind: "image", status: "implemented", direction: "input", note: "SVG vector clip input" },
   { format: "bmp", kind: "image", status: "planned", direction: "input" },
   { format: "tiff", kind: "image", status: "planned", direction: "input" },
-  { format: "wav", kind: "audio", status: "implemented", direction: "both", producer: "src/pipeline/nonstream.ts", command: "export", note: "standalone uncompressed WAV audio mix" },
+  { format: "wav", kind: "audio", status: "implemented", direction: "both", producer: "src/formats/emit.ts", command: "export", note: "standalone uncompressed WAV audio mix" },
   { format: "mp3", kind: "audio", status: "implemented", direction: "input" },
   { format: "flac", kind: "audio", status: "implemented", direction: "input" },
   { format: "aac", kind: "audio", status: "implemented", direction: "input" },
@@ -50,9 +50,12 @@ const INPUT_SUPPORT: readonly FormatSupport[] = [
   { format: "opus", kind: "audio", status: "implemented", direction: "input" },
   { format: "m4a", kind: "audio", status: "implemented", direction: "input" },
   { format: "frames", kind: "video", status: "implemented", direction: "output", producer: "src/pipeline/sinks.ts", note: "PNG frame sequence for interchange" },
-  { format: "sprite-sheet", kind: "other", status: "implemented", direction: "output", producer: "src/formats/animated.ts", note: "texture atlas from rendered frames with metadata" },
+  { format: "sprite-sheet", kind: "other", status: "implemented", direction: "output", producer: "src/formats/common.ts", note: "texture atlas from rendered frames with metadata" },
   { format: "archive", kind: "other", status: "planned", direction: "output", note: "frame-sequence zip archive" },
   { format: "data-export", kind: "other", status: "implemented", direction: "output", producer: "src/cli/commands/export.ts", note: "composition and clip JSON export" },
+  { format: "glb", kind: "other", status: "implemented", direction: "output", producer: "src/3d/export-glb.ts", command: "export", note: "binary glTF 2.0 3D scene" },
+  { format: "gltf", kind: "other", status: "implemented", direction: "output", producer: "src/3d/export-glb.ts", command: "export", note: "JSON glTF 2.0 3D scene" },
+  { format: "obj", kind: "other", status: "implemented", direction: "output", producer: "src/3d/export-obj.ts", command: "export", note: "Wavefront OBJ 3D mesh" },
 ];
 
 function kindForOutput(format: (typeof OUTPUT_FORMATS)[number]): FormatKind {
@@ -67,10 +70,8 @@ function kindForOutput(format: (typeof OUTPUT_FORMATS)[number]): FormatKind {
 /** Module that writes a render output: the encoder for streams, dedicated writers otherwise. */
 function producerFor(format: (typeof OUTPUT_FORMATS)[number]): string {
   const strategy = OUTPUT_PLANS[format].strategy;
-  if (strategy === "stream") return "src/formats/index.ts";
-  if (strategy === "audio") return "src/pipeline/nonstream.ts";
-  if (strategy === "story") return "src/formats/story.ts";
-  if (strategy === "svg-vector") return "src/formats/svg.ts";
+  if (strategy === "stream") return "src/formats/video.ts";
+  if (strategy === "audio" || strategy === "story" || strategy === "svg-vector" || strategy === "document") return "src/formats/emit.ts";
   return "src/pipeline/sinks.ts";
 }
 

@@ -7,6 +7,16 @@ import { writeFileAtomic } from "../shared/atomic-fs.js";
 import { getGlobalCacheService } from "../pipeline/global-cache.js";
 import { MediaFrameLru, mediaFrameLegacyPath, mediaFrameShardedPath } from "./lru.js";
 import { canonicalPathIdentity } from "./paths.js";
+import {
+  computeRemoteFilePath,
+  getCachedAudioBuffer,
+  getCachedRemoteBuffer,
+  safeMkdir,
+  setCachedAudioBuffer,
+  setCachedRemoteBuffer,
+  type CachedAudioResult,
+} from "./cache-helpers.js";
+export type { CachedAudioResult };
 
 const deflateRawAsync = promisify(zlib.deflateRaw);
 const inflateRawAsync = promisify(zlib.inflateRaw);
@@ -56,16 +66,6 @@ async function decodeMediaFrameBlob(stored: Buffer): Promise<Buffer | null> {
   }
   return stored;
 }
-import {
-  computeRemoteFilePath,
-  getCachedAudioBuffer,
-  getCachedRemoteBuffer,
-  safeMkdir,
-  setCachedAudioBuffer,
-  setCachedRemoteBuffer,
-  type CachedAudioResult,
-} from "./cache-helpers.js";
-export type { CachedAudioResult };
 
 export interface MediaMetadata {
   readonly duration: number;

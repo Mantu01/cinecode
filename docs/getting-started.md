@@ -11,7 +11,7 @@ Cinecode requires **Node.js `>=22.18.0`** (native ESM `"type": "module"` + nativ
   - `project.cacheDir` (`.cinecode/cache`) — frame/chunk cache, checkpoints, and decode stores.
 - **Erasable TypeScript Only:** Zero custom compiler needed; avoid runtime `enum` or `namespace` syntax and include explicit `.ts`/`.js` extensions on relative imports.
 - **Offline & Zero Telemetry:** No telemetry exists. Network access occurs only on explicit user opt-in (`cinecode upgrade --confirm`, `cinecode media download --confirm`, or `--allow-network`).
-- **Read-Only Preview (`cinecode preview`):** Serves Studio preview + in-memory stream exports with zero disk writes inside the project tree; use `cinecode dev` for HMR + disk exports.
+- **Read-Only Preview (`cinecode preview` / `cinecode dev`):** Serves a minimal read-only preview UI with zero disk writes inside the project tree; project-defined components (`characters`, `effects`, `audio`, `motions`, and `src/components/<category>/`) appear separately from render targets.
 
 ## Scaffold or Single-File Start
 
@@ -36,8 +36,8 @@ export default compose({ name: "hello", size: "1080p", fps: 30, duration: "3s" }
 
 Always validate before rendering long videos:
 
-1. `cinecode validate --json` — checks runtime, config schema, manifest links, media paths, font coverage, and determinism (`Math.random()` is rejected with `CC3005`; use `random(seed)`).
-2. `cinecode inspect --json` & `cinecode render --explain --json` — inspect resolved tracks, duration, and 5-layer parameter origins without running FFmpeg.
+1. `cinecode validate --json` — checks runtime, config schema, theme, manifest links, media paths, font coverage, and determinism (`Math.random()` is rejected with `CC3005`; use `random(seed)` from `cinecode/core`).
+2. `cinecode inspect --json` & `cinecode render --explain --json` — inspect resolved tracks, duration, and parameter origins without running FFmpeg.
 3. `cinecode still --file main.ts --frame 0 --out output/f0.png` — verify key frames directly.
 4. `cinecode dev` / `cinecode preview` — inspect NLE timeline, 3D angles, audio LUFS, or cel onion-skinning live.
 5. `cinecode test --update-snapshots` / `cinecode compare a.ts b.ts` — lock deterministic regression baselines.

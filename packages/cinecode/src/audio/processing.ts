@@ -1,4 +1,5 @@
 import type { AudioBuffer } from "./types.js";
+import { resampleSinc } from "./dsp-utils.js";
 
 /**
  * Public audio processing operations. Each function is pure: it takes an
@@ -54,8 +55,12 @@ export function applyTrim(buffer: AudioBuffer, start: number, end: number): Audi
   return { sampleRate, channels, length: outLength, data: out };
 }
 
-export function applySpeed(buffer: AudioBuffer, speed: number): AudioBuffer {
+export function applySpeed(buffer: AudioBuffer, speed: number, quality: "linear" | "sinc" = "linear"): AudioBuffer {
   if (speed === 1 || speed <= 0) return buffer;
+  if (quality === "sinc") {
+    const resampled = resampleSinc({ ...buffer, sampleRate: buffer.sampleRate * speed }, buffer.sampleRate);
+    return { ...resampled, sampleRate: buffer.sampleRate };
+  }
   const { sampleRate, channels, length, data } = buffer;
   const outLength = Math.max(1, Math.floor(length / speed));
   const out = new Float32Array(outLength * channels);

@@ -21,7 +21,7 @@ import { parseSvgSource } from "./svg-parser.js";
 import { findRootSvg, type ParsedNode } from "./svg-tree.js";
 import { isClipActiveAt, segmentsToSvgPath } from "./svg-helpers.js";
 import {
-  drawUnicodeTextAsVectorPath,
+  drawVectorText,
   getEmbeddedFont,
   hexToRgb,
   hexToRgba,
@@ -174,7 +174,7 @@ export async function renderVectorClip(
         ...rotOpt,
       });
     } catch {
-      const drawn = await drawUnicodeTextAsVectorPath(page, clip.content, {
+      const drawn = await drawVectorText(page, clip.content, {
         x: tx,
         topY: ty,
         size,

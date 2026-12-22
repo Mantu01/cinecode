@@ -303,14 +303,30 @@ export async function handleServerRequest(
         const safeFormat = formatParam === "jpeg" || formatParam === "jpg" ? "jpeg" : formatParam === "webp" ? "webp" : "png";
         const seedParam = url.searchParams.get("seed");
         const seedVal = seedParam !== null && Number.isFinite(Number(seedParam)) ? Math.round(Number(seedParam)) : 0;
-        const fx = url.searchParams.get("effects") ?? context.effectsMode ?? "auto";
+        const fx = (url.searchParams.get("effects") ?? context.effectsMode ?? "auto") as import("../renderer/preview-engine.js").EffectsPreviewMode;
         const version = context.previews.get(id)?.version ?? 0;
         const cameraHash = url.searchParams.get("camera") ?? "none";
         const layerStateHash = url.searchParams.get("layers") ?? "default";
+        let camera: import("../renderer/preview-engine.js").PreviewCameraState | undefined;
+        let layerState: import("../renderer/preview-engine.js").PreviewLayerState | undefined;
+        if (cameraHash !== "none") {
+          try {
+            camera = JSON.parse(cameraHash) as import("../renderer/preview-engine.js").PreviewCameraState;
+          } catch {
+            // Note: ignore malformed camera query param
+          }
+        }
+        if (layerStateHash !== "default") {
+          try {
+            layerState = JSON.parse(layerStateHash) as import("../renderer/preview-engine.js").PreviewLayerState;
+          } catch {
+            // Note: ignore malformed layers query param
+          }
+        }
         const graphRevision = context.hmrEngine?.getGraphRevision() ?? 0;
         const key = `${node.id}:${safeFrame}:${reqScale}:${safeFormat}:${fx}:${version}:${cameraHash}:${layerStateHash}:${graphRevision}:${seedVal}`;
         const cached = context.previewLru.get(key);
-        const preview = cached ?? context.cachePreview(key, await context.producePreview(node, safeFrame, { scale: reqScale, format: safeFormat, seed: seedVal }));
+        const preview = cached ?? context.cachePreview(key, await context.producePreview(node, safeFrame, { scale: reqScale, format: safeFormat, seed: seedVal, effectsMode: fx, ...(camera ? { camera } : {}), ...(layerState ? { layerState } : {}) }));
         if (preview.buffer.length > 0 && !context.previews.has(id)) {
           context.previews.set(id, { ...preview, version });
         }

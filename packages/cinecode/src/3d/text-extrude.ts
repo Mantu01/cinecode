@@ -2,7 +2,7 @@ import earcut from "earcut";
 import { existsSync } from "node:fs";
 import { createError, ErrorCode } from "../errors/index.js";
 import type { MeshGeometry } from "./mesh-builder.js";
-import { BUNDLED_FONT_FAMILIES } from "../renderer/text/bundled-fonts.js";
+import { getRegisteredProjectFonts } from "../renderer/text/fonts.js";
 import { resolveUnicodeFontPath, withHarfBuzzShapedText } from "../shared/harfbuzz.js";
 import {
   chamferProfileOffset,
@@ -143,17 +143,14 @@ export async function extrudeVectorText(
       throw createError(
         ErrorCode.CC2001,
         { path: options.fontPath },
-        { fixHint: "Verify the fontPath exists or omit it to use a bundled Cinecode font." },
+        { fixHint: "Verify the fontPath exists or register a font under cinecode.config.ts fonts." },
       );
     }
+    const available = getRegisteredProjectFonts().map((f) => f.family).join(", ") || "none";
     throw createError(
       ErrorCode.CC3011,
-      {
-        family: options.fontFamily ?? "Cinecode Sans",
-        available: "none",
-        bundled: BUNDLED_FONT_FAMILIES.join(", "),
-      },
-      { fixHint: "Pass fontPath or install @cinecode/fonts-core." },
+      { family: options.fontFamily ?? "sans-serif", available, bundled: "none" },
+      { fixHint: "Pass fontPath or register the font family in cinecode.config.ts under fonts." },
     );
   }
 

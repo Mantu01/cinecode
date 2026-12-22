@@ -1,6 +1,6 @@
 import type { ParticleClip } from "../core/types/clips.js";
 import type { Rgba } from "../renderer/color/index.js";
-import { parseColor } from "../renderer/color/parse.js";
+import { parseColor } from "../shared/color.js";
 
 export interface ParticleVector {
   readonly x: number;

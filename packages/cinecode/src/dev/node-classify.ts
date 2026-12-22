@@ -1,5 +1,5 @@
 import type { ChapterMarker, Composition } from "../core/types/index.js";
-import type { DevNodeKind, StudioWorkspaceMode } from "./types.js";
+import type { DevNodeKind } from "./types.js";
 import {
   buildStudioCapabilitiesFromCounts,
   collectClipsFromComposition,
@@ -43,8 +43,6 @@ export function classifyDevNode(
     for (const file of options.files ?? []) collectStaticSourceHints(file, counts);
   }
 
-  const primaryMode: StudioWorkspaceMode = "timeline";
-  void primaryMode;
   const capabilities = buildStudioCapabilitiesFromCounts(counts, {
     outputFormats: formats,
     outputs,

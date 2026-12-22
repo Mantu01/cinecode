@@ -1,4 +1,5 @@
-import { createError, ErrorCode, isCinecodeError } from "../errors/index.js";
+import { createError, ErrorCode, FIX_HINTS, isCinecodeError } from "../errors/index.js";
+import { loadTheme, validateTheme } from "../theme/index.js";
 import { allClips } from "../core/types/tracks.js";
 import { validateKeyframes } from "../core/keyframes/index.js";
 import { checkMissingGlyphs } from "../renderer/text/engine.js";
@@ -142,12 +143,54 @@ async function runModulesGate(resolution: ProjectResolution): Promise<GateResult
   return { errors, warnings };
 }
 
+async function runThemeGate(resolution: ProjectResolution): Promise<GateResult> {
+  const errors: ValidationIssue[] = [];
+  const warnings: ValidationIssue[] = [];
+  const themePath = resolution.config.theme ?? "./cinecode.theme.ts";
+  try {
+    const loaded = await loadTheme(resolution.root, themePath);
+    if (!loaded.path) return { errors, warnings };
+    const fonts = (resolution.config.fonts ?? []).map((f) => f.family);
+    const issues = validateTheme(loaded.theme, { fonts, source: loaded.source, file: loaded.path });
+    for (const issue of issues) {
+      const hint = FIX_HINTS[issue.code as ErrorCode] ?? "Fix theme token in cinecode.theme.ts";
+      const entry: ValidationIssue = {
+        code: issue.code,
+        severity: issue.severity,
+        gate: "theme",
+        file: loaded.path,
+        message: `${issue.path}: ${issue.message}`,
+        fix: hint,
+        fixHint: hint,
+      };
+      if (issue.severity === "error") errors.push(entry);
+      else warnings.push(entry);
+    }
+  } catch (error) {
+    const coded = isCinecodeError(error)
+      ? error
+      : createError(ErrorCode.CC1003, { key: "theme", path: themePath, reason: error instanceof Error ? error.message : String(error) });
+    errors.push({
+      code: coded.code,
+      severity: "error",
+      gate: "theme",
+      file: themePath,
+      message: coded.message,
+      fix: coded.fixHint,
+      fixHint: coded.fixHint,
+    });
+  }
+  return { errors, warnings };
+}
+
 export async function runSingleGate(gate: ValidationGate, resolution: ProjectResolution): Promise<GateResult> {
   switch (gate) {
     case "runtime":
       return runRuntimeGate();
     case "config":
       return runConfigGate(resolution);
+    case "theme":
+      return runThemeGate(resolution);
     case "manifest":
       return runManifestGate(resolution);
     case "modules":

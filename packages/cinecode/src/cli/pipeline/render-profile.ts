@@ -64,10 +64,9 @@ export interface RenderCliOptions {
   lut?: string;
   noEffects?: boolean;
   effects?: string;
-  preset?: string;
   chunkSize?: number;
   hardwareAcceleration?: HardwareAcceleration;
-  listPresets?: boolean;
+  listFormats?: boolean;
   encoderPreset?: string;
   maxPages?: number;
 }
