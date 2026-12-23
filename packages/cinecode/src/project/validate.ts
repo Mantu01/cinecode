@@ -11,6 +11,8 @@ export type { ValidationGate, ValidateMode, ValidationIssue, ProjectContractSumm
 export interface ValidationEngineOptions {
   readonly mode?: ValidateMode;
   readonly strict?: boolean;
+  readonly theme?: import("../theme/types.js").ThemeDefinition;
+  readonly look?: string;
 }
 
 export const ORDERED_GATES: readonly ValidationGate[] = [
@@ -140,7 +142,7 @@ export async function runValidation(
       continue;
     }
 
-    const result = await runSingleGate(gate, resolution);
+    const result = await runSingleGate(gate, resolution, gate === "theme" ? { theme: options.theme, look: options.look } : undefined);
     for (const w of result.warnings) {
       warnings.push(w);
       categories[gate].warnings += 1;

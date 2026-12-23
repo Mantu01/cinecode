@@ -48,13 +48,17 @@ export function createDelayEffect(
 
 export function createReverbEffect(
   roomSize: number,
-  _damping: number,
+  damping: number,
   wetDryMix: number,
-  _sampleRate: number,
-  _seed = 42,
+  sampleRate: number,
+  seed = 42,
 ): (buffer: AudioBuffer) => AudioBuffer {
   const decayTime = Math.max(0.1, Math.min(8, roomSize * 2));
-  return (buffer: AudioBuffer): AudioBuffer => reverbEffect(buffer, { decayTime, wetLevel: wetDryMix, dryLevel: 1 - wetDryMix });
+  return (buffer: AudioBuffer): AudioBuffer =>
+    reverbEffect(
+      sampleRate > 0 && buffer.sampleRate !== sampleRate ? { ...buffer, sampleRate } : buffer,
+      { decayTime, damping, seed, wetLevel: wetDryMix, dryLevel: 1 - wetDryMix },
+    );
 }
 
 export function createFadeEffect(fadeIn: number, fadeOut: number, _sampleRate: number): (buffer: AudioBuffer) => AudioBuffer {

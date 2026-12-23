@@ -146,8 +146,8 @@ export function findActiveAudioClip(
     if (
       span.startFrames <= frame &&
       frame < span.endFrames &&
-      span.startFrames >= visualizerStart - 1 &&
-      span.endFrames <= visualizerEnd + 1
+      span.endFrames > visualizerStart - 1 &&
+      span.startFrames < visualizerEnd + 1
     ) {
       return clip;
     }

@@ -114,12 +114,15 @@ export async function executeWorkerHmrChanges(params: {
     params.clearOverlayIfActive(context);
   }
   context.startWatcher();
-  const affectedNodes = snap.affectedNodeIds
-    .map((id) => context.graph.get(id))
-    .filter((n): n is DevNode => n !== undefined);
-  refreshNodesAndBroadcast(context, affectedNodes.length > 0 ? affectedNodes : context.graph.nodes);
-  if (classified.configFiles.length > 0 || classified.sourceFiles.length > 0 || classified.mediaFiles.length > 0) {
-    context.broadcast(buildWelcomePayload(context.graph));
+  const themeOnly = (classified.themeFiles?.length ?? 0) > 0 && classified.configFiles.length === 0 && classified.sourceFiles.length === 0 && classified.mediaFiles.length === 0;
+  if (!themeOnly) {
+    const affectedNodes = snap.affectedNodeIds
+      .map((id) => context.graph.get(id))
+      .filter((n): n is DevNode => n !== undefined);
+    refreshNodesAndBroadcast(context, affectedNodes.length > 0 ? affectedNodes : context.graph.nodes);
+    if (classified.configFiles.length > 0 || classified.sourceFiles.length > 0 || classified.mediaFiles.length > 0) {
+      context.broadcast(buildWelcomePayload(context.graph));
+    }
   }
   await params.recordSwap(context, snap.rssBytes);
 }

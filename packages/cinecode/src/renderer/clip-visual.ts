@@ -31,6 +31,21 @@ export function clearSvgSourceCache(): void {
   svgCache.clear();
 }
 
+function clipRoundedRect(ctx: SKRSContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.arcTo(x + w, y, x + w, y + radius, radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.arcTo(x + w, y + h, x + w - radius, y + h, radius);
+  ctx.lineTo(x + radius, y + h);
+  ctx.arcTo(x, y + h, x, y + h - radius, radius);
+  ctx.lineTo(x, y + radius);
+  ctx.arcTo(x, y, x + radius, y, radius);
+  ctx.clip();
+}
+
 export async function drawImageClip(
   ctx: SKRSContext2D,
   clip: VisualClip & {
@@ -74,18 +89,7 @@ export async function drawImageClip(
     ctx.scale(-1, 1);
   }
   if (clip.roundedCorners && clip.roundedCorners > 0) {
-    const r = clip.roundedCorners;
-    ctx.beginPath();
-    ctx.moveTo(dx + r, dy);
-    ctx.lineTo(dx + dw - r, dy);
-    ctx.arcTo(dx + dw, dy, dx + dw, dy + r, r);
-    ctx.lineTo(dx + dw, dy + dh - r);
-    ctx.arcTo(dx + dw, dy + dh, dx + dw - r, dy + dh, r);
-    ctx.lineTo(dx + r, dy + dh);
-    ctx.arcTo(dx, dy + dh, dx, dy + dh - r, r);
-    ctx.lineTo(dx, dy + r);
-    ctx.arcTo(dx, dy, dx + r, dy, r);
-    ctx.clip();
+    clipRoundedRect(ctx, dx, dy, dw, dh, clip.roundedCorners);
   }
   ctx.drawImage(imgCanvas, sx, sy, sw, sh, dx, dy, dw, dh);
   ctx.restore();
@@ -142,18 +146,7 @@ export async function drawVideoClip(
   const bw = bounds.width;
   const bh = bounds.height;
   if (clip.roundedCorners && clip.roundedCorners > 0) {
-    const r = clip.roundedCorners;
-    ctx.beginPath();
-    ctx.moveTo(r, 0);
-    ctx.lineTo(bw - r, 0);
-    ctx.arcTo(bw, 0, bw, r, r);
-    ctx.lineTo(bw, bh - r);
-    ctx.arcTo(bw, bh, bw - r, bh, r);
-    ctx.lineTo(r, bh);
-    ctx.arcTo(0, bh, 0, bh - r, r);
-    ctx.lineTo(0, r);
-    ctx.arcTo(0, 0, r, 0, r);
-    ctx.clip();
+    clipRoundedRect(ctx, 0, 0, bw, bh, clip.roundedCorners);
   } else {
     ctx.beginPath();
     ctx.rect(0, 0, bw, bh);

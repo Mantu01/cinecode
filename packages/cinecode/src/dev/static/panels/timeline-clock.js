@@ -111,7 +111,7 @@ export function createPlaybackClock({ getState, getBounds, sendWs, requestFrame,
       }
       return;
     }
-    if (inFlight !== null && inFlight >= 0 && (typeof seq !== "number" || seq < 0 || seq !== inFlight)) return;
+    if (inFlight !== null && inFlight >= 0 && (typeof seq !== "number" || seq < inFlight)) return;
     inFlight = null;
     if (pendingTarget !== null) {
       const next = pendingTarget;
@@ -144,6 +144,8 @@ export function createPlaybackClock({ getState, getBounds, sendWs, requestFrame,
 
   function start() {
     const state = getState();
+    inFlight = null;
+    pendingTarget = null;
     displayFrame = state.frame;
     const nowSec = performance.now() / 1000;
     clock = { startSec: nowSec, startFrame: state.frame, useAudio: false };

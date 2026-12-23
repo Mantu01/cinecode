@@ -81,10 +81,12 @@ export async function drawSolidOrShapeClip(
         params,
       );
     } else if (clip.shapeType === "line") {
+      const startPt = clip.points?.[0] ?? { x: 0, y: bounds.height / 2 };
+      const endPt = clip.points?.[1] ?? { x: bounds.width, y: bounds.height / 2 };
       drawLine(
         { canvas: ctx.canvas, ctx, transform: createDefaultTransform(), opacity: 1, blendMode: "source-over", clipPath: null },
-        { x: 0, y: bounds.height / 2 },
-        { x: bounds.width, y: bounds.height / 2 },
+        startPt,
+        endPt,
         params,
       );
     } else if (clip.shapeType === "polygon" && clip.points) {

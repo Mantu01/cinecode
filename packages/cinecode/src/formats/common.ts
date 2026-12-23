@@ -29,8 +29,12 @@ export async function* frameStream(source: FrameSource): AsyncGenerator<Buffer> 
   for (const frame of source as readonly Buffer[]) yield frame;
 }
 
+export function isPngBuffer(buffer: Buffer): boolean {
+  return buffer.length > 8 && buffer.readUInt32BE(0) === 0x89504e47;
+}
+
 export function pngSize(buffer: Buffer): { width: number; height: number } {
-  if (buffer.length < 24 || buffer.readUInt32BE(0) !== 0x89504e47) {
+  if (buffer.length < 24 || !isPngBuffer(buffer)) {
     throw createError(ErrorCode.CC4002, { details: "frame sequence expects PNG frames from the renderer" });
   }
   return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };

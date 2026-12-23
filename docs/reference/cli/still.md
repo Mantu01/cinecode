@@ -23,7 +23,6 @@ Render a single frame to PNG, JPEG, WebP, AVIF, SVG, or PDF.
 | `--seed <number>` | Execution & Cache | unset | Deterministic seed |
 | `--dry-run` | Execution & Cache | `false` | Print render plan without writing files |
 | `--explain` | Execution & Cache | `false` | Print resolved parameters and origins |
-| `--profile` | Execution & Cache | `false` | Report per-target timing breakdown |
 
 ## Example
 

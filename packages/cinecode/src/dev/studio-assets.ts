@@ -185,6 +185,8 @@ export async function renderNodePdfBuffer(context: PreviewServerContext, node: D
   return (await builder.finish()).buffer;
 }
 
+const pdfPageCache = new WeakMap<object, Map<number, { readonly buffer: Buffer; readonly totalPages: number; readonly width: number; readonly height: number }>>();
+
 export async function renderNodePdfPageBuffer(
   context: PreviewServerContext,
   node: DevNode,
@@ -194,17 +196,30 @@ export async function renderNodePdfPageBuffer(
   if (!comp) return null;
   const totalPages = Math.max(1, compositionTotalFrames(comp));
   if (pageIndex < 0 || pageIndex >= totalPages) return null;
+  let pages = pdfPageCache.get(comp);
+  const cached = pages?.get(pageIndex);
+  if (cached) return cached;
   const preview = await context.producePreview(node, pageIndex, {
     scale: 1,
     effectsMode: "full",
     format: "png",
     overrideComposition: context.overrideComposition,
   });
-  return {
+  const result = {
     buffer: preview.buffer,
     totalPages,
     width: preview.width ?? comp.width,
     height: preview.height ?? comp.height,
   };
+  if (!pages) {
+    pages = new Map();
+    pdfPageCache.set(comp, pages);
+  }
+  if (pages.size >= 24) {
+    const firstKey = pages.keys().next().value;
+    if (firstKey !== undefined) pages.delete(firstKey);
+  }
+  pages.set(pageIndex, result);
+  return result;
 }
 

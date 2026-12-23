@@ -19,6 +19,8 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
   let loopStartSec = null;
   let loopEndSec = null;
   let busGains = new Map();
+  let activeWaveCanvas = null;
+  let activeFftCanvas = null;
 
   function stopPlayback() {
     playing = false;
@@ -37,27 +39,6 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
     }
   }
 
-  function computeFallbackLoudness(buffer) {
-    if (!buffer) return;
-    let sumSq = 0;
-    let peak = 0;
-    let count = 0;
-    for (let ch = 0; ch < buffer.numberOfChannels; ch += 1) {
-      const data = buffer.getChannelData(ch);
-      for (let i = 0; i < data.length; i += 1) {
-        const s = data[i];
-        const abs = Math.abs(s);
-        if (abs > peak) peak = abs;
-        sumSq += s * s;
-        count += 1;
-      }
-    }
-    const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
-    if (!Number.isFinite(lufsShort)) lufsShort = rms > 1e-6 ? -0.691 + 20 * Math.log10(rms) : -70;
-    if (!Number.isFinite(lufsIntegrated)) lufsIntegrated = lufsShort;
-    if (!Number.isFinite(truePeakDb)) truePeakDb = peak > 1e-6 ? 20 * Math.log10(peak) : -70;
-  }
-
   function drawDawCanvases(waveCanvas, fftCanvas, state) {
     const wCtx = waveCanvas.getContext("2d");
     if (wCtx) {
@@ -65,14 +46,14 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
       const h = 96;
       if (waveCanvas.width !== w) waveCanvas.width = w;
       if (waveCanvas.height !== h) waveCanvas.height = h;
-      wCtx.fillStyle = "#0a0c10";
+      wCtx.fillStyle = "#0c0c0e";
       wCtx.fillRect(0, 0, w, h);
       const peaks = waveform?.peaks || [];
       const dur = Math.max(0.01, waveform?.duration || 1);
       if (loopStartSec !== null && loopEndSec !== null && loopEndSec > loopStartSec) {
         const x1 = (loopStartSec / dur) * w;
         const x2 = (loopEndSec / dur) * w;
-        wCtx.fillStyle = "rgba(56, 189, 248, 0.18)";
+        wCtx.fillStyle = "rgba(255, 255, 255, 0.14)";
         wCtx.fillRect(x1, 0, Math.max(2, x2 - x1), h);
       }
       const beatSec = 60 / Math.max(20, bpm);
@@ -81,7 +62,7 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
         const bx = Math.round((t / dur) * w);
         wCtx.beginPath(); wCtx.moveTo(bx, 0); wCtx.lineTo(bx, h); wCtx.stroke();
       }
-      wCtx.fillStyle = "#38bdf8";
+      wCtx.fillStyle = "#d4d4d8";
       const barW = Math.max(1, w / Math.max(1, peaks.length));
       for (let i = 0; i < peaks.length; i += 1) {
         const amp = Math.min(1, peaks[i]) * (h * 0.45);
@@ -90,7 +71,7 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
       const fps = state?.nodeMeta?.composition?.fps || 30;
       const playSec = (state?.frame || 0) / fps;
       const px = Math.round((Math.min(dur, playSec) / dur) * w);
-      wCtx.strokeStyle = "#f5b544";
+      wCtx.strokeStyle = "#eab308";
       wCtx.beginPath(); wCtx.moveTo(px, 0); wCtx.lineTo(px, h); wCtx.stroke();
     }
 
@@ -100,13 +81,13 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
       const h = 96;
       if (fftCanvas.width !== w) fftCanvas.width = w;
       if (fftCanvas.height !== h) fftCanvas.height = h;
-      fCtx.fillStyle = "#0a0c10";
+      fCtx.fillStyle = "#0c0c0e";
       fCtx.fillRect(0, 0, w, h);
       if (analyser) {
         const bins = new Uint8Array(analyser.frequencyBinCount);
         analyser.getByteFrequencyData(bins);
         const bw = Math.max(1, w / bins.length);
-        fCtx.fillStyle = "#f5b544";
+        fCtx.fillStyle = "#eab308";
         for (let i = 0; i < bins.length; i += 1) {
           const v = (bins[i] / 255) * (h - 6);
           fCtx.fillRect(i * bw, h - v, Math.max(1, bw - 0.5), v);
@@ -115,7 +96,7 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
     }
   }
 
-  async function togglePlay(state, waveCanvas, fftCanvas) {
+  async function togglePlay(state) {
     if (playing) {
       stopPlayback();
       render(state);
@@ -126,13 +107,12 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
       if (!Ctx || !state.selected) return;
       if (!audioCtx) audioCtx = new Ctx();
       if (audioCtx.state === "suspended") await audioCtx.resume();
-      const bufKey = `${state.selected.id}:${state.graphRevision || 0}`;
+      const bufKey = `${state.selected.id}:${state.nodeMeta?.audioRevision ?? 0}`;
       if (!audioBuf || audioBufKey !== bufKey) {
         const res = await fetch(`/api/studio/nodes/${encodeURIComponent(state.selected.id)}/audio.wav`);
         if (!res.ok) return;
         audioBuf = await audioCtx.decodeAudioData(await res.arrayBuffer());
         audioBufKey = bufKey;
-        computeFallbackLoudness(audioBuf);
       }
       analyser = audioCtx.createAnalyser();
       analyser.fftSize = 128;
@@ -145,18 +125,27 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
       const hasLoop = loopStartSec !== null && loopEndSec !== null && loopEndSec > loopStartSec;
       source.loop = hasLoop;
       if (hasLoop) { source.loopStart = loopStartSec; source.loopEnd = loopEndSec; }
-      source.onended = () => { playing = false; };
+      source.onended = () => {
+        if (!playing) return;
+        playing = false;
+        source = null;
+        if (rafId !== null && typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        render(state);
+      };
       const fps = state.nodeMeta?.composition?.fps || 30;
       const offset = hasLoop ? loopStartSec : Math.min(audioBuf.duration, (state.frame || 0) / fps);
       source.start(0, Math.max(0, offset));
       playing = true;
+      render(state);
       const tick = () => {
         if (!active || !playing) return;
-        drawDawCanvases(waveCanvas, fftCanvas, state);
+        if (activeWaveCanvas && activeFftCanvas) drawDawCanvases(activeWaveCanvas, activeFftCanvas, state);
         rafId = requestAnimationFrame(tick);
       };
       rafId = requestAnimationFrame(tick);
-      render(state);
     // Note: handled: WebAudio decode may be blocked if unsupported
     } catch {
       stopPlayback();
@@ -170,6 +159,8 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
 
     const waveCanvas = el("canvas", "daw-canvas");
     const fftCanvas = el("canvas", "daw-canvas");
+    activeWaveCanvas = waveCanvas;
+    activeFftCanvas = fftCanvas;
     const dur = Math.max(0.01, waveform?.duration || state.nodeMeta?.composition?.duration || 1);
     const fps = state.nodeMeta?.composition?.fps || 30;
     let dragStart = null;
@@ -195,7 +186,7 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
     });
 
     const bar = el("div", "chrome-group");
-    bar.appendChild(btn(playing ? "Stop Audio" : "Play Audio", "Play/stop WebAudio stream", () => void togglePlay(state, waveCanvas, fftCanvas), playing ? "active" : ""));
+    bar.appendChild(btn(playing ? "Stop Audio" : "Play Audio", "Play/stop WebAudio stream", () => void togglePlay(state), playing ? "active" : ""));
 
     const bpmInput = el("input");
     bpmInput.type = "number";
@@ -247,7 +238,6 @@ export function createAudioDawController({ subpanelEl, emptyEl, frameEl, sendWs,
         gainSlider.addEventListener("change", () => {
           const g = Number(gainSlider.value);
           busGains.set(tid, g);
-          if (gainNode) gainNode.gain.value = g;
           sendWs({ type: "audio:bus", bus: tid, gain: g });
         });
         stemRow.append(

@@ -132,8 +132,8 @@ export async function doctorCommand(
   if (fix) {
     fix = {
       ...fix,
-      changed: report.checks.flatMap((check, index) => {
-        const previous = before.checks[index];
+      changed: report.checks.flatMap((check) => {
+        const previous = before.checks.find((c) => c.name === check.name);
         return previous && previous.status !== check.status
           ? [{ name: check.name, from: previous.status, to: check.status }]
           : [];

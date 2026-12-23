@@ -94,21 +94,21 @@ export function encodeTransfer(value: number, transfer: ColorTransferKind): numb
 
 export function parseHexRgb(value: string): [number, number, number] {
   const hex = value.startsWith("#") ? value.slice(1) : value;
-  if (hex.length === 3) {
+  if (/^[0-9a-f]{3}$/i.test(hex)) {
     return [
       parseInt(hex[0]! + hex[0]!, 16),
       parseInt(hex[1]! + hex[1]!, 16),
       parseInt(hex[2]! + hex[2]!, 16),
     ];
   }
-  if (hex.length >= 6) {
+  if (/^[0-9a-f]{6}$|^[0-9a-f]{8}$/i.test(hex)) {
     return [
       parseInt(hex.slice(0, 2), 16),
       parseInt(hex.slice(2, 4), 16),
       parseInt(hex.slice(4, 6), 16),
     ];
   }
-  return [255, 255, 255];
+  throw new SyntaxError(`invalid hex color: ${value}`);
 }
 
 export function parseHexColor(value: string): RgbColor {
@@ -143,17 +143,22 @@ export function rgbToOklab(rByte: number, gByte: number, bByte: number): readonl
   ];
 }
 
-export function oklabToRgbBytes(lab: readonly [number, number, number]): readonly [number, number, number] {
+export function oklabToLinearRgb(lab: readonly [number, number, number]): readonly [number, number, number] {
   const [L, A, B] = lab;
   const l = (L! + 0.3963377774 * A! + 0.2158037573 * B!) ** 3;
   const m = (L! - 0.1055613458 * A! - 0.0638541728 * B!) ** 3;
   const s = (L! - 0.0894841775 * A! - 1.291485548 * B!) ** 3;
-  const clampByte = (c: number): number => Math.round(Math.min(1, Math.max(0, linearToSrgb(c))) * 255);
   return [
-    clampByte(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
-    clampByte(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
-    clampByte(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
   ];
+}
+
+export function oklabToRgbBytes(lab: readonly [number, number, number]): readonly [number, number, number] {
+  const [r, g, b] = oklabToLinearRgb(lab);
+  const clampByte = (c: number): number => Math.round(Math.min(1, Math.max(0, linearToSrgb(c))) * 255);
+  return [clampByte(r), clampByte(g), clampByte(b)];
 }
 
 export function rgbToHsv(r: number, g: number, b: number): Hsv {
@@ -250,15 +255,15 @@ export function parseColor(input: string): Rgba {
   const rgbMatch = RGB_PATTERN.exec(trimmed);
   if (rgbMatch) {
     const parts = rgbMatch[1]!.split(/[\s,/]+/).filter(Boolean);
-    const hasPercent = parts.some((p) => p.endsWith("%"));
-    const scale = hasPercent ? 2.55 : 1;
-    const alphaScale = hasPercent ? 0.01 : 1;
-    return {
-      r: parseFloat(parts[0]!) * scale,
-      g: parseFloat(parts[1]!) * scale,
-      b: parseFloat(parts[2]!) * scale,
-      a: parts[3] ? parseFloat(parts[3]) * alphaScale : 1,
-    };
+    if (parts.length < 3) throw new SyntaxError(`unsupported color: ${input}`);
+    const ch = (raw: string): number => parseFloat(raw) * (raw.endsWith("%") ? 2.55 : 1);
+    const al = (raw: string): number => parseFloat(raw) * (raw.endsWith("%") ? 0.01 : 1);
+    const r = ch(parts[0]!);
+    const g = ch(parts[1]!);
+    const b = ch(parts[2]!);
+    const a = parts[3] ? al(parts[3]) : 1;
+    if (![r, g, b, a].every(Number.isFinite)) throw new SyntaxError(`unsupported color: ${input}`);
+    return { r, g, b, a };
   }
   const hslMatch = HSL_PATTERN.exec(trimmed);
   if (hslMatch) {

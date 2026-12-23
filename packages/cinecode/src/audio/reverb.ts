@@ -13,6 +13,7 @@ export type RoomType = "small" | "medium" | "large" | "hall" | "cathedral";
 export interface ReverbSynthesisOptions {
   readonly duration?: number;
   readonly decayTime?: number;
+  readonly damping?: number;
   readonly sampleRate?: number;
   readonly seed?: number;
 }
@@ -22,6 +23,8 @@ export interface ReverbParams {
   readonly impulse?: Float32Array;
   readonly roomType?: RoomType;
   readonly decayTime?: number;
+  readonly damping?: number;
+  readonly seed?: number;
   readonly wetLevel?: number;
   readonly dryLevel?: number;
   readonly preDelay?: number;
@@ -40,8 +43,9 @@ const ROOM_DEFAULTS: Readonly<Record<RoomType, { duration: number; decay: number
   cathedral: { duration: 5.0, decay: 4.2, reflections: 22 },
 };
 
-function highShelfDamping(ir: Float32Array, sampleRate: number): void {
-  const coefficient = Math.exp((-2 * Math.PI * 5200) / sampleRate);
+function highShelfDamping(ir: Float32Array, sampleRate: number, damping = 0.5): void {
+  const cutoff = 12000 - clamp01(damping) * 10000;
+  const coefficient = Math.exp((-2 * Math.PI * cutoff) / sampleRate);
   let state = 0;
   for (let i = 0; i < ir.length; i += 1) {
     state = coefficient * state + (1 - coefficient) * ir[i]!;
@@ -83,7 +87,7 @@ export function reverbIr(roomType: RoomType, options: ReverbSynthesisOptions = {
     const index = Math.min(length - 1, Math.floor((0.01 + ratio * ratio * Math.min(duration, decayTime) * 0.5) * sampleRate));
     ir[index] = (ir[index] ?? 0) + Math.exp(-ratio * 3.2) * 0.85;
   }
-  highShelfDamping(ir, sampleRate);
+  highShelfDamping(ir, sampleRate, options.damping);
   return ir;
 }
 
@@ -183,10 +187,12 @@ function resolveIr(buffer: AudioBuffer, params: ReverbParams): Float32Array {
   if (params.impulse) return params.impulse;
   const roomType = params.roomType ?? "medium";
   const decay = params.decayTime ?? roomDecaySeconds(roomType);
-  const key = `${roomType}:${decay}:${buffer.sampleRate}`;
+  const damping = params.damping ?? 0.5;
+  const seed = params.seed ?? 1;
+  const key = `${roomType}:${decay}:${damping}:${seed}:${buffer.sampleRate}`;
   const cached = irCache.get(key);
   if (cached) return cached;
-  const ir = reverbIr(roomType, { decayTime: decay, sampleRate: buffer.sampleRate });
+  const ir = reverbIr(roomType, { decayTime: decay, damping, seed, sampleRate: buffer.sampleRate });
   if (irCache.size > 32) irCache.clear();
   irCache.set(key, ir);
   return ir;

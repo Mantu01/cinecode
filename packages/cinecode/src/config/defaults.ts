@@ -6,6 +6,8 @@ import { createError, ErrorCode } from "../errors/index.js";
  * render defaults, audio defaults, dev host/port/hmr, and binary paths.
  */
 
+export const DEFAULT_THEME_PATH = "./cinecode.theme.ts";
+
 export const DEFAULT_PROJECT = {
   entry: "./main.ts",
   sourceDir: "./src",
@@ -13,8 +15,6 @@ export const DEFAULT_PROJECT = {
   outputDir: "./output",
   cacheDir: ".cinecode/cache",
 } as const;
-
-export const DEFAULT_THEME_PATH = "./cinecode.theme.ts";
 
 export const DEFAULT_VIDEO = {
   width: 1920,
@@ -165,6 +165,7 @@ export const DEFAULT_BINARIES = {
 
 export const DEFAULTS = {
   project: DEFAULT_PROJECT,
+  theme: DEFAULT_THEME_PATH,
   video: DEFAULT_VIDEO,
   images: DEFAULT_IMAGES,
   dev: DEFAULT_DEV,

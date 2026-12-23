@@ -1,13 +1,8 @@
+import { deepFreeze } from "../shared/math.js";
 import type { ThemeDefinition } from "./types.js";
 
-function deepFreezeDefault<T>(value: T): T {
-  if (typeof value !== "object" || value === null) return value;
-  for (const child of Object.values(value as Record<string, unknown>)) deepFreezeDefault(child);
-  return Object.freeze(value);
-}
-
 /** Neutral minimal built-in theme; keeps projects without `cinecode.theme.ts` deterministic. */
-export const DEFAULT_THEME = deepFreezeDefault({
+export const DEFAULT_THEME = deepFreeze({
   base: {
     color: {
       background: "#000000",

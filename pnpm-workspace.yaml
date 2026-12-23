@@ -1,7 +1,6 @@
 packages:
   - "packages/*"
   - "examples/*"
-  - "example/*"
   - "apps/*"
 
 allowBuilds:

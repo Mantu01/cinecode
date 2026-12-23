@@ -37,11 +37,9 @@ async function resolveCanvasDrawFn(clip: CanvasClip): Promise<DrawCallable> {
       available: "provide draw(ctx) callback or serializable { module, exportName }",
     });
   }
-  const cacheKey = `${clip.module}#${clip.exportName ?? "default"}`;
-  const cached = moduleDrawCache.get(cacheKey);
-  if (cached) return cached;
-
   const url = resolveDrawModuleUrl(clip.module);
+  const cached = moduleDrawCache.get(url);
+  if (cached) return cached;
   const mod = (await import(url)) as Record<string, unknown>;
   const target = clip.exportName ? mod[clip.exportName] : (mod.default ?? mod.draw);
   let fn: DrawCallable | undefined;
@@ -56,7 +54,7 @@ async function resolveCanvasDrawFn(clip: CanvasClip): Promise<DrawCallable> {
       expected: `canvas draw function at export "${clip.exportName ?? "default"}"`,
     });
   }
-  moduleDrawCache.set(cacheKey, fn);
+  moduleDrawCache.set(url, fn);
   return fn;
 }
 
@@ -69,7 +67,17 @@ export async function drawCanvasClip(
   context: RenderContext,
   seed: number,
 ): Promise<void> {
-  const drawFn = await resolveCanvasDrawFn(clip);
+  const clipLabel = clip.id ?? clip.name ?? "canvas";
+  let drawFn: DrawCallable;
+  try {
+    drawFn = await resolveCanvasDrawFn(clip);
+  } catch (err) {
+    if (isCinecodeError(err)) throw err;
+    throw createError(ErrorCode.CC3105, {
+      clip: clipLabel,
+      reason: err instanceof Error ? err.message : String(err),
+    }, { cause: err, location: { clip: clipLabel } });
+  }
   const span = computeClipSpan(clip as Clip, context.conversion);
   const totalFrames = Math.max(1, span.endFrames - span.startFrames);
   const rawProgress = (context.frame - span.startFrames) / totalFrames;
@@ -80,7 +88,6 @@ export async function drawCanvasClip(
   const resolvedParams = clip.keyframes
     ? resolveClipKeyframes(clip, context.frame, fpsNum / fpsDen).params
     : clip.params;
-  const clipLabel = clip.id ?? clip.name ?? "canvas";
 
   ctx.save();
   try {

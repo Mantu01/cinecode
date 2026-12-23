@@ -63,11 +63,11 @@ export async function synthesizeTts(
 
   const voiceCache = synthesizeOptions.cacheDir ? createVoiceCache(synthesizeOptions.cacheDir) : null;
   if (voiceCache) {
-    const persisted = await voiceCache.get(key);
-    if (persisted && persisted.byteLength > 0 && persisted.byteLength % 4 === 0) {
-      const aligned = persisted.byteOffset % 4 === 0 ? persisted : Buffer.from(persisted);
+    const persisted = await voiceCache.getWithMeta(key);
+    if (persisted && persisted.buffer.byteLength > 0 && persisted.buffer.byteLength % 4 === 0) {
+      const aligned = persisted.buffer.byteOffset % 4 === 0 ? persisted.buffer : Buffer.from(persisted.buffer);
       const data = new Float32Array(aligned.buffer, aligned.byteOffset, aligned.byteLength / 4);
-      const buffer: AudioBuffer = { sampleRate: 48000, channels: 1, length: data.length, data };
+      const buffer: AudioBuffer = { sampleRate: persisted.sampleRate, channels: 1, length: data.length, data };
       if (synthesisCache.size >= 64) synthesisCache.clear();
       synthesisCache.set(key, buffer);
       return buffer;
@@ -102,7 +102,7 @@ export async function synthesizeTts(
 
   if (voiceCache) {
     const rawBytes = Buffer.from(buffer.data.buffer, buffer.data.byteOffset, buffer.data.byteLength);
-    await voiceCache.set(key, rawBytes).catch(() => undefined);
+    await voiceCache.set(key, rawBytes, undefined, buffer.sampleRate).catch(() => undefined);
   }
   if (synthesisCache.size >= 64) synthesisCache.clear();
   synthesisCache.set(key, buffer);

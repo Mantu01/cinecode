@@ -44,9 +44,9 @@ All 20 CLI commands emit clean human diagnostics on `stderr`, or **one valid JSO
 | `doctor` (alias `health`) | Environment & isolation diagnostics (`--fix`, `--install-binaries`, `--verify-isolation`, `--strict`, `--hardware`, `--gpu`) |
 | `inspect` | Inspect resolved timeline (`--file`, `--frame`, `--time`, `--deep`, `--format dot\|mermaid\|ascii`, `--depth`, `--artifact`) |
 | `test` | Golden frame & snapshot testing (`--frames`, `--seed`, `--golden-dir`, `--update-snapshots`, `--max-diff`, `--max-level-diff`, `--report-html`) |
-| `plugin` | List, scaffold, or verify project plugins (`list`, `scaffold <name> --type ...`, `--verify`) |
+| `plugin` | List, scaffold, or verify project plugins (`list`, `init <name> --type ...`, `--verify`) |
 | `theme` | List, show, diff, or check theme tokens (`list`, `show [look]`, `diff [from] [to]`, `check`, `--look`, `--strict`) |
-| `media` (aliases `media:list`, `media:download`) | Manage project media (`list`, `inspect <name>`, `download`, `--missing`, `--type`, `--confirm`) |
+| `media` (aliases `media:list`, `media:download`) | Manage project media (`list`, `search`, `inspect <name>`, `download`, `--missing`, `--type`, `--confirm`) |
 | `compare` | Pixel or semantic diff between two compositions (`<file-a> <file-b>`, `--frames`, `--fail-on-difference`) |
 | `upgrade` (hidden) | Atomic `schemaVersion: 1 -> 2` config migration (`--write`, `--dry-run`, `--confirm`) |
 | `schema` | Print Draft-07 JSON Schema (`cinecode schema config\|air`) |

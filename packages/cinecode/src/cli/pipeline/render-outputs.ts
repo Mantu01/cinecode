@@ -53,6 +53,7 @@ export function expandRenderTargets(
     const isPdfNoWindow =
       effectiveFormat === "pdf" &&
       !options.range &&
+      !options.from &&
       !options.to &&
       !options.maxPages;
     expanded.push({

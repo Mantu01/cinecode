@@ -210,6 +210,7 @@ export async function renderFrameForSession(
       layerState: session.layerState,
       format: plan.format,
       seed,
+      requestSeq: clientSeq ?? serverSeq,
       abortSignal: abortController.signal,
       overrideComposition: context.overrideComposition,
       ...(onionSkin ? { onionSkin } : {}),

@@ -8,6 +8,7 @@ import {
 } from "../renderer/frame-eval.js";
 import { createSession, type RenderSession } from "../renderer/session.js";
 import { IDENTITY_MATRIX } from "../renderer/transform-matrix.js";
+import { isPngBuffer } from "./common.js";
 import {
   hexToRgb,
   isPdfVector,
@@ -101,8 +102,7 @@ export class PdfDocumentBuilder {
 
   async addPngFrame(png: Buffer): Promise<void> {
     const page = this.doc.addPage([this.options.width, this.options.height]);
-    const isPng = png.length > 8 && png.readUInt32BE(0) === 0x89504e47;
-    const img = isPng ? await page.doc.embedPng(png) : await page.doc.embedJpg(png);
+    const img = isPngBuffer(png) ? await page.doc.embedPng(png) : await page.doc.embedJpg(png);
     page.drawImage(img, { x: 0, y: 0, width: this.options.width, height: this.options.height });
   }
 

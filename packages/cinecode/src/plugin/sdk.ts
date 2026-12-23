@@ -6,6 +6,7 @@ import type {
   PluginManifest,
 } from "./types.js";
 
+import { CINECODE_VERSION } from "../version.js";
 import { PLUGIN_API_VERSION } from "../contracts.js";
 export { PLUGIN_API_VERSION };
 
@@ -142,7 +143,7 @@ export function compareSemver(v1: string, v2: string): number {
 
 export function checkPluginDeprecation(
   manifest: PluginManifest,
-  currentEngineVersion = "0.1.0",
+  currentEngineVersion = CINECODE_VERSION,
 ): DeprecationCheckResult {
   let isDeprecated = false;
   let isIncompatible = false;

@@ -6,8 +6,8 @@ Single-file projects export `compose(...)` from `main.ts`; multi-file projects e
 
 | Field | Key Properties | Rules |
 | --- | --- | --- |
-| `images[]` | `id`, `file`, `name`, `width`, `height`, `format` (`png`/`jpg`/`webp`), `quality`, `scaleFactor`, `background`, `seed` | Standalone raster/vector stills |
-| `audio[]` | `id`, `file` or `src`, `sampleRate` (`22050`/`44100`/`48000`/`96000`), `channels` (`1`/`2`), `gain` (`0`–`4`), `duration` | Referenced by `audioRef[]`; starts at `0`, spans timeline duration |
+| `images[]` | `id`, `file`, `name`, `width`, `height`, `format` (`png`/`jpg`/`webp`/`avif`), `quality`, `scaleFactor`, `background`, `seed` | Standalone raster/vector stills |
+| `audio[]` | `id`, `file` or `src`, `sampleRate` (`22050`/`44100`/`48000`/`96000`), `channels` (`1`/`2`/`6`), `gain` (`0`–`4`), `duration` | Referenced by `audioRef[]`; starts at `0`, spans timeline duration |
 | `scenes[]` | `id`, `file`, `duration`, `truncate`, `width`, `height`, `fps`, `background`, `characterRefs`, `motionRefs` | Visual scene compositions under `src/` |
 | `timelines[]` | `id`, `file` or `sceneRefs`, `audioRef`, `duration`, `truncate`, `width`, `height`, `fps`, `background`, `format`, `codec`, `quality` | Either `file` or `sceneRefs`, never both (`CC3010`) |
 | `characters[]` | `id`, `file`, `componentId`, `rigRoot`, `mouthVisemes`, `motionRefs` | Links rigged components & lip-sync visemes |

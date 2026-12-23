@@ -8,6 +8,8 @@ export function createAnimeStageController({ subpanelEl, toolbarEl, stageEl, fra
   let cameraBox = true;
   let cadence = 1;
   let lastState = { nodeMeta: null, frame: 0 };
+  let heldFrameValueEl = null;
+  let renderedForNode = null;
 
   function syncCadence(state) {
     const metaCadence = state.nodeMeta?.anime?.cadence;
@@ -152,15 +154,23 @@ export function createAnimeStageController({ subpanelEl, toolbarEl, stageEl, fra
     sec.appendChild(kvRow("Pivot / Bones", anime.hasBones ? `${anime.bones?.length || 0} bone(s)` : `${anime.bounds?.length || 0} bound(s)`));
     sec.appendChild(kvRow("Camera2D Box", anime.hasCamera2d ? (cameraBox ? "on" : "off") : "none"));
     const fps = state.nodeMeta?.composition?.fps || 30;
-    sec.appendChild(kvRow("Held Frame", `${Math.floor((state.frame || 0) / cadence) * cadence} @ ${fps} fps`));
+    const heldRow = kvRow("Held Frame", `${Math.floor((state.frame || 0) / cadence) * cadence} @ ${fps} fps`);
+    heldFrameValueEl = heldRow.children[1] || null;
+    sec.appendChild(heldRow);
+    renderedForNode = state.selected?.id ?? null;
     subpanelEl.appendChild(sec);
     drawOverlay(state);
   }
 
   function renderFrame(state) {
-    drawOverlay(state);
+    lastState = state;
     if (!subpanelEl || subpanelEl.hidden) return;
-    render(state);
+    if ((state.selected?.id ?? null) !== renderedForNode || !heldFrameValueEl) {
+      render(state);
+      return;
+    }
+    const fps = state.nodeMeta?.composition?.fps || 30;
+    heldFrameValueEl.textContent = `${Math.floor((state.frame || 0) / cadence) * cadence} @ ${fps} fps`;
   }
 
   function activate(state) {

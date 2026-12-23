@@ -3,7 +3,9 @@ import { allClips } from "../core/types/tracks.js";
 import { compositionConversion, compositionTotalFrames } from "../core/time/index.js";
 import { durationToSeconds as toSeconds } from "../core/time-input.js";
 import { createSession, renderFrame } from "../renderer/engine.js";
+import { join } from "node:path";
 import { createMediaCache } from "../media/cache.js";
+import { recordDegradation } from "../errors/degradations.js";
 import { prepareTracks } from "../audio/prepare.js";
 import { resolveAudioTrackContext } from "../audio/bus-mixer.js";
 import { mixTracks } from "../audio/mixer.js";
@@ -257,7 +259,7 @@ export async function buildStory(
       const sampleRate = composition.audio?.sampleRate ?? 22050;
       const channels = composition.audio?.channels ?? 1;
       const duration = Math.min(30, totalFrames / Math.max(1, fps));
-      const mediaCache = createMediaCache(`${options.cacheDir}/media`);
+      const mediaCache = createMediaCache(join(options.cacheDir, "media"));
       await mediaCache.initialize();
       try {
         const conversion = compositionConversion(composition);
@@ -283,8 +285,13 @@ export async function buildStory(
       } finally {
         mediaCache.close();
       }
-    } catch {
-      // Note: handled: best-effort story audio embed falls back cleanly
+    } catch (error) {
+      recordDegradation({
+        code: "CC5001",
+        what: "story audio embed",
+        reason: error instanceof Error ? error.message : String(error),
+        instead: "exported story without embedded audio",
+      });
       audioWavDataUrl = undefined;
     }
   }

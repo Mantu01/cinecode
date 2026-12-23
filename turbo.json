@@ -52,7 +52,7 @@
     },
     "test": {
       "dependsOn": ["^build"],
-      "outputs": ["coverage/**", "spikes/out/**"]
+      "outputs": ["coverage/**"]
     }
   }
 }

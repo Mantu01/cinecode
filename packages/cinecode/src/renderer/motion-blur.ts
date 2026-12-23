@@ -132,7 +132,8 @@ export function computeMotionBlurSamples(
     if (d === null) return 1;
     return Math.min(resolved.maxSamples, Math.max(1, Math.ceil(d)));
   }
-  if (d === 0) return 1;
+  // Note: procedural canvas clips can animate internally with zero transform displacement
+  if (d === 0 && rawClip.type !== "canvas") return 1;
   return Math.min(resolved.maxSamples, Math.max(1, resolved.samples));
 }
 

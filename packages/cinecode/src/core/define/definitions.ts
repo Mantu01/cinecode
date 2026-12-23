@@ -33,7 +33,7 @@ export interface ComponentDef<P> {
   readonly compositing?: "passthrough" | "isolated";
 }
 
-function coerceComponentTimeline(built: unknown, label: string): Timeline {
+export function coerceComponentTimeline(built: unknown, label: string): Timeline {
   if (built && typeof built === "object") {
     if ("tracks" in built && Array.isArray((built as Timeline).tracks)) {
       return built as Timeline;

@@ -151,6 +151,7 @@ export class ModuleGraph {
       }
     }
 
+    const astCache = new Map<string, ReturnType<typeof extractAstModuleDependencies>>();
     for (const node of this.nodes) {
       const visited = new Set<string>();
       const queue: string[] = existsSync(node.file) ? [node.file] : [];
@@ -163,8 +164,12 @@ export class ModuleGraph {
         if (!nodeFiles.includes(current)) nodeFiles.push(current);
 
         try {
-          const source = readFileSync(current, "utf-8");
-          const deps = extractAstModuleDependencies(current, source, rootDir);
+          let deps = astCache.get(current);
+          if (!deps) {
+            const source = readFileSync(current, "utf-8");
+            deps = extractAstModuleDependencies(current, source, rootDir);
+            astCache.set(current, deps);
+          }
           for (const specifier of deps.specifiers) {
             if (specifier === "cinecode:media") {
               this.addReverseEdge(VIRTUAL_MEDIA_URL, current);

@@ -130,8 +130,8 @@ const { COMMANDS } = await import(pathToFileURL(path.join(distRoot, "esm", "cli"
 const cliDoc = actualDocs.get("reference/cli/index.md") ?? "";
 const cmdRefDoc = actualDocs.get("command-reference.md") ?? "";
 for (const cmd of COMMANDS) {
-  if (!cliDoc.includes(cmd.name)) issues.push(`[Coverage] reference/cli/index.md missing command '${cmd.name}'`);
-  if (!cmdRefDoc.includes(cmd.name)) issues.push(`[Coverage] command-reference.md missing command '${cmd.name}'`);
+  if (!cliDoc.includes(`\`${cmd.name}\``) && !cliDoc.includes(`\`${cmd.name} `)) issues.push(`[Coverage] reference/cli/index.md missing command '${cmd.name}'`);
+  if (!cmdRefDoc.includes(`cinecode ${cmd.name}`)) issues.push(`[Coverage] command-reference.md missing command '${cmd.name}'`);
 }
 if (!cmdRefDoc.includes("--list")) issues.push("[Coverage] command-reference.md must document --list");
 

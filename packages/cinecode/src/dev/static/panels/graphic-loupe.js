@@ -312,8 +312,11 @@ export function createGraphicLoupeController({
   function deactivate() {
     active = false;
     dragging = false;
+    zoom = 1;
     panX = 0;
     panY = 0;
+    checker = false;
+    svgStats = null;
     highlightedSvgEl = null;
     hudEl.hidden = true;
     loupeCanvasEl.hidden = true;

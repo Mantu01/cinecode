@@ -16,7 +16,7 @@ create-cinecode <directory> [options]
 --ts                    Use TypeScript (skips the language prompt)
 --js                    Use JavaScript (skips the language prompt)
 -n, --name <name>       Project package name (slugified)
--t, --template <name>   Template preset (typescript, javascript, starter, video, graphic, audio, pdf, 3d)
+-t, --template <name>   Template preset (typescript, javascript, starter, video, graphic, audio, pdf, 3d, anime)
 --fps <number>          Frames per second (default 30)
 --resolution <WxH>      Resolution geometry, e.g. 1920x1080 (default 1920x1080)
 --pm <pm>               Package manager: pnpm, npm, yarn, bun

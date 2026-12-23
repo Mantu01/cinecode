@@ -24,6 +24,8 @@ function skipNonCode(src: string, idx: number, end: number): number {
   return idx;
 }
 
+const KEY_RE = /(?:"([^"]+)"|'([^']+)'|([A-Za-z_$][\w$-]*))\s*:/y;
+
 function scanTopLevelKeys(src: string, open: number, close: number): Map<string, { open?: number; close?: number }> {
   const keys = new Map<string, { open?: number; close?: number }>();
   let depth = 0;
@@ -38,8 +40,9 @@ function scanTopLevelKeys(src: string, open: number, close: number): Map<string,
     if (ch === "{") depth += 1;
     else if (ch === "}") depth -= 1;
     else if (depth === 0) {
-      const km = /^(?:"([^"]+)"|'([^']+)'|([A-Za-z_$][\w$-]*))\s*:/.exec(src.slice(i, close));
-      if (km) {
+      KEY_RE.lastIndex = i;
+      const km = KEY_RE.exec(src);
+      if (km && km.index + km[0].length <= close) {
         const key = (km[1] ?? km[2] ?? km[3])!;
         let j = i + km[0].length;
         while (j < close && /\s/.test(src[j]!)) j += 1;
@@ -84,15 +87,33 @@ function insertMissingInBlock(source: string, open: number, close: number, addit
       }
       continue;
     }
-    const before = out.slice(0, end).trimEnd();
-    const needsComma = !before.endsWith("{") && !before.endsWith(",");
+    const codeEnd = lastCodeCharIndex(out, open, end);
+    const tailChar = codeEnd >= 0 ? out[codeEnd] : "";
+    const needsComma = tailChar !== "" && tailChar !== "{" && tailChar !== ",";
+    const withComma = needsComma ? `${out.slice(0, codeEnd + 1)},${out.slice(codeEnd + 1, end)}` : out.slice(0, end);
+    const before = withComma.trimEnd();
     const keyText = /^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k);
-    const insertion = `${needsComma ? "," : ""}\n${indent}${keyText}: ${JSON.stringify(v)},`;
+    const insertion = `\n${indent}${keyText}: ${JSON.stringify(v)},`;
     const next = `${before}${insertion}\n${indent.slice(2)}${out.slice(end)}`;
     end = before.length + insertion.length + 1 + indent.slice(2).length;
     out = next;
   }
   return out;
+}
+
+function lastCodeCharIndex(src: string, open: number, close: number): number {
+  let last = -1;
+  let i = open + 1;
+  while (i < close) {
+    const nextIdx = skipNonCode(src, i, close);
+    if (nextIdx !== i) {
+      i = nextIdx;
+      continue;
+    }
+    if (!/\s/.test(src[i]!)) last = i;
+    i += 1;
+  }
+  return last;
 }
 
 /** Recursively appends missing keys inside `defineTheme({ base: { ... }, looks?: { ... } })` without altering existing keys or comments. */
@@ -112,7 +133,9 @@ export function mergeMissing(
   }
   const lookName = section.slice("looks.".length);
   const looks = top.get("looks");
-  if (!looks || looks.open === undefined || looks.close === undefined) return source;
+  if (!looks || looks.open === undefined || looks.close === undefined) {
+    return insertMissingInBlock(source, outer, close, { looks: { [lookName]: additions } }, "  ");
+  }
   const look = scanTopLevelKeys(source, looks.open, looks.close).get(lookName);
   if (!look || look.open === undefined || look.close === undefined) {
     return insertMissingInBlock(source, looks.open, looks.close, { [lookName]: additions }, "    ");

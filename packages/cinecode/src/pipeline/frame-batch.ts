@@ -1,4 +1,5 @@
 import type { Composition, DitherMode, MotionBlurSetting, RenderBitDepth, RenderPrecision } from "../core/types/index.js";
+import type { ComponentRegistry } from "../core/define/component-registry.js";
 import { renderFrame, type RenderSession } from "../renderer/engine.js";
 import type { RenderRuntime } from "../renderer/runtime.js";
 import { isVerbose } from "../observability/index.js";
@@ -44,12 +45,13 @@ export interface FrameBatchInput {
   readonly bitDepth?: RenderBitDepth;
   readonly colorTransform?: { readonly from: ColorSpace; readonly to: ColorSpace };
   readonly slotPool?: SharedSlotPool | WorkerSlotView;
+  readonly componentRegistry?: ComponentRegistry;
   readonly onFrame?: (frame: { index: number; buffer: Buffer; slotIndex?: number; reusable?: boolean }) => Promise<void> | void;
   readonly isCancelled?: () => boolean;
 }
 
 export async function renderFrameBatch(input: FrameBatchInput): Promise<FrameBatchOutput> {
-  const { composition, seed, frames, policy, maxConsecutiveFailures, frameWidth, frameHeight, runtime, session, alpha, motionBlur, precision, dither, bitDepth, slotPool, onFrame } = input;
+  const { composition, seed, frames, policy, maxConsecutiveFailures, frameWidth, frameHeight, runtime, session, alpha, motionBlur, precision, dither, bitDepth, slotPool, componentRegistry, onFrame } = input;
   const colorTransform =
     bitDepth !== 10 && input.colorTransform && input.colorTransform.from !== input.colorTransform.to
       ? createColorTransform(input.colorTransform.from, input.colorTransform.to)
@@ -64,7 +66,7 @@ export async function renderFrameBatch(input: FrameBatchInput): Promise<FrameBat
   for (const frame of frames) {
     if (input.isCancelled?.()) break;
     try {
-      const result = await renderFrame(composition, frame, seed, { runtime, session, alpha: alpha === true, motionBlur, precision, dither, bitDepth });
+      const result = await renderFrame(composition, frame, seed, { runtime, session, alpha: alpha === true, motionBlur, precision, dither, bitDepth, componentRegistry });
       if (!slotPool && result.reused && previousBuffer !== null && previousRenderedFrame === frame - 1) {
         const item = { index: frame, buffer: previousBuffer, reusable: true };
         if (onFrame) await onFrame(item);

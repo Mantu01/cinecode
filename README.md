@@ -26,7 +26,7 @@ Navigate to the project and run the dev server or render a master:
 ```bash
 cd my-film
 npm run dev      # Start dev server with Granular HMR
-npm run render   # Render all timelines to output/videos/
+npm run render   # Render targets into output/
 ```
 
 ## The Four Project Roots
@@ -142,11 +142,11 @@ export default compose({ name: "intro", size: "1080p", fps: 30, duration: "6s" }
 | `cinecode dev` | Start development server with Granular HMR (or `--preview`) | `cinecode dev --preview` |
 | `cinecode preview` | Start strictly read-only live preview server (0 project writes) | `cinecode preview --config ./cinecode.config.ts` |
 | `cinecode init` | Scaffold a new Cinecode project (`--ts` / `--js`) | `cinecode init my-film --ts` |
-| `cinecode plugin` | List, inspect, scaffold, or verify project plugins | `cinecode plugin list` |
+| `cinecode plugin` | List, scaffold (`init`), or verify project plugins | `cinecode plugin list` |
 | `cinecode media` | Inspect or download configured project media | `cinecode media list` |
 | `cinecode validate` | Validate config, compositions, theme, media, and fonts | `cinecode validate --config ./cinecode.config.ts` |
 | `cinecode inspect` | Print resolved timeline tracks and clips | `cinecode inspect --config ./cinecode.config.ts` |
-| `cinecode compare` | Diff two rendered frames or artifacts | `cinecode compare a.png b.png` |
+| `cinecode compare` | Pixel or semantic diff between two compositions | `cinecode compare a.ts b.ts` |
 | `cinecode test` | Run deterministic golden frame & snapshot checks | `cinecode test --update-snapshots` |
 | `cinecode doctor` | Inspect environment and project health | `cinecode doctor --fix` |
 | `cinecode clean` | Delete render cache and intermediate chunks | `cinecode clean --cache` |
@@ -154,7 +154,7 @@ export default compose({ name: "intro", size: "1080p", fps: 30, duration: "6s" }
 | `cinecode schema` | Print draft-07 JSON Schema for config or AIR | `cinecode schema config` |
 | `cinecode explain` | Look up offline docs or `CCxxxx` error hints | `cinecode explain CC3011` |
 | `cinecode completion` | Output shell completion script | `cinecode completion bash` |
-| `cinecode license` | Print package and dependency license notices | `cinecode license` |
+| `cinecode license` | Print package SPDX license identifier | `cinecode license` |
 
 For all 20 canonical commands and detailed flag options, see the [CLI Command Reference](docs/reference/cli/index.md).
 

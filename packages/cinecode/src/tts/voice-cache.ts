@@ -19,6 +19,7 @@ interface StoredVoiceMetadata {
   readonly cachedAt: number;
   readonly ttlMs: number;
   readonly size: number;
+  readonly sampleRate?: number;
 }
 
 function voiceEntryKey(voiceId: string): string {
@@ -43,6 +44,11 @@ export class VoiceCache {
   }
 
   async get(voiceId: string): Promise<Buffer | null> {
+    const entry = await this.getWithMeta(voiceId);
+    return entry ? entry.buffer : null;
+  }
+
+  async getWithMeta(voiceId: string): Promise<{ readonly buffer: Buffer; readonly sampleRate: number } | null> {
     const { binPath, metaPath } = this.pathsFor(voiceId);
     const metaRaw = await readFile(metaPath, "utf8").catch(() => null);
     if (!metaRaw) return null;
@@ -59,10 +65,13 @@ export class VoiceCache {
       ]);
       return null;
     }
-    return readFile(binPath).catch(() => null);
+    const buffer = await readFile(binPath).catch(() => null);
+    return buffer ? { buffer, sampleRate: meta.sampleRate ?? 48000 } : null;
   }
 
-  async set(voiceId: string, buffer: Buffer, ttlMs: number = DEFAULT_TTL_MS): Promise<void> {
+  private registered = false;
+
+  async set(voiceId: string, buffer: Buffer, ttlMs: number = DEFAULT_TTL_MS, sampleRate = 48000): Promise<void> {
     await mkdir(this.dir, { recursive: true });
     const { binPath, metaPath } = this.pathsFor(voiceId);
     const meta: StoredVoiceMetadata = {
@@ -70,15 +79,19 @@ export class VoiceCache {
       cachedAt: Date.now(),
       ttlMs,
       size: buffer.byteLength,
+      sampleRate,
     };
     await writeFileAtomic(binPath, buffer);
     await writeFileAtomic(metaPath, JSON.stringify(meta));
-    getGlobalCacheService().registerDiskCache({
-      name: `tts-voices:${this.dir}`,
-      cacheDir: this.dir,
-      measureBytes: async () => (await this.status()).sizeBytes,
-      evictToBytes: (targetBytes) => this.evictToBytes(targetBytes),
-    });
+    if (!this.registered) {
+      this.registered = true;
+      getGlobalCacheService().registerDiskCache({
+        name: `tts-voices:${this.dir}`,
+        cacheDir: this.dir,
+        measureBytes: async () => (await this.status()).sizeBytes,
+        evictToBytes: (targetBytes) => this.evictToBytes(targetBytes),
+      });
+    }
   }
 
   async evictToBytes(targetBytes: number): Promise<number> {

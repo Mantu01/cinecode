@@ -190,6 +190,10 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
     rulerWrap = el("div", "nle-ruler-scroll");
     rulerCanvas = el("canvas", "nle-ruler");
     rulerWrap.appendChild(rulerCanvas);
+    const rulerRow = el("div", "nle-track nle-ruler-row");
+    const rulerHead = el("div", "nle-track-head");
+    rulerHead.appendChild(el("span", "", "Timeline"));
+    rulerRow.append(rulerHead, rulerWrap);
     zoomInput.addEventListener("input", () => {
       zoomPx = Number(zoomInput.value);
       applyTimelineZoom();
@@ -252,7 +256,7 @@ export function createTimelineNleController({ dockEl, subtitleEl, getState, send
       for (const lane of laneEls) lane.style.minWidth = `${pxWidth}px`;
     };
     const scrollHost = el("div", "nle-timeline-scroll");
-    scrollHost.append(rulerWrap, tracksWrap);
+    scrollHost.append(rulerRow, tracksWrap);
     dockEl.appendChild(scrollHost);
     applyTimelineZoom();
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(redrawRuler);

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ARTIFACT_DIRS = ["dist", ".turbo", "coverage"];
-const WORKSPACE_GROUPS = ["packages", "apps", "examples", "example"];
+const WORKSPACE_GROUPS = ["packages", "apps", "examples"];
 
 function collectPackageDirs() {
   const dirs = [repoRoot];
@@ -15,8 +15,6 @@ function collectPackageDirs() {
       if (entry.isDirectory()) dirs.push(path.join(groupPath, entry.name));
     }
   }
-  const benchPath = path.join(repoRoot, "bench");
-  if (existsSync(benchPath)) dirs.push(benchPath);
   return dirs;
 }
 

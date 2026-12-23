@@ -4,7 +4,7 @@ import type { Rgba, Gradient } from "./color/index.js";
 import { parseColor } from "./color/index.js";
 import type { BlendMode, ShapeDrawParams } from "./shapes/index.js";
 import { Path2D } from "@napi-rs/canvas";
-import type { Mask, Matte } from "./composite/engine.js";
+import type { Mask } from "./composite/engine.js";
 import { traceSegmentsOnPath } from "./composite/mask.js";
 import type { RenderSession } from "./session.js";
 import { UNBOUNDED_CLIP_TYPES } from "./engine-types.js";
@@ -263,11 +263,6 @@ export function getMask(clip: VisualClip, _width: number, _height: number): Mask
     };
   }
   return undefined;
-}
-
-export function getMatte(clip: VisualClip, _width: number, _height: number): Matte | undefined {
-  if (!clip.matte) return undefined;
-  return { kind: clip.matte.kind, source: null as unknown as Canvas };
 }
 
 export function isIncrementallySafe(clip: VisualClip): boolean {

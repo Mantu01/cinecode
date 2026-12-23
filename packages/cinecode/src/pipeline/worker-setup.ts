@@ -117,6 +117,6 @@ export function createPipelineWorkerManager(params: {
 
   const runInProcess = inProcess || hasNonSerializableCanvasHooks(processedComposition, params.componentRegistry);
   return runInProcess
-    ? inProcessFrames(workerManagerOptions)
+    ? inProcessFrames({ ...workerManagerOptions, componentRegistry: params.componentRegistry })
     : createWorkerManager(workerManagerOptions);
 }

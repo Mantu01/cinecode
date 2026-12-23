@@ -1,24 +1,29 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { inGamut, meetsContrast, mixOklch, oklchToHex, outlineColor, shadeRamp, toOklch } from "../color/index.js";
 import { scanDeterminism } from "../core/validation/determinism-scan.js";
 import { createError, ErrorCode } from "../errors/codes.js";
-import { getModuleVersion } from "../loader/ts-hook.js";
+import { loadUserModuleNamespace } from "../loader/index.js";
+import { BUNDLED_FONT_FAMILIES } from "../renderer/text/bundled-fonts.js";
+import { deepFreeze } from "../shared/math.js";
 import { isPathInside } from "../shared/path-guard.js";
 import { DEFAULT_THEME, dbToGain, degToRad, gainToDb, metersToPx, radToDeg } from "./defaults.js";
 import type { ThemeDefinition, ThemeDiffEntry, ThemeIssue, ThemeRecord, ThemeResolveOptions, ThemeVars } from "./types.js";
 
-import { mergeMissing } from "./merge.js";
-export { mergeMissing };
+export { mergeMissing } from "./merge.js";
 export * from "./types.js";
 export { DEFAULT_THEME, dbToGain, degToRad, gainToDb, metersToPx, radToDeg };
 
 const ALIAS_RE = /\{([a-zA-Z0-9_.-]+)\}/g;
 const DERIVE_RE = /^(darken|lighten|saturate|desaturate|mix|outline|shade)\((.+)\)$/;
-const BUNDLED_FONT_FAMILIES: readonly string[] = [];
 const NUMERIC_GROUPS = new Set(["scale", "camera", "stroke", "shading", "lighting", "motion", "typography", "layout", "look", "mix", "radius"]);
+const POSITIVE_KEYS = new Set(["scale.referenceHeight", "camera.lens", "camera.sensorWidth", "motion.mass", "motion.speedScale", "typography.size", "typography.lineHeight"]);
+const UNIT_RANGE_KEYS: Readonly<Record<string, readonly [number, number]>> = {
+  "camera.headroom": [0, 1],
+  "layout.safeArea": [0, 0.5],
+  "stroke.minPx": [0, Infinity],
+};
 const NUMERIC_EXEMPT_KEYS = new Set([
   "camera.projection", "stroke.cap", "stroke.join", "shading.mode", "shading.thresholds",
   "lighting.preset", "motion.ease", "typography.family", "layout.subtitlePosition", "detail.level",
@@ -43,13 +48,6 @@ const CONTRAST_PAIRS: ReadonlyArray<readonly [string, string]> = [
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-function deepFreeze<T>(value: T, seen = new WeakSet<object>()): T {
-  if (typeof value !== "object" || value === null || seen.has(value)) return value;
-  seen.add(value);
-  for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child, seen);
-  return Object.freeze(value);
 }
 
 /** Defines and deep-freezes a Cinecode theme object. */
@@ -109,35 +107,34 @@ function splitArgs(raw: string): string[] {
   return args;
 }
 
-function resolveDerived(expr: string): string | undefined {
+function resolveDerived(expr: string, issues: ThemeIssue[], here: string): string | undefined {
   const match = DERIVE_RE.exec(expr.trim());
   if (!match) return undefined;
   const [, op, rawArgs] = match;
-  const args = splitArgs(rawArgs!);
+  const args = splitArgs(rawArgs!).map((a) => resolveDerived(a, issues, here) ?? a);
   const amt = (fallback: number): number => {
     const raw = args[1] ?? "";
     const n = Number(raw.replace(/%$/, ""));
     return raw.endsWith("%") ? n / 100 : (Number.isFinite(n) && raw !== "" ? n : fallback);
   };
-  if (op === "outline" && args[0]) return outlineColor(args[0]);
-  if (op === "shade" && args[0]) return shadeRamp(args[0], amt(0.14)).shade;
-  if (op === "darken" && args[0]) {
+  try {
+    if (!args[0]) return undefined;
+    if (op === "outline") return outlineColor(args[0]);
+    if (op === "shade") return shadeRamp(args[0], amt(0.14)).shade;
+    if (op === "mix") {
+      if (!args[1]) return undefined;
+      const factor = Number(args[2] ?? 0.5);
+      if (!Number.isFinite(factor)) throw new SyntaxError(`invalid mix factor "${args[2]}"`);
+      return mixOklch(args[0], args[1], factor);
+    }
     const ok = toOklch(args[0]);
-    return oklchToHex({ ...ok, l: Math.max(0, ok.l - amt(0.12)) });
+    if (op === "darken") return oklchToHex({ ...ok, l: Math.max(0, ok.l - amt(0.12)) });
+    if (op === "lighten") return oklchToHex({ ...ok, l: Math.min(1, ok.l + amt(0.12)) });
+    if (op === "saturate") return oklchToHex({ ...ok, c: Math.max(0, ok.c * (1 + amt(0.15))) });
+    if (op === "desaturate") return oklchToHex({ ...ok, c: Math.max(0, ok.c * (1 - amt(0.2))) });
+  } catch (err) {
+    issues.push({ code: ErrorCode.CC3103, path: here, message: err instanceof Error ? err.message : String(err), severity: "error" });
   }
-  if (op === "lighten" && args[0]) {
-    const ok = toOklch(args[0]);
-    return oklchToHex({ ...ok, l: Math.min(1, ok.l + amt(0.12)) });
-  }
-  if (op === "saturate" && args[0]) {
-    const ok = toOklch(args[0]);
-    return oklchToHex({ ...ok, c: Math.max(0, ok.c * (1 + amt(0.15))) });
-  }
-  if (op === "desaturate" && args[0]) {
-    const ok = toOklch(args[0]);
-    return oklchToHex({ ...ok, c: Math.max(0, ok.c * (1 - amt(0.2))) });
-  }
-  if (op === "mix" && args[0] && args[1]) return mixOklch(args[0], args[1], Number(args[2] ?? 0.5));
   return undefined;
 }
 
@@ -151,12 +148,12 @@ function resolveRef(
   here: string,
 ): { readonly hit: boolean; readonly value: unknown } {
   if (stack.has(ref)) {
-    issues.push({ code: "CC3102", path: here, message: `Alias cycle detected: ${[...stack, ref].join(" -> ")}`, severity: "error" });
+    issues.push({ code: ErrorCode.CC3102, path: here, message: `Alias cycle detected: ${[...stack, ref].join(" -> ")}`, severity: "error" });
     return { hit: false, value: `{${ref}}` };
   }
   const target = getAtPath(root, ref);
   if (target === undefined) {
-    issues.push({ code: "CC3101", path: here, message: `Missing theme reference "{${ref}}"`, severity: "error" });
+    issues.push({ code: ErrorCode.CC3101, path: here, message: `Missing theme reference "{${ref}}"`, severity: "error" });
     return { hit: false, value: `{${ref}}` };
   }
   if (typeof target !== "string") return { hit: true, value: target };
@@ -176,15 +173,29 @@ function resolveString(
   here: string,
 ): unknown {
   if (depth > maxDepth) {
-    issues.push({ code: "CC3102", path: here, message: `Alias depth exceeded ${maxDepth} at ${here}`, severity: "error" });
+    issues.push({ code: ErrorCode.CC3102, path: here, message: `Alias depth exceeded ${maxDepth} at ${here}`, severity: "error" });
     return raw;
   }
   const exact = raw.match(/^\{([a-zA-Z0-9_.-]+)\}$/);
   if (exact) return resolveRef(exact[1]!, root, stack, depth, maxDepth, issues, here).value;
-  const interpolated = raw.replace(ALIAS_RE, (_, ref: string) => String(resolveRef(ref, root, stack, depth, maxDepth, issues, here).value));
-  const derived = resolveDerived(interpolated);
+  const interpolated = raw.replace(ALIAS_RE, (_, ref: string) => {
+    const res = resolveRef(ref, root, stack, depth, maxDepth, issues, here).value;
+    if (res !== null && typeof res === "object") {
+      issues.push({ code: ErrorCode.CC3101, path: here, message: `Cannot interpolate object token "{${ref}}" into string`, severity: "error" });
+      return `{${ref}}`;
+    }
+    return String(res);
+  });
+  const derived = resolveDerived(interpolated, issues, here);
   if (derived !== undefined) return derived;
-  if (/^oklch\(/i.test(interpolated.trim())) return oklchToHex(interpolated);
+  if (/^oklch\(/i.test(interpolated.trim())) {
+    try {
+      return oklchToHex(interpolated);
+    } catch (err) {
+      issues.push({ code: ErrorCode.CC3103, path: here, message: err instanceof Error ? err.message : String(err), severity: "error" });
+      return interpolated;
+    }
+  }
   return interpolated;
 }
 
@@ -211,21 +222,13 @@ function resolveNode(
 /** Resolves cascade layers, `{token}` aliases, derived expressions, and OKLCH colors into a frozen object. */
 export function resolveTheme(theme: ThemeDefinition = DEFAULT_THEME, options: ThemeResolveOptions = {}): Readonly<ThemeVars> {
   const lookLayer = options.look ? theme.looks?.[options.look] : undefined;
-  const merged = mergeThemeLayers(
-    DEFAULT_THEME.base,
-    options.componentDefaults,
-    theme.base,
-    lookLayer,
-    options.scene,
-    options.variant,
-    options.instance,
-    options.override,
-  );
+  const merged = mergeThemeLayers(DEFAULT_THEME.base, options.componentDefaults, theme.base, lookLayer, options.scene, options.variant, options.instance, options.override);
   const issues: ThemeIssue[] = [];
   const resolved = resolveNode(merged, merged as Record<string, unknown>, options.maxDepth ?? 16, issues, "") as ThemeVars;
   if (issues.length > 0 && options.strict !== false) {
     const first = issues[0]!;
-    throw createError(first.code as ErrorCode, { path: first.path, reason: first.message, key: "theme" });
+    const suffix = issues.length > 1 ? ` (+${issues.length - 1} more)` : "";
+    throw createError(first.code as ErrorCode, { path: first.path, reason: `${first.message}${suffix}`, value: first.message, key: "theme" });
   }
   return deepFreeze(resolved);
 }
@@ -237,75 +240,65 @@ export function validateTheme(
 ): readonly ThemeIssue[] {
   const issues: ThemeIssue[] = [];
   const lookLayer = options.look ? theme.looks?.[options.look] : undefined;
-  if (options.look && !lookLayer) {
-    issues.push({ code: "CC3101", path: `looks.${options.look}`, message: `Unknown look "${options.look}"`, severity: "error" });
-  }
+  if (options.look && !lookLayer) issues.push({ code: ErrorCode.CC3101, path: `looks.${options.look}`, message: `Unknown look "${options.look}"`, severity: "error" });
   const merged = mergeThemeLayers(DEFAULT_THEME.base, theme.base, lookLayer);
   const resolved = resolveNode(merged, merged as Record<string, unknown>, 16, issues, "") as ThemeRecord;
   const colors = flattenVars((merged.color ?? {}) as Record<string, unknown>, "color");
   for (const [path, val] of Object.entries(colors)) {
     if (typeof val !== "string") {
-      issues.push({ code: "CC3101", path, message: `Color token "${path}" must be a string`, severity: "error" });
-      continue;
-    }
-    if (/^oklch\(/i.test(val.trim())) {
+      issues.push({ code: ErrorCode.CC3101, path, message: `Color token "${path}" must be a string`, severity: "error" });
+    } else if (/^oklch\(/i.test(val.trim())) {
       try {
-        if (!inGamut(toOklch(val))) {
-          issues.push({ code: "CC3103", path, message: `Color "${val}" is outside sRGB gamut; chroma will be reduced`, severity: "warning" });
-        }
+        if (!inGamut(toOklch(val))) issues.push({ code: ErrorCode.CC3103, path, message: `Color "${val}" is outside sRGB gamut; chroma will be reduced`, severity: "warning" });
       } catch {
-        // Note: syntax error caught on resolved pass below
+        // Note: syntax error reported on resolved pass
       }
     }
   }
   const resolvedColors = flattenVars((resolved.color ?? {}) as Record<string, unknown>, "color");
   for (const [path, val] of Object.entries(resolvedColors)) {
-    if (typeof val !== "string") continue;
+    if (typeof val !== "string" || issues.some((i) => i.path === path && i.code === ErrorCode.CC3103)) continue;
     try {
       toOklch(val);
     } catch {
-      issues.push({ code: "CC3103", path, message: `Invalid color value "${val}"`, severity: "error" });
+      issues.push({ code: ErrorCode.CC3103, path, message: `Invalid color value "${val}"`, severity: "error" });
     }
   }
   for (const [bg, fg] of CONTRAST_PAIRS) {
-    const bgVal = resolvedColors[bg];
-    const fgVal = resolvedColors[fg];
-    if (typeof bgVal === "string" && typeof fgVal === "string") {
-      try {
-        if (!meetsContrast(bgVal, fgVal, "AA")) {
-          issues.push({ code: "CC3104", path: fg, message: `Contrast ${bg} vs ${fg} is below WCAG AA (4.5:1)`, severity: "warning" });
-        }
-      } catch {
-        // Note: invalid color syntax already reported above
-      }
+    const [bgVal, fgVal] = [resolvedColors[bg], resolvedColors[fg]];
+    if (typeof bgVal !== "string" || typeof fgVal !== "string") continue;
+    try {
+      if (!meetsContrast(bgVal, fgVal, "AA")) issues.push({ code: ErrorCode.CC3104, path: fg, message: `Contrast ${bg} vs ${fg} is below WCAG AA (4.5:1)`, severity: "warning" });
+    } catch {
+      // Note: invalid color syntax already reported above
     }
   }
-  for (const [path, val] of Object.entries(flattenVars(resolved as Record<string, unknown>))) {
+  const flatResolved = flattenVars(resolved as Record<string, unknown>);
+  for (const [path, val] of Object.entries(flatResolved)) {
     const group = path.split(".")[0]!;
     const allowed = ENUM_RULES[path];
     if (allowed && (typeof val !== "string" || !allowed.includes(val))) {
-      issues.push({ code: "CC3101", path, message: `Theme token "${path}" must be one of: ${allowed.join(", ")}`, severity: "error" });
-      continue;
-    }
-    if (path === "shading.thresholds") {
+      issues.push({ code: ErrorCode.CC3101, path, message: `Theme token "${path}" must be one of: ${allowed.join(", ")}`, severity: "error" });
+    } else if (path === "shading.thresholds") {
       if (!Array.isArray(val) || val.some((n) => typeof n !== "number" || !Number.isFinite(n))) {
-        issues.push({ code: "CC3101", path, message: 'Theme token "shading.thresholds" must be a finite number array', severity: "error" });
+        issues.push({ code: ErrorCode.CC3101, path, message: 'Theme token "shading.thresholds" must be a finite number array', severity: "error" });
       }
-      continue;
-    }
-    if ((NUMERIC_GROUPS.has(group) || group === "material") && !NUMERIC_EXEMPT_KEYS.has(path) && (typeof val !== "number" || !Number.isFinite(val))) {
-      issues.push({ code: "CC3101", path, message: `Theme token "${path}" must be a finite number`, severity: "error" });
+    } else if (path === "motion.hold" && val !== 1 && val !== 2 && val !== 3) {
+      issues.push({ code: ErrorCode.CC3101, path, message: 'Theme token "motion.hold" must be 1, 2, or 3', severity: "error" });
+    } else if ((NUMERIC_GROUPS.has(group) || group === "material") && !NUMERIC_EXEMPT_KEYS.has(path)) {
+      const range = UNIT_RANGE_KEYS[path];
+      if (typeof val !== "number" || !Number.isFinite(val)) issues.push({ code: ErrorCode.CC3101, path, message: `Theme token "${path}" must be a finite number`, severity: "error" });
+      else if (POSITIVE_KEYS.has(path) && val <= 0) issues.push({ code: ErrorCode.CC3101, path, message: `Theme token "${path}" must be > 0`, severity: "error" });
+      else if (range && (val < range[0] || val > range[1])) issues.push({ code: ErrorCode.CC3101, path, message: `Theme token "${path}" must be in [${range[0]}, ${range[1]}]`, severity: "error" });
     }
   }
+  const [minPx, maxPx] = [flatResolved["stroke.minPx"], flatResolved["stroke.maxPx"]];
+  if (typeof minPx === "number" && typeof maxPx === "number" && maxPx < minPx) issues.push({ code: ErrorCode.CC3101, path: "stroke.maxPx", message: "stroke.maxPx must be >= stroke.minPx", severity: "error" });
   const allowedFonts = options.fonts ?? BUNDLED_FONT_FAMILIES;
   const family = (resolved.typography as { family?: unknown } | undefined)?.family;
-  if (typeof family === "string" && family !== "sans-serif" && family !== "serif" && family !== "monospace" && !allowedFonts.includes(family)) {
-    issues.push({ code: "CC3011", path: "typography.family", message: `Font "${family}" is not registered`, severity: "error" });
-  }
+  if (typeof family === "string" && !["sans-serif", "serif", "monospace"].includes(family) && !allowedFonts.includes(family)) issues.push({ code: ErrorCode.CC3011, path: "typography.family", message: `Font "${family}" is not registered`, severity: "error" });
   if (options.source) {
-    for (const det of scanDeterminism(options.source, options.file ?? "cinecode.theme.ts")) {
-      issues.push({ code: det.code, path: options.file ?? "cinecode.theme.ts", message: det.message, severity: "error" });
-    }
+    for (const det of scanDeterminism(options.source, options.file ?? "cinecode.theme.ts")) issues.push({ code: det.code, path: options.file ?? "cinecode.theme.ts", message: det.message, severity: "error" });
   }
   return issues;
 }
@@ -360,11 +353,12 @@ export async function loadTheme(projectRoot: string, themePath = "./cinecode.the
     throw createError(ErrorCode.CC1003, { key: "theme", path: themePath, reason: "theme path must stay inside project root" });
   }
   if (!existsSync(full)) return { theme: DEFAULT_THEME, path: null };
+  // Note: realpath check blocks symlinks inside the project escaping outside
+  if (!isPathInside(realpathSync.native(projectRoot), realpathSync.native(full))) {
+    throw createError(ErrorCode.CC1003, { key: "theme", path: themePath, reason: "theme symlink escapes project root" });
+  }
   const source = readFileSync(full, "utf8");
-  const url = pathToFileURL(full);
-  const ver = getModuleVersion(url.href);
-  if (ver > 0) url.searchParams.set("hmr", String(ver));
-  const mod = (await import(url.href)) as { default?: ThemeDefinition; theme?: ThemeDefinition };
+  const mod = await loadUserModuleNamespace<{ default?: ThemeDefinition; theme?: ThemeDefinition }>(full, projectRoot, { fresh: true });
   const candidate = mod.default ?? mod.theme;
   if (!candidate || typeof candidate !== "object" || !("base" in candidate)) {
     throw createError(ErrorCode.CC1003, { key: "theme", path: themePath, reason: "theme module must export default defineTheme({ base: ... })" });

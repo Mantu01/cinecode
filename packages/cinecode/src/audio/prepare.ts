@@ -4,6 +4,7 @@ import { synthesizeTts } from "../tts/engine.js";
 import type { MediaCache } from "../media/cache.js";
 import type { AudioBuffer, AudioTrackState } from "./types.js";
 import { decodeAudio } from "./decode.js";
+import { resampleSinc } from "./dsp-utils.js";
 import { separateStems, type StemName } from "./stem-separation.js";
 import type { SpatialPosition } from "./spatial.js";
 import { createStreamingTrackEvaluator } from "./streaming-blocks.js";
@@ -51,6 +52,7 @@ export interface AudioPrepareOptions {
   readonly conversion: FrameConversion;
   readonly trackNames: readonly string[];
   readonly deterministic?: boolean;
+  readonly resampleQuality?: "linear" | "sinc";
 }
 
 function toSeconds(
@@ -187,7 +189,11 @@ export async function prepareTracks(
     }
     const decoded = await sourceBuffer(authored, options);
     if (!decoded) continue;
-    const source = decoded.sampleRate === sampleRate ? decoded : conformSampleRate(decoded, sampleRate);
+    const source = decoded.sampleRate === sampleRate
+      ? decoded
+      : options.resampleQuality === "sinc"
+        ? resampleSinc(decoded, sampleRate)
+        : conformSampleRate(decoded, sampleRate);
 
     const start = Math.max(0, toSeconds(authored.start, 0, options.conversion));
     const startSample = Math.round(start * sampleRate);

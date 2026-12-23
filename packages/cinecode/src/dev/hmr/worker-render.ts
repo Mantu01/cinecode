@@ -183,6 +183,7 @@ export async function handleWorkerRender(
       mediaDir: resolve(state.rootDir, state.config?.mediaDir ?? "./media"),
       ...(req.onionSkin ? { onionSkin: req.onionSkin } : {}),
     });
+    // Note: external ArrayBuffers from native canvas encoders cannot be transferred directly
     const copy = Uint8Array.from(frame.buffer);
     port.postMessage({ id: req.id, kind: "render", ok: true, frame: { ...frame, buffer: Buffer.alloc(0) }, arrayBuffer: copy.buffer } satisfies WorkerRpcResponse, [copy.buffer]);
   } catch (err) {

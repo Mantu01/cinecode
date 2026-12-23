@@ -42,7 +42,8 @@
     "README.md",
     "CHANGELOG.md",
     "THIRD_PARTY_NOTICES.md",
-    "LICENSE"
+    "LICENSE",
+    "templates"
   ],
   "sideEffects": false,
   "publishConfig": {

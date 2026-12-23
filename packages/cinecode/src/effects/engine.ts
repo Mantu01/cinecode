@@ -179,8 +179,9 @@ export function getData(input: EffectInput): Uint8ClampedArray {
 }
 
 export function putData(input: EffectInput, data: Uint8ClampedArray): void {
-  const imageData = input.ctx.getImageData(0, 0, input.width, input.height);
-  imageData.data.set(data);
+  const copy = new Uint8ClampedArray(data);
+  const imageData = input.ctx.createImageData(input.width, input.height);
+  imageData.data.set(copy);
   input.ctx.putImageData(imageData, 0, 0);
 }
 

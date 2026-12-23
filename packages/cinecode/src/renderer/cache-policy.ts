@@ -158,11 +158,11 @@ export function isClipTreeStaticSafe(
   if (clip.keyframes && Object.keys(clip.keyframes).length > 0 && !allowQuantizedKeyframes && !quantized) {
     return false;
   }
-  if (forcedStatic && !hasKeyframes(clip.keyframes)) {
-    return true;
-  }
   if (clip.type === "canvas" && !quantized) {
     return false;
+  }
+  if (forcedStatic && !hasKeyframes(clip.keyframes) && (!clip.effects || clip.effects.length === 0) && clip.type !== "group" && clip.type !== "scene") {
+    return true;
   }
 
   if (clip.type === "text") {

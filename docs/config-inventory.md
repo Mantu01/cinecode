@@ -6,7 +6,7 @@ Maintained mapping from `collectSchemaFields()` and runtime source consumers.
 | --- | --- | --- |
 | `$schema` | `src/config/zod-schema.ts` | IDE JSON Schema pointer validated by CinecodeConfigInputSchema |
 | `extends` | `src/config/inherit.ts`, `src/config/schema.ts` | Base config inheritance chain resolved before normalization |
-| `theme` | `src/config/defaults.ts`, `src/config/normalize.ts`, `src/api/validate.ts`, `src/cli/commands/theme.ts`, `src/theme/index.ts` | Path to project theme module loaded for validation and `cinecode theme` |
+| `theme` | `src/config/defaults.ts`, `src/config/normalize.ts`, `src/project/gates.ts`, `src/api/validate.ts`, `src/cli/commands/theme.ts`, `src/theme/index.ts` | Path to project theme module loaded for validation and `cinecode theme` |
 | `schemaVersion` | `src/cli/output/reporter-envelope.ts`, `src/cli/output/run-report.ts`, `src/config/inherit.ts`, `src/config/migration/engine.ts`, `src/config/normalize.ts`, `src/config/schema.ts`, `src/config/validator.ts` | Selects v1-to-v2 auto-migration or schema mismatch CC1004 |
 | `project` | `src/binary/resolver.ts`, `src/cli/commands/create-verify.ts`, `src/cli/commands/plugin.ts`, `src/cli/output/reporter-envelope.ts`, `src/cli/output/reporter-helpers.ts`, `src/cli/output/run-report.ts`, `src/config/migration/rules.ts`, `src/config/normalize.ts`, `src/config/roots.ts`, `src/config/schema.ts`, `src/config/validator.ts`, `src/dev/hmr/engine.ts`, `src/dev/hmr/session-sync.ts`, `src/dev/hmr/worker-handlers.ts`, `src/dev/hmr/worker-render.ts`, `src/dev/server-render.ts`, `src/dev/server-watcher.ts`, `src/dev/server.ts`, `src/manifest/index.ts`, `src/manifest/validation-entry-file.ts`, `src/project/air-project.ts`, `src/project/build.ts`, `src/project/precedence.ts` | Consumed by `src/binary/resolver.ts`, `src/cli/commands/create-verify.ts`, `src/cli/commands/plugin.ts` |
 | `project.entry` | `src/cli/commands/create-verify.ts`, `src/config/migration/rules.ts`, `src/config/set-overrides.ts`, `src/config/validator.ts`, `src/manifest/index.ts`, `src/project/air-project.ts`, `src/project/build.ts` | Consumed by `src/cli/commands/create-verify.ts`, `src/config/migration/rules.ts`, `src/config/set-overrides.ts` |
@@ -147,7 +147,7 @@ Maintained mapping from `collectSchemaFields()` and runtime source consumers.
 | `render.background` | Removed; use video.background. |
 | `render.enforceAspectRatio` | Removed; use explicit video.width/video.height. |
 | `render.platformPreset` | Removed; set explicit video.width, video.height, render.format, render.codec, and render.crf. |
-| `render.variants` | Removed; use `cinecode render --variants` instead. |
+| `render.variants` | Removed; render separate targets with `cinecode render --timeline <id>` or explicit `outputs`. |
 | `security` | Removed; plugin verification is controlled by local capabilities. |
 | `sourceDir` | Top-level sourceDir is legacy (schemaVersion 1). Move to project.sourceDir or run `cinecode upgrade --write`. |
 | `telemetry` | Removed; telemetry is not supported. |

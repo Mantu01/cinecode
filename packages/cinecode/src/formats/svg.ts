@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { optimize } from "svgo";
+import { parseTimeInput } from "../core/time-input.js";
 import { resolveClipKeyframes } from "../core/keyframes/engine.js";
 import type { Clip, Composition, VisualClip } from "../core/types/index.js";
 import { ErrorCode, isCinecodeError } from "../errors/index.js";
@@ -112,7 +113,14 @@ function matrixToSvgAttr(matrix: Matrix2D | undefined, precision: number): strin
 }
 
 function childEvalFrame(clip: Clip, parentFrame: number, fps: number): number {
-  const start = typeof clip.start === "number" ? Math.round(clip.start * fps) : 0;
+  const start = clip.start === undefined
+    ? 0
+    : typeof clip.start === "number"
+      ? Math.round(clip.start * fps)
+      : (() => {
+          const parsed = parseTimeInput(clip.start, fps);
+          return parsed.ok ? parsed.time.frame : 0;
+        })();
   return Math.max(0, parentFrame - start);
 }
 

@@ -39,7 +39,7 @@ Every diagnostic thrown by Cinecode carries a unique `CCxxxx` code, human messag
 | `CC1007` | `3` | `Unsupported configuration format: {path}. Expected .ts, .js, .mjs, .cjs, .mts, .cts or .json` | Rename the config to one of: cinecode.config.ts, .js, .mjs, .cjs, .mts, .cts, cinecode.json, or pass a supported file with `--config`. |
 | `CC1008` | `3` | `Unsupported output format: {format}. Supported: {supported}` | Use one of the listed formats. Run `cinecode render --list` for available formats and codecs. |
 | `CC1009` | `3` | `Project entry file not found: {path}` | Create the entry file or point `project.entry` at the existing composition module. |
-| `CC1010` | `3` | `Invalid project manifest: {path}. {reason}` | Fix the manifest module so it exports the declared entries. Run `cinecode check` for the full report. |
+| `CC1010` | `3` | `Invalid project manifest: {path}. {reason}` | Fix the manifest module so it exports the declared entries. Run `cinecode validate` for the full report. |
 | `CC1011` | `3` | `Unknown platform preset: {name}` | Run `cinecode render --list` for the list of valid preset names. |
 | `CC1012` | `3` | `Invalid option value: {reason}` | Check the flag value and its documented format (for example `--resolution 1920x1080` or `--concurrency auto`). |
 | `CC1013` | `3` | `Validation failed with {count} error(s)` | Fix each reported error and rerun the same command; machine output lists them under result.errors. |
@@ -80,14 +80,14 @@ Every diagnostic thrown by Cinecode carries a unique `CCxxxx` code, human messag
 | `CC3003` | `3` | `Clip {clip} extends outside composition bounds` | Trim the clip to fit within the composition duration, or extend the composition with a longer timeline. |
 | `CC3004` | `3` | `Keyframes for {property} are not sorted by time` | Sort keyframes by `atFrames` ascending using `sortKeyframes(keyframes)` from 'cinecode'. |
 | `CC3005` | `3` | `Non-deterministic API detected in {context}: {function}` | Replace `Math.random()` with seeded random: `import { random } from "cinecode/core"; const rng = random(seed);` |
-| `CC3006` | `3` | `Font {family} is missing glyphs for characters: {missing}` | Install the font system-wide, embed it via `fontLoading: { strategy: "embed" }`, or use a fallback font with `fontFamilyFallback`. |
+| `CC3006` | `3` | `Font {family} is missing glyphs for characters: {missing}` | Register a font with the missing glyphs in `cinecode.config.ts` under `fonts` or place a .ttf/.otf/.ttc file under `media/fonts`. |
 | `CC3007` | `3` | `Unknown {kind} "{id}". Registered: {available}` | Use one of the registered ids, or register the missing entry in `main.ts`. |
 | `CC3008` | `3` | `Module "{path}" does not export {expected}` | Export the expected value (default export, `defineTimeline`, `defineScene`, `defineImage` or `defineAudio`). |
-| `CC3009` | `3` | `Unreferenced {kind} "{id}": no timeline or scene references it` | Reference the entry from a timeline, or keep it as a standalone target; `check` lists it once per command. |
+| `CC3009` | `3` | `Unreferenced {kind} "{id}": no timeline or scene references it` | Reference the entry from a timeline, or keep it as a standalone target; `validate` lists it once per command. |
 | `CC3010` | `3` | `Timeline "{timeline}" references scene "{scene}" but its file replaces the references` | A timeline compiles either its file or its sceneRefs, never both; remove one. |
 | `CC3011` | `3` | `Unregistered font family "{family}". Available: {available}. Bundled: {bundled}` | Register the font family in cinecode.config.ts under fonts or place a .ttf/.otf/.ttc file under media/fonts. |
-| `CC3101` | `3` | `Missing or unknown theme token: {path}` | Define the missing token in cinecode.theme.ts or fix the alias path. |
-| `CC3102` | `3` | `Theme alias cycle or depth overflow at {path}` | Break circular token references in cinecode.theme.ts so aliases terminate. |
+| `CC3101` | `3` | `Missing or unknown theme token: {path}. {reason}` | Define the missing token in cinecode.theme.ts or fix the alias path. |
+| `CC3102` | `3` | `Theme alias cycle or depth overflow at {path}: {reason}` | Break circular token references in cinecode.theme.ts so aliases terminate. |
 | `CC3103` | `3` | `Invalid theme color value at {path}: {value}` | Use valid sRGB hex, rgb(), hsl(), named CSS color, or oklch() syntax. |
 | `CC3104` | `3` | `Theme color contrast below threshold at {path}: {reason}` | Adjust foreground/background lightness for at least 4.5:1 (AA) contrast. |
 | `CC3105` | `3` | `Canvas clip contract violation in {clip}: {reason}` | Provide a valid draw function or serializable { module, exportName } with deterministic rendering. |

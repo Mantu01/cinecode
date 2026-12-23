@@ -48,7 +48,6 @@ export function classifyChanges(
       configFiles.push(file);
     } else if (file === themeFile) {
       themeFiles.push(file);
-      sourceFiles.push(file);
     } else if (isInsideDir(mediaRoot, file)) {
       mediaFiles.push(file);
     } else if (

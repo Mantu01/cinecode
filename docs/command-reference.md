@@ -19,7 +19,7 @@ See full option groups and exit codes in [CLI Reference](./reference/cli/index.m
 | [`cinecode preview`](./reference/cli/index.md) | product | Start the read-only live preview server |
 | [`cinecode render`](./reference/cli/index.md) | product | Render timelines or a composition (supports `--list`) |
 | [`cinecode schema`](./reference/cli/index.md) | maintenance | Print Config or AIR JSON Schema |
-| [`cinecode still`](./reference/cli/still.md) | product | Render a single frame to PNG, JPEG, or WebP |
+| [`cinecode still`](./reference/cli/still.md) | product | Render a single frame to PNG, JPEG, WebP, AVIF, SVG, or PDF |
 | [`cinecode test`](./reference/cli/index.md) | product | Run deterministic golden frame and snapshot tests |
 | [`cinecode theme`](./reference/cli/index.md) | resource | List, show, diff, or validate project theme tokens |
 | [`cinecode upgrade`](./reference/cli/index.md) | maintenance | Migrate config schema and check upgrades |

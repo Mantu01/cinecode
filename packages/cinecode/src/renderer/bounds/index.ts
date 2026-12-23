@@ -37,6 +37,7 @@ import {
 import { getCompositionVisualClips } from "../composition-index.js";
 import { composeTransformMatrix, multiplyMatrices, projectBoundsWithMatrix, transformCornersWithMatrix, type Matrix2D } from "../transform-matrix.js";
 import { poseTransforms } from "../skeleton.js";
+import { parseTimeInput } from "../../core/time-input.js";
 import { recordBoundsMiss } from "./types.js";
 import type { Bounds, BoundsContext, BoundsResult, ContentBox, Margin } from "./types.js";
 import { projectPlane3dCorners } from "../plane3d.js";
@@ -50,8 +51,11 @@ function effectIsActive(effect: EffectRef, context: BoundsContext): boolean {
   const frame = context.frame;
   if (frame === undefined || !context.composition) return true;
   const fps = context.composition.fps;
-  const toFrame = (value: number | string): number =>
-    typeof value === "number" ? value : parseFloat(value) * fps;
+  const toFrame = (value: number | string): number => {
+    if (typeof value === "number") return value;
+    const parsed = parseTimeInput(value, fps);
+    return parsed.ok ? parsed.time.frame : Number.NaN;
+  };
   if (effect.from !== undefined && frame < toFrame(effect.from)) return false;
   if (effect.to !== undefined && frame >= toFrame(effect.to)) return false;
   return true;

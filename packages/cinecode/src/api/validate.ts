@@ -1,7 +1,6 @@
-import { FIX_HINTS, type ErrorCode } from "../errors/index.js";
 import { createProjectResolver } from "../project/resolver.js";
-import { runValidation, type ValidateMode, type ValidationIssue, type ValidationReport } from "../project/validate.js";
-import { loadTheme, validateTheme, type ThemeDefinition, type ThemeIssue } from "../theme/index.js";
+import { runValidation, type ValidateMode, type ValidationReport } from "../project/validate.js";
+import type { ThemeDefinition, ThemeIssue } from "../theme/index.js";
 
 export interface ValidateApiOptions {
   readonly root?: string;
@@ -26,30 +25,16 @@ export async function validate(options: ValidateApiOptions = {}): Promise<Valida
   const report = await runValidation(resolution, {
     mode: options.mode ?? "all",
     strict: options.strict,
-  });
-  const loaded = options.theme
-    ? { theme: options.theme, path: null, source: undefined }
-    : await loadTheme(resolution.root, resolution.config.theme ?? "./cinecode.theme.ts");
-  const fonts = (resolution.config.fonts ?? []).map((f) => f.family);
-  const themeIssues = validateTheme(loaded.theme, {
+    theme: options.theme,
     look: options.look,
-    fonts,
-    source: loaded.source,
-    file: loaded.path ?? undefined,
   });
-  const toIssue = (i: ThemeIssue): ValidationIssue => {
-    const hint = FIX_HINTS[i.code as ErrorCode] ?? "Fix theme token in cinecode.theme.ts";
-    return { code: i.code, severity: i.severity, gate: "theme", file: loaded.path ?? undefined, message: `${i.path}: ${i.message}`, fix: hint, fixHint: hint };
-  };
-  const includeTheme = Boolean(options.theme || options.look);
-  const errors = includeTheme ? [...report.errors, ...themeIssues.filter((i) => i.severity === "error").map(toIssue)] : [...report.errors];
-  const warnings = includeTheme ? [...report.warnings, ...themeIssues.filter((i) => i.severity === "warning").map(toIssue)] : [...report.warnings];
-  const themeFailed = themeIssues.some((i) => i.severity === "error" || (options.strict && i.severity === "warning"));
-  return {
-    ...report,
-    ok: report.ok && !themeFailed && errors.length === 0 && (!options.strict || warnings.length === 0),
-    errors,
-    warnings,
-    themeIssues,
-  };
+  const themeIssues: ThemeIssue[] = [...report.errors, ...report.warnings]
+    .filter((i) => i.gate === "theme")
+    .map((i) => ({
+      code: i.code,
+      path: i.message.split(":")[0] ?? "theme",
+      message: i.message,
+      severity: i.severity,
+    }));
+  return { ...report, themeIssues };
 }

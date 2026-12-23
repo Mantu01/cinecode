@@ -10,11 +10,13 @@ export function manifestClipDurationFrames(value: unknown, fps: number): number 
 }
 
 function formatTimecode(frame: number, fps: number): string {
-  const totalSeconds = frame / fps;
+  const safeFps = Math.max(1, Math.round(fps));
+  const totalFrames = Math.max(0, Math.round(frame));
+  const frames = totalFrames % safeFps;
+  const totalSeconds = Math.floor(totalFrames / safeFps);
+  const seconds = totalSeconds % 60;
+  const minutes = Math.floor(totalSeconds / 60) % 60;
   const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = Math.floor(totalSeconds % 60);
-  const frames = Math.round((totalSeconds % 1) * fps);
   return [hours, minutes, seconds, frames].map((v) => v.toString().padStart(2, "0")).join(":");
 }
 

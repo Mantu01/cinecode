@@ -207,7 +207,12 @@ export function createThreeStudioController({
   const onUp = (e) => {
     if (!dragging) return;
     dragging = false;
-    if (!moved && e.target === glCanvasEl) handleCanvasClick(e);
+    if (cameraSendTimer) { clearTimeout(cameraSendTimer); cameraSendTimer = null; }
+    if (moved) {
+      sendWs(panDrag ? { type: "camera:pan", x: pan.x, y: pan.y } : { type: "camera:orbit", theta: orbit.theta, phi: orbit.phi, interactive: false });
+    } else if (e.target === glCanvasEl) {
+      handleCanvasClick(e);
+    }
   };
   const onWheel = (e) => {
     if (!active) return;

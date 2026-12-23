@@ -17,15 +17,14 @@ interface ScriptCase {
   readonly text: string;
   readonly lang?: string;
   readonly cursive?: boolean;
-  readonly bundledFont?: string;
 }
 
 const SCRIPT_CASES: readonly ScriptCase[] = [
-  { id: "latin", text: "Hello World", lang: "en", bundledFont: "Cinecode Sans" },
-  { id: "devanagari-conjuncts", text: "क्षत्रिय श्रीमान् हिन्दी", lang: "hi", bundledFont: "Cinecode Sans Devanagari" },
-  { id: "arabic-rtl", text: "مرحبا بالعالم", lang: "ar", cursive: true, bundledFont: "Cinecode Sans Arabic" },
+  { id: "latin", text: "Hello World", lang: "en" },
+  { id: "devanagari-conjuncts", text: "क्षत्रिय श्रीमान् हिन्दी", lang: "hi" },
+  { id: "arabic-rtl", text: "مرحبا بالعالم", lang: "ar", cursive: true },
   { id: "cjk", text: "日本語テスト", lang: "ja" },
-  { id: "emoji-zwj", text: "👨‍👩‍👧‍👦🎉", bundledFont: "Cinecode Emoji" },
+  { id: "emoji-zwj", text: "👨‍👩‍👧‍👦🎉" },
   { id: "mixed-bidi", text: "Hello مرحبا हिन्दी 2026" },
 ];
 

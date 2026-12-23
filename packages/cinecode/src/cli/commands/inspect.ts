@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { extname, isAbsolute, resolve } from "node:path";
 import { createError, ErrorCode } from "../../errors/index.js";
 import { isSupportedVideoExtension, probeMediaFile } from "../../media/inspector.js";
@@ -119,7 +119,13 @@ export async function inspectCommand(
     if (!existsSync(artPath)) {
       throw createError(ErrorCode.CC2001, { path: artPath });
     }
-    const digest = createHash("sha256").update(readFileSync(artPath)).digest("hex");
+    const digest = await new Promise<string>((resolveHash, rejectHash) => {
+      const hash = createHash("sha256");
+      createReadStream(artPath)
+        .on("data", (chunk) => hash.update(chunk))
+        .on("end", () => resolveHash(hash.digest("hex")))
+        .on("error", rejectHash);
+    });
     const matches = options.compareDigest ? digest === options.compareDigest : undefined;
     let color = null;
     if (isSupportedVideoExtension(extname(artPath).slice(1))) {

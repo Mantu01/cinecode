@@ -190,7 +190,7 @@ export async function collectResourcesHealth(
     getGlobalCacheService().diskStats(),
   ]);
   const cacheMemoryStats = getGlobalCacheService().stats();
-  const diskFreeGb = Math.max(cacheFreeGb, outputFreeGb, projectFreeGb);
+  const diskFreeGb = Math.min(cacheFreeGb, outputFreeGb, projectFreeGb);
   const diskOk = diskFreeGb >= 1;
   if (!diskOk) issues.push("Less than 1 GB free disk space available");
   return {

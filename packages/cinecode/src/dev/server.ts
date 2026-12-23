@@ -197,10 +197,13 @@ export class PreviewHost {
 
   private async primeFirstFrame(): Promise<void> {
     const first = this.graph.nodes[0];
-    if (first) {
-      await this.producePreview(first, 0).catch((error) => {
-        process.stderr.write(`preview prime notice: ${String(error)}\n`);
-      });
+    if (!first) return;
+    const frame = await this.producePreview(first, 0).catch((error) => {
+      process.stderr.write(`preview prime notice: ${String(error)}\n`);
+      return null;
+    });
+    if (frame) {
+      this.previewLru.set(`${first.id}:0:0.5:auto`, frame);
     }
   }
 

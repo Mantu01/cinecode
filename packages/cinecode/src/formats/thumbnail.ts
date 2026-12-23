@@ -214,9 +214,14 @@ export async function generateThumbnail(
   const paths = typeof outputPaths === "string" ? [outputPaths] : outputPaths;
   const formats = options.formats ?? ["png"];
   const sizes = options.sizes ?? DEFAULT_THUMBNAIL_SIZES;
-  const selection = options.frame !== undefined
-    ? await selectThumbnailFrame(composition, { frameIndices: [options.frame], seed: options.seed })
-    : await selectThumbnailFrame(composition, { seed: options.seed });
+  const selection = await selectThumbnailFrame(composition, {
+    ...(options.frame !== undefined ? { frameIndices: [options.frame] } : {}),
+    seed: options.seed,
+    renderFrame: options.renderFrame,
+    sampleCount: options.sampleCount,
+    excludeEdges: options.excludeEdges,
+    preferMidpoint: options.preferMidpoint,
+  });
 
   const files: { path: string; format: ThumbnailFormat; width: number; height: number }[] = [];
   for (const target of paths) {

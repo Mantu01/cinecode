@@ -61,9 +61,16 @@ export async function applySkybox(
   return texture;
 }
 
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const rec = value as Record<string, unknown>;
+  return `{${Object.keys(rec).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(rec[k])}`).join(",")}}`;
+}
+
 export function model3dCacheKey(src: string, materialOverrides?: unknown): string {
   if (!materialOverrides) return src;
-  const hash = typeof materialOverrides === "object" ? JSON.stringify(materialOverrides) : String(materialOverrides);
+  const hash = typeof materialOverrides === "object" ? canonicalJson(materialOverrides) : String(materialOverrides);
   return `${src}::${hash}`;
 }
 

@@ -3,7 +3,7 @@ import { parseTimeInput } from "../time-input.js";
 import { isAudioClip, type Clip, type ComponentClip, type GroupClip, type Timeline, type VisualClip } from "../types/index.js";
 import { resolveAngleViewKey } from "./angles.js";
 import { ComponentRegistry } from "./component-registry.js";
-import type { ComponentDef } from "./definitions.js";
+import { coerceComponentTimeline, type ComponentDef } from "./definitions.js";
 
 export { ComponentRegistry, componentSet } from "./component-registry.js";
 
@@ -97,27 +97,7 @@ export interface ExpandedComponent {
  * Expands a `ComponentClip` (from embedded `timeline` or a scoped `ComponentRegistry`) into a
  * `GroupClip` plus hoisted audio clips. Returns `null` when unresolved.
  */
-function unwrapViewEntry(raw: unknown): Clip | Timeline | readonly Clip[] {
-  if (raw && typeof raw === "object" && "node" in raw && "for" in raw) {
-    return (raw as { node: Clip }).node;
-  }
-  return raw as Clip | Timeline | readonly Clip[];
-}
-
-function timelineFromViewEntry(entry: unknown, label: string): Timeline {
-  const val = unwrapViewEntry(entry);
-  if (val && typeof val === "object" && "tracks" in val && Array.isArray((val as Timeline).tracks)) {
-    return val as Timeline;
-  }
-  if (Array.isArray(val)) {
-    const clips = val.map((item) => (item && typeof item === "object" && "node" in item ? (item as { node: unknown }).node : item)) as VisualClip[];
-    return { name: label, tracks: [{ name: label, kind: "visual", clips }] };
-  }
-  if (val && typeof val === "object" && "type" in val) {
-    return { name: label, tracks: [{ name: label, kind: "visual", clips: [val as VisualClip] }] };
-  }
-  return { name: label, tracks: [] };
-}
+const timelineFromViewEntry = coerceComponentTimeline;
 
 export function expandComponentClip(
   clip: ComponentClip,

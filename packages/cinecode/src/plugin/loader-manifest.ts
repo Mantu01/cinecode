@@ -38,18 +38,11 @@ export function readPluginPkg(packageJsonPath: string): PackagePluginInfo | null
   }
 }
 
-function semverParts(version: string): [number, number, number] {
-  const cleaned = version.trim().replace(/^v/, "").split("-")[0]!.split(".");
-  const major = Number.parseInt(cleaned[0] ?? "0", 10) || 0;
-  const minor = Number.parseInt(cleaned[1] ?? "0", 10) || 0;
-  const patch = Number.parseInt(cleaned[2] ?? "0", 10) || 0;
-  return [major, minor, patch];
-}
+import { compareSemver } from "./sdk.js";
 
 export function isCompatibleVersion(required: string, actual: string): boolean {
   const req = required.trim();
   if (req === "*" || req === "") return true;
-  const [aMaj, aMin, aPat] = semverParts(actual);
   const operators: readonly ((">" | "<" | ">=" | "<=" | "^" | "~" | "=") | undefined)[] = [">=", "<=", ">", "<", "^", "~", "="];
   let op: string | undefined;
   let rest = req;
@@ -60,12 +53,10 @@ export function isCompatibleVersion(required: string, actual: string): boolean {
       break;
     }
   }
-  const [rMaj, rMin, rPat] = semverParts(rest || "0.0.0");
-  const cmp = (x: readonly [number, number, number], y: readonly [number, number, number]): number =>
-    x[0] !== y[0] ? x[0] - y[0] : x[1] !== y[1] ? x[1] - y[1] : x[2] - y[2];
-  const actual3: [number, number, number] = [aMaj, aMin, aPat];
-  const req3: [number, number, number] = [rMaj, rMin, rPat];
-  const diff = cmp(actual3, req3);
+  const parse = (v: string) => v.trim().replace(/^v/, "").split("-")[0]!.split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const [aMaj = 0, aMin = 0, aPat = 0] = parse(actual);
+  const [rMaj = 0, rMin = 0, rPat = 0] = parse(rest || "0.0.0");
+  const diff = compareSemver(actual, rest || "0.0.0");
   switch (op) {
     case undefined:
     case "=":

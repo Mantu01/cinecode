@@ -1,4 +1,4 @@
-import { createError, ErrorCode } from "../../errors/index.js";
+import { createError, ErrorCode, isCinecodeError } from "../../errors/index.js";
 import { findConfigFile, loadConfig } from "../../config/schema.js";
 import { diffThemes, loadTheme, resolveTheme, validateTheme } from "../../theme/index.js";
 import { runReport } from "../output/run-report.js";
@@ -29,15 +29,20 @@ export async function themeCommand(
         ? maybeOpts
         : undefined;
   const opts: ThemeCommandOptions = rawOpts ?? {};
-  const root = opts.root ?? dirname(opts.config ?? findConfigFile());
+  const foundConfig = opts.config ?? findConfigFile(opts.root);
+  const root = opts.root ?? (foundConfig ? dirname(foundConfig) : process.cwd());
   let themePath = "./cinecode.theme.ts";
   let fonts: string[] = [];
-  try {
-    const cfg = await loadConfig(opts.config ?? findConfigFile(root));
-    themePath = cfg.theme ?? themePath;
-    fonts = (cfg.fonts ?? []).map((f) => f.family);
-  } catch {
-    // Note: theme command works standalone even without a project config
+  if (foundConfig) {
+    try {
+      const cfg = await loadConfig(foundConfig);
+      themePath = cfg.theme ?? themePath;
+      fonts = (cfg.fonts ?? []).map((f) => f.family);
+    } catch (error) {
+      if (!isCinecodeError(error) || (error.code !== ErrorCode.CC1009 && error.code !== ErrorCode.CC1005)) {
+        throw error;
+      }
+    }
   }
   const loaded = await loadTheme(root, themePath);
   const looks = Object.keys(loaded.theme.looks ?? {});
@@ -83,7 +88,11 @@ export async function themeCommand(
     const failed = issues.some((i) => i.severity === "error" || (opts.strict && i.severity === "warning"));
     runReport.result({ action, path: loaded.path, ok: !failed, issues });
     if (!runReport.isMachine()) {
-      for (const issue of issues) processStdout(`[${issue.code}] ${issue.severity} ${issue.path}: ${issue.message}\n`);
+      for (const issue of issues) {
+        const line = `[${issue.code}] ${issue.severity} ${issue.path}: ${issue.message}`;
+        if (issue.severity === "error") process.stderr.write(`${line}\n`);
+        else processStdout(`${line}\n`);
+      }
       if (issues.length === 0) processStdout("theme ok\n");
     }
     if (failed) {

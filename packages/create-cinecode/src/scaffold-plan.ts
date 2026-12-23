@@ -121,7 +121,7 @@ export function generateScaffoldPlan(options: ScaffoldOptions): ScaffoldPlan {
     LANGUAGE: language,
     CINECODE_DEP: dep,
     PROJECT_NAME: slugifyPackageName(options.name ?? basename(targetDir)),
-    TYPECHECK_SCRIPT: isTypeScript ? "tsc --noEmit" : "node --check main.js && node --check cinecode.config.js",
+    TYPECHECK_SCRIPT: isTypeScript ? "tsc --noEmit" : "node --check main.js && node --check cinecode.config.js && node --check cinecode.theme.js",
   };
 
   const filesByRel = new Map<string, string>();

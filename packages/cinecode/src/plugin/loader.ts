@@ -9,6 +9,7 @@ import type { CinecodeConfig } from "../core/types/index.js";
 import type { CinecodePlugin, PluginManifest } from "./types.js";
 import { PluginRegistry } from "./registry.js";
 import { checkPluginDeprecation, formatDeprecationNotice } from "./sdk.js";
+import { CINECODE_VERSION } from "../version.js";
 import { PLUGIN_API_VERSION } from "./sdk.js";
 import {
   assertDependencies,
@@ -67,10 +68,10 @@ function validatePlugin(plugin: unknown, source: string): CinecodePlugin {
       reason: `targets plugin API ${resolved.manifest.apiVersion}, which is incompatible with ${PLUGIN_API_VERSION}`,
     });
   }
-  if (resolved.manifest.minEngineVersion && !isCompatibleVersion(`>=${resolved.manifest.minEngineVersion}`, "1.0.0")) {
+  if (resolved.manifest.minEngineVersion && !isCompatibleVersion(`>=${resolved.manifest.minEngineVersion}`, CINECODE_VERSION)) {
     throw createError(ErrorCode.CC8001, {
       plugin: resolved.manifest.name,
-      reason: `requires Cinecode >=${resolved.manifest.minEngineVersion}, but running 1.0.0`,
+      reason: `requires Cinecode >=${resolved.manifest.minEngineVersion}, but running ${CINECODE_VERSION}`,
     });
   }
 

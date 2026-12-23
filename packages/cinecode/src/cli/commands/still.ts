@@ -64,7 +64,7 @@ export async function stillCommand(options: StillOptions, context?: import("../g
     throw createError(ErrorCode.CC0001, { reason: "error: option '--frame' cannot be used with option '--time'" });
   }
   if (options.frame !== undefined) {
-    if (isNaN(options.frame) || options.frame < 0) {
+    if (!Number.isInteger(options.frame) || options.frame < 0) {
       throw createError(ErrorCode.CC0001, { reason: `Frame index must be a non-negative integer, got ${options.frame}` });
     }
     if (options.frame >= totalFrames) {
@@ -150,7 +150,7 @@ export async function stillCommand(options: StillOptions, context?: import("../g
       frame: parameters.frameWindow.value.from,
       output: resolve(parameters.outputPath.value),
       format: parameters.format.value,
-      explain,
+      explain: explained,
       dryRun: options.dryRun === true,
     });
     if (!runReport.isMachine()) runReport.diagnostic(formatExplainReport(explain));

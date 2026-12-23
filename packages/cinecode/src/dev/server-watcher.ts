@@ -265,6 +265,7 @@ export async function validateProject(context: PreviewServerContext): Promise<Ch
     const first = report.errors[0]!;
     context.broadcast({
       type: "error",
+      version: PROTOCOL_VERSION,
       code: first.code,
       message: first.message,
       fixHint: first.fixHint,

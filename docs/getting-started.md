@@ -11,7 +11,7 @@ Cinecode requires **Node.js `>=22.18.0`** (native ESM `"type": "module"` + nativ
   - `project.cacheDir` (`.cinecode/cache`) — frame/chunk cache, checkpoints, and decode stores.
 - **Erasable TypeScript Only:** Zero custom compiler needed; avoid runtime `enum` or `namespace` syntax and include explicit `.ts`/`.js` extensions on relative imports.
 - **Offline & Zero Telemetry:** No telemetry exists. Network access occurs only on explicit user opt-in (`cinecode upgrade --confirm`, `cinecode media download --confirm`, or `--allow-network`).
-- **Read-Only Preview (`cinecode preview` / `cinecode dev`):** Serves a minimal read-only preview UI with zero disk writes inside the project tree; project-defined components (`characters`, `effects`, `audio`, `motions`, and `src/components/<category>/`) appear separately from render targets.
+- **Read-Only Preview (`cinecode preview` / `cinecode dev --preview`):** Serves a minimal read-only preview UI with zero disk writes inside the project tree (plain `cinecode dev` may use `.cinecode/cache`). Registered components (`characters`, `effects`, `audio`, `motions`, and `src/components/<category>/`) appear separately from render targets.
 
 ## Scaffold or Single-File Start
 

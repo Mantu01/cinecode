@@ -21,6 +21,7 @@ export {
   DEFAULT_RENDER,
   DEFAULT_IMAGES,
   DEFAULT_DEV,
+  DEFAULT_THEME_PATH,
   SCHEMA_VERSION,
 } from "./schema.js";
 export {

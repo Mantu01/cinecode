@@ -78,7 +78,7 @@ export async function cleanCommand(options: CleanOptions = {}, context?: Preflig
   const resolvedTmpDir = join(resolvedCacheDir, "tmp");
   const resolvedOutputDir = resolve(ctx.roots.output);
 
-  const spools = sweepSpools(resolvedCacheDir);
+  const spools = options.dryRun ? { sweptCount: 0, sweptBytes: 0 } : sweepSpools(resolvedCacheDir);
 
   const cacheTargets: TargetFileInfo[] = [];
   const tmpTargets: TargetFileInfo[] = [];

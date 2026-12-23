@@ -1,5 +1,8 @@
+import { existsSync, readdirSync } from "node:fs";
+import { basename, extname, resolve } from "node:path";
+import { resolveProjectRoots } from "../config/roots.js";
 import { createError, ErrorCode, FIX_HINTS, isCinecodeError } from "../errors/index.js";
-import { loadTheme, validateTheme } from "../theme/index.js";
+import { loadTheme, validateTheme, type ThemeDefinition } from "../theme/index.js";
 import { allClips } from "../core/types/tracks.js";
 import { validateKeyframes } from "../core/keyframes/index.js";
 import { checkMissingGlyphs } from "../renderer/text/engine.js";
@@ -143,22 +146,36 @@ async function runModulesGate(resolution: ProjectResolution): Promise<GateResult
   return { errors, warnings };
 }
 
-async function runThemeGate(resolution: ProjectResolution): Promise<GateResult> {
+function discoverMediaFontFamilies(resolution: ProjectResolution): string[] {
+  const dir = resolve(resolveProjectRoots(resolution.root, resolution.config).media, "fonts");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isFile() && /\.(ttf|otf|ttc|woff2?)$/i.test(e.name))
+    .map((e) => basename(e.name, extname(e.name)));
+}
+
+async function runThemeGate(
+  resolution: ProjectResolution,
+  options?: { readonly theme?: ThemeDefinition; readonly look?: string },
+): Promise<GateResult> {
   const errors: ValidationIssue[] = [];
   const warnings: ValidationIssue[] = [];
   const themePath = resolution.config.theme ?? "./cinecode.theme.ts";
   try {
-    const loaded = await loadTheme(resolution.root, themePath);
-    if (!loaded.path) return { errors, warnings };
-    const fonts = (resolution.config.fonts ?? []).map((f) => f.family);
-    const issues = validateTheme(loaded.theme, { fonts, source: loaded.source, file: loaded.path });
+    const loaded = options?.theme
+      ? { theme: options.theme, path: null, source: undefined }
+      : await loadTheme(resolution.root, themePath);
+    if (!options?.theme && !loaded.path) return { errors, warnings };
+    const configFonts = (resolution.config.fonts ?? []).map((f) => f.family);
+    const fonts = [...new Set([...configFonts, ...discoverMediaFontFamilies(resolution)])];
+    const issues = validateTheme(loaded.theme, { look: options?.look, fonts, source: loaded.source, file: loaded.path ?? undefined });
     for (const issue of issues) {
       const hint = FIX_HINTS[issue.code as ErrorCode] ?? "Fix theme token in cinecode.theme.ts";
       const entry: ValidationIssue = {
         code: issue.code,
         severity: issue.severity,
         gate: "theme",
-        file: loaded.path,
+        file: loaded.path ?? undefined,
         message: `${issue.path}: ${issue.message}`,
         fix: hint,
         fixHint: hint,
@@ -183,14 +200,18 @@ async function runThemeGate(resolution: ProjectResolution): Promise<GateResult> 
   return { errors, warnings };
 }
 
-export async function runSingleGate(gate: ValidationGate, resolution: ProjectResolution): Promise<GateResult> {
+export async function runSingleGate(
+  gate: ValidationGate,
+  resolution: ProjectResolution,
+  options?: { readonly theme?: ThemeDefinition; readonly look?: string },
+): Promise<GateResult> {
   switch (gate) {
     case "runtime":
       return runRuntimeGate();
     case "config":
       return runConfigGate(resolution);
     case "theme":
-      return runThemeGate(resolution);
+      return runThemeGate(resolution, options);
     case "manifest":
       return runManifestGate(resolution);
     case "modules":

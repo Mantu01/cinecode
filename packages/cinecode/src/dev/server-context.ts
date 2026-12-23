@@ -190,7 +190,7 @@ export async function dispatchHostPreview(params: {
   const opts: ServerPreviewOptions = typeof scaleOrOptions === "number"
     ? { scale: scaleOrOptions, camera, effectsMode, overrideComposition }
     : { ...scaleOrOptions, effectsMode: scaleOrOptions.effectsMode ?? effectsMode, overrideComposition: scaleOrOptions.overrideComposition ?? overrideComposition };
-  if (hmrEngine.hasWorker() && !overrideComposition) {
+  if (hmrEngine.hasWorker()) {
     return hmrEngine.renderViaWorker({ nodeId: node.id, frame, scale: opts.scale ?? scale, camera: opts.camera, effectsMode: opts.effectsMode ?? effectsMode, layerState: opts.layerState, format: opts.format ?? "png", quality: opts.quality ?? 85, seed: opts.seed ?? 0, ...(opts.requestSeq !== undefined ? { requestSeq: opts.requestSeq } : {}), ...(opts.onionSkin ? { onionSkin: opts.onionSkin } : {}) });
   }
   const mediaCache = params.readOnly ? (params.memoryCache as unknown as import("../media/cache.js").MediaCache) : opts.mediaCache;

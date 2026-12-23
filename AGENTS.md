@@ -39,7 +39,7 @@ Every agent modifying code or documentation in this repository must uphold these
 4. **Machine Mode & Stream Separation:** When `--json` is passed, `stdout` must output **exactly one** valid JSON envelope. All human progress, warnings, and diagnostic logs write strictly to `stderr`.
 5. **Coded Errors:** Every error carries a unique `CCxxxx` error code (from [`docs/messages/index.md`](docs/messages/index.md)), descriptive reason, and actionable `fixHint`. Never fabricate phantom files.
 6. **Zero Git Operations:** Do not run `git commit`, `git push`, `git checkout -b`, or `git tag` unless explicitly commanded by the user.
-7. **Testing & Deterministic Coverage:** Behaviour changes require tests. Each package keeps its own suite in `packages/<name>/tests/` (`unit/`, `integration/`, `golden/`, `helpers/`, `fixtures/`), run deterministically and offline against the built `dist/esm` output, and clean up temporary directories.
+7. **Testing & Deterministic Coverage:** Behaviour changes require tests. Each package keeps its own suite in `packages/<name>/tests/` (`unit/`, `integration/`, `helpers/`), run deterministically and offline against the built `dist/esm` output, and clean up temporary directories.
 
 ---
 
@@ -66,7 +66,7 @@ Instead of reading entire documents, use this routing table to jump directly to 
 | **Authoring & Clips** | [`docs/authoring.md`](docs/authoring.md) | `compose`, `track`, containers, clip primitives, keyframes, and `cinecode:media`. |
 | **3D, 3-Angle & Rigging** | [`docs/animation-and-3d.md`](docs/animation-and-3d.md) | Native 3-angle `views` & `cameraAngles`, 3D transforms, `model3d`, rigs/IK, `cel`, lip-sync. |
 | **Audio, Effects & Plugins** | [`docs/audio-and-effects.md`](docs/audio-and-effects.md) | Audio buses, EQ/ducking/LUFS, TTS, 35 effects, 14 transitions, and plugins. |
-| **Architecture & Outputs** | [`docs/architecture.md`](docs/architecture.md) | Isolation, 5-layer precedence, 20 `OUTPUT_PLANS`, 15 presets, limits, and `v1` -> `v2` upgrade. |
+| **Architecture & Outputs** | [`docs/architecture.md`](docs/architecture.md) | Isolation, 4-layer precedence, 20 `OUTPUT_PLANS`, limits, and `v1` -> `v2` upgrade. |
 | **Theme & Color** | [`docs/theme-and-color.md`](docs/theme-and-color.md) | `defineTheme`, OKLCH color system, contrast checks, and `cinecode theme` CLI. |
 | **Public API Exports** | [`docs/reference/api.md`](docs/reference/api.md) | All 16 package export subpaths and core TypeScript APIs. |
 | **CLI Commands & Flags** | [`docs/reference/cli/index.md`](docs/reference/cli/index.md) | All 20 canonical verbs, global flags, exit codes, JSON envelopes, and [`docs/command-reference.md`](docs/command-reference.md). |

@@ -70,6 +70,7 @@ export interface ThemeMotionVars {
   readonly damping?: number;
   readonly mass?: number;
   readonly speedScale?: number;
+  readonly cadence?: Readonly<Record<string, number>>;
 }
 
 export interface ThemeTypographyVars {
@@ -85,6 +86,7 @@ export interface ThemeLayoutVars {
   readonly subtitleMargin?: number;
   readonly bubblePadding?: number;
   readonly spacingScale?: number;
+  readonly zBands?: Readonly<Record<string, number>>;
 }
 
 export interface ThemeLookVars {
@@ -94,6 +96,7 @@ export interface ThemeLookVars {
   readonly contrast?: number;
   readonly saturation?: number;
   readonly exposure?: number;
+  readonly grade?: string;
 }
 
 export interface ThemeMixVars {

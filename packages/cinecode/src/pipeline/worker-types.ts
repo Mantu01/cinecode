@@ -1,5 +1,6 @@
 import type { Worker } from "node:worker_threads";
 import type { Composition, FontEntry } from "../core/types/index.js";
+import type { ComponentRegistry } from "../core/define/component-registry.js";
 import type { ColorSpace } from "../renderer/color/profiles.js";
 import type { ByteBudget } from "./memory.js";
 import type { CacheProvider, BatchCacheProvider } from "./cache-channel.js";
@@ -57,6 +58,7 @@ export interface WorkerManagerOptions {
   readonly binaries?: { readonly ffmpegPath?: string; readonly ffprobePath?: string };
   readonly verbose?: boolean;
   readonly deterministic?: boolean;
+  readonly componentRegistry?: ComponentRegistry;
 }
 
 export interface WorkerResult {

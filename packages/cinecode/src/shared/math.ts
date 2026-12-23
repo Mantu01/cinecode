@@ -82,14 +82,15 @@ export function reverseBits(index: number, bits: number): number {
   return reversed;
 }
 
-export function deepFreeze<T>(value: T): Readonly<T> {
-  if (value === null || typeof value !== "object" || Object.isFrozen(value)) {
+export function deepFreeze<T>(value: T, seen = new WeakSet<object>()): Readonly<T> {
+  if (value === null || typeof value !== "object" || seen.has(value)) {
     return value;
   }
+  seen.add(value);
   Object.freeze(value);
   for (const child of Object.values(value as Record<string, unknown>)) {
     if (child !== null && typeof child === "object") {
-      deepFreeze(child);
+      deepFreeze(child, seen);
     }
   }
   return value;

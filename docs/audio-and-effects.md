@@ -28,7 +28,7 @@ export default compose({ name: "graded", size: "720p", fps: 30, duration: "2s" }
 Scaffold or author custom effects, transitions, audio processors, and CLI commands inside your project:
 
 ```bash
-cinecode plugin scaffold tint --type effect
+cinecode plugin init tint --type effect
 ```
 
 Plugins load per project inside `PluginRegistry`, honoring `plugins`, `pluginAllowlist`, `pluginPrecedence`, and `autoDiscoverPlugins` in `cinecode.config.ts`. Lifecycle hooks (`beforeRender`, `beforeFrame`, `afterFrame`, `afterMix`, `beforeEncode`, `afterRender`, `onProgress`, `onWarning`, `onError`) run within project boundaries and fail cleanly with `CC8001`–`CC8006` when invalid.

@@ -5,7 +5,7 @@ import { isEffectActive, transitionFrames } from "./clip-effects.js";
 import type { RenderContext } from "./engine-types.js";
 import { hasDirectGroupAlphaParity } from "./rig-hierarchy.js";
 import { activeRuntime } from "./runtime.js";
-import { getMask, getMatte, resolveBlendMode } from "./shapes-render.js";
+import { getMask, resolveBlendMode } from "./shapes-render.js";
 import { clipUsesPlane3d } from "./plane3d.js";
 
 type Track = Composition["rootTimeline"]["tracks"][number];
@@ -121,7 +121,7 @@ export function classifyClipDraw(
   if (getMask(clip, context.width, context.height) !== undefined) {
     return { mode: "layer", reason: "mask" };
   }
-  if (getMatte(clip, context.width, context.height) !== undefined) {
+  if (clip.matte !== undefined) {
     return { mode: "layer", reason: "matte" };
   }
   const transitionState = getActiveTransitionState(clip, context);

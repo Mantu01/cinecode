@@ -1,7 +1,17 @@
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createColors } from "picocolors";
 import type { CinecodeError } from "./codes.js";
 import { extractCodeFrame, stripAnsi } from "./code-frame.js";
 import { cleanStackTrace } from "./user-module.js";
+
+const DOCS_MESSAGES_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "docs", "messages");
+
+function resolveErrorDocPath(code: string): string {
+  const lower = code.toLowerCase();
+  return existsSync(join(DOCS_MESSAGES_DIR, `${lower}.md`)) ? `messages/${lower}.md` : `messages/index.md#${lower}`;
+}
 
 export function formatError(error: CinecodeError, verbose = false, color = true): string {
   const parts: string[] = [];
@@ -40,7 +50,7 @@ export function formatError(error: CinecodeError, verbose = false, color = true)
   if (error.fixHint) {
     parts.push(`  ${pc.yellow("hint:")} ${error.fixHint}`);
   }
-  parts.push(`  ${pc.gray("docs:")} messages/${error.code.toLowerCase()}.md`);
+  parts.push(`  ${pc.gray("docs:")} ${resolveErrorDocPath(error.code)}`);
 
   if (verbose && error.cause) {
     let current: unknown = error.cause;

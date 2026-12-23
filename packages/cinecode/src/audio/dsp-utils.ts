@@ -173,6 +173,12 @@ export function placeEvent(target: AudioBuffer, source: AudioBuffer, timeSec: nu
   if (!Number.isFinite(timeSec) || timeSec < 0) {
     throw createError(ErrorCode.CC3106, { clip: "placeEvent", reason: `event time must be finite and >= 0, got ${timeSec}` });
   }
+  if (source.sampleRate !== target.sampleRate) {
+    throw createError(ErrorCode.CC3106, {
+      clip: "placeEvent",
+      reason: `source sampleRate (${source.sampleRate}) must match target sampleRate (${target.sampleRate})`,
+    });
+  }
   const start = Math.round(timeSec * target.sampleRate);
   const channels = Math.min(target.channels, source.channels);
   const count = Math.min(source.length, Math.max(0, target.length - start));

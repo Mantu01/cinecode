@@ -153,6 +153,7 @@ export class InProcessFrameManager implements FrameManager {
           bitDepth: this.options.bitDepth,
           colorTransform: this.options.colorTransform,
           slotPool: this.slotPool,
+          componentRegistry: this.options.componentRegistry,
           isCancelled: () => this.terminated,
         });
         const slots = output.frames.map((f) => f.slotIndex).filter((s): s is number => s !== undefined);

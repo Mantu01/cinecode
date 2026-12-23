@@ -63,10 +63,22 @@ function nextSeq() {
   return requestSeq;
 }
 
+let wsConnected = false;
+
 const wsClient = createWsClient({
   getReadOnly: () => state.readOnly,
-  onState: (conn) => { state.connection = conn; if (conn !== "connected") renderAll(); },
-  onOpen: () => void Promise.all([refreshCapabilities(), refreshComponents()]).then(() => { sendWs({ type: "hello" }); if (layoutReady) paintHot(); else renderAll(); }),
+  onState: (conn) => {
+    state.connection = conn;
+    wsConnected = conn === "connected";
+    if (conn !== "connected") renderAll();
+  },
+  onOpen: () => {
+    sendWs({ type: "hello" });
+    // Note: replay selection if boot() ran while socket was still connecting
+    if (state.selected) sendWs({ type: "select", node: state.selected.id });
+    if (layoutReady) paintHot();
+    else renderAll();
+  },
   onBinary: (buf) => handleBinaryFrame(buf),
   onJson: (msg) => handleJsonMessage(msg),
 });
@@ -194,7 +206,7 @@ async function selectNode(node) {
   frameEl.hidden = true;
   emptyEl.style.display = "block";
   state.activeWorkspace = node.primaryMode || node.capabilities?.primaryMode || (node.kind === "3d" ? "3d" : node.kind === "document" ? "document" : node.kind === "audio" ? "audio" : "timeline");
-  sendWs({ type: "select", node: node.id });
+  if (wsConnected) sendWs({ type: "select", node: node.id });
   await fetchNodeMeta(node.id);
   await workspaceRouter.routeWorkspace(state, Boolean(lastBlob));
   renderAll();
@@ -320,7 +332,7 @@ function handleJsonMessage(msg) {
     void audioDaw.activate(state, true);
     renderAll();
   } else if (msg.type === "hmr:recycled") {
-    state.graphRevision = msg.swapCount ?? (state.graphRevision + 1);
+    state.recycleCount = msg.swapCount ?? ((state.recycleCount || 0) + 1);
   } else if (msg.type === "update" || msg.type === "reload" || msg.type === "theme:update") {
     state.hmrState = "idle";
     state.graphRevision += 1;
@@ -331,12 +343,12 @@ function handleJsonMessage(msg) {
       return fetchNodeMeta(state.selected.id).then(() => workspaceRouter.routeWorkspace(state, Boolean(lastBlob)));
     }).then(() => {
       renderAll();
-      if (state.selected) sendWs({ type: "frame/request", frame: state.frame, requestSeq: nextSeq() });
+      if (state.selected && msg.type === "theme:update") sendWs({ type: "frame/request", frame: state.frame, requestSeq: nextSeq() });
     });
   } else if (msg.type === "error:overlay") pushErrorState(msg, true);
   else if (msg.type === "error" || msg.type === "hmr:error") pushErrorState(msg, false);
   else if (msg.type === "error:cleared" || msg.type === "hmr:error-cleared") { clearErrorsState(); renderAll(); }
-  else if (msg.type === "ir:state") { inspector.setAirDocument(msg.air); renderAll(); }
+  else if (msg.type === "ir:state") renderAll();
   else if (msg.type === "export:progress" || msg.type === "export:done" || msg.type === "export:error") { exportModal.setProgress(msg); exportModal.render(state); }
 }
 
@@ -350,6 +362,12 @@ window.addEventListener("keydown", (ev) => {
   else if (ev.key.toLowerCase() === "i") { timeline.setIn(state.frame); renderAll(); }
   else if (ev.key.toLowerCase() === "o") { timeline.setOut(state.frame); renderAll(); }
   else if (state.activeWorkspace === "3d" && /^[1-9]$/.test(ev.key)) threeStudio.applyCameraPreset(Number(ev.key) - 1);
+});
+
+window.addEventListener("beforeunload", () => {
+  timeline.dispose();
+  threeStudio.dispose?.();
+  graphicLoupe.dispose?.();
 });
 
 async function refreshComponents() {

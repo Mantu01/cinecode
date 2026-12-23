@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "cinecode dev",
-    "preview": "cinecode dev --preview",
+    "preview": "cinecode preview",
     "render": "cinecode render",
     "still": "cinecode still",
     "validate": "cinecode validate",

@@ -80,5 +80,5 @@ if (process.argv[1] && process.argv[1].endsWith("console-writes.mjs")) {
     }
     process.exit(1);
   }
-  console.log("PASS: 0 console writes in core/pipeline/renderer/encoder outside reporter.");
+  console.log("PASS: 0 console writes in core/pipeline/renderer/formats outside reporter.");
 }

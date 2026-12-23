@@ -35,6 +35,7 @@ export {
   DEFAULT_IMAGES,
   DEFAULT_PROJECT,
   DEFAULT_RENDER,
+  DEFAULT_THEME_PATH,
   DEFAULT_VIDEO,
   DEFAULTS,
   SCHEMA_VERSION,
@@ -48,6 +49,7 @@ export function createDefaultConfig(): CinecodeConfig {
   return {
     schemaVersion: SCHEMA_VERSION,
     project: { ...DEFAULT_PROJECT },
+    theme: DEFAULT_THEME_PATH,
     video: { ...DEFAULT_VIDEO },
     images: { ...DEFAULT_IMAGES },
     dev: { ...DEFAULT_DEV },

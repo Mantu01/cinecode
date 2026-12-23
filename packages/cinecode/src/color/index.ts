@@ -4,6 +4,7 @@ import {
   linearToSrgb,
   mixColors,
   mixHexColors,
+  oklabToLinearRgb,
   oklabToRgbBytes,
   parseColor,
   rgbToHex,
@@ -18,6 +19,7 @@ export {
   linearToSrgb,
   mixColors,
   mixHexColors,
+  oklabToLinearRgb,
   oklabToRgbBytes,
   parseColor,
   rgbToHex,
@@ -93,16 +95,7 @@ function normHue(h: number): number {
 
 function oklchToLinearRgb(l: number, c: number, h: number): readonly [number, number, number] {
   const rad = (h * Math.PI) / 180;
-  const a = c * Math.cos(rad);
-  const b = c * Math.sin(rad);
-  const l3 = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-  const m3 = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-  const s3 = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  return [
-    4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
-    -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
-    -0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3,
-  ];
+  return oklabToLinearRgb([l, c * Math.cos(rad), c * Math.sin(rad)]);
 }
 
 function inLinearGamut(rgb: readonly [number, number, number], eps = 1e-6): boolean {
@@ -138,7 +131,12 @@ export function gamutMap(color: Oklch): Oklch {
 
 /** Converts a CSS color string, RGBA object, or OKLCH value into OKLCH. */
 export function toOklch(color: string | Rgba | Oklch): Oklch {
-  if (typeof color === "object" && "l" in color && "c" in color && "h" in color) return color;
+  if (typeof color === "object" && "l" in color && "c" in color && "h" in color) {
+    if (!Number.isFinite(color.l) || !Number.isFinite(color.c) || !Number.isFinite(color.h)) {
+      throw new SyntaxError("invalid OKLCH color: non-finite channel");
+    }
+    return color;
+  }
   const parsed = typeof color === "string" ? parseOklchOrCss(color) : color;
   if ("l" in parsed) return parsed;
   const [L, a, b] = rgbToOklab(parsed.r, parsed.g, parsed.b);
@@ -147,16 +145,29 @@ export function toOklch(color: string | Rgba | Oklch): Oklch {
   return { l: L, c, h, ...(parsed.a < 1 ? { a: parsed.a } : {}) };
 }
 
+const OKLCH_NUM = "(?:none|[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?)";
+const OKLCH_RE = new RegExp(
+  `^oklch\\(\\s*(${OKLCH_NUM})(%?)\\s+(${OKLCH_NUM})\\s+(${OKLCH_NUM})(deg|rad|turn|grad)?(?:\\s*\\/\\s*(${OKLCH_NUM})(%?))?\\s*\\)$`,
+  "i",
+);
+
+function parseOklchNum(raw: string, pct: boolean): number {
+  if (raw.toLowerCase() === "none") return 0;
+  const n = Number(raw);
+  return pct ? n / 100 : n;
+}
+
 function parseOklchOrCss(input: string): Rgba | Oklch {
-  const m = input.trim().match(/^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+(-?[\d.]+)(deg|rad|turn|grad)?(?:\s*\/\s*([\d.]+)(%?))?\s*\)$/i);
+  const m = input.trim().match(OKLCH_RE);
   if (m) {
-    const l = m[2] === "%" ? Number(m[1]) / 100 : Number(m[1]);
-    const c = Number(m[3]);
-    const rawH = Number(m[4]);
+    const l = parseOklchNum(m[1]!, m[2] === "%");
+    const c = parseOklchNum(m[3]!, false);
+    const rawH = parseOklchNum(m[4]!, false);
     const unit = m[5]?.toLowerCase();
     const deg = unit === "rad" ? (rawH * 180) / Math.PI : unit === "turn" ? rawH * 360 : unit === "grad" ? rawH * 0.9 : rawH;
     const h = normHue(deg);
-    const a = m[6] !== undefined ? (m[7] === "%" ? Number(m[6]) / 100 : Number(m[6])) : 1;
+    const a = m[6] !== undefined ? parseOklchNum(m[6], m[7] === "%") : 1;
+    if (![l, c, h, a].every(Number.isFinite)) throw new SyntaxError(`invalid oklch color: ${input}`);
     return a < 1 ? { l, c, h, a } : { l, c, h };
   }
   return parseColor(input);
@@ -164,6 +175,9 @@ function parseOklchOrCss(input: string): Rgba | Oklch {
 
 /** Converts an OKLCH color to an RGBA object after chroma-preserving gamut mapping. */
 export function fromOklch(color: Oklch): Rgba {
+  if (!Number.isFinite(color.l) || !Number.isFinite(color.c) || !Number.isFinite(color.h)) {
+    throw new SyntaxError("invalid OKLCH color: non-finite channel");
+  }
   const mapped = gamutMap(color);
   const [lr, lg, lb] = oklchToLinearRgb(mapped.l, mapped.c, mapped.h);
   const clamp = (v: number): number => Math.round(Math.max(0, Math.min(1, linearToSrgb(v))) * 255);

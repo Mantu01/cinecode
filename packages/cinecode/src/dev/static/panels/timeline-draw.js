@@ -14,10 +14,9 @@ export function formatTimecode(frame, fps) {
 export function activeSubtitleForClip(clip, sec) {
   if (Array.isArray(clip.cues) && clip.cues.length > 0) {
     const matches = clip.cues.filter((q) => sec >= q.startTime && sec <= q.endTime);
-    if (matches.length > 0) return matches.map((m) => m.text).join(" / ");
-    return clip.cues[0].text;
+    return matches.length > 0 ? matches.map((m) => m.text).join(" / ") : "";
   }
-  return clip.text || clip.name || "Subtitle";
+  return clip.text || clip.name || "";
 }
 
 export function subtitleLineFor(state, showSubtitles) {
@@ -30,11 +29,12 @@ export function subtitleLineFor(state, showSubtitles) {
     for (const c of t.clips || []) {
       const end = c.end ?? ((c.start || 0) + (c.duration || 0));
       if ((t.kind === "subtitle" || c.type === "subtitle") && sec >= (c.start || 0) && sec <= end) {
-        active.push(activeSubtitleForClip(c, sec));
+        const line = activeSubtitleForClip(c, sec);
+        if (line) active.push(line);
       }
     }
   }
-  return active.length > 0 ? active.join(" | ") : `TC ${formatTimecode(state.frame, fps)}`;
+  return active.join(" | ");
 }
 
 export function drawRuler(canvas, scrollWrap, options) {
@@ -50,12 +50,12 @@ export function drawRuler(canvas, scrollWrap, options) {
   canvas.style.width = `${width}px`;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
-  ctx.fillStyle = "#0c0e13";
+  ctx.fillStyle = "#0c0c0e";
   ctx.fillRect(0, 0, width, 28);
   const pxPerStep = Math.max(40, Math.round(zoomPx * 5));
   const step = Math.max(1, Math.round(pxPerStep / Math.max(1, zoomPx)));
-  ctx.strokeStyle = "#3a404d";
-  ctx.fillStyle = "#9ca3af";
+  ctx.strokeStyle = "#34343d";
+  ctx.fillStyle = "#8b8b95";
   ctx.font = "10px monospace";
   for (let f = 0; f <= totalFrames; f += step) {
     const x = Math.round((f / totalFrames) * width);
